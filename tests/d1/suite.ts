@@ -63,7 +63,7 @@ import {
 import { refreshRates, usdRate } from '@/lib/db/fx';
 import { GET as exportContacts } from '@/app/cabinet/contacts/export/route';
 import {
-  catalogHref, hasAnyFilter, parseCatalogFilters,
+  allPhotos, catalogHref, firstPhoto, hasAnyFilter, parseCatalogFilters,
 } from '@/lib/catalog-params';
 import { listingSchema } from '@/lib/listing-schema';
 import { LANGS, placeName, spaceName, t } from '@/lib/i18n';
@@ -3475,6 +3475,26 @@ export default {
     await deletePanorama(withPhotos.id, pano.key);
     check('панорама убирается и из записи',
       (await panoramasOf(withPhotos.id)).length === 0);
+
+    // Снимки объекта. Импорт со старого сайта записал все адреса ОДНОЙ
+    // строкой через вертикальную черту, и проверка «начинается с http»
+    // пропускала склейку целиком: в src уходил несуществующий адрес, и
+    // объект с пятью снимками показывал заглушку.
+    const glued = ['https://x.test/a.jpg|https://x.test/b.jpg|/photos/c.jpg'];
+    check('склейка адресов через черту разбирается',
+      allPhotos(glued).length === 3, JSON.stringify(allPhotos(glued)));
+    check('первым снимком берётся первый адрес склейки',
+      firstPhoto(glued) === 'https://x.test/a.jpg', String(firstPhoto(glued)));
+    check('черта ВНУТРИ адреса ссылку не режет',
+      allPhotos(['https://x.test/a|b.jpg']).length === 1);
+    check('обычный массив адресов не меняется',
+      allPhotos(['https://x.test/a.jpg', 'https://x.test/b.jpg']).length === 2);
+    check('массив объектов {url} по-прежнему читается',
+      firstPhoto([{ url: 'https://x.test/a.jpg' }]) === 'https://x.test/a.jpg');
+    check('мусор в поле снимков отбрасывается',
+      allPhotos(['не ссылка', null, 42, {}]).length === 0);
+    check('пустое поле снимков не падает',
+      firstPhoto(null) === null && allPhotos(undefined).length === 0);
 
     // Проверка съёмки — чистые функции, и проверяются они как функции:
     // ни холста, ни картинок в Worker'е нет, а арифметика та же самая.
