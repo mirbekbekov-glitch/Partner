@@ -66,6 +66,20 @@
      утопленном блоке. На тёмных полосах (подвал, призыв к заявке) его
      перекрывает белое — см. правило .foot :focus-visible ниже. */
   --focus: #0E1116;
+  /* --- Моушн-дизайн ------------------------------------------------------
+     Единственный источник длительностей и кривых: правка здесь меняет все
+     микро-анимации разом. Правила: двигаем только transform и opacity;
+     появление — ease-out, уход — ease-in, перемещение — ease-in-out;
+     потолок 400мс. */
+  --dur-press: 100ms;   /* отклик на нажатие */
+  --dur-base: 200ms;    /* появление элемента */
+  --dur-panel: 250ms;   /* раскрытие панели */
+  --dur-screen: 300ms;  /* переход между экранами */
+  --dur-max: 400ms;     /* полоса прогресса и прочий потолок */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-move: cubic-bezier(0.4, 0, 0.2, 1);
+  --stagger: 40ms;      /* шаг волны карточек */
   /* Системным частям полей (значок календаря, список выпадающего меню,
      полосы прокрутки, подсветка автозаполнения) цвета задаёт не CSS, а
      браузер, и берёт он их отсюда. Без этой строки человек, выбравший
@@ -1019,11 +1033,18 @@ main:has(.auth) { max-width: none; padding: 0; }
 .item { position: relative; display: flex; flex-direction: column; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden;
   text-decoration: none; color: inherit; min-width: 0;
-  transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s, border-color .2s;
-  /* Карточки появляются волной слева направо: взгляд получает направление,
-     а не вываливающуюся стену. Задержку задаёт страница через --i. */
-  animation: rise .42s cubic-bezier(.2,.7,.3,1) backwards;
-  animation-delay: calc(var(--i, 0) * 45ms); }
+  transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s, border-color .2s; }
+/* Появляются волной слева направо только карточки первого экрана: класс
+   .appear и переменную --i (0..7) им ставит страница. Остальные —
+   подгружаемые постранично — появляются сразу, без анимации и без
+   IntersectionObserver. Сдвиг ровно 8px, длительность и кривая — из
+   токенов. */
+.item.appear { animation: card-in var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * var(--stagger)); }
+@keyframes card-in { from { opacity: 0; transform: translateY(8px); } }
+/* Медленная сеть (saveData / 2g): данные важнее появления — карточки
+   встают сразу. */
+:root[data-slow] .item.appear { animation: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 .item:hover { transform: translateY(-4px); box-shadow: var(--sh-lg); border-color: var(--steel); }
 /* Ступенчатая метка из знака: на наведении загорается. Единственная
@@ -1094,6 +1115,19 @@ main:has(.auth) { max-width: none; padding: 0; }
 .pager .key { font-size: 0.8125rem; }
 .pager a { font-weight: 600; text-decoration: none; }
 .pager a:hover { text-decoration: underline; }
+
+/* --- Скелетоны загрузки каталога ---------------------------------------- */
+/* Карточка-скелетон носит класс .item и те же .pic/.info — геометрия
+   совпадает с реальной карточкой, поэтому при подмене данными сетка не
+   дёргается (нулевой layout shift). Рамка карточки статична, а внутри
+   пульсируют серые плашки: пульс — ТОЛЬКО прозрачность, 1.5с, бесконечно. */
+.skel-card { pointer-events: none; }
+.skel-card .pic::after { display: none; }
+.skel { background: var(--line); border-radius: 6px;
+  animation: skel-pulse 1.5s ease-in-out infinite; }
+.skel-pic { position: absolute; inset: 0; border-radius: 0; }
+.skel-line { height: 13px; }
+@keyframes skel-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 
 /* --- Страница объекта --------------------------------------------------- */
 .back { display: inline-flex; align-items: center; gap: 7px; font-size: 0.875rem; font-weight: 600;

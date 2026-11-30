@@ -37,12 +37,20 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         {/* Выбранная тема применяется ДО отрисовки: React сделал бы это
             после, и страница успевала бы моргнуть светлой перед тёмной.
-            Скрипт крошечный и синхронный намеренно. */}
+            Скрипт крошечный и синхронный намеренно.
+
+            Тем же заходом помечаем медленную сеть: при saveData или
+            2g/slow-2g на <html> встаёт data-slow, и CSS гасит анимации
+            появления (экономия на слабых Android и в роуминге). Анимации
+            нажатия это не трогает — отклик на палец нужен всегда. */}
         <script
           dangerouslySetInnerHTML={{
             __html:
               "try{var t=localStorage.getItem('theme');" +
-              "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}",
+              "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}" +
+              "try{var c=navigator.connection;" +
+              "if(c&&(c.saveData===true||c.effectiveType==='2g'||c.effectiveType==='slow-2g'))" +
+              "document.documentElement.dataset.slow='1'}catch(e){}",
           }}
         />
         {/* Ярлык на экране «Домой».
