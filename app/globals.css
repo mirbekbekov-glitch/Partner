@@ -73,6 +73,7 @@
      потолок 400мс. */
   --dur-press: 100ms;   /* отклик на нажатие */
   --dur-base: 200ms;    /* появление элемента */
+  --dur-hover: 150ms;   /* наведение (подъём, тень) */
   --dur-panel: 250ms;   /* раскрытие панели */
   --dur-screen: 300ms;  /* переход между экранами */
   --dur-max: 400ms;     /* полоса прогресса и прочий потолок */
@@ -411,7 +412,8 @@ a.tile:hover { border-color: var(--accent); }
    соседних, которые открываются по щелчку, её не отличить никак: признак
    был только в наведении, то есть его не было у того, кто не навёл. */
 div.tile { background: var(--sunk); }
-.tile-n { font-size: 1.6rem; font-weight: 600; line-height: 1.1; }
+/* tabular-nums: при разбеге счётчика (п.7) цифры не пляшут по ширине. */
+.tile-n { font-size: 1.6rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .tile-t { font-size: 0.9375rem; }
 
 /* Фильтры списков */
@@ -860,6 +862,13 @@ main:has(.auth) { max-width: none; padding: 0; }
 .more summary::after { content: ' ▾'; }
 .more[open] summary::after { content: ' ▴'; }
 .more[open] summary { margin-bottom: 10px; }
+/* П.5: содержимое «Ещё фильтров» въезжает при раскрытии — fade + лёгкий
+   сдвиг. Высоту НЕ анимируем (нативный <details> и запрет из ТЗ): едет
+   только появление содержимого. */
+.more[open] .row.sub { animation: panel-open var(--dur-panel) var(--ease-out); }
+@keyframes panel-open { from { opacity: 0; transform: translateY(-6px); } }
+:root[data-slow] .more[open] .row.sub { animation: none; }
+@media (prefers-reduced-motion: reduce) { .more[open] .row.sub { animation: none; } }
 .console .row.sub { padding: 0; }
 
 /* Поля пульта — потоком, а не жёсткой сеткой из пяти колонок. Состав
@@ -1064,6 +1073,15 @@ main:has(.auth) { max-width: none; padding: 0; }
 .pic img, .pic svg { width: 100%; height: 100%; display: block; object-fit: cover;
   transition: transform .5s cubic-bezier(.2,.7,.3,1); }
 .item:hover .pic img { transform: scale(1.04); }
+/* П.6: фото проявляется из прозрачности после события load. opacity: 0
+   ставим ТОЛЬКО при наличии JS (data-js) — иначе при выключённом JS
+   картинка осталась бы невидимой. Transform наведения сохраняем в том же
+   transition. На медленной сети появление отключено. */
+:root[data-js] .pic img.ph { opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out),
+              transform .5s cubic-bezier(.2,.7,.3,1); }
+:root[data-js] .pic img.ph.loaded { opacity: 1; }
+:root[data-slow] .pic img.ph { opacity: 1 !important; transition: none; }
 /* Притенение сверху: бейджу на светлой фотографии нужна земля под ногами. */
 .pic::after { content: ""; position: absolute; inset: 0 0 auto; height: 78px; pointer-events: none;
   background: linear-gradient(rgba(14,17,22,.3), rgba(14,17,22,0)); }
@@ -1092,6 +1110,20 @@ main:has(.auth) { max-width: none; padding: 0; }
 .ok-mark { display: inline-flex; align-items: center; gap: 5px; margin-left: auto;
   font-size: 0.75rem; font-weight: 600; color: var(--ok-fg); white-space: nowrap; }
 .ok-mark .pulse { background: var(--ok-fg); }
+/* П.3: галочка «Проверен» прочерчивается один раз, следом за появлением
+   карточки, и больше никогда — ни на наведении, ни на возврате. Рисуется
+   только у карточек первого экрана (.appear). pathLength=1 нормирует
+   длину пути, чтобы штрих считался в долях независимо от геометрии. */
+.appear .ok-mark .check-draw path {
+  stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: check-draw var(--dur-screen) var(--ease-out) forwards;
+  /* 150мс после того, как карточка доехала (её появление — --i*stagger + 200мс). */
+  animation-delay: calc(var(--i, 0) * var(--stagger) + 350ms); }
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+:root[data-slow] .appear .ok-mark .check-draw path { animation: none; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .appear .ok-mark .check-draw path { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+}
 /* Текст только для экранного диктора: на карточке у отметки места на
    полную фразу нет, а диктору «сегодня» без глагола ничего не говорит. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
@@ -1128,6 +1160,29 @@ main:has(.auth) { max-width: none; padding: 0; }
 .skel-pic { position: absolute; inset: 0; border-radius: 0; }
 .skel-line { height: 13px; }
 @keyframes skel-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+/* --- П.4 Отклик на нажатие и наведение ---------------------------------- */
+/* Нажатие — крошечная просадка масштабом: палец видит, что попал. Одна и
+   та же transform получает две скорости: подъём на наведении — 150мс,
+   просадка на нажатии — 100мс (её задаёт правило :active). */
+.item, .go-main, .go-side, .go, .sort, .zone, .pitch-go, .tab,
+.btn, .chip, .tile {
+  transition-property: transform, box-shadow, border-color, color, background;
+  transition-duration: var(--dur-hover);
+  transition-timing-function: var(--ease-move); }
+.item:active, .go-main:active, .go-side:active, .go:active, .sort:active,
+.zone:active, .pitch-go:active, .tab:active,
+.btn:active, .chip:active, a.tile:active {
+  transform: scale(0.98); transition-duration: var(--dur-press); }
+/* На тач-экране наведение «залипает» после тапа: подъём и тень — только
+   там, где есть настоящий курсор. Цветовые ховеры безвредны и остаются. */
+@media (hover: none) {
+  .item:hover { transform: none; box-shadow: none; border-color: var(--line); }
+  .item:hover .pic img { transform: none; }
+  .item:hover .stair i { opacity: .4; }
+  .zone:hover, .pitch-go:hover { transform: none; }
+  .agent-tile:hover { transform: none; box-shadow: var(--sh-md); }
+}
 
 /* --- Страница объекта --------------------------------------------------- */
 .back { display: inline-flex; align-items: center; gap: 7px; font-size: 0.875rem; font-weight: 600;
@@ -1393,6 +1448,10 @@ main:has(.auth) { max-width: none; padding: 0; }
   .hero-glow { display: none; }
   .item:hover { transform: none; }
   .item:hover .pic img { transform: none; }
+  /* Просадка на нажатии — это transform, значит под «меньше движения» её нет. */
+  .item:active, .go-main:active, .go-side:active, .go:active, .sort:active,
+  .zone:active, .pitch-go:active, .tab:active,
+  .btn:active, .chip:active, a.tile:active { transform: none; }
 }
 
 /* === Полоса «оставьте заявку» ============================================ */

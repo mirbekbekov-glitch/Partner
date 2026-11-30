@@ -3,6 +3,7 @@ import {
   cabinetCounters, myActivities, myActivityCounts, leadFeed, recentActivity,
 } from '@/lib/db/cabinet';
 import { KIND_RU } from '@/lib/activity-kinds';
+import { Counter } from './Counter';
 
 export const metadata = { title: 'Кабинет' };
 
@@ -74,31 +75,31 @@ export default async function CabinetHome() {
 
       <div className="tiles">
         <Link className="tile" href="/cabinet/objects">
-          <span className="tile-n">{objects}</span>
+          <span className="tile-n"><Counter value={objects} /></span>
           <span className="tile-t">объектов</span>
           <span className="key">{published} опубликовано</span>
         </Link>
 
         <Link className="tile" href="/cabinet/contacts">
-          <span className="tile-n">{contacts}</span>
+          <span className="tile-n"><Counter value={contacts} /></span>
           <span className="tile-t">контактов</span>
           <span className="key">один человек — одна запись</span>
         </Link>
 
         <Link className="tile" href="/cabinet/requirements">
-          <span className="tile-n">{requirements}</span>
+          <span className="tile-n"><Counter value={requirements} /></span>
           <span className="tile-t">потребностей</span>
           <span className="key">{openReq} в работе</span>
         </Link>
 
         <div className="tile">
-          <span className="tile-n">{matches}</span>
+          <span className="tile-n"><Counter value={matches} /></span>
           <span className="tile-t">подборов</span>
           <span className="key">связей объект ↔ клиент</span>
         </div>
 
         <Link className="tile" href="/cabinet/deals">
-          <span className="tile-n">{openDeals}</span>
+          <span className="tile-n"><Counter value={openDeals} /></span>
           <span className="tile-t">сделок в работе</span>
           <span className="key">комиссия до закрытия индикативна</span>
         </Link>

@@ -46,6 +46,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script
           dangerouslySetInnerHTML={{
             __html:
+              // Отметка «JS есть»: без неё CSS не станет прятать картинку
+              // под fade-in, и при выключенном JS фото не окажется
+              // невидимым. Ставится в <head> до первой отрисовки.
+              "document.documentElement.dataset.js='1';" +
               "try{var t=localStorage.getItem('theme');" +
               "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}" +
               "try{var c=navigator.connection;" +
