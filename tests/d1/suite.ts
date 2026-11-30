@@ -73,6 +73,7 @@ import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
 } from '@/lib/db/telegram';
 import { POST as telegramWebhook } from '@/app/api/telegram/webhook/route';
+import { supportAdminIds } from '@/lib/db/support';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
   dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
@@ -2915,6 +2916,136 @@ export default {
       (await hit(update('привет', 777111000), 'настоящий-секрет')).status === 200);
     check('мусор вместо тела тоже',
       (await hit('не json', 'настоящий-секрет')).status === 200);
+
+    // -----------------------------------------------------------------
+    // Поддержка через бота
+    // -----------------------------------------------------------------
+    // Человек пишет боту — сообщение получает администратор; админ
+    // отвечает на него — ответ возвращается человеку. Это единственное,
+    // что бот умеет сверх привязки, и единственный способ написать
+    // площадке, не заводя кабинет.
+    //
+    // Получатели берутся из базы по роли, а не из настройки с числом:
+    // админов может быть двое, и смена админа не должна требовать
+    // выкладки.
+    const supportAdmin = await seedAgent(db, 'support-admin', 'admin');
+    const ADMIN_TG = 555000111;
+    const GUEST_TG = 777222000;
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(ADMIN_TG, supportAdmin).run();
+
+    check('обращение получает админ с привязанным Telegram',
+      (await supportAdminIds()).includes(ADMIN_TG));
+
+    await db.prepare("update agents set status = 'blocked' where id = ?")
+      .bind(supportAdmin).run();
+    check('заблокированный админ обращений не получает',
+      !(await supportAdminIds()).includes(ADMIN_TG));
+    await db.prepare("update agents set status = 'approved' where id = ?")
+      .bind(supportAdmin).run();
+
+    await db.prepare('update agents set telegram_id = null where id = ?')
+      .bind(supportAdmin).run();
+    check('админ без привязки в получатели не попадает',
+      !(await supportAdminIds()).includes(ADMIN_TG));
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(ADMIN_TG, supportAdmin).run();
+
+    // Перехват обращений к Telegram: проверяем не «не упало», а что
+    // именно ушло и кому.
+    type Call = { method: string; body: Record<string, unknown> };
+    const toTelegram: Call[] = [];
+    const realFetch = globalThis.fetch;
+    process.env.TELEGRAM_BOT_TOKEN = 'тест-токен';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org')) {
+        toTelegram.push({
+          method: url.split('/').pop() ?? '',
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        });
+        return new Response('{"ok":true}', { status: 200 });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    const said = (text: string, fromId: number, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        message: {
+          message_id: 42, text, from: { id: fromId, first_name: 'Гость' },
+          chat: { id: fromId, type: 'private' }, ...extra,
+        },
+      });
+
+    await hit(said('не открывается объявление', GUEST_TG), 'настоящий-секрет');
+
+    const head = toTelegram.find((c) => c.method === 'sendMessage'
+      && c.body.chat_id === ADMIN_TG);
+    check('обращение ушло администратору', Boolean(head));
+    check('в шапке — кто пишет, а не само обращение: текст идёт копией',
+      String(head?.body.text).includes('Гость')
+      && !String(head?.body.text).includes('не открывается'));
+    check('в шапке стоит метка, по которой ответ найдёт человека',
+      String(head?.body.text).includes(`support_user_id:${GUEST_TG}`));
+    check('само сообщение ушло копией, со снимками и голосовыми',
+      toTelegram.some((c) => c.method === 'copyMessage'
+        && c.body.chat_id === ADMIN_TG && c.body.from_chat_id === GUEST_TG));
+    check('человеку подтвердили приём',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).startsWith('✅')));
+
+    // Ответ администратора. Узнаётся по метке в сообщении, на которое он
+    // отвечает: пересылка от человека со скрытым профилем приходит
+    // обезличенной, и отправителя в ней нет.
+    toTelegram.length = 0;
+    await hit(said('Уже чиним, извините', ADMIN_TG, {
+      reply_to_message: { text: `🆘 Обращение\nsupport_user_id:${GUEST_TG}` },
+    }), 'настоящий-секрет');
+
+    check('ответ админа вернулся человеку',
+      toTelegram.some((c) => c.method === 'copyMessage'
+        && c.body.chat_id === GUEST_TG && c.body.from_chat_id === ADMIN_TG));
+    check('ответ уходит копией, а не пересылкой из личного чата админа',
+      !toTelegram.some((c) => c.method === 'forwardMessage'));
+
+    // Ответ админа НЕ должен уйти в поддержку как новое обращение —
+    // иначе администратор переписывался бы сам с собой.
+    check('ответ админа обращением не становится',
+      !toTelegram.some((c) => c.method === 'sendMessage'
+        && String(c.body.text).includes('support_user_id:')));
+
+    // В группе бот молчит: поддержка — разговор один на один, и
+    // пересылать админу всё, что пишут в общем чате, нельзя.
+    toTelegram.length = 0;
+    await hit(JSON.stringify({
+      message: {
+        message_id: 7, text: 'всем привет', from: { id: GUEST_TG },
+        chat: { id: -1001236863486, type: 'supergroup' },
+      },
+    }), 'настоящий-секрет');
+    check('из группы в поддержку ничего не уходит', toTelegram.length === 0);
+
+    // Промах по кнопке — не обращение: «/start» без кода и чужие команды
+    // админа не беспокоят.
+    toTelegram.length = 0;
+    await hit(said('/start', GUEST_TG), 'настоящий-секрет');
+    check('команда администратору не пересылается',
+      !toTelegram.some((c) => c.body.chat_id === ADMIN_TG));
+    check('но человек получает подсказку',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG));
+
+    // Писать некому — честный отказ, а не молчаливое «принято».
+    await db.prepare('update agents set telegram_id = null where id = ?')
+      .bind(supportAdmin).run();
+    toTelegram.length = 0;
+    await hit(said('есть кто живой?', GUEST_TG), 'настоящий-секрет');
+    check('без админов с Telegram человеку говорят прямо',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).includes('недоступна')));
+
+    globalThis.fetch = realFetch;
+    delete (process.env as Record<string, string | undefined>).TELEGRAM_BOT_TOKEN;
+    await db.prepare('delete from agents where id = ?').bind(supportAdmin).run();
 
     await loginAs(db, vera);
     await unlinkTelegram();

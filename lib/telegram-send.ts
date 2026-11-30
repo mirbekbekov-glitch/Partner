@@ -51,3 +51,26 @@ async function call(method: string, body: unknown): Promise<string | null> {
     return `не удалось отправить: ${e instanceof Error ? e.message : 'неизвестная ошибка'}`;
   }
 }
+
+/**
+ * Перенос сообщения как есть, без подписи «переслано».
+ *
+ * Нужен поддержке в обе стороны: обращение человека уходит админу, ответ
+ * админа возвращается человеку. Именно copyMessage, а не forward, по двум
+ * причинам. Пересылка от человека, закрывшего ссылку на свой профиль,
+ * приходит обезличенной, и ответить на неё нечем. А ответ администратора,
+ * пересланный обратно, показал бы человеку его личный чат — ответ должен
+ * выглядеть сообщением от бота, а не приглашением писать админу напрямую.
+ *
+ * Снимки, голосовые и документы переносятся при этом сами: переносится
+ * сообщение целиком, а не его текст.
+ */
+export async function copyTelegramMessage(
+  chatId: number | string, fromChatId: number | string, messageId: number,
+): Promise<string | null> {
+  return call('copyMessage', {
+    chat_id: chatId,
+    from_chat_id: fromChatId,
+    message_id: messageId,
+  });
+}
