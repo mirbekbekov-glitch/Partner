@@ -8,6 +8,8 @@ import {
   restoreObject, updateObject as editObject, withdrawObject,
 } from '@/lib/db/objects';
 import { announceListing } from '@/lib/listing-announce';
+import { canEditObject } from '@/lib/db/access';
+import { Conflict, Forbidden, NotFound } from '@/lib/db/errors';
 import { createMandate, setMandateTerms, terminateMandate } from '@/lib/db/mandates';
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
@@ -284,14 +286,36 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
       const published = await getObject(id);
       if (published) {
         waitUntil(
-          announceListing(published).then((note) => {
-            // Текст приходит самоописательным: «не ушло» и «ушло текстом» —
-            // разные события, и дописывать к ним свой вывод нельзя.
-            if (note) console.error(`объявление ${id}: ${note}`);
+          announceListing(published).then(({ sent, note }) => {
+            if (!sent) console.error(`объявление ${id} не ушло в группу — ${note}`);
+            else if (note) console.error(`объявление ${id}: ${note}`);
           }),
         );
       }
     }
+  } else if (what === 'announce') {
+    // Выложить в группу вручную. Нужна и для объявлений, опубликованных
+    // ДО появления автоматической отправки, и потом: цену поменяли,
+    // объявление стоит показать снова.
+    //
+    // Здесь ЖДЁМ ответа, в отличие от публикации: человек нажал кнопку
+    // ради этого и должен увидеть, вышло или нет. При публикации ждать
+    // нечего — там главное уже произошло.
+    error = await attempt(async () => {
+      if (!(await canEditObject(id))) {
+        throw new Forbidden('Выкладывает объявление тот, кто его ведёт, или админ');
+      }
+      const o = await getObject(id);
+      if (!o) throw new NotFound('Объект не найден');
+      if (o.publication_state !== 'published') {
+        throw new Conflict('В группу выкладывается только опубликованное объявление.');
+      }
+      const { sent, note } = await announceListing(o);
+      // Не ушло — это ошибка действия: человек ждал результата.
+      // Ушло с оговоркой — тоже скажем, но тревоги тут нет.
+      if (!sent) throw new Conflict(`Не ушло в группу: ${note}`);
+      if (note) console.error(`объявление ${id}: ${note}`);
+    });
   } else if (what === 'withdraw') {
     // Причину проверяет слой доступа (object-state): сюда она приходит
     // из формы и может быть пустой — снятие без исхода остаётся «в архиве».
