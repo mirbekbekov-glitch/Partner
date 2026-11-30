@@ -415,6 +415,30 @@ export async function movePhoto(_prev: unknown, form: FormData): Promise<Result>
 // Обращения
 // ---------------------------------------------------------------------------
 
+/**
+ * Взять заявку с сайта в работу.
+ *
+ * Проверок здесь нет: кто может взять и что будет, если её уже взяли,
+ * решает take_inquiry(). Строка блокируется на время проверки, поэтому двое
+ * агентов, нажавших одновременно, не получат одну заявку оба.
+ */
+export async function takeRequest(_prev: unknown, form: FormData): Promise<Result> {
+  const id = String(form.get("request_id"));
+  return actThenNotice(async (db) => {
+    await db.query("select take_inquiry($1)", [id]);
+    return "Заявка у вас. Телефон виден на карточке.";
+  }, "/cabinet/requests");
+}
+
+/** Вернуть заявку в общую ленту. Может только тот, кто её взял. */
+export async function releaseRequest(_prev: unknown, form: FormData): Promise<Result> {
+  const id = String(form.get("request_id"));
+  return actThenNotice(async (db) => {
+    await db.query("select release_inquiry($1)", [id]);
+    return "Заявка вернулась в ленту.";
+  }, "/cabinet/requests");
+}
+
 export async function qualifyInquiry(_prev: unknown, form: FormData): Promise<Result> {
   const id = String(form.get("inquiry_id"));
   return actThenNotice(async (db) => {

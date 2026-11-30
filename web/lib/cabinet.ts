@@ -167,6 +167,70 @@ export type Inquiry = {
   rejection_reason: string | null;
 };
 
+/** Заявка с сайта в ленте агента. Контакта здесь нет намеренно. */
+export type SiteRequest = {
+  id: string;
+  received_at: string;
+  taken_at: string | null;
+  status: string;
+  deal_type: string | null;
+  housing_type: string | null;
+  rooms: number | null;
+  zone: string | null;
+  budget_max: string | null;
+  budget_currency: string;
+  contact_consent: boolean;
+  body: string | null;
+  is_open: boolean;
+  is_mine: boolean;
+  age_hours: number;
+};
+
+/**
+ * Лента заявок с сайта: сначала свободные, потом мои.
+ *
+ * Читается представление site_inquiry_feed_v, где нет ни имени, ни телефона:
+ * RLS прячет строки, но не столбцы, и агент, которому видна свободная
+ * заявка, иначе увидел бы и контакт. Контакт отдаёт requestContact() и
+ * только тому, кто заявку взял.
+ */
+export async function siteRequests(): Promise<SiteRequest[]> {
+  const session = await readSession();
+  if (!session) return [];
+
+  return asAgent(session, "read only", async (db) => {
+    const { rows } = await db.query<SiteRequest>(
+      `select id, received_at, taken_at, status::text,
+              deal_type::text, housing_type::text, rooms, zone,
+              budget_max::text, budget_currency, contact_consent, body,
+              is_open, is_mine,
+              round(extract(epoch from (now() - received_at)) / 3600)::int as age_hours
+         from site_inquiry_feed_v
+        where status = 'new'
+        -- Свободные первыми: это очередь, а не журнал. Внутри — старые
+        -- сверху: заявка, пролежавшая дольше, важнее свежей.
+        order by is_open desc, received_at asc`,
+    );
+    return rows;
+  });
+}
+
+/** Имя и телефон заявки. База отдаёт их только взявшему агенту. */
+export async function requestContact(
+  id: string,
+): Promise<{ contact_name: string | null; contact_phone: string | null } | null> {
+  const session = await readSession();
+  if (!session) return null;
+
+  return asAgent(session, "read only", async (db) => {
+    const { rows } = await db.query<{ contact_name: string | null; contact_phone: string | null }>(
+      "select contact_name, contact_phone from inquiry_contact($1)",
+      [id],
+    );
+    return rows[0] ?? null;
+  });
+}
+
 export async function inquiries(): Promise<Inquiry[]> {
   const session = await readSession();
   if (!session) return [];

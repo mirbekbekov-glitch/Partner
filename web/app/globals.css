@@ -1904,3 +1904,155 @@ details.fold.wide > summary { font-weight: 600; }
 
   @page { margin: 1.4cm; }
 }
+
+/* ---------------------------------------------------------------------------
+   Схема районов Бишкека
+   ---------------------------------------------------------------------------
+   Перенесено из линии витрины. Это схема, а не карта: координат у объектов
+   в базе нет, агент вводит адрес словами, и рисовать метки «примерно» на
+   настоящей карте нельзя — человек поедет смотреть не туда.
+
+   Сетка, а не SVG, потому что ячейки — это ссылки: их надо открывать в новой
+   вкладке, видеть фокус с клавиатуры и читать экранным диктором.
+   --------------------------------------------------------------------------- */
+.citymap { padding-bottom: 56px; }
+.map-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 14px; }
+.map-head h2 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin: 0; }
+.map-head .key { color: var(--muted); font-size: 13px; }
+
+.plan { position: relative; display: grid; gap: 8px;
+  grid-template-columns: repeat(5, 1fr); grid-auto-rows: minmax(76px, auto);
+  background: var(--bg-hero); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px 14px 30px; }
+
+.plan .compass { position: absolute; top: 8px; right: 14px; font-size: 10px;
+  font-weight: 700; letter-spacing: .18em; color: var(--muted); opacity: .7; }
+
+.zone-cell { display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 10px 12px; text-decoration: none; color: var(--fg); min-width: 0;
+  transition: border-color .18s, transform .18s, box-shadow .18s; }
+.zone-cell b { font-size: 14px; font-weight: 700; letter-spacing: -.01em;
+  overflow: hidden; text-overflow: ellipsis; }
+.zone-cell small { font-size: 15px; font-weight: 800; color: var(--accent);
+  letter-spacing: -.02em; }
+.zone-cell:hover { border-color: var(--accent); transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.zone-cell[aria-current='true'] { background: var(--accent); border-color: var(--accent); }
+.zone-cell[aria-current='true'] b,
+.zone-cell[aria-current='true'] small { color: #fff; }
+
+/* Район без объектов не кликается и приглушён: нажатие, после которого
+   ничего нет, — обман. */
+.zone-cell.off { background: transparent; border-color: transparent;
+  color: var(--muted); opacity: .55; cursor: default; }
+.zone-cell.off b { font-weight: 500; font-size: 13px; }
+
+/* Чүй поперёк центра — главная ось города. */
+.avenue { position: absolute; left: 14px; right: 14px; top: 50%; height: 1px;
+  background: var(--accent); opacity: .35; pointer-events: none; z-index: 1; }
+.avenue i { position: absolute; left: 50%; top: -9px; transform: translateX(-50%);
+  background: var(--bg-hero); padding: 0 8px; font-style: normal; font-size: 10px;
+  font-weight: 700; letter-spacing: .14em; color: var(--muted); }
+
+/* Горы на юге: без них схема — просто сетка прямоугольников. */
+.ridge { position: absolute; left: 0; right: 0; bottom: 0; height: 26px;
+  pointer-events: none; }
+.ridge svg { width: 100%; height: 100%; display: block; }
+.ridge path { fill: var(--line); }
+
+/* На телефоне пять колонок нечитаемы: названия районов не помещаются. */
+@media (max-width: 720px) {
+  .plan { grid-template-columns: repeat(2, 1fr); grid-auto-rows: minmax(62px, auto); }
+  .zone-cell { grid-column: auto !important; grid-row: auto !important; }
+  .avenue { display: none; }
+}
+
+/* Нет ни одного знакомого названия — сетка превращается в простой поток
+   ячеек: география без узнаваемых районов только вводит в заблуждение. */
+.plan.plain { display: flex; flex-wrap: wrap; padding-bottom: 30px; }
+.plan.plain .zone-cell { flex: 1 1 140px; }
+
+/* ---------------------------------------------------------------------------
+   Страница заявки
+   --------------------------------------------------------------------------- */
+.request-page { padding-block: 40px 72px; max-width: 760px; }
+.request-page h1 { font-size: clamp(28px, 4vw, 40px); font-weight: 800;
+  letter-spacing: -.03em; margin: 0 0 10px; }
+.request-page .sub { color: var(--muted); font-size: 16px; line-height: 1.55;
+  margin: 0 0 22px; }
+
+.promises { list-style: none; display: flex; flex-wrap: wrap; gap: 10px;
+  padding: 0; margin: 0 0 28px; }
+.promises li { background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 8px 12px; font-size: 13px; }
+.promises b { font-weight: 600; }
+
+.reqform { display: flex; flex-direction: column; gap: 18px; }
+
+/* ПРИМАНКА ДЛЯ БОТОВ. Если этот блок окажется видимым, человек его заполнит
+   и его заявка будет молча отброшена. Один раз так и случилось: правка
+   стилей убрала правило, и форма тихо теряла обращения. Поэтому спрятано
+   тремя способами сразу и вынесено отдельным комментарием. */
+.honeypot { position: absolute; left: -9999px; width: 1px; height: 1px;
+  overflow: hidden; opacity: 0; pointer-events: none; }
+
+.seg { border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px 14px; margin: 0; display: flex; align-items: center;
+  gap: 18px; flex-wrap: wrap; }
+.seg legend { padding: 0 6px; font-size: 13px; color: var(--muted); }
+.seg label { display: inline-flex; align-items: center; gap: 7px;
+  font-size: 15px; cursor: pointer; }
+
+.reqgrid { display: grid; gap: 14px; grid-template-columns: repeat(2, 1fr); }
+.reqform .cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.reqform .cell label { font-size: 13px; color: var(--muted); }
+.reqform input, .reqform select, .reqform textarea {
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 10px 12px; font: inherit;
+  color: var(--fg); min-width: 0; }
+.reqform input:focus-visible, .reqform select:focus-visible,
+.reqform textarea:focus-visible { outline: 2px solid var(--accent);
+  outline-offset: 1px; }
+.reqform textarea { resize: vertical; }
+
+.money-pair { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+.consent { display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
+  font-size: 14px; line-height: 1.45; }
+.consent small { display: block; color: var(--muted); font-size: 12px;
+  margin-top: 3px; }
+
+.reqform .go { align-self: flex-start; background: var(--accent); color: #fff;
+  border: 0; border-radius: var(--radius); padding: 13px 26px; font: inherit;
+  font-weight: 700; cursor: pointer; }
+.reqform .go:disabled { opacity: .6; cursor: default; }
+.reqform .error { color: var(--alarm); font-size: 14px; margin: 0; }
+
+.sent-plate { background: var(--panel); border: 1px solid var(--line);
+  border-left: 3px solid var(--accent); border-radius: var(--radius);
+  padding: 22px 24px; }
+.sent-plate strong { display: block; font-size: 20px; margin-bottom: 6px; }
+.sent-plate p { margin: 0; color: var(--muted); line-height: 1.5; }
+
+@media (max-width: 640px) {
+  .reqgrid { grid-template-columns: 1fr; }
+  .reqform .go { align-self: stretch; text-align: center; }
+}
+
+/* Лента заявок с сайта */
+.reqlist { list-style: none; padding: 0; margin: 0 0 32px;
+  display: grid; gap: 12px; }
+.reqcard { background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 8px; }
+.reqcard.mine { border-left: 3px solid var(--accent); }
+.reqcard-top { display: flex; justify-content: space-between; gap: 12px;
+  align-items: baseline; flex-wrap: wrap; }
+.reqcard-top b { font-size: 16px; font-weight: 700; }
+.reqcard .wishes { margin: 0; color: var(--muted); line-height: 1.45; }
+.reqcard .contact { margin: 0; display: flex; gap: 12px; align-items: baseline;
+  flex-wrap: wrap; font-weight: 600; }
+.reqcard .contact a { color: var(--accent); text-decoration: none; }
+.cab h2 .count { color: var(--muted); font-weight: 500; font-size: .8em; }
+.cab .empty { color: var(--muted); margin: 0 0 28px; }

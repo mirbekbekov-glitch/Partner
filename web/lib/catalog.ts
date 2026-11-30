@@ -182,6 +182,24 @@ export async function fetchFacets(): Promise<{
 }
 
 /**
+ * Сколько опубликованных объектов в каждом районе.
+ *
+ * Нужно схеме города: район без предложений показывается серым и не
+ * кликается, иначе человек нажимает и попадает в пустую выдачу. Считается
+ * по тому же представлению, что и каталог, — число на карте и число в
+ * выдаче обязаны совпадать.
+ */
+export async function fetchZoneCounts(): Promise<Map<string, number>> {
+  return asCatalogRole(async (client) => {
+    const { rows } = await client.query<{ zone: string; n: string }>(
+      `select zone, count(*)::text as n from public_catalog_v
+        where zone is not null group by zone`,
+    );
+    return new Map(rows.map((r) => [r.zone, Number(r.n)]));
+  });
+}
+
+/**
  * Похожие предложения: та же сделка, цена в пределах трети.
  * Свой район идёт первым, но не обязателен: требовать совпадения района
  * означало бы пустой блок почти на каждом объекте — в Бишкеке в одном районе
