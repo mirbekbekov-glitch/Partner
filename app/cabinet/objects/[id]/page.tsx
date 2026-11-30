@@ -21,6 +21,7 @@ import { PhotoEditor } from '../PhotoEditor';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
+import { SavedToast } from './SavedToast';
 import { transferObject } from '../../transfer-actions';
 
 const money = (v: number | null, c = 'USD') =>
@@ -105,6 +106,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
   return (
     <>
+      <SavedToast />
       <h1>{object.address}</h1>
       <p className="sub">
         {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'} · {money(object.price, object.currency)}

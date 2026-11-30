@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { DEFAULT_LANG, isLang } from '@/lib/i18n';
 import { AGENCY_NAME } from '@/lib/agency';
 import { SITE_URL } from '@/lib/site';
+import { ToastProvider } from './Toaster';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -95,7 +96,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body>
-        <main>{children}</main>
+        <ToastProvider content={<main>{children}</main>} />
       </body>
     </html>
   );

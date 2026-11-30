@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect } from 'react';
 import { submitLead, type LeadError } from './lead-actions';
+import { useToast } from './Toaster';
 import { t, type Lang } from '@/lib/i18n';
 
 /**
@@ -21,6 +22,16 @@ export function LeadForm({
   // useActionState, а не обработчик onSubmit: форма работает и без
   // JavaScript, не выбрасывая телефон в адресную строку.
   const [result, action, pending] = useActionState(submitLead, null);
+
+  // Тост поверх плашки: плашка встаёт на место формы, и если человек
+  // прокручен к кнопке, он видит её сразу, — а тост виден всегда и
+  // одинаково, как и на остальных действиях сайта. Без JavaScript тоста
+  // нет, но плашка остаётся: форма уходит обычным POST-ом.
+  const { showToast } = useToast();
+  const sent = result?.ok ?? false;
+  useEffect(() => {
+    if (sent) showToast(d.sent, 'success');
+  }, [sent, showToast, d.sent]);
 
   if (result?.ok) {
     return (

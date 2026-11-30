@@ -24,15 +24,20 @@ export function useToast() {
 }
 
 /**
- * Провайдер тост-уведомлений для кабинета.
+ * Провайдер тост-уведомлений — на весь сайт.
  *
- * Вставляется в layout один раз; страницы вызывают useToast().showToast().
+ * Стоит в корневом макете, потому что тосты нужны по обе стороны: заявки
+ * отправляют из публичного каталога, объекты сохраняют в кабинете.
  * Максимум три тоста одновременно — старые вытесняются. Автосброс 4 сек.
  * Анимация: toast-in при появлении, toast-out при уходе (только opacity +
  * translateY, нет layout shift). Выключается через data-slow и
  * prefers-reduced-motion.
+ *
+ * Содержимое приходит пропом `content`, а не через children: корневой
+ * макет — серверный компонент, а он может только ставить клиентский
+ * компонент в разметку самозакрывающимся тегом (см. tests/check-client-values.sh).
  */
-export function ToastProvider({ children }: { children: React.ReactNode }) {
+export function ToastProvider({ content }: { content: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const seq = useRef(0);
 
@@ -49,7 +54,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ToastContext.Provider value={{ showToast }}>
-      {children}
+      {content}
       <div className="toast-tray" aria-live="polite" aria-atomic="false">
         {toasts.map(t => (
           <div
