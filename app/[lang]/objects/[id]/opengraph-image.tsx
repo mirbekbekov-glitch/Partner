@@ -74,8 +74,9 @@ export default async function Image(
 
   const specs: string[] = [];
   if (o?.rooms) specs.push(`${o.rooms} ${d.roomsShort}`);
-  if (o?.area) specs.push(`${o.area} м²`);
-  if (o?.floor && o.floors_total) specs.push(`${o.floor}/${o.floors_total}`);
+  if (o?.area) specs.push(`${o.area} ${d.sqm}`);
+  if (o?.floor && o.floors_total) specs.push(`${o.floor}/${o.floors_total} ${d.floorShort}`);
+  else if (o?.floor) specs.push(`${o.floor} ${d.floorShort}`);
   if (o?.city) specs.push(o.city);
 
   return new ImageResponse(
