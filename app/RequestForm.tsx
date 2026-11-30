@@ -82,12 +82,18 @@ export function RequestForm({
         <p>{own ? d.reqOwnSentNote : d.reqSentNote}</p>
         {/* Зов в группу стоит ЗДЕСЬ, а не только в подвале: человек
             только что оставил заявку и ждёт — это единственная минута,
-            когда подписка ему очевидно полезна, а не навязана. */}
-        <p className="fine">{d.tgGroupLine}</p>
-        <a className="ghost" href={TELEGRAM_GROUP.url}
-           target="_blank" rel="noopener noreferrer">
-          {d.tgGroupJoin}
-        </a>
+            когда подписка ему очевидно полезна, а не навязана.
+
+            Своя строка, а не та же, что в подвале: там над ней стоит
+            заголовок «Телеграм-группа», и «туда» есть на что указать. Без
+            заголовка та же фраза читалась бы продолжением предыдущей — о
+            том, куда звонит агент. */}
+        <div className="tg-join">
+          <p>{d.tgGroupInvite}</p>
+          <a href={TELEGRAM_GROUP.url} target="_blank" rel="noopener noreferrer">
+            {d.tgGroupJoin}
+          </a>
+        </div>
       </div>
     );
   }
