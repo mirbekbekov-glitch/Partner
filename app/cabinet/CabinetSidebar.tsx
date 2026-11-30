@@ -8,6 +8,7 @@ import {
   Building2,
   Calculator,
   PhoneCall,
+  Search,
   CalendarCheck,
   FileText,
   Handshake,
@@ -42,6 +43,7 @@ const ITEMS = [
   { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
   { href: '/cabinet/leads', label: 'По объектам', icon: Activity },
   { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
+  { href: '/cabinet/pick', label: 'Подбор', icon: Search },
   { href: '/cabinet/assistant', label: 'Оценка', icon: Calculator },
   { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall },
 ] as const;

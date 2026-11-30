@@ -113,6 +113,10 @@ import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
 import { exportState, lastPull, markExported, recordPull } from '@/lib/db/feed-log';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
+  classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
+} from '@/lib/match/query';
+import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
+import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
 
@@ -4614,6 +4618,164 @@ export default {
     check('своё объявление показывается первым',
       mixed[0]?.candidate.id === 'своё',
       mixed.map((r) => `${r.candidate.id}:${r.ours}`).join(' '));
+
+
+    // -----------------------------------------------------------------
+    // Подбор под заявку: разбор запроса и классификация
+    // -----------------------------------------------------------------
+    //
+    // Разбор фразы в фильтры делает модель, но граница доверия к ней —
+    // validateQuery: сюда приходит сырой разбор JSON, отсюда выходит
+    // только чистый QuerySpec. Это и проверяется (модель в прогоне
+    // недоступна, а честность её ответа решает именно эта проверка).
+
+    const good = validateQuery({
+      deal: 'sale', kind: 'flat', rooms: [2, 2, '3', 25, 0],
+      budgetMin: 40000, budgetMax: 60000, currency: 'USD', zone: '  Асанбай  ',
+    });
+    check('разбор принимает заданные поля и чистит комнаты',
+      good?.deal === 'sale' && good?.kind === 'flat'
+      && JSON.stringify(good?.rooms) === '[2]'
+      && good?.budgetMax === 60000 && good?.zone === 'Асанбай',
+      JSON.stringify(good));
+
+    check('выдуманный вид объекта отбрасывается, а не подставляется',
+      validateQuery({ kind: 'вилла', rooms: [2] })?.kind === null);
+
+    check('бюджет строкой становится null, а не нулём',
+      validateQuery({ deal: 'sale', budgetMax: 'сорок тысяч' })?.budgetMax === null);
+
+    check('перепутанные границы бюджета меняются местами',
+      (() => {
+        const q = validateQuery({ deal: 'sale', budgetMin: 60000, budgetMax: 40000 });
+        return q?.budgetMin === 40000 && q?.budgetMax === 60000;
+      })());
+
+    check('пустой разбор — это null, а не запрос без условий',
+      validateQuery({}) === null && validateQuery({ foo: 1, rooms: [] }) === null);
+
+    check('запрос с одним условием уже считается запросом',
+      hasAnyCriterion(validateQuery({ zone: 'Джал' }) as QuerySpec) === true);
+
+    // --- классификация: три уровня ---
+
+    const spec: QuerySpec = {
+      deal: 'sale', kind: 'flat', rooms: [2], budgetMin: null,
+      budgetMax: 60000, currency: 'USD', zone: 'Асанбай',
+    };
+    const cand = (over: Partial<Candidate>): Candidate => ({
+      id: crypto.randomUUID(), deal_type: 'sale', kind: 'flat',
+      address: 'Асанбай 1', zone: 'Асанбай', rooms: 2, price: 50000,
+      currency: 'USD', ...over,
+    });
+
+    const exactly = cand({ id: 'точный' });
+    const roomsUnknown = cand({ id: 'без-комнат', rooms: null });
+    const wrongRooms = cand({ id: 'тройка', rooms: 3 });
+    const overBudget = cand({ id: 'дорогой', price: 80000 });
+    const wrongZone = cand({ id: 'джал', zone: 'Джал', address: 'Джал 5' });
+
+    const tiers = classify(spec, [exactly, roomsUnknown, wrongRooms, overBudget, wrongZone], 87);
+    check('точное совпадение — все условия выполнены',
+      tiers.exact.length === 1 && tiers.exact[0].object.id === 'точный',
+      JSON.stringify(tiers.exact.map((x) => x.object.id)));
+    check('незаполненная комнатность — это «может подойти», а не отказ',
+      tiers.maybe.length === 1 && tiers.maybe[0].object.id === 'без-комнат'
+      && tiers.maybe[0].missing === 'комнатность',
+      JSON.stringify(tiers.maybe.map((x) => ({ id: x.object.id, m: x.missing }))));
+    check('противоречие запросу отсеивается: комнаты, бюджет, район',
+      tiers.excluded === 3, String(tiers.excluded));
+
+    // Трёшка на запрос «двушка» — это НЕ «может подойти»: прямое
+    // противоречие, показывать его обманом.
+    check('объект с чужой комнатностью в «может» не попадает',
+      !tiers.maybe.some((x) => x.object.id === 'тройка'));
+
+    // Валюта бюджета и цены сводится курсом. Цена в сомах, бюджет в
+    // долларах: 5 000 000 сом / 87 ≈ 57 471 $ — проходит в бюджет 60k.
+    const somCand = cand({ id: 'в-сомах', currency: 'KGS', price: 5_000_000 });
+    const somResult = classify(spec, [somCand], 87);
+    check('цена в сомах приводится к бюджету в долларах по курсу',
+      somResult.exact.length === 1, JSON.stringify(somResult));
+
+    // Нет курса и валюты разные — бюджет непроверяем. Это единственное
+    // непроверяемое условие, значит объект идёт в «может подойти».
+    const noRateTiers = classify(spec, [cand({ id: 'без-курса', currency: 'KGS', price: 5_000_000 })], null);
+    check('без курса бюджет не проверяется, а объект не выдумывается подходящим',
+      noRateTiers.exact.length === 0 && noRateTiers.maybe.length === 1
+      && noRateTiers.maybe[0].missing === 'бюджет',
+      JSON.stringify({ e: noRateTiers.exact.length, m: noRateTiers.maybe.length }));
+
+    // --- выборка из настоящего каталога ---
+
+    await loginAs(db, anna);
+    const seedObject = async (
+      id: string, kind: string, deal: string, state: string,
+      rooms: number | null, priceMinor: number, zone: string,
+    ) => {
+      await db.prepare(
+        `insert into objects
+           (id, kind, deal_type, address, city, zone, rooms, price_minor, currency,
+            photos, search_text, publication_state, actual_at, created_by_agent_id,
+            created_at, updated_at)
+         values (?, ?, ?, ?, 'Бишкек', ?, ?, ?, 'USD', '[]', ?, ?, ?, ?, ?, ?)`,
+      ).bind(id, kind, deal, `${zone} 1`, zone, rooms, priceMinor,
+        zone.toLowerCase(), state, iso(), anna, iso(), iso()).run();
+    };
+
+    await seedObject('pick-flat-1', 'flat', 'sale', 'published', 2, 55000_00, 'Асанбай');
+    await seedObject('pick-flat-2', 'flat', 'sale', 'published', 3, 70000_00, 'Джал');
+    await seedObject('pick-draft', 'flat', 'sale', 'draft', 2, 50000_00, 'Асанбай');
+    await seedObject('pick-house', 'house', 'sale', 'published', 4, 120000_00, 'Асанбай');
+
+    // Мандат на первый объект — чтобы считалась комиссия и доля партнёра.
+    await db.prepare(
+      `insert into mandates
+         (id, object_id, valid_from, start_price_minor, listing_agent_id,
+          status, created_at, updated_at)
+       values (?, 'pick-flat-1', ?, ?, ?, 'active', ?, ?)`,
+    ).bind(crypto.randomUUID(), iso(), 55000_00, boris, iso(), iso()).run();
+
+    // Курс мог быть заведён ранними проверками каталога — ставим свой
+    // поверх, чтобы подбор считал по известному числу.
+    await db.prepare(
+      `insert into fx_rates (code, som_per_unit, as_of, fetched_at)
+       values ('USD', 87.0, ?, ?)
+       on conflict (code) do update
+          set som_per_unit = 87.0, as_of = excluded.as_of, fetched_at = excluded.fetched_at`,
+    ).bind(iso(), iso()).run();
+
+    const flats = await pickCandidates('sale', 'flat');
+    // В пуле есть и объекты ранних проверок — поэтому не считаем их, а
+    // проверяем, что наши опубликованные вошли, а черновик и дом нет.
+    check('подбор берёт только опубликованные объекты нужного вида',
+      flats.every((o) => o.kind === 'flat')
+      && flats.some((o) => o.id === 'pick-flat-1')
+      && !flats.some((o) => o.id === 'pick-draft')
+      && !flats.some((o) => o.id === 'pick-house'),
+      JSON.stringify(flats.map((o) => o.id)));
+
+    const withMandate = flats.find((o) => o.id === 'pick-flat-1');
+    check('у объекта с мандатом считается комиссия и доля партнёра',
+      withMandate?.commission_total !== null && withMandate?.partner_amount !== null,
+      JSON.stringify({ c: withMandate?.commission_total, p: withMandate?.partner_amount }));
+
+    check('подбор берёт ВЕСЬ пул, а не только свои объекты',
+      flats.some((o) => o.id === 'pick-flat-2'),
+      JSON.stringify(flats.map((o) => o.id)));
+
+    check('курс для подбора читается из fx_rates',
+      await cabinetRate() === 87.0, String(await cabinetRate()));
+
+    // Полный путь классификатора по настоящей выборке.
+    const picked = classify(
+      { deal: 'sale', kind: 'flat', rooms: [2], budgetMin: null,
+        budgetMax: 60000, currency: 'USD', zone: 'Асанбай' },
+      flats, await cabinetRate(),
+    );
+    check('подбор по настоящему каталогу находит двушку в Асанбае',
+      picked.exact.length === 1 && picked.exact[0].object.id === 'pick-flat-1',
+      JSON.stringify(picked.exact.map((x) => x.object.id)));
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден
