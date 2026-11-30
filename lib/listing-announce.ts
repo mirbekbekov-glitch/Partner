@@ -64,15 +64,25 @@ export function buildListingMessage(o: ObjectView): string {
  * Группа та же, что у заявок: витрина одна, и разводить их по разным
  * адресам значит завести вторую настройку, про которую забудут.
  */
-export async function announceListing(o: ObjectView): Promise<string | null> {
+export type Announced = {
+  /** Объявление в группе. False — его там нет. */
+  sent: boolean;
+  /** Что стоит записать в журнал или показать. Пусто — всё прошло обычно. */
+  note: string | null;
+};
+
+export async function announceListing(o: ObjectView): Promise<Announced> {
   const chat = process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
   const caption = buildListingMessage(o);
   const photo = o.photos.find(ownPhoto);
 
-  if (!photo) return await sendTelegram(chat, caption);
+  if (!photo) {
+    const failed = await sendTelegram(chat, caption);
+    return { sent: !failed, note: failed };
+  }
 
   const failed = await sendTelegramPhoto(chat, siteUrl(photo), caption);
-  if (!failed) return null;
+  if (!failed) return { sent: true, note: null };
 
   // Снимок не ушёл — отправляем текстом. У Telegram предел 5 МБ на
   // картинку ПО ССЫЛКЕ, а снимки с телефона бывают и тяжелее; бывает и
@@ -80,11 +90,12 @@ export async function announceListing(o: ObjectView): Promise<string | null> {
   // означал бы, что объявления в группе нет вообще — то есть худший
   // исход вместо чуть менее заметного.
   //
-  // Строки отсюда попадают в журнал как есть, поэтому они САМООПИСАТЕЛЬНЫ:
-  // «ушло текстом» и «не ушло» — разные события, и записать второе вместо
-  // первого значит поднять тревогу там, где объявление на месте.
+  // sent отделён от note намеренно. «Ушло текстом» — это УСПЕХ с
+  // оговоркой, а не отказ: объявление в группе. Верни мы на оба случая
+  // просто строку, вызывающий код показал бы успех как ошибку — красным
+  // и с тревогой на ровном месте.
   const textFailed = await sendTelegram(chat, caption);
   return textFailed
-    ? `не ушло в группу — снимком: ${failed}; текстом: ${textFailed}`
-    : `ушло в группу текстом, снимок не принят — ${failed}`;
+    ? { sent: false, note: `снимком: ${failed}; текстом: ${textFailed}` }
+    : { sent: true, note: `снимок не принят, ушло текстом — ${failed}` };
 }
