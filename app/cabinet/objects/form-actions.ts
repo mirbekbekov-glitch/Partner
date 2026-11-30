@@ -215,7 +215,10 @@ export async function createObject(formData: FormData): Promise<FormResult> {
 
   revalidatePath('/cabinet/objects');
   revalidatePath('/cabinet');
-  redirect(`/cabinet/objects/${id}`);
+  // ?created — чтобы карточка показала тост: redirect уносит состояние
+  // формы, и об удачном сохранении иначе ничто не говорит. Метку снимает
+  // с адреса сам SavedToast.
+  redirect(`/cabinet/objects/${id}?created=1`);
 }
 
 export async function updateObject(formData: FormData): Promise<FormResult> {
@@ -249,7 +252,7 @@ export async function updateObject(formData: FormData): Promise<FormResult> {
 
   revalidatePath(`/cabinet/objects/${id}`);
   revalidatePath('/cabinet/objects');
-  redirect(`/cabinet/objects/${id}`);
+  redirect(`/cabinet/objects/${id}?saved=1`);
 }
 
 /** Публикация, снятие, мандат — действия с карточки объекта. */
