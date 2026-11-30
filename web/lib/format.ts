@@ -1,3 +1,4 @@
+import { LOCALE, t, type Lang } from "./i18n";
 import type { DealType, ObjectKind } from "./types";
 
 export const KIND_LABEL: Record<ObjectKind, string> = {
@@ -27,11 +28,11 @@ export const DEAL_LABEL: Record<DealType, string> = {
 
 const money = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
 
-export function formatPrice(price: string, currency: string, deal: DealType) {
+export function formatPrice(price: string, currency: string, deal: DealType, lang?: Lang) {
   const amount = money.format(Number(price));
   const sign = currency === "USD" ? "$" : currency === "KGS" ? "с" : currency;
   const value = currency === "USD" ? `${sign}${amount}` : `${amount} ${sign}`;
-  return deal === "rent" ? `${value} в месяц` : value;
+  return deal === "rent" ? `${value}${lang ? t(lang).perMonth : " в месяц"}` : value;
 }
 
 export function formatArea(area: string | null) {
@@ -42,9 +43,11 @@ export function formatArea(area: string | null) {
 }
 
 /** Для строки параметров в карточке: слово «этаж» входит в значение. */
-export function formatFloor(floor: number | null, total: number | null) {
+export function formatFloor(floor: number | null, total: number | null, lang?: Lang) {
   if (floor === null) return null;
-  return total ? `${floor} из ${total} этаж` : `${floor} этаж`;
+  const word = lang ? t(lang).floorShort : "этаж";
+  const of = lang === "en" ? "of" : lang === "zh" ? "/" : lang === "ky" ? "ичинен" : "из";
+  return total ? `${floor} ${of} ${total} ${word}` : `${floor} ${word}`;
 }
 
 /** Для таблицы характеристик, где слово «Этаж» уже стоит в заголовке строки. */
@@ -62,8 +65,11 @@ export function plural(n: number, one: string, few: string, many: string) {
   return many;
 }
 
-export function formatRooms(rooms: number | null) {
+export function formatRooms(rooms: number | null, lang?: Lang) {
   if (rooms === null) return null;
+  // Язык необязателен: кабинет говорит по-русски, и тащить туда словарь
+  // витрины незачем. Без языка остаётся прежнее поведение.
+  if (lang) return t(lang).roomsCount(rooms);
   return `${rooms} ${plural(rooms, "комната", "комнаты", "комнат")}`;
 }
 
@@ -86,16 +92,22 @@ export type Freshness = {
   tone: "fresh" | "aging" | "stale";
 };
 
-export function freshness(actualAt: Date | string | null): Freshness {
+export function freshness(actualAt: Date | string | null, lang?: Lang): Freshness {
   const days = daysSince(actualAt);
-  if (days === null) return { label: "Срок не указан", tone: "stale" };
-  if (days <= 0) return { label: "Подтверждено сегодня", tone: "fresh" };
-  if (days === 1) return { label: "Подтверждено вчера", tone: "fresh" };
+  const d = lang ? t(lang) : null;
+
+  if (days === null) return { label: d ? d.noTerm : "Срок не указан", tone: "stale" };
+  if (days <= 0) return { label: d ? d.confirmedToday : "Подтверждено сегодня", tone: "fresh" };
+  if (days === 1) return { label: d ? d.confirmedYesterday : "Подтверждено вчера", tone: "fresh" };
 
   const word = plural(days, "день", "дня", "дней");
-  if (days <= 7) return { label: `Подтверждено ${days} ${word} назад`, tone: "fresh" };
-  if (days <= 14) return { label: `Подтверждено ${days} ${word} назад`, tone: "aging" };
-  return { label: `Не подтверждалось ${days} ${word}`, tone: "stale" };
+  const ago = d ? d.confirmedAgo(days) : `Подтверждено ${days} ${word} назад`;
+  if (days <= 7) return { label: ago, tone: "fresh" };
+  if (days <= 14) return { label: ago, tone: "aging" };
+  return {
+    label: d ? d.notConfirmedFor(days) : `Не подтверждалось ${days} ${word}`,
+    tone: "stale",
+  };
 }
 
 /** Строка запроса с одним изменённым параметром: фильтры живут в адресе. */
@@ -103,15 +115,19 @@ export function withParam(
   current: Record<string, string | string[] | undefined>,
   key: string,
   value: string | null,
+  // Корень каталога. Язык живёт в пути, поэтому ссылка фильтра обязана его
+  // сохранять: иначе человек, выбравший кыргызский, после первого же фильтра
+  // оказывается на русском и думает, что сайт сломался.
+  base = "/",
 ): string {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(current)) {
     const first = Array.isArray(v) ? v[0] : v;
-    if (first && k !== key && k !== "page") params.set(k, first);
+    if (first && k !== key && k !== "page" && k !== "lang") params.set(k, first);
   }
   if (value) params.set(key, value);
   const query = params.toString();
-  return query ? `/?${query}` : "/";
+  return query ? `${base}?${query}` : base;
 }
 
 /**
@@ -215,4 +231,21 @@ export function formatBudget(min: string | null, max: string | null): string {
   if (max) return `до ${money(max)} $`;
   if (min) return `от ${money(min)} $`;
   return "бюджет не назван";
+}
+
+/**
+ * Первая буква прописной.
+ *
+ * Типы жилья лежат в словаре строчными: в строке параметров карточки они
+ * стоят в середине фразы. Заголовок объявления начинается с того же слова,
+ * и «квартира, Чүй 120» читается как обрывок предложения.
+ *
+ * toLocaleUpperCase, а не toUpperCase: правило «первый символ вверх» без
+ * локали ломает языки, где у буквы свой верхний регистр. Китайскому регистр
+ * безразличен — там функция не меняет ничего.
+ */
+export function capitalize(text: string, lang?: Lang): string {
+  if (!text) return text;
+  const [first, ...rest] = [...text];
+  return first.toLocaleUpperCase(lang ? LOCALE[lang] : undefined) + rest.join("");
 }

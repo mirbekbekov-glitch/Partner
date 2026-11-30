@@ -2056,3 +2056,21 @@ details.fold.wide > summary { font-weight: 600; }
 .reqcard .contact a { color: var(--accent); text-decoration: none; }
 .cab h2 .count { color: var(--muted); font-weight: 500; font-size: .8em; }
 .cab .empty { color: var(--muted); margin: 0 0 28px; }
+
+/* Логотип: своя версия под каждую тему. На тёмном фоне знак не
+   инвертируется фильтром — у марки для тёмного своя отрисовка. */
+.brand .on-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .brand .on-light { display: none; }
+  :root:not([data-theme='light']) .brand .on-dark { display: block; }
+}
+:root[data-theme='dark'] .brand .on-light { display: none; }
+:root[data-theme='dark'] .brand .on-dark { display: block; }
+
+/* Переключатель языка: ссылки, а не список. */
+.langs { display: flex; gap: 2px; }
+.langs a { padding: 4px 7px; border-radius: 6px; font-size: 12px;
+  font-weight: 600; text-decoration: none; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .04em; }
+.langs a:hover { color: var(--fg); background: var(--faint); }
+.langs a[aria-current='true'] { color: #fff; background: var(--accent); }

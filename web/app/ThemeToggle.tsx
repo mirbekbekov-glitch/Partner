@@ -19,7 +19,7 @@ type Theme = "light" | "dark";
  * До первого рендера на клиенте кнопка молчит о состоянии: иначе сервер
  * нарисовал бы одно, клиент другое, и React пожаловался бы на расхождение.
  */
-export function ThemeToggle() {
+export function ThemeToggle({ label }: { label: string }) {
   const [theme, setTheme] = useState<Theme | null>(null);
 
   useEffect(() => {
@@ -51,8 +51,8 @@ export function ThemeToggle() {
     <button
       type="button"
       className="icon-btn"
-      aria-label={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
-      title={theme === "dark" ? "Светлая тема" : "Тёмная тема"}
+      aria-label={label}
+      title={label}
       onClick={() => setTheme(next)}
     >
       {theme === "dark" ? (

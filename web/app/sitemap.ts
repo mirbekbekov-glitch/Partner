@@ -1,10 +1,16 @@
 import type { MetadataRoute } from "next";
 import { fetchSitemapRows } from "@/lib/catalog";
+import { DEFAULT_LANG, LANGS } from "@/lib/i18n";
 
 /**
  * Карта сайта собирается из той же витрины, что и каталог. Значит в неё
  * физически не попадёт объект без действующего договора: инвариант 1 работает
  * и для поисковика, а не только для покупателя.
+ *
+ * Каждая страница отдаётся ОДНОЙ записью с hreflang на четыре языка, а не
+ * четырьмя записями подряд. Так поисковик видит, что это один и тот же объект
+ * на разных языках, и показывает человеку его язык. Четыре отдельные строки
+ * он счёл бы копиями и оставил одну — обычно не ту.
  */
 // Карта собирается на сервере и обновляется раз в час: каталог меняется
 // каждый день, а статическая карта осталась бы с датой сборки.
@@ -17,14 +23,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   );
   const rows = await fetchSitemapRows();
 
-  return [
-    {
-      url: `${base}/`,
-      changeFrequency: "daily",
-      priority: 1,
+  /** Один адрес на четырёх языках: канонический — язык по умолчанию. */
+  const entry = (path: string) => ({
+    url: `${base}/${DEFAULT_LANG}${path}`,
+    alternates: {
+      languages: Object.fromEntries(
+        LANGS.map((l) => [l, `${base}/${l}${path}`]),
+      ),
     },
+  });
+
+  return [
+    { ...entry(""), changeFrequency: "daily", priority: 1 },
+    { ...entry("/request"), changeFrequency: "monthly", priority: 0.8 },
     ...rows.map((row) => ({
-      url: `${base}/object/${row.id}`,
+      ...entry(`/object/${row.id}`),
       lastModified: row.actual_at ? new Date(row.actual_at) : undefined,
       changeFrequency: "weekly" as const,
       priority: 0.7,

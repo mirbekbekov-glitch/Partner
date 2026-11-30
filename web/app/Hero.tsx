@@ -1,3 +1,4 @@
+import { t, type Lang } from "@/lib/i18n";
 /**
  * Герой каталога.
  *
@@ -27,7 +28,8 @@ const add = (...v: [number, number][]): [number, number] =>
 const mul = (v: [number, number], k: number): [number, number] => [v[0] * k, v[1] * k];
 const p = (v: [number, number]) => `${v[0].toFixed(1)},${v[1].toFixed(1)}`;
 
-export function Hero({ total }: { total: number }) {
+export function Hero({ total, lang }: { total: number; lang: Lang }) {
+  const d = t(lang);
   const treads: string[] = [];
   const risers: string[] = [];
   const rail: string[] = [];
@@ -68,19 +70,15 @@ export function Hero({ total }: { total: number }) {
 
   return (
     <section className="hero">
-      <p className="kicker">Liberterra · Бишкек</p>
+      <p className="kicker">{d.agency} · {d.city}</p>
       <h1>
-        Найди своё пространство
+        {d.heroTitle}
         <br />
-        для комфортной
         <br />
-        <em>работы и жилья</em>
+        <em>{d.heroEm}</em>
       </h1>
       <p className="hero-lead">
-        В каталоге {total}{" "}
-        {total % 10 === 1 && total % 100 !== 11 ? "объект" : "объектов"}, и у
-        каждого действующий договор с собственником. Дата рядом с ценой — это
-        день, когда агент подтвердил, что цена и фотографии ещё в силе.
+        {d.heroLede(total)}
       </p>
 
       <div className="hero-art" aria-hidden="true">

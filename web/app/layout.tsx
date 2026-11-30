@@ -1,4 +1,10 @@
 import type { Metadata } from "next";
+import Image from "next/image";
+import { headers } from "next/headers";
+import { LangSwitcher } from "./LangSwitcher";
+import { isLang, t, DEFAULT_LANG } from "@/lib/i18n";
+import logo from "../public/liberterra.png";
+import logoDark from "../public/liberterra-dark.png";
 import "./globals.css";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -16,38 +22,40 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Язык и путь кладёт middleware: серверный layout адреса не знает.
+  const h = await headers();
+  const raw = h.get("x-lang");
+  const lang = isLang(raw) ? raw : null;
+  const path = h.get("x-path") ?? "";
+  // Подписи общей шапки и подвала: вне языковых страниц берём язык по умолчанию.
+  const d = t(lang ?? DEFAULT_LANG);
+
   return (
-    <html lang="ru">
+    <html lang={lang ?? "ru"}>
       <body>
         <header className="site-head">
           <div className="wrap">
-            <a href="/" className="brand">
-              {/* Знак — не буква, а дом: три этажа окон в фирменном квадрате.
-                  Буква в квадрате читается как заглушка, дом — как знак. */}
-              <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-                <rect width="24" height="24" rx="6" fill="currentColor" />
-                <g fill="#fff">
-                  <rect x="7" y="6" width="3" height="3" rx="0.6" />
-                  <rect x="12" y="6" width="5" height="3" rx="0.6" />
-                  <rect x="7" y="11" width="3" height="3" rx="0.6" />
-                  <rect x="12" y="11" width="5" height="3" rx="0.6" />
-                  <rect x="7" y="16" width="3" height="2" rx="0.6" />
-                  <rect x="12" y="16" width="5" height="2" rx="0.6" />
-                </g>
-              </svg>
-              Liberterra
+            <a href={lang ? `/${lang}` : "/"} className="brand">
+              {/* Настоящий знак марки, а не нарисованный по памяти: ступенчатая
+                  «L» в фирменном квадрате. Два файла, а не один с фильтром:
+                  на тёмном фоне знак не инвертируется, у него своя версия. */}
+              <Image src={logo} alt="Liberterra" className="on-light" priority
+                     height={28} style={{ width: "auto" }} />
+              <Image src={logoDark} alt="Liberterra" className="on-dark" priority
+                     height={28} style={{ width: "auto" }} />
             </a>
-            <a className="head-link" href="/#zayavka">Заявки</a>
+            <a className="head-link" href={lang ? `/${lang}/request` : "/request"}>{d.reqNav}</a>
             <div className="head-right">
-              <ThemeToggle />
+              {lang ? <LangSwitcher lang={lang} path={path} label={d.langNav} /> : null}
+              <ThemeToggle label={d.themeSwitch} />
               {/* Надпись нейтральная нарочно: та же шапка стоит и над кабинетом,
                   а «Вход для агентов» вошедшему агенту — неправда. */}
-              <a className="pill" href="/cabinet">Кабинет агента</a>
+              <a className="pill" href="/cabinet">{d.cabinetNav}</a>
             </div>
           </div>
         </header>
@@ -57,14 +65,12 @@ export default function RootLayout({
             <div>
               <p className="foot-brand">LIBERTERRA</p>
               <p>
-                Объект попадает в каталог только при действующем договоре с
-                собственником, а дата рядом с ценой — это дата, когда агент
-                подтвердил, что цена и фотографии ещё в силе.
+                {d.footPromise}
               </p>
             </div>
             <div>
-              <p className="foot-label">Агентам</p>
-              <p><a href="/cabinet">Вход в кабинет</a></p>
+              <p className="foot-label">{d.footAgents}</p>
+              <p><a href="/cabinet">{d.footEnter}</a></p>
             </div>
           </div>
         </footer>
