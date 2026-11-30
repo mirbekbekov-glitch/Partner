@@ -42,6 +42,9 @@ type Dict = {
   // Шапка и подвал
   forAgents: string; forAgentsShort: string; themeSwitch: string; agency: string; city: string; phones: string; sections: string;
   agencyLine: (place: string) => string; cabinetLine: string;
+  /** Телеграм-группа: заголовок колонки подвала, зачем подписываться,
+      и приглашение на экране принятой заявки. */
+  tgGroup: string; tgGroupLine: string; tgGroupJoin: string;
   /** Страна — подставляется вместо города, когда городов несколько. */
   country: string;
   // Герой
@@ -161,6 +164,9 @@ const ru: Dict = {
   sections: 'Разделы', agencyLine: (place) => `Платформа для профессионалов, ${place}`,
   country: 'Кыргызстан',
   cabinetLine: 'Кабинет и CRM — по входу для агентов.',
+  tgGroup: 'Телеграм-группа',
+  tgGroupLine: 'Новые заявки и объявления приходят туда сразу.',
+  tgGroupJoin: 'Подписаться на группу',
   heroTitle: 'Найдите своё пространство для комфортной', heroEm: 'работы и жилья',
   deal: 'Сделка', anyDeal: 'Любая', sale: 'Продажа', rent: 'Аренда',
   kind: 'Тип', anyKind: 'Любой', rooms: 'Комнат', anyRooms: 'Любое',
@@ -337,6 +343,9 @@ const ky: Dict = {
   sections: 'Бөлүмдөр', agencyLine: (place) => `Кесипкөйлөр үчүн платформа, ${place}`,
   country: 'Кыргызстан',
   cabinetLine: 'Кабинет жана CRM — агенттер үчүн кирүү аркылуу.',
+  tgGroup: 'Телеграм-группа',
+  tgGroupLine: 'Жаңы арыздар менен жарнамалар ошол жерге дароо келет.',
+  tgGroupJoin: 'Группага жазылуу',
   heroTitle: 'Ыңгайлуу жашоо жана жумуш үчүн', heroEm: 'өз мейкиндигиңизди табыңыз',
   deal: 'Бүтүм', anyDeal: 'Баары', sale: 'Сатуу', rent: 'Ижара',
   kind: 'Түрү', anyKind: 'Баары', rooms: 'Бөлмө', anyRooms: 'Баары',
@@ -502,6 +511,9 @@ const en: Dict = {
   sections: 'Sections', agencyLine: (place) => `A platform for professionals, ${place}`,
   country: 'Kyrgyzstan',
   cabinetLine: 'The agent cabinet and CRM are behind the agent login.',
+  tgGroup: 'Telegram group',
+  tgGroupLine: 'New requests and listings land there as they come in.',
+  tgGroupJoin: 'Join the group',
   heroTitle: 'Find your space for comfortable', heroEm: 'living and work',
   deal: 'Deal', anyDeal: 'Any', sale: 'For sale', rent: 'For rent',
   kind: 'Type', anyKind: 'Any', rooms: 'Rooms', anyRooms: 'Any',
@@ -667,6 +679,9 @@ const zh: Dict = {
   sections: '栏目', agencyLine: (place) => `${place}房产专业人士平台`,
   country: '吉尔吉斯斯坦',
   cabinetLine: '经纪人工作台与 CRM 需登录后使用。',
+  tgGroup: 'Telegram 群组',
+  tgGroupLine: '新的需求与房源会即时发布到群里。',
+  tgGroupJoin: '加入群组',
   heroTitle: '找到适合您的', heroEm: '居住与工作空间',
   deal: '交易', anyDeal: '不限', sale: '出售', rent: '出租',
   kind: '类型', anyKind: '不限', rooms: '房间数', anyRooms: '不限',
