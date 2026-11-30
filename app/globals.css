@@ -358,6 +358,16 @@ button.ghost {
   border: 1px solid var(--line);
 }
 
+/* Необратимое действие. Цветом, а не размером: кнопка остаётся
+   второстепенной — удаление не то, к чему ведут глаз, — но перепутать её
+   с соседней «Опубликовать» нельзя. Заливка появляется только под
+   курсором: красный прямоугольник в ряду кнопок читался бы как главное
+   действие страницы. */
+button.ghost.danger { color: var(--error-fg); border-color: var(--error-fg); }
+@media (hover: hover) {
+  button.ghost.danger:hover { background: var(--error-fg); color: var(--bg); }
+}
+
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .actions form { margin: 0; }
 

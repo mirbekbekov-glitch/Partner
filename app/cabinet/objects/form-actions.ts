@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
-  confirmActual, createObject as addObject, publishObject,
+  confirmActual, createObject as addObject, deleteObject, publishObject,
   restoreObject, updateObject as editObject, withdrawObject,
 } from '@/lib/db/objects';
 import { createMandate, setMandateTerms, terminateMandate } from '@/lib/db/mandates';
@@ -253,6 +253,24 @@ export async function updateObject(formData: FormData): Promise<FormResult> {
   revalidatePath(`/cabinet/objects/${id}`);
   revalidatePath('/cabinet/objects');
   redirect(`/cabinet/objects/${id}?saved=1`);
+}
+
+/**
+ * Удаление объекта.
+ *
+ * Право — только у админа, и проверяет его слой доступа, а не это
+ * действие: форму обойти тривиально.
+ *
+ * При успехе уводим в список: карточки больше нет, и остаться на ней
+ * значило бы показать 404 на месте только что удалённого объекта.
+ */
+export async function removeObject(formData: FormData): Promise<FormResult> {
+  const error = await attempt(() => deleteObject(String(formData.get('id') ?? '')));
+  if (error) return { error };
+
+  revalidatePath('/cabinet/objects');
+  revalidatePath('/cabinet');
+  redirect('/cabinet/objects?deleted=1');
 }
 
 /** Публикация, снятие, мандат — действия с карточки объекта. */
