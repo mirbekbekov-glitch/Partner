@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import {
-  catalogAgentCount, catalogCities, catalogCount, catalogCurrencies, catalogPage,
-  catalogRate, catalogZoneCounts,
+  catalogCities, catalogCount, catalogCurrencies, catalogPage,
+  catalogRate, catalogZoneCounts, type CatalogDeal,
 } from '@/lib/db/catalog';
 import { GEO, citiesOf, regionOf, zonesOf } from '@/lib/geo';
 import {
@@ -12,7 +12,7 @@ import {
 } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
 import type { Money } from '@/lib/fx';
-import { t, kindName, freshWordIn, LANGS, isLang, type Lang, placeName } from '@/lib/i18n';
+import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '@/lib/i18n';
 import { CatalogHeader } from '../CatalogHeader';
 import { HeroArt } from '../HeroArt';
 import { FindButton } from '../FindButton';
@@ -44,6 +44,9 @@ export async function generateMetadata(
 type Row = {
   id: string;
   kind: string;
+  panoramas: { url: string; room: string; w: number; h: number }[];
+  /** Нужен для подписи вида: склад вместо «коммерческой». */
+  commercial_type: string | null;
   deal_type: 'rent' | 'sale';
   address: string;
   city: string;
@@ -59,7 +62,7 @@ type Row = {
 };
 
 function Search({ lang, f, deal, geo, currencies, money }: {
-  lang: Lang; f: CatalogFilters; deal: 'sale' | 'rent'; geo: GeoData;
+  lang: Lang; f: CatalogFilters; deal: CatalogDeal; geo: GeoData;
   /** Валюты каталога: одна — подписываем ею поле цены, несколько — нечем. */
   currencies: string[];
   /** Выбранная валюта показа, если курс известен. */
@@ -67,13 +70,16 @@ function Search({ lang, f, deal, geo, currencies, money }: {
 }) {
   const d = t(lang);
   const up = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-  // Две вкладки, а не три. Поиск жилья бинарен: человек либо покупает,
-  // либо снимает, и «всё сразу» было ответом на вопрос, которого никто
-  // не задаёт. Отсутствие параметра означает покупку — так же, как на
-  // любой площадке, куда человек приходит по привычке.
-  const active: 'sale' | 'rent' = f.deal ?? 'sale';
-  const tabs: [CatalogFilters['deal'], 'sale' | 'rent', string][] = [
+  // Три вкладки, а не две. Долго их было две — «человек либо покупает,
+  // либо снимает», — и это неверно: приехавший на неделю не снимает
+  // квартиру в том же смысле, он ищет ночлег, и рядом с квартирами ему
+  // нужны хостелы и рабочие места в коворкинге. Это третий поход, а не
+  // оттенок второго. «Всё сразу» четвёртой вкладкой по-прежнему нет:
+  // это ответ на вопрос, которого никто не задаёт.
+  const active: CatalogDeal = f.deal ?? 'sale';
+  const tabs: [CatalogFilters['deal'], CatalogDeal, string][] = [
     [null, 'sale', d.tabBuy], ['rent', 'rent', d.tabRent],
+    ['daily', 'daily', d.tabDaily],
   ];
   return (
     <div className="console">
@@ -158,6 +164,21 @@ function Search({ lang, f, deal, geo, currencies, money }: {
               <input id="from" name="from" type="number" min={0} step={1000}
                      inputMode="numeric" defaultValue={f.priceMin ?? ''} />
             </div>
+            {/* Только в «Снять». В покупке срока нет вовсе, а в
+                посуточной галочка «и краткосрочную тоже» означала бы
+                то, что уже выбрано вкладкой. */}
+            {active === 'rent' ? (
+              <div className="cell cell-wide">
+                <label className="consent" htmlFor="term">
+                  <input id="term" name="term" type="checkbox" value="any"
+                         defaultChecked={f.anyTerm} />
+                  <span>
+                    {d.alsoShort}
+                    <small>{d.alsoShortHint}</small>
+                  </span>
+                </label>
+              </div>
+            ) : null}
           </div>
         </details>
       </form>
@@ -190,8 +211,8 @@ export default async function Catalog({
   const { lang } = await params;
   const d = t(lang);
   const f = parseCatalogFilters(await searchParams);
-  // Нет параметра — значит покупка: вкладок две, третьей («всё сразу») нет.
-  const deal: 'sale' | 'rent' = f.deal ?? 'sale';
+  // Нет параметра — значит покупка: так человек приходит по привычке.
+  const deal: CatalogDeal = f.deal ?? 'sale';
   // Только витрина: в ней нет ни комиссии, ни агента, ни собственника.
   // Это свойство не страницы, а модуля — состав колонок задан там одним
   // списком, и дописать в него «ведёт» мимо рецензии нельзя.
@@ -214,6 +235,7 @@ export default async function Catalog({
   try {
     const page = await catalogPage({
       deal,
+      term: f.anyTerm && deal === 'rent' ? 'any' : null,
       kind: f.kind,
       city: f.city,
       cities: regionCities,
@@ -248,19 +270,15 @@ export default async function Catalog({
   // по ссылке, и подмена вкладки сделала бы ссылку неповторимой. Поэтому
   // не подмена, а строка «а в другой вкладке сейчас N» с переходом —
   // решает по-прежнему человек, но теперь зная.
-  const other: 'sale' | 'rent' = deal === 'sale' ? 'rent' : 'sale';
+  // Куда звать из пустой выдачи. Из покупки — в аренду, из аренды — в
+  // покупку, а из посуточной — в обычную аренду: это ближайшая соседняя
+  // полка, а не противоположная.
+  const other: CatalogDeal = deal === 'sale' ? 'rent'
+    : deal === 'daily' ? 'rent' : 'sale';
   const otherCount = failed || rows.length > 0 ? 0 : await catalogCount({
     deal: other, kind: f.kind, city: f.city, zone: f.zone, rooms: f.rooms,
     priceMin: f.priceMin, priceMax: f.priceMax, money, rate,
   }).catch(() => 0);
-
-  // Числа для первого экрана: весь каталог и все агенты, без фильтров.
-  // Фильтрованное число живёт над выдачей и меняется от нажатий; на
-  // первом экране нужно состояние дела, а не след чужого поиска.
-  const [catalogTotal, agentsTotal] = failed ? [0, 0] : await Promise.all([
-    catalogCount({}).catch(() => 0),
-    catalogAgentCount().catch(() => 0),
-  ]);
 
   // Валюта для подписи поля «цена до». Одна на весь каталог — подписываем
   // ею; несколько — подписывать нечем, и выбирать за человека нельзя.
@@ -270,7 +288,9 @@ export default async function Catalog({
   const manyCities = cities.length > 1;
 
 
-  const zoneCounts = failed ? [] : await catalogZoneCounts(deal, f.city, regionCities);
+  const zoneCounts = failed ? []
+    : await catalogZoneCounts(deal, f.city, regionCities,
+        f.anyTerm && deal === 'rent' ? 'any' : null);
 
   // Словарь для пульта: регионы, города каждого региона, районы каждого
   // города. К словарным названиям подмешиваются те, что встретились в
@@ -321,49 +341,59 @@ export default async function Catalog({
         <div className="hero-in wrap">
           <span className="eyebrow">Liberterra · {placeName(cities, d)}</span>
           <h1>{d.heroTitle} <em>{d.heroEm}</em></h1>
-          <p className="lede">{d.heroLede}</p>
 
-          {/* Два действия на первом экране, и оба — не поиск: искать можно
-              пультом, который стоит сразу ниже. Здесь то, чего пультом не
-              сделать: попросить найти то, чего в каталоге нет, и отдать
-              свой объект агенту.
+          {/* Единственный абзац первого экрана, и он про действие. Над
+              ним стояло ещё описание каталога — оно отодвигало кнопки, а
+              на телефоне вместе с числами внизу уводило пульт поиска за
+              сгиб. Про состав каталога человек узнаёт из самого
+              каталога, он сразу ниже.
 
-              Залита одна кнопка. Заявка на поиск нужна большинству тех,
-              кто дошёл до сайта, а объект приносит меньшинство — и когда
-              залиты обе, человек выбирает между ними вместо того, чтобы
-              делать своё. */}
+              Шаг назван прямо здесь: кнопки говорят, ЧЕГО хочет человек
+              («снять или купить», «сдать или продать»), но не говорят,
+              ЧТО он сейчас сделает. */}
+          <p className="hero-call">{d.heroCall}</p>
+
+          {/* Две стороны рынка, названные словами самого человека:
+              «снять или купить» и «сдать или продать». Обе ведут в одну
+              форму заявки, каждая — на свою сторону, и теми же словами
+              подписана развилка внутри неё: человек видит, что попал
+              туда, куда шёл.
+
+              Прежняя подпись «Оставить заявку» называла действие сайта, а
+              не намерение человека, и рядом со второй кнопкой пара не
+              читалась парой.
+
+              Залита одна. Снять или купить хочет большинство дошедших до
+              сайта, объект приносит меньшинство — а когда залиты обе,
+              человек выбирает между кнопками вместо того, чтобы делать
+              своё. */}
+          {/* «Оставить заявку» стоит прямо над развилкой, а не кнопкой в
+              шапке рядом с «Агентами». В шапке эти слова называли
+              действие, но не показывали, куда нажать: человек читал их у
+              логотипа, а выбор стороны был экраном ниже и никак с ними
+              не связан. Здесь подпись и две кнопки — один блок: что
+              сделать и чем именно это делается. */}
           <div className="hero-go">
-            <Link href={`/${lang}/request`} className="go-main">
-              {d.heroAsk}
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                <path d="M3 9h12M10 4l5 5-5 5" stroke="currentColor" strokeWidth="2"
-                      strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </Link>
-            <Link href={`/${lang}/request?side=own`} className="go-side">{d.heroOwn}</Link>
+            <p className="go-head"><span className="mk" aria-hidden="true" />{d.reqNav}</p>
+            <div className="go-row">
+              <Link href={`/${lang}/request`} className="go-main">
+                {d.heroAsk}
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                  <path d="M3 9h12M10 4l5 5-5 5" stroke="currentColor" strokeWidth="2"
+                        strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Link>
+              <Link href={`/${lang}/request?side=own`} className="go-side">{d.heroOwn}</Link>
+            </div>
+            {/* Строка под кнопками снимает то, из-за чего не нажимают:
+                сколько это стоит, много ли писать и кто окажется на том
+                конце. Цифр здесь нет намеренно — ни срока отклика, ни
+                числа агентов: это обещания, за которые кто-то отвечает,
+                и первое, что человек вспомнит, если агент перезвонит
+                через два часа. «Проверенные» же держится на реестре:
+                номер свидетельства виден в карточке агента. */}
+            <p className="hero-note">{d.heroNote}</p>
           </div>
-
-          {/* Числа показываются, только когда они есть. Пустой каталог,
-              объявивший «0 объектов», отговаривает лучше любого
-              конкурента — а молчание о числе не обманывает никого. */}
-          {catalogTotal > 0 ? (
-            <ul className="facts">
-              <li>
-                <b className="num">{catalogTotal}</b>
-                <span>{d.heroFactObjects(catalogTotal)}</span>
-              </li>
-              {agentsTotal > 0 ? (
-                <li>
-                  <b className="num">{agentsTotal}</b>
-                  <span>{d.heroFactAgents(agentsTotal)}</span>
-                </li>
-              ) : null}
-              <li>
-                <b>{d.heroFactSlaValue}</b>
-                <span>{d.heroFactSla}</span>
-              </li>
-            </ul>
-          ) : null}
         </div>
       </section>
 
@@ -392,7 +422,7 @@ export default async function Catalog({
 
         <div className="strip">
           <h2>
-            {deal === 'rent' ? d.forRent : d.forSale}
+            {deal === 'daily' ? d.forDaily : deal === 'rent' ? d.forRent : d.forSale}
           </h2>
           <span className="found">{failed ? d.catalogDown : d.objectsCount(total)}</span>
           <div className="sorts">
@@ -444,7 +474,7 @@ export default async function Catalog({
               const days = daysSince(o.actual_at);
               const fresh = freshWordIn(lang, days);
               const facade = <Facade o={o} alt={d.drawingAlt} />;
-              const kind = kindName(lang, o.kind);
+              const kind = spaceName(lang, o);
               return (
                 <Link className="item" key={o.id} href={`/${lang}/objects/${o.id}`}
                       style={{ '--i': i } as React.CSSProperties}>
@@ -458,13 +488,27 @@ export default async function Catalog({
                       <span className="flag deal">
                         {o.deal_type === 'sale' ? d.sale : d.rent}
                       </span>
+                      {/* Второй бейдж появляется только у объявлений с
+                          туром, и это не украшение: тур — причина
+                          открыть именно эту карточку. */}
+                      {o.panoramas.length > 0 ? (
+                        <span className="flag tourflag">{d.tourFlag}</span>
+                      ) : null}
                     </div>
                   </div>
                   <div className="info">
                     <span className="price-row">
                       <span className="price num">
                         {priceView(lang, o.price, o.currency, money, rate).main}
-                        {o.deal_type === 'rent' ? <small>{d.perMonth}</small> : null}
+                        {/* В посуточной выдаче цена за сутки, а не за
+                            месяц: «$450 в месяц» под объявлением на ночь
+                            обманывало бы на порядок. Подпись идёт от
+                            ВКЛАДКИ, а не от объекта: один и тот же объект
+                            сдают и так и так, и цена у него та, которую
+                            человек сейчас смотрит. */}
+                        {o.deal_type === 'rent' ? (
+                          <small>{deal === 'daily' ? d.perDay : d.perMonth}</small>
+                        ) : null}
                       </span>
                       {/* Цена из объявления — рядом, мелко, и только
                           когда крупное число получено пересчётом. */}

@@ -4,10 +4,11 @@ import type { Metadata } from 'next';
 import { catalogAgentById, catalogPage } from '@/lib/db/catalog';
 import { firstPhoto, publicMoney } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
-import { t, kindName, LANGS, isLang, type Lang } from '@/lib/i18n';
+import { t, spaceName, LANGS, isLang, type Lang } from '@/lib/i18n';
 import { AGENCY_PHONES } from '@/lib/agency';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
+import { RequestPitch } from '../../../RequestPitch';
 import { AgentFace } from '../../../AgentFace';
 import { Facade } from '../../../Facade';
 import { Photo } from '../../../Photo';
@@ -114,7 +115,7 @@ export default async function AgentPage({
                   <p className="price num">{publicMoney(lang, o.price, o.currency)}</p>
                   <p className="addr">{o.address}</p>
                   <p className="facts">
-                    <span className="fact">{kindName(lang, o.kind)}</span>
+                    <span className="fact">{spaceName(lang, o)}</span>
                     {o.zone ? <span className="fact">{o.zone}</span> : null}
                   </p>
                 </div>
@@ -123,6 +124,11 @@ export default async function AgentPage({
           })}
         </div>
       </div>
+      {/* Вход в форму заявки. Раньше он был в шапке кнопкой; теперь на
+          главной подпись «Оставить заявку» стоит над развилкой первого
+          экрана, а на внутренних страницах формой заканчивается
+          страница — там же, где человек понимает, что нужного не нашёл. */}
+      <RequestPitch lang={lang} />
       <CatalogFooter lang={lang} />
     </>
   );

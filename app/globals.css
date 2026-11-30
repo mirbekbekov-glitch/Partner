@@ -32,12 +32,19 @@
   --on-ink-faint: #8B929C;
   --steel: #8A95A3;
   --art-ink: #12161C;
+  /* Рисунок первого экрана: ступени графитовые, фигура того же тона.
+     Красная — только одна, та, на которую человек шагает. */
+  --step-top: #2E323A;
+  --step-nose: #15181D;
+  --step-side: #0C0E11;
+  --figure: #15181C;
   --chip-fg: #4B4B46;
   /* Свет за курсором: на светлом фоне он осветляет заметно, на тёмном
      почти неразличим — там яркое пятно читается как клякса. */
   --glow: rgba(255,255,255,.85);
-  /* Красный ярче фирменного — для текста на тёмных полосах (заголовок
-     героя, надзаголовок призыва, ссылки в подвале). */
+  /* Красный ярче фирменного — для текста на ТЁМНЫХ полосах: надзаголовок
+     призыва, ссылки в подвале. Заголовку героя он больше не достаётся:
+     герой светлый, и там этот красный спорил с фирменным. */
   --accent-2: #E0453F;
   /* Наведение на кнопке с фирменной заливкой. ТЕМНЕЕ фирменного, а не
      светлее: кнопка подписана белым, и на прежнем светлом #E0453F он давал
@@ -97,6 +104,12 @@
     --on-ink-faint: #8B929C;
     --steel: #6B7684;
     --art-ink: #343C46;
+    /* На тёмном графит сливается с фоном: ступени и фигура становятся
+       светлыми. Красная ступень остаётся красной в обеих темах. */
+    --step-top: #DAD9D4;
+    --step-nose: #A9A8A3;
+    --step-side: #8C8B86;
+    --figure: #E4E3DE;
     --chip-fg: #ADADA8;
     --glow: rgba(255,255,255,.055);
     --accent-2: #F06A64;
@@ -143,6 +156,12 @@
   --on-ink-faint: #8B929C;
   --steel: #6B7684;
   --art-ink: #343C46;
+  /* На тёмном графит сливается с фоном: ступени и фигура становятся
+     светлыми. Красная ступень остаётся красной в обеих темах. */
+  --step-top: #DAD9D4;
+  --step-nose: #A9A8A3;
+  --step-side: #8C8B86;
+  --figure: #E4E3DE;
   --chip-fg: #ADADA8;
   --glow: rgba(255,255,255,.055);
   --accent-2: #F06A64;
@@ -596,13 +615,6 @@ main:has(.auth) { max-width: none; padding: 0; }
   white-space: nowrap; transition: border-color .18s, color .18s, background .18s; }
 .enter:hover { border-color: var(--accent); color: var(--accent); background: var(--sunk); }
 .enter .narrow { display: none; }
-/* Вход собственника: контур фирменным цветом. Громче серого контура
-   «входа для агентов» — к нему идёт клиент, а не сотрудник, — и тише
-   залитой кнопки, которая на сайте значит «главное действие страницы». */
-.nav-cta { color: var(--accent); border: 1px solid var(--accent); border-radius: var(--r-full);
-  padding: 10px 17px; font-weight: 700; font-size: 0.875rem; text-decoration: none;
-  white-space: nowrap; transition: background .18s, color .18s; }
-.nav-cta:hover { background: var(--accent); color: #fff; }
 
 /* --- Герой -------------------------------------------------------------- */
 .hero { position: relative; background: var(--sunk); color: var(--fg); overflow: hidden; }
@@ -623,54 +635,66 @@ main:has(.auth) { max-width: none; padding: 0; }
                     linear-gradient(90deg, rgba(18,22,28,.05) 1px, transparent 1px);
   background-size: 64px 64px;
   mask-image: linear-gradient(to bottom, rgba(0,0,0,.9), transparent 78%); }
-.hero-art { position: absolute; inset: 0; pointer-events: none; }
+/* Рисунок держится той же полосы, что и текст, а не края экрана. На
+   широком мониторе текст уходил к левому краю, рисунок — к правому, и
+   между ними оставалась пустая середина в треть экрана. Теперь оба в
+   одной колонке, и она уже самой полосы: нечему разъезжаться. */
+.hero-art { position: absolute; inset: 0; pointer-events: none;
+  max-width: 1320px; margin-inline: auto; }
 /* Линии построения: тонкие, серые и заметно тише объёма. На чертеже
    конструкция читается, но не спорит с деталью. */
 .hero-art .frame { stroke: var(--steel); opacity: .62; fill: none; }
 
-/* Марш прочерчивается снизу вверх, и следом проявляется объём.
-   Направление движения и есть сообщение: глаз идёт за остриём карандаша
-   вверх раньше, чем успевает разобрать рисунок.
+/* Рисунок первого экрана — готовый файл, а не вектор, собранный кодом.
 
-   Движение одноразовое. Повторяющаяся анимация на первом экране тянет
-   взгляд на себя всё время, пока человек читает заголовок и выбирает
-   фильтр, — а сказать ей больше нечего, она уже сказала.
+   Полотно у него почти белое, страница — тёплая кремовая. Умножение
+   уводит белое в цвет фона: рисунок оказывается НА странице, а не
+   вклеенным в неё прямоугольником со своим оттенком.
 
-   Плиты встают снизу вверх, одна за другой. Направление движения и
-   есть сообщение: оно доходит раньше, чем человек разберёт рисунок.
-   Задержку каждой плите ставит сама разметка — порядок здесь физический,
-   а не оформительский.
-
-   Движение одноразовое. Повторяющаяся анимация на первом экране тянет
-   взгляд на себя всё время, пока человек читает заголовок и выбирает
-   фильтр, — а сказать ей больше нечего, она уже сказала.
-
-   Плита выходит из стены: сдвиг влево-вниз и обратно. Двигаются только
-   transform и opacity — кадры считает видеокарта, и на слабом телефоне
-   подъём не дёргается. */
-.hero-art .slab { animation: slab-out .62s cubic-bezier(.2, .85, .25, 1) both; }
-@keyframes slab-out {
-  from { opacity: 0; transform: translate(-26px, 18px); }
-  to   { opacity: 1; transform: none; }
-}
-
-/* «Меньше движения» — значит меньше движения: рисунок сразу в конечном
-   виде. */
-@media (prefers-reduced-motion: reduce) {
-  .hero-art .slab { animation: none; }
-}
-.hero-art svg { position: absolute; right: 0; top: 0; width: 48%; min-width: 320px;
+   Появляется один раз, мягко. Повторяющаяся анимация на первом экране
+   тянула бы взгляд всё время, пока человек читает заголовок и выбирает
+   фильтр, — а сказать ей нечего. */
+.hero-art img { position: absolute; right: 0; top: 0; width: 48%; min-width: 320px;
   /* Не на всю высоту героя: нижние сто пикселей закрыты пультом поиска,
      и основание лестницы пряталось бы за ним. */
   height: calc(100% - 96px);
-  /* Смещение за курсором ставит HeroArt. Переход мягкий, чтобы предмет
-     догонял руку, а не дёргался следом. */
-  /* Сдвиг вправо задан прямо в смещении, вместе с параллаксом: менять
-     поле рисунка было нельзя — оно заодно меняло масштаб. Правый край
-     при этом уходит за кромку экрана, и это нормально: чертёж
-     продолжается за рамкой. */
-  transform: translate3d(calc(var(--px, 0px) + 9%), var(--py, 0px), 0);
+  /* Пропорции рисунка держатся сами, а поле подрезается по краям: при
+     растяжении изометрия перекосилась бы, а это чертёж. */
+  object-fit: contain; object-position: right top;
+  mix-blend-mode: multiply;
+  /* Края растворяются в странице: слева — кромка полотна, снизу — срез
+     о пульт поиска. Без этого рисунок и после выравнивания белой точки
+     кончается заметной чертой. Два слоя маски пересекаются; у Safari
+     своё имя у этого свойства. */
+  mask-image: linear-gradient(to right, transparent 0, #000 13%),
+              linear-gradient(to bottom, #000 76%, transparent 100%);
+  mask-composite: intersect;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 13%),
+                      linear-gradient(to bottom, #000 76%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  animation: art-in .8s ease-out both;
+  /* Сдвиг вправо задан прямо в смещении, вместе с параллаксом. Правый
+     край уходит за кромку экрана, и это нормально: чертёж продолжается
+     за рамкой. */
+  transform: translate3d(calc(var(--px, 0px) + 3%), var(--py, 0px), 0);
   transition: transform .4s cubic-bezier(.2,.7,.3,1); }
+@keyframes art-in { from { opacity: 0; } to { opacity: 1; } }
+/* Два файла, светлый и тёмный, переключаются теми же условиями, что и
+   знак в шапке. Режим наложения у них разный: у светлого лист белый и
+   он уходит умножением, у тёмного лист чёрный и он уходит осветлением.
+   Каждый растворяет свой лист в своём фоне, и прямоугольника вокруг
+   рисунка не видно ни в одной теме. */
+.hero-art .on-dark { display: none; mix-blend-mode: screen; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .hero-art .on-light { display: none; }
+  :root:not([data-theme='light']) .hero-art .on-dark { display: block; }
+}
+:root[data-theme='dark'] .hero-art .on-light { display: none; }
+:root[data-theme='dark'] .hero-art .on-dark { display: block; }
+/* «Меньше движения» — значит меньше движения: рисунок сразу на месте. */
+@media (prefers-reduced-motion: reduce) {
+  .hero-art img { animation: none; }
+}
 /* Свет идёт за курсором. Координаты ставит HeroArt; пока их нет —
    пятно стоит там же, где раньше стояло статичное свечение. */
 /* Свет за курсором — БЕЗ цвета. Разбавленный красный на тёплом белом
@@ -693,14 +717,31 @@ main:has(.auth) { max-width: none; padding: 0; }
    «Найдите своё пространство» на 58 не умещалось в строку, и заголовок
    на широком экране разъезжался с трёх строк на четыре, теряя ритм.
    На 56 первая строка сходится, и composition остаётся прежней. */
-.hero h1 { font-size: clamp(34px, 5.2vw, 56px); line-height: 1.04; font-weight: 800;
+.hero h1 { font-size: clamp(30px, 3.4vw, 46px); line-height: 1.08; font-weight: 800;
   letter-spacing: -.035em; margin: 0; text-wrap: balance;
-  /* Мера строки: 800 px — это примерно 28 слов на кегле 56, предел, после
-     которого глаз теряет начало следующей строки. Доля 46vw держит
-     заголовок левее чертежа лестницы, который занимает правую половину. */
-  max-width: min(800px, 46vw); }
-.hero h1 em { font-style: normal; color: var(--accent-2); }
+  /* Заголовок ложится в две строки, а не в четыре. Четыре строки из
+     пяти слов — это лестница из обрывков: глаз читает её по одному
+     куску и собирает фразу заново. Ради двух строк кегль уступил
+     десять пунктов: на первом экране важнее, чтобы фраза прочиталась
+     целиком, чем чтобы каждая буква была крупной.
+
+     Мера — 64vw и не больше 900 px. Шире заголовок заезжает на чертёж
+     лестницы; 64vw оставляет его в пределах растушёвки левого края
+     рисунка, где тот почти прозрачен. */
+  max-width: min(900px, 64vw); }
+/* Фирменный красный, а не яркий. --accent-2 заведён «для текста на
+   тёмных полосах» и достался заголовку с тех времён, когда герой был
+   тёмным. Герой давно светлый, и на нём рядом оказались два разных
+   красных: заголовок ярче, кнопка «Оставить заявку» — фирменный. В
+   тёмной теме --accent сам становится светлым (#E8716C), поэтому
+   заголовок там остаётся читаемым. */
+.hero h1 em { font-style: normal; color: var(--accent); }
 .hero .lede { color: var(--muted); font-size: 1.0625rem; line-height: 1.5; max-width: 56ch; margin: 0; }
+/* Строка над кнопками: что человек сейчас сделает. Темнее и плотнее
+   абзаца выше — иначе она сливалась бы с ним и снова оставалась
+   непрочитанной. Но не крупнее: криком эту мысль не доносят. */
+.hero-call { color: var(--fg); font-size: 1.0625rem; font-weight: 700; line-height: 1.45;
+  max-width: 48ch; margin: 2px 0 0; }
 .props { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 6px 0 0; padding: 0; list-style: none; }
 .prop { display: flex; align-items: center; gap: 9px; font-size: 0.875rem; font-weight: 600;
   color: var(--fg); }
@@ -717,38 +758,49 @@ main:has(.auth) { max-width: none; padding: 0; }
    для меньшинства (у кого объект на руках), и две залитых кнопки рядом
    превращают первый экран в выбор между ними. Ряд переносится, а кнопки
    не сжимаются: обрезанная подпись действия хуже переноса. */
-.hero-go { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+/* Блок заявки отделён от страницы одной красной чертой слева. Без неё
+   подпись, кнопки и строка под ними были тремя отдельными вещами на
+   общем фоне и не ловили взгляд как целое: человек, пришедший искать,
+   скользил по ним к фильтру. Черта связывает их в один столбец и
+   ничего при этом не закрашивает — подложка добавляла на кремовую
+   страницу розовый прямоугольник, которому нечем себя оправдать. */
+.hero-go { display: inline-flex; flex-direction: column; align-items: stretch; gap: 10px;
+  margin-top: 18px; padding: 2px 0 18px 20px;
+  border-left: 3px solid var(--accent); border-bottom: 3px solid var(--accent); }
+/* Подпись над развилкой. Эти же слова стояли кнопкой в шапке, рядом с
+   «Агентами»: они называли действие, но не показывали, куда нажать.
+   Здесь они — заголовок двух кнопок, и связь видна без объяснений.
+   Ступенька из знака работает указателем: взгляд идёт по ней вниз, к
+   кнопкам. */
+.go-head { display: flex; align-items: center; gap: 11px; margin: 0; align-self: flex-start;
+  font-size: 1.25rem; font-weight: 800; letter-spacing: -.01em; color: var(--accent); }
+/* Ступенька крупнее, чем у списков: здесь она не маркер пункта, а
+   указатель — взгляд входит в неё и идёт вниз, к двум кнопкам.
+   Фирменный цвет на подписи даёт 5.02 : 1 на кремовом фоне героя. */
+.go-head .mk { width: 21px; height: 15px;
+  background: linear-gradient(var(--accent) 0 0) 0 9px / 6px 6px no-repeat,
+              linear-gradient(var(--accent) 0 0) 7px 4px / 6px 11px no-repeat,
+              linear-gradient(var(--accent) 0 0) 14px 0 / 6px 15px no-repeat; }
+.go-row { display: flex; flex-wrap: wrap; gap: 12px; align-self: flex-start; }
+/* Тише кнопок и тише строки над ними: это не призыв, а ответ на
+   невысказанный вопрос «что со мной будет, если нажму». Такие вещи
+   читают после того, как решение уже почти принято. */
+.hero-note { color: var(--muted); font-size: 0.9375rem; line-height: 1.5;
+  max-width: 46ch; margin: 2px 0 0; }
 .go-main, .go-side { display: inline-flex; align-items: center; justify-content: center;
   gap: 9px; border-radius: var(--r-full); padding: 14px 24px; font-size: 1rem;
   font-weight: 700; text-decoration: none; white-space: nowrap;
   transition: background .18s, color .18s, border-color .18s, transform .18s; }
 .go-main { background: var(--accent); color: #fff; border: 1px solid var(--accent); }
-.go-main:hover { background: var(--accent-2); border-color: var(--accent-2); }
+/* Темнее, а не светлее: кнопка подписана белым, и на светлом #E0453F
+   он давал 4.12 : 1 — ниже порога для обычного текста. Тот же приём, что
+   у остальных залитых кнопок сайта. */
+.go-main:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .go-side { background: var(--panel); color: var(--fg); border: 1px solid var(--line); }
 .go-side:hover { border-color: var(--accent); color: var(--accent); }
 /* Нажатие видно без скриптов: кнопка проседает на пиксель. Единственное
    движение на первом экране — у того, что человек трогает пальцем. */
 .go-main:active, .go-side:active { transform: translateY(1px); }
-
-/* Числа под действиями: сколько объектов, сколько агентов, за сколько
-   отвечаем. Крупные цифры моноширинным — состояние дела, а не обещание;
-   их показывает страница только когда они не нули. */
-.facts { display: flex; flex-wrap: wrap; gap: 18px 0; margin: 22px 0 0; padding: 18px 0 0;
-  list-style: none; border-top: 1px solid var(--line); align-self: stretch;
-  max-width: min(800px, 46vw); }
-/* Число над подписью, а не перед ней: в строку «5 объектов в каталоге 2
-   агента в работе» читалось как одно предложение, и числа переставали
-   быть числами. Столбиком глаз берёт три величины, а не фразу. */
-.facts li { display: flex; flex-direction: column; gap: 3px; }
-.facts b { font-size: 1.75rem; font-weight: 800; letter-spacing: -.035em; line-height: 1;
-  color: var(--fg); }
-.facts span { font-size: 0.8125rem; font-weight: 600; color: var(--muted); max-width: 18ch; }
-/* Волосяная черта между величинами. Без неё подписи соседних чисел
-   смыкаются в одну фразу: расстояния в 44 px мало, когда сама подпись
-   втрое длиннее. */
-.facts li + li { padding-left: 34px; margin-left: 34px; position: relative; }
-.facts li + li::before { content: ""; position: absolute; left: -1px; top: 2px; bottom: 2px;
-  width: 1px; background: var(--line); }
 
 /* Герой страницы заявки ниже: там под ним форма, а не выдача, и высокий
    герой отодвинул бы первое поле за сгиб. */
@@ -1217,7 +1269,11 @@ main:has(.auth) { max-width: none; padding: 0; }
 
 /* --- Узкие экраны ------------------------------------------------------- */
 @media (max-width: 1040px) {
-  .hero-art svg { width: 56%; opacity: .8; }
+  .hero-art img { width: 56%; opacity: .8; }
+  /* Здесь рисунок шире, и его левый край уходит под заголовок. Две
+     строки тут стоили бы наложения текста на чертёж, поэтому мера
+     заголовка сужается и он снова переносится на три. */
+  .hero h1 { max-width: min(560px, 52vw); }
   .go { flex: 1 1 100%; padding: 13px; }
   .grid { grid-template-columns: repeat(2, 1fr); }
   .detail { grid-template-columns: 1fr; }
@@ -1235,17 +1291,14 @@ main:has(.auth) { max-width: none; padding: 0; }
   .reqconsole { padding: 16px; }
   .reqform .go { align-self: stretch; }
   .tab { padding: 11px 13px; font-size: 0.875rem; }
-  .hero-art svg { display: none; }
+  .hero-art img { display: none; }
   /* Чертежа нет — заголовок берёт всю ширину. */
   .hero h1, .hero-slim h1 { max-width: none; }
   /* На телефоне величины переносятся, и черта оказалась бы в начале
      строки — убираем её вместе с отступом. */
-  .facts { max-width: none; gap: 14px 28px; }
-  .facts li + li { padding-left: 0; margin-left: 0; }
-  .facts li + li::before { display: none; }
   /* Кнопки во всю ширину: на телефоне ряд из двух всё равно переносится,
      и кнопка в полстроки читалась бы как менее важная, чем она есть. */
-  .hero-go { width: 100%; }
+  .hero-go, .go-row { width: 100%; }
   .go-main, .go-side { flex: 1 1 100%; }
   .grid { grid-template-columns: 1fr; }
   .gal { grid-template-columns: 1fr; }
@@ -1261,7 +1314,6 @@ main:has(.auth) { max-width: none; padding: 0; }
      И это выдерживает третий раздел, когда он появится. */
   .nav-in { flex-wrap: wrap; row-gap: 10px; gap: 8px; }
   .nav-link { font-size: 0.8125rem; }
-  .nav-cta { padding: 9px 13px; font-size: 0.8125rem; }
   /* Разделы — отдельной строкой целиком. order сам по себе не помог:
      первая строка доедала один из разделов, и одинокой внизу оставалась
      вторая ссылка. flex-basis: 100% заставляет обёртку занять всю
@@ -1485,6 +1537,41 @@ a.agent-row { text-decoration: none; color: inherit; border-radius: var(--r-md);
   transition: background .18s; }
 a.agent-row:hover { background: var(--sunk); }
 
+/* Подпись об обработке: спокойная строка, а не предупреждение. Это
+   честность, а не признание вины. */
+.retouch { margin: 10px 0 0; font-size: 0.875rem; color: var(--muted); }
+
+/* === Виртуальный тур ===================================================== */
+/* Бейдж тура на карточке каталога: тише метки сделки — он сообщает
+   о дополнении, а не о главном. */
+.flag.tourflag { background: var(--ink); color: var(--on-ink); }
+
+.tour { margin: 28px 0 8px; }
+.tour-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 12px; }
+.tour-head h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; margin: 0; }
+.tour-rooms { display: flex; flex-wrap: wrap; gap: 6px; }
+.tour-room { font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer;
+  padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); }
+.tour-room:hover { border-color: var(--accent); }
+.tour-room[aria-current='true'] { background: var(--accent); border-color: var(--accent);
+  color: var(--accent-fg); }
+/* Высота в пикселях с потолком по доле экрана: панораму разглядывают,
+   а не просматривают мельком, и окно в двести точек бессмысленно. Но и
+   на весь экран нельзя — со страницы объявления тогда исчезает цена.
+   Два класса в селекторе не для красоты: просмотрщик приносит свой
+   .pnlm-container с height: 100%, грузится он позже наших стилей и с
+   одной и той же силой побеждает — окно схлопывается в два пикселя. */
+.tour .tour-box { height: min(62vh, 520px); border-radius: var(--r-lg);
+  overflow: hidden; background: var(--sunk); border: 1px solid var(--line); }
+/* Запасной вид: WebGL выключен или просмотрщик не загрузился. Крутить
+   нельзя, но комнату видно, и это лучше пустого места. */
+.tour-flat { width: 100%; border-radius: var(--r-lg); border: 1px solid var(--line); }
+@media (max-width: 680px) {
+  .tour .tour-box { height: 56vh; }
+}
+
 /* Пустая выдача: карточка с выходом, а не строка в пустоте. */
 .none-card { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--r-lg); padding: 32px 28px; text-align: center;
@@ -1521,3 +1608,77 @@ a.agent-row:hover { background: var(--sunk); }
   border-left: 3px solid var(--accent); border-radius: var(--r-md);
   padding: 14px 16px; margin-top: 12px; }
 .low-budget p { margin: 0 0 10px; font-size: 0.9375rem; line-height: 1.55; }
+
+/* Срок аренды: пресеты и диапазон. */
+.cell-wide { grid-column: 1 / -1; }
+.term-presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.term-presets .chip { border: 1px solid var(--line); background: var(--bg);
+  color: var(--fg); border-radius: var(--r-full); padding: 7px 14px;
+  font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+  transition: border-color .18s, color .18s; }
+.term-presets .chip:hover { border-color: var(--accent); color: var(--accent); }
+.term-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.term-range input { width: 92px; }
+
+/* ------------------------------------------------------------------ */
+/* Каталог на карте                                                     */
+/* ------------------------------------------------------------------ */
+/* Карта занимает экран целиком под шапкой: смотреть её в окне размером
+   с ладонь бессмысленно, а прокрутка страницы под открытой картой
+   уводит её из-под пальца. Высота — от окна, а не от содержимого. */
+/* Высота шапки. Отдельной переменной, потому что карта обязана занять
+   ровно остаток экрана: промахнись на десять пикселей — и под картой
+   появится полоса прокрутки, которой на этой странице быть не должно.
+   Значение — из самой шапки: 40 px кнопка + 9 px отступ сверху и снизу
+   + 1 px черта. Меняется шапка — меняется здесь, и это видно в рецензии. */
+:root { --header-h: 59px; }
+.map-page { display: grid; grid-template-columns: 380px 1fr;
+  height: calc(100dvh - var(--header-h)); min-height: 420px; }
+.map-canvas { height: 100%; width: 100%; background: var(--sunk); }
+.map-side { display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid var(--line); background: var(--bg); }
+.map-head { padding: 14px 16px; border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 6px; }
+.map-head b { font-size: 1.0625rem; }
+.map-live { display: flex; align-items: center; gap: 8px; cursor: pointer;
+  font-size: 0.875rem; font-weight: 600; }
+.map-live input { width: 16px; height: 16px; accent-color: var(--accent); }
+/* Список прокручивается сам, карта остаётся на месте: иначе, листая
+   выдачу, человек теряет карту, ради которой сюда пришёл. */
+.map-list { overflow-y: auto; flex: 1; min-height: 0; }
+.map-card { display: block; padding: 12px 16px; border-bottom: 1px solid var(--line);
+  color: inherit; text-decoration: none; transition: background .15s; }
+.map-card:hover, .map-card.on { background: var(--sunk); }
+.map-card .price { display: block; font-weight: 700; font-size: 1rem; }
+.map-card .addr { display: block; font-size: 0.875rem; margin-top: 2px; }
+.map-card .key { display: block; font-size: 0.8125rem; color: var(--muted); }
+
+/* Булавка с ценой. Не точка: цена на карте — главное, ради чего на неё
+   смотрят, и подпись рядом с точкой читается вдвое дольше.
+
+   Сама иконка — пустышка: ей не задан размер (iconSize: undefined в
+   CatalogMap), поэтому Leaflet не ставит ни width, ни height, ни
+   смещения, и элемент стоит ровно на своей координате. Плашку рисует и
+   центрирует внутренний span, поэтому подпись может быть любой ширины —
+   «$450» и «10.9 млн с» встают серединой на одну и ту же точку.
+   Проверено в браузере: tests/browser/map.mjs. */
+.map-price > span, .map-cluster > span { position: absolute;
+  transform: translate(-50%, -50%); display: flex; align-items: center;
+  justify-content: center; white-space: nowrap; font: inherit;
+  font-weight: 700; font-size: 0.8125rem; border-radius: var(--r-full);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+.map-price > span { background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); padding: 4px 9px; }
+.map-price.on > span { background: var(--accent); color: #fff;
+  border-color: var(--accent); }
+.map-cluster > span { background: var(--accent); color: #fff;
+  width: 38px; height: 38px; border: 2px solid var(--bg); }
+
+@media (max-width: 860px) {
+  /* На телефоне карта и список рядом не помещаются: карта сверху, под
+     ней список. Половина экрана карте — чтобы она осталась картой. */
+  .map-page { grid-template-columns: 1fr; grid-template-rows: 55vh auto;
+    height: auto; }
+  .map-side { border-right: 0; border-top: 1px solid var(--line); }
+  .map-list { overflow: visible; }
+}

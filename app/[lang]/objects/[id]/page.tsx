@@ -6,17 +6,19 @@ import {
   allPhotos, firstPhoto, daysSince, publicMoney, priceView, parseCatalogFilters,
 } from '@/lib/catalog-params';
 import type { Money } from '@/lib/fx';
-import { t, kindName, freshWordIn, LOCALE, LANGS, isLang, type Lang } from '@/lib/i18n';
+import { t, spaceName, freshWordIn, LOCALE, LANGS, isLang, type Lang } from '@/lib/i18n';
 import { AGENCY_PHONES } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
+import { RequestPitch } from '../../../RequestPitch';
 import { Facade } from '../../../Facade';
 import { Photo } from '../../../Photo';
 import { AgentFace } from '../../../AgentFace';
 import { LeadForm } from '../../../LeadForm';
 import { ContactRow } from '../../../ContactRow';
+import { Tour360 } from '../../../Tour360';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +72,7 @@ export async function generateMetadata(
   const d = t(lang);
   const o = await load(id);
   if (!o) return { title: d.notFound };
-  const what = `${kindName(lang, o.kind)}${o.rooms ? `, ${o.rooms} ${d.roomsShort}` : ''}`;
+  const what = `${spaceName(lang, o)}${o.rooms ? `, ${o.rooms} ${d.roomsShort}` : ''}`;
   const title = `${o.address} — ${publicMoney(lang, o.price, o.currency)}`;
   const description = `${o.deal_type === 'sale' ? d.sale : d.rent}: ${what}, ${o.address}.`;
   const photo = firstPhoto(o.photos);
@@ -182,7 +184,7 @@ export default async function PublicObject({
             <div className="dhead">
               <h1>{o.address}</h1>
               <p className="sub">
-                {o.deal_type === 'sale' ? d.sale : d.rent} · {kindName(lang, o.kind)}
+                {o.deal_type === 'sale' ? d.sale : d.rent} · {spaceName(lang, o)}
                 {o.zone ? ` · ${o.zone}` : ''}
               </p>
               {/* В заголовке вкладки и в разметке для поисковика цена
@@ -200,6 +202,25 @@ export default async function PublicObject({
                 </p>
               ) : null}
             </div>
+
+            {/* Честная подпись под снимками: с кадров стёрли предметы.
+                Свет и баланс белого квартиру не меняют и пометки не
+                требуют — иначе ярлык висел бы на каждом объявлении и
+                перестал бы читаться. */}
+            {o.retouched ? <p className="retouch">{d.retouched}</p> : null}
+
+            {/* Тур стоит ПОСЛЕ снимков и до характеристик: снимки
+                решают, смотреть ли дальше, а тур — то, ради чего
+                остаются на странице. Нет панорам — нет и блока. */}
+            {o.panoramas.length > 0 ? (
+              <Tour360
+                title={d.tourTitle}
+                rooms={o.panoramas.map((p) => ({
+                  key: p.key, url: p.url, room: p.room, w: p.w, h: p.h,
+                  links: p.links ?? [],
+                }))}
+              />
+            ) : null}
 
             <dl className="specs">
               {specs.map(([k, v]) => (
@@ -277,6 +298,11 @@ export default async function PublicObject({
         </div>
       </div>
 
+      {/* Вход в форму заявки. Раньше он был в шапке кнопкой; теперь на
+          главной подпись «Оставить заявку» стоит над развилкой первого
+          экрана, а на внутренних страницах формой заканчивается
+          страница — там же, где человек понимает, что нужного не нашёл. */}
+      <RequestPitch lang={lang} />
       <CatalogFooter lang={lang} />
     </>
   );
