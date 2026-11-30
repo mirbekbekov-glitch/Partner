@@ -732,6 +732,43 @@ export default {
     check('и по виду жилья, которого в каталоге нет',
       (await priceFloor({ deal: 'rent', kind: 'garage', zone: 'Джал' })) === null);
 
+    // Город заявки. Район ищется В ПРЕДЕЛАХ города: справочник уникален
+    // по паре (город, имя), и одно и то же название встречается в разных
+    // городах. Без этого заявка на «Джал» в Оше получила бы бишкекский
+    // district_id и уехала бы к агентам не того города.
+    {
+      const inBishkek = await submitRequest({
+        phone: '0555 41 00 01', deal: 'buy', housing_type: 'flat',
+        city: 'Бишкек', district: 'Джал',
+      });
+      const b = await db.prepare(
+        'select city, district_id, district_other from requests where id = ?',
+      ).bind(inBishkek).first<{ city: string; district_id: string | null; district_other: string | null }>();
+      check('район из справочника города ложится в district_id',
+        b?.district_id !== null && b?.district_other === null, JSON.stringify(b));
+      check('и город заявки сохраняется', b?.city === 'Бишкек', b?.city);
+
+      const elsewhere = await submitRequest({
+        phone: '0555 41 00 02', deal: 'buy', housing_type: 'flat',
+        city: 'Ош', district: 'Джал',
+      });
+      const o = await db.prepare(
+        'select city, district_id, district_other from requests where id = ?',
+      ).bind(elsewhere).first<{ city: string; district_id: string | null; district_other: string | null }>();
+      check('то же название в другом городе НЕ берёт чужой district_id',
+        o?.district_id === null, JSON.stringify(o));
+      check('а ложится своим вариантом', o?.district_other === 'Джал', o?.district_other);
+      check('и город у неё свой', o?.city === 'Ош', o?.city);
+
+      const noCity = await submitRequest({
+        phone: '0555 41 00 03', deal: 'buy', housing_type: 'flat',
+        district: 'Джал',
+      });
+      const n = await db.prepare('select city from requests where id = ?')
+        .bind(noCity).first<{ city: string }>();
+      check('заявка без города считается бишкекской', n?.city === 'Бишкек', n?.city);
+    }
+
     // Заявка ниже порога не принимается, и отказ несёт ЧИСЛА: форме нужен
     // порог и число объявлений, а не фраза, из которой их не достать.
     let low: unknown = null;

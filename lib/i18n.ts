@@ -106,7 +106,11 @@ type Dict = {
   // Заявка «что я ищу»
   reqNav: string; reqTitle: string; reqLede: string;
   reqDeal: string; reqBuy: string; reqRent: string;
-  reqType: string; reqRooms: string; reqDistrict: string; reqDistrictAny: string;
+  reqType: string; reqRooms: string; reqCity: string;
+  reqDistrict: string; reqDistrictAny: string;
+  /** Свой район, которого нет в справочнике: подпись показывает, что
+      именно уйдёт в заявку, — иначе человек не знает, принято ли. */
+  reqDistrictOwn: (typed: string) => string;
   reqBudget: string; reqWishes: string; reqWishesHint: string;
   reqConsent: string; reqConsentHint: string; reqWhatsapp: string;
   reqSend: string; reqSending: string; reqSent: string; reqSentNote: string;
@@ -244,8 +248,11 @@ const ru: Dict = {
   reqTitle: 'Что вы ищете?',
   reqLede: 'Не нашли подходящее в каталоге — опишите, что нужно. Заявку разберёт агент и предложит то, чего в открытом доступе ещё нет.',
   reqDeal: 'Купить или снять', reqBuy: 'Купить', reqRent: 'Снять',
-  reqType: 'Тип жилья', reqRooms: 'Комнат', reqDistrict: 'Район',
-  reqDistrictAny: 'Любой район', reqBudget: 'Бюджет до',
+  reqType: 'Тип жилья', reqRooms: 'Комнат', reqCity: 'Город',
+  reqDistrict: 'Район',
+  reqDistrictAny: 'Любой район',
+  reqDistrictOwn: (typed) => `Указать свой: «${typed}»`,
+  reqBudget: 'Бюджет до',
   reqWishes: 'Что важно', reqWishesHint: 'Первый этаж не предлагать, нужен лифт и парковка',
   reqWhatsapp: 'Есть WhatsApp на этом номере',
   reqConsent: 'Разрешаю показать мой телефон агенту, который возьмёт заявку',
@@ -407,8 +414,11 @@ const ky: Dict = {
   reqTitle: 'Эмне издеп жатасыз?',
   reqLede: 'Каталогдон туура келгенин таппадыңызбы — эмне керектигин жазыңыз. Арызды агент карап, ачык жарыяланбаганын сунуштайт.',
   reqDeal: 'Сатып алуу же ижара', reqBuy: 'Сатып алуу', reqRent: 'Ижарага алуу',
-  reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqDistrict: 'Район',
-  reqDistrictAny: 'Бардык райондор', reqBudget: 'Бюджет',
+  reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqCity: 'Шаар',
+  reqDistrict: 'Район',
+  reqDistrictAny: 'Бардык райондор',
+  reqDistrictOwn: (typed) => `Өзүңүздүкүн көрсөтүү: «${typed}»`,
+  reqBudget: 'Бюджет',
   reqWishes: 'Эмне маанилүү', reqWishesHint: 'Биринчи кабат керек эмес, лифт жана унаа токтотуучу жай керек',
   reqWhatsapp: 'Бул номерде WhatsApp бар',
   reqConsent: 'Арызды алган агентке телефонумду көрсөтүүгө уруксат берем',
@@ -569,8 +579,11 @@ const en: Dict = {
   reqTitle: 'What are you looking for?',
   reqLede: 'Nothing in the catalogue fits? Tell us what you need. An agent will take it up and show you what is not listed publicly yet.',
   reqDeal: 'Buy or rent', reqBuy: 'Buy', reqRent: 'Rent',
-  reqType: 'Property type', reqRooms: 'Rooms', reqDistrict: 'District',
-  reqDistrictAny: 'Any district', reqBudget: 'Budget up to',
+  reqType: 'Property type', reqRooms: 'Rooms', reqCity: 'City',
+  reqDistrict: 'District',
+  reqDistrictAny: 'Any district',
+  reqDistrictOwn: (typed) => `Use my own: “${typed}”`,
+  reqBudget: 'Budget up to',
   reqWishes: 'What matters', reqWishesHint: 'Not the ground floor; a lift and parking are a must',
   reqWhatsapp: 'WhatsApp is available on this number',
   reqConsent: 'I allow my phone number to be shown to the agent who takes this request',
@@ -731,8 +744,11 @@ const zh: Dict = {
   reqTitle: '您在找什么样的房子？',
   reqLede: '目录里没有合适的？写下您的需求。经纪人会跟进，并为您提供尚未公开发布的房源。',
   reqDeal: '购买或租赁', reqBuy: '购买', reqRent: '租赁',
-  reqType: '房屋类型', reqRooms: '房间数', reqDistrict: '区域',
-  reqDistrictAny: '不限区域', reqBudget: '预算上限',
+  reqType: '房屋类型', reqRooms: '房间数', reqCity: '城市',
+  reqDistrict: '区域',
+  reqDistrictAny: '不限区域',
+  reqDistrictOwn: (typed) => `使用自填：「${typed}」`,
+  reqBudget: '预算上限',
   reqWishes: '您的要求', reqWishesHint: '不要一楼，需要电梯和车位',
   reqWhatsapp: '此号码有 WhatsApp',
   reqConsent: '同意将我的电话提供给承接此需求的经纪人',
