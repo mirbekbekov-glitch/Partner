@@ -3,7 +3,7 @@
 import { submitRequest as acceptRequest } from '@/lib/db/requests';
 import { BudgetTooLow, Invalid } from '@/lib/db/errors';
 import { toMinor } from '@/lib/db/money';
-import { sendTelegram } from '@/lib/telegram-send';
+import { leadsChat, sendTelegram } from '@/lib/telegram-send';
 
 /**
  * Код причины, а не готовая фраза: язык страницы знает форма, а не сервер.
@@ -96,8 +96,7 @@ export async function submitRequest(
 
     // Нотификация в Telegram-группу. Не блокирует ответ форме: ошибка
     // доставки не отменяет принятую заявку.
-    const leadsChat = process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
-    void sendTelegram(leadsChat, buildLeadMessage({
+    void sendTelegram(leadsChat(), buildLeadMessage({
       phone, name, deal, offerDeal, spaceType, rooms, district,
       budget, currency, wishes, whatsapp,
     }));

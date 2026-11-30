@@ -10,6 +10,18 @@
  * бросает: неудачная доставка — обычное дело, и обрывать из-за неё
  * рассылку остальным нельзя.
  */
+/**
+ * Группа агентства: туда уходят заявки с сайта и ручные сообщения из кабинета.
+ *
+ * Адрес в одном месте намеренно — по той же причине, что и сама эта
+ * функция. Он был вписан строкой в маршрут заявок, и вторая копия в
+ * кабинете означала бы, что однажды они разойдутся: группу сменят в одном
+ * месте, а второе продолжит писать в старую.
+ */
+export function leadsChat(): string {
+  return process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
+}
+
 export async function sendTelegram(chatId: number | string, text: string): Promise<string | null> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return 'TELEGRAM_BOT_TOKEN не задан';

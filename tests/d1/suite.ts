@@ -100,6 +100,7 @@ import { normalizePhone } from '@/lib/db/normalize';
 import { draftsFromCatalog, parseCsv } from '@/lib/catalog-csv';
 import { importCatalog, IMPORT_SOURCE } from '@/lib/db/catalog-import';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/errors';
+import { sendGroupMessage } from '@/lib/db/notify';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -4972,6 +4973,26 @@ export default {
     await throws('чужую заявку отслеживать нельзя',
       () => setRequirementTracked(trackedReq.id, false), Forbidden);
     await loginAs(db, anna);
+
+    // --- Сообщение в группу ---------------------------------------------
+    // Отправку видят сразу все, кто в группе, и отменить её нельзя. Поэтому
+    // право проверяется в слое доступа, а не страницей: страница лишь
+    // прячет ссылку, а адрес набирается руками.
+    await loginAs(db, boris);
+    await throws('обычный агент в группу не пишет',
+      () => sendGroupMessage('Пробую от имени агента'), Forbidden);
+
+    await loginAs(db, anna);
+    await throws('пустое сообщение не уходит',
+      () => sendGroupMessage('   '), Invalid);
+    await throws('слишком длинное сообщение не уходит',
+      () => sendGroupMessage('я'.repeat(2001)), Invalid);
+
+    // Токена в прогоне нет, и это проверяет главное: причина доходит до
+    // админа строкой, а не подменяется общей фразой. Сети здесь не будет —
+    // отправка сдаётся до запроса, увидев пустой токен.
+    await throws('без токена админ видит причину, а не общий отказ',
+      () => sendGroupMessage('Заявка от «ТЕСТ» — техническая проверка.'), Conflict);
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден
