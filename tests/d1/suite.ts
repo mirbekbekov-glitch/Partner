@@ -74,6 +74,8 @@ import {
 } from '@/lib/db/telegram';
 import { POST as telegramWebhook } from '@/app/api/telegram/webhook/route';
 import { supportAdminIds } from '@/lib/db/support';
+import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
   dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
@@ -5321,6 +5323,92 @@ export default {
     // отправка сдаётся до запроса, увидев пустой токен.
     await throws('без токена админ видит причину, а не общий отказ',
       () => sendGroupMessage('Заявка от «ТЕСТ» — техническая проверка.'), Conflict);
+
+    // -----------------------------------------------------------------
+    // Актуальность объявлений: напоминание и снятие с витрины
+    // -----------------------------------------------------------------
+    // Объявление, которое месяц никто не трогал, в каталоге выглядит как
+    // вчерашнее — и этим обманывает посетителя. Подтверждение в площадке
+    // было и раньше (инвариант 5), не было повода его нажать.
+    //
+    // Главное, что проверяется ниже: снятие считается ОТ НАПОМИНАНИЯ, а
+    // не от даты актуальности. Иначе первый же прогон расписания снял бы
+    // весь каталог, никого не предупредив.
+    const ago = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+
+    const keeper = await seedAgent(db, 'keeper');
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(555000222, keeper).run();
+
+    const addObjectRow = async (actualAt: string, agentId: string) => {
+      const id = crypto.randomUUID();
+      await db.prepare(
+        `insert into objects (id, kind, deal_type, address, price_minor, currency,
+                              publication_state, published_at, actual_at,
+                              created_by_agent_id, created_at, updated_at)
+         values (?, 'flat', 'sale', 'Проверочная 7', 1000000, 'USD',
+                 'published', ?, ?, ?, ?, ?)`,
+      ).bind(id, actualAt, actualAt, agentId, actualAt, actualAt).run();
+      return id;
+    };
+
+    const fresh = await addObjectRow(iso(), keeper);
+    const aged = await addObjectRow(ago(9), keeper);
+
+    const overdue = await staleObjects();
+    const staleIds = overdue.map((row) => row.object_id);
+    check('подтверждённое на днях напоминания не получает', !staleIds.includes(fresh));
+    check('пролежавшее больше недели — получает', staleIds.includes(aged));
+    check('в напоминании есть адрес и ссылка на карточку',
+      Boolean(overdue.find((row) => row.object_id === aged
+        && row.body.includes('Проверочная 7') && row.body.includes(aged))));
+
+    await markActualityNudged(aged);
+    check('второй раз за тот же период не напоминают',
+      !(await staleObjects()).map((row) => row.object_id).includes(aged));
+
+    // Снятие. Отметка свежая — ещё рано: неделя на ответ.
+    check('сразу после напоминания ничего не снимается',
+      (await hideUnconfirmed()).length === 0);
+
+    // Неделя прошла, подтверждения не было.
+    await db.prepare('update objects set actuality_nudged_at = ? where id = ?')
+      .bind(ago(8), aged).run();
+    const goneNow = await hideUnconfirmed();
+    check('через неделю после напоминания объявление снято',
+      goneNow.map((row) => row.object_id).includes(aged));
+
+    const afterHide = await db.prepare(
+      'select publication_state, withdrawn_reason from objects where id = ?',
+    ).bind(aged).first<{ publication_state: string; withdrawn_reason: string }>();
+    check('оно в архиве с причиной «не подтверждён»',
+      afterHide?.publication_state === 'withdrawn'
+      && afterHide?.withdrawn_reason === 'unconfirmed');
+    check('причина названа по-русски и не выдаёт себя за исход сделки',
+      reasonLabel('unconfirmed', 'sale') === 'не подтверждён');
+    check('в завершённые такой объект не попадает',
+      !CLOSE_OUTCOMES.includes('unconfirmed' as never));
+
+    // Подтверждение после напоминания спасает объявление: actual_at
+    // поднимается выше отметки, и условие снятия больше не выполняется.
+    const saved = await addObjectRow(ago(9), keeper);
+    await db.prepare('update objects set actuality_nudged_at = ? where id = ?')
+      .bind(ago(8), saved).run();
+    await db.prepare('update objects set actual_at = ? where id = ?')
+      .bind(iso(), saved).run();
+    check('подтверждённое после напоминания не снимают',
+      !(await hideUnconfirmed()).map((row) => row.object_id).includes(saved));
+    check('и напоминать ему заново пока не о чем',
+      !(await staleObjects()).map((row) => row.object_id).includes(saved));
+
+    // Агент без привязанного Telegram. Напомнить нечем — значит, и снимать
+    // нельзя: иначе объявление исчезло бы у того, кого не предупреждали.
+    const silent = await seedAgent(db, 'silent');
+    const unreachable = await addObjectRow(ago(30), silent);
+    check('без Telegram напоминание не ставится в очередь',
+      !(await staleObjects()).map((row) => row.object_id).includes(unreachable));
+    check('и объявление такого агента само не снимается',
+      !(await hideUnconfirmed()).map((row) => row.object_id).includes(unreachable));
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден
