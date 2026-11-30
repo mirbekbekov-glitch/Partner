@@ -75,7 +75,7 @@ type Dict = {
   zoneSearch: string; zoneNone: string; regionLabel: string; otherPlaces: string;
   callAgent: string; writeWhatsapp: string; writeTelegram: string;
   tourTitle: string; tourFlag: string; retouched: string;
-  confirmedPrice: string; notFound: string; notFoundLede: string; seeWhatIsThere: string;
+  confirmedPrice: string; notFound: string; notFoundLede: string; notFoundLedeObject: string; seeWhatIsThere: string;
   // Блок агента на странице объекта. Открыты ровно три поля: имя, стаж и
   // подтверждённый номер в реестре. Телефон агента здесь намеренно
   // отсутствует — звонки идут в отдел продаж, а не минуя его.
@@ -108,7 +108,7 @@ type Dict = {
   reqDeal: string; reqBuy: string; reqRent: string;
   reqType: string; reqRooms: string; reqDistrict: string; reqDistrictAny: string;
   reqBudget: string; reqWishes: string; reqWishesHint: string;
-  reqConsent: string; reqConsentHint: string;
+  reqConsent: string; reqConsentHint: string; reqWhatsapp: string;
   reqSend: string; reqSending: string; reqSent: string; reqSentNote: string;
   reqErrPhone: string; reqErrInput: string; reqErrMany: string; reqErrGeneric: string;
   /** Бюджет ниже рынка: порог и на скольки объявлениях он стоит. */
@@ -213,7 +213,8 @@ const ru: Dict = {
   agentNotFound: 'Такого агента на сайте нет',
   toAgents: '← Все агенты', agentOf: 'Объекты агента',
   notFound: 'Страница не найдена',
-  notFoundLede: 'Возможно, объект сняли с публикации или продали.',
+  notFoundLede: 'Такой страницы не существует или она была удалена.',
+  notFoundLedeObject: 'Возможно, объект сняли с публикации или продали.',
   seeWhatIsThere: 'Посмотреть, что есть сейчас →',
   viewObject: 'Посмотреть объект',
   leadNote: 'Заявка уходит агенту, который ведёт этот объект. Телефон видит только он.',
@@ -246,6 +247,7 @@ const ru: Dict = {
   reqType: 'Тип жилья', reqRooms: 'Комнат', reqDistrict: 'Район',
   reqDistrictAny: 'Любой район', reqBudget: 'Бюджет до',
   reqWishes: 'Что важно', reqWishesHint: 'Первый этаж не предлагать, нужен лифт и парковка',
+  reqWhatsapp: 'Есть WhatsApp на этом номере',
   reqConsent: 'Разрешаю показать мой телефон агенту, который возьмёт заявку',
   reqConsentHint: 'Без этого агент увидит только параметры поиска и не сможет вам позвонить.',
   reqSend: 'Отправить заявку', reqSending: 'Отправляем…',
@@ -374,7 +376,8 @@ const ky: Dict = {
   agentNotFound: 'Мындай агент сайтта жок',
   toAgents: '← Бардык агенттер', agentOf: 'Агенттин объекттери',
   notFound: 'Барак табылган жок',
-  notFoundLede: 'Объект жарыядан алынган же сатылган болушу мүмкүн.',
+  notFoundLede: 'Мындай барак жок же жок кылынган.',
+  notFoundLedeObject: 'Объект жарыядан алынган же сатылган болушу мүмкүн.',
   seeWhatIsThere: 'Азыр эмне бар экенин көрүү →',
   viewObject: 'Объектти көрүү',
   leadNote: 'Арыз ушул объектти жүргүзгөн агентке барат. Телефонду ал гана көрөт.',
@@ -407,6 +410,7 @@ const ky: Dict = {
   reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqDistrict: 'Район',
   reqDistrictAny: 'Бардык райондор', reqBudget: 'Бюджет',
   reqWishes: 'Эмне маанилүү', reqWishesHint: 'Биринчи кабат керек эмес, лифт жана унаа токтотуучу жай керек',
+  reqWhatsapp: 'Бул номерде WhatsApp бар',
   reqConsent: 'Арызды алган агентке телефонумду көрсөтүүгө уруксат берем',
   reqConsentHint: 'Болбосо агент издөө шарттарын гана көрөт жана чала албайт.',
   reqSend: 'Арыз жөнөтүү', reqSending: 'Жөнөтүлүүдө…',
@@ -534,7 +538,8 @@ const en: Dict = {
   agentNotFound: 'No such agent on this site',
   toAgents: '← All agents', agentOf: 'Listings of this agent',
   notFound: 'Page not found',
-  notFoundLede: 'The listing may have been withdrawn or sold.',
+  notFoundLede: 'This page does not exist or has been removed.',
+  notFoundLedeObject: 'The listing may have been withdrawn or sold.',
   seeWhatIsThere: 'See what is available now →',
   viewObject: 'Book a viewing',
   leadNote: 'Your request goes to the agent handling this property. Only they see your phone number.',
@@ -567,6 +572,7 @@ const en: Dict = {
   reqType: 'Property type', reqRooms: 'Rooms', reqDistrict: 'District',
   reqDistrictAny: 'Any district', reqBudget: 'Budget up to',
   reqWishes: 'What matters', reqWishesHint: 'Not the ground floor; a lift and parking are a must',
+  reqWhatsapp: 'WhatsApp is available on this number',
   reqConsent: 'I allow my phone number to be shown to the agent who takes this request',
   reqConsentHint: 'Without it the agent sees only the search parameters and cannot call you.',
   reqSend: 'Send request', reqSending: 'Sending…',
@@ -694,7 +700,8 @@ const zh: Dict = {
   agentNotFound: '本站没有这位经纪人',
   toAgents: '← 全部经纪人', agentOf: '该经纪人的房源',
   notFound: '页面未找到',
-  notFoundLede: '该房源可能已下架或已售出。',
+  notFoundLede: '此页面不存在或已被删除。',
+  notFoundLedeObject: '该房源可能已下架或已售出。',
   seeWhatIsThere: '看看现在有哪些房源 →',
   viewObject: '预约看房',
   leadNote: '您的请求将发送给负责该房源的经纪人，只有他能看到您的电话。',
@@ -727,6 +734,7 @@ const zh: Dict = {
   reqType: '房屋类型', reqRooms: '房间数', reqDistrict: '区域',
   reqDistrictAny: '不限区域', reqBudget: '预算上限',
   reqWishes: '您的要求', reqWishesHint: '不要一楼，需要电梯和车位',
+  reqWhatsapp: '此号码有 WhatsApp',
   reqConsent: '同意将我的电话提供给承接此需求的经纪人',
   reqConsentHint: '不同意时，经纪人只能看到搜索条件，无法与您联系。',
   reqSend: '提交需求', reqSending: '提交中…',

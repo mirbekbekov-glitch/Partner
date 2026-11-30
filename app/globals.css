@@ -823,10 +823,9 @@ main:has(.auth) { max-width: none; padding: 0; }
 
 /* Герой страницы заявки ниже: там под ним форма, а не выдача, и высокий
    герой отодвинул бы первое поле за сгиб. */
-.hero-slim .hero-in { padding-block: 48px 104px; }
-.hero-slim h1 { font-size: clamp(30px, 4vw, 44px);
-  /* На странице заявки чертежа нет — правую половину освобождать не от чего. */
-  max-width: 800px; }
+.hero-slim .hero-in { padding-block: 48px 104px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.hero-slim h1 { font-size: clamp(30px, 4vw, 44px); max-width: 800px; }
+.hero-slim .props { justify-content: center; }
 
 /* Числа под заголовком. Крупные моноширинные цифры — это и есть
    «современно»: страница показывает состояние дела, а не обещания.
@@ -969,7 +968,7 @@ main:has(.auth) { max-width: none; padding: 0; }
    строки, а телефон и адрес короче его в десять раз. Ограничена сама
    карточка, а не форма внутри: иначе справа оставалась бы пустая белая
    половина, и это читалось бы как незагрузившийся блок. */
-.reqconsole { padding: 22px; margin-bottom: 56px; max-width: 940px; }
+.reqconsole { padding: 22px; margin: 0 auto 56px; max-width: 940px; }
 .reqform { display: flex; flex-direction: column; gap: 18px; }
 .reqgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 .reqform textarea { border: 1px solid var(--line); background: var(--bg); color: var(--fg);
