@@ -711,6 +711,9 @@ main:has(.auth) { max-width: none; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   .hero-art img { animation: none; }
 }
+/* На медленной сети — тоже сразу: это анимация появления, а они гасятся
+   по save-data/2g наравне с карточками и чипами. */
+:root[data-slow] .hero-art img { animation: none; }
 /* Свет идёт за курсором. Координаты ставит HeroArt; пока их нет —
    пятно стоит там же, где раньше стояло статичное свечение. */
 /* Свет за курсором — БЕЗ цвета. Разбавленный красный на тёплом белом
@@ -820,10 +823,9 @@ main:has(.auth) { max-width: none; padding: 0; }
 
 /* Герой страницы заявки ниже: там под ним форма, а не выдача, и высокий
    герой отодвинул бы первое поле за сгиб. */
-.hero-slim .hero-in { padding-block: 48px 104px; }
-.hero-slim h1 { font-size: clamp(30px, 4vw, 44px);
-  /* На странице заявки чертежа нет — правую половину освобождать не от чего. */
-  max-width: 800px; }
+.hero-slim .hero-in { padding-block: 48px 104px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.hero-slim h1 { font-size: clamp(30px, 4vw, 44px); max-width: 800px; }
+.hero-slim .props { justify-content: center; }
 
 /* Числа под заголовком. Крупные моноширинные цифры — это и есть
    «современно»: страница показывает состояние дела, а не обещания.
@@ -966,7 +968,7 @@ main:has(.auth) { max-width: none; padding: 0; }
    строки, а телефон и адрес короче его в десять раз. Ограничена сама
    карточка, а не форма внутри: иначе справа оставалась бы пустая белая
    половина, и это читалось бы как незагрузившийся блок. */
-.reqconsole { padding: 22px; margin-bottom: 56px; max-width: 940px; }
+.reqconsole { padding: 22px; margin: 0 auto 56px; max-width: 940px; }
 .reqform { display: flex; flex-direction: column; gap: 18px; }
 .reqgrid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 .reqform textarea { border: 1px solid var(--line); background: var(--bg); color: var(--fg);
@@ -1774,4 +1776,66 @@ a.agent-row:hover { background: var(--sunk); }
     height: auto; }
   .map-side { border-right: 0; border-top: 1px solid var(--line); }
   .map-list { overflow: visible; }
+}
+
+/* --- П.А Анимация чипов -------------------------------------------------- */
+/* Чипы фильтров появляются с fade+scale. Задержки нет — DOM строится разом.
+   data-slow: медленная сеть, appearance-анимации выключены. */
+:root[data-js] .chip { animation: chip-in var(--dur-base) var(--ease-out) backwards; }
+@keyframes chip-in { from { opacity: 0; transform: scale(0.9); } }
+:root[data-slow] .chip { animation: none; }
+/* Селектор повторён целиком: media query не добавляет веса, и голый .chip
+   проиграл бы :root[data-js] .chip — «меньше движения» молча не сработало бы. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-js] .chip { animation: none; }
+}
+
+/* --- П.Б Перекрёстное затухание страниц ---------------------------------- */
+/* Контент кабинета и сетка каталога проявляются при смене страницы.
+   Только opacity — нет сдвига, нет layout shift. */
+:root[data-js] .crm-content { animation: page-in var(--dur-base) var(--ease-out); }
+:root[data-js] .grid { animation: page-in var(--dur-base) var(--ease-out); }
+@keyframes page-in { from { opacity: 0; } }
+:root[data-slow] .crm-content,
+:root[data-slow] .grid { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-js] .crm-content,
+  :root[data-js] .grid { animation: none; }
+}
+
+/* --- П.В Кнопки-миниатюры галереи --------------------------------------- */
+/* Боковые снимки галереи объекта — кнопки без стандартного вида.
+   cursor: pointer сигнализирует, что снимок переключится. */
+.pic-btn { all: unset; cursor: pointer; display: block; }
+.pic-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
+  border-radius: var(--r-lg); }
+
+/* --- Тост-уведомления ----------------------------------------------------- */
+/* Лоток фиксирован внизу справа, вне потока: тост не сдвигает вёрстку.
+   Появление и уход — opacity+translateY, то есть без reflow. Цвета взяты
+   инверсией (--fg на --bg): тост должен выделяться из страницы, а не
+   сливаться с карточками. */
+.toast-tray { position: fixed; bottom: 24px; right: 24px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border-radius: var(--r-md);
+  background: var(--fg); color: var(--bg);
+  font-size: 0.875rem; font-weight: 500; max-width: 320px;
+  animation: toast-in var(--dur-base) var(--ease-out) backwards; }
+.toast.toast-out { animation: toast-out var(--dur-base) var(--ease-out) forwards; }
+.toast.toast-success { background: var(--ok-fg); color: var(--bg); }
+.toast.toast-error { background: var(--error-fg); color: var(--bg); }
+.toast-msg { flex: 1 1 auto; }
+.toast-close { background: none; border: none; cursor: pointer;
+  color: inherit; opacity: 0.7; font-size: 1.1rem; line-height: 1; padding: 0;
+  flex: none; font-family: inherit; }
+.toast-close:hover { opacity: 1; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+:root[data-slow] .toast { animation: none; }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.toast-out { animation: none; } }
+@media (max-width: 600px) {
+  .toast-tray { bottom: 16px; right: 16px; left: 16px; }
+  .toast { max-width: 100%; }
 }

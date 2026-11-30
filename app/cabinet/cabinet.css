@@ -13,7 +13,7 @@
   --crm-link-hover-bg: var(--sunk);
   --crm-link-active-fg: var(--accent);
   --crm-link-active-bg: color-mix(in srgb, var(--accent) 10%, transparent);
-  --crm-content-max: 1440px;
+  --crm-content-max: none;
   --crm-gap: 32px;
 
   display: grid;
@@ -33,13 +33,8 @@ main:has(> .crm-shell) { max-width: none; margin: 0; padding: 0; }
   padding: 24px var(--crm-gap) 64px;
 }
 
-/* Списки идут во всю ширину окна. Ограничение в 1440 поставлено ради
-   текста и форм — читать строку в тысячу точек тяжело, — но таблица
-   объектов это не текст: у неё десять колонок, и на широком экране она
-   пряталась под горизонтальную прокрутку, пока справа пустовало триста
-   точек. Правило срабатывает по наличию таблицы на странице, а не по
-   её адресу: появится новый список — он получит ширину сам. */
-.crm-content:has(.tbl-wrap) { max-width: none; }
+/* max-width снят полностью: контент идёт во всю ширину окна, как таблицы.
+   Формы держат свой предел через .card:has(> form.stack) ниже. */
 
 /* Формы создания и правки: поля на всю ширину 1440px неудобно заполнять,
    поэтому форма держится в читаемой колонке. Без .crm-content: правило
@@ -647,3 +642,33 @@ a.tbl-sub:hover { color: var(--accent); }
 .dp-note { margin: 6px 0 0; font-size: 0.8125rem; color: var(--error-fg); }
 :root[data-slow] .dp-fill { animation: none; }
 @media (prefers-reduced-motion: reduce) { .dp-fill { animation: none; } }
+
+/* --- Тост-уведомления ----------------------------------------------------- */
+/* Лоток фиксирован внизу справа, вне потока: тост не сдвигает вёрстку.
+   Появление и уход — opacity+translateY, то есть без reflow. Цвета взяты
+   инверсией (--fg на --bg): тост должен выделяться из страницы, а не
+   сливаться с карточками. */
+.toast-tray { position: fixed; bottom: 24px; right: 24px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border-radius: var(--r-md);
+  background: var(--fg); color: var(--bg);
+  font-size: 0.875rem; font-weight: 500; max-width: 320px;
+  animation: toast-in var(--dur-base) var(--ease-out) backwards; }
+.toast.toast-out { animation: toast-out var(--dur-base) var(--ease-out) forwards; }
+.toast.toast-success { background: var(--ok-fg); color: var(--bg); }
+.toast.toast-error { background: var(--error-fg); color: var(--bg); }
+.toast-msg { flex: 1 1 auto; }
+.toast-close { background: none; border: none; cursor: pointer;
+  color: inherit; opacity: 0.7; font-size: 1.1rem; line-height: 1; padding: 0;
+  flex: none; font-family: inherit; }
+.toast-close:hover { opacity: 1; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+:root[data-slow] .toast { animation: none; }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.toast-out { animation: none; } }
+@media (max-width: 600px) {
+  .toast-tray { bottom: 16px; right: 16px; left: 16px; }
+  .toast { max-width: 100%; }
+}

@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { submitRequest, type RequestError } from './request-actions';
+import { useToast } from './Toaster';
 import { t, type Lang } from '@/lib/i18n';
 import { SPACE_TYPES, TERM_PRESETS } from '@/lib/space-types';
 import { publicMoney } from '@/lib/catalog-params';
@@ -52,6 +53,15 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
   // useActionState, а не обработчик onSubmit: так форма уходит на сервер
   // POST-ом и без JavaScript. С ним — без перезагрузки страницы.
   const [result, action, pending] = useActionState(submitRequest, null);
+
+  // Тост поверх плашки — та же причина, что и в LeadForm: форма длинная,
+  // плашка встаёт на её место, а тост виден всегда и одинаково. Без
+  // JavaScript остаётся плашка.
+  const { showToast } = useToast();
+  const sent = result?.ok ?? false;
+  useEffect(() => {
+    if (sent) showToast(d.reqSent, 'success');
+  }, [sent, showToast, d.reqSent]);
 
   if (result?.ok) {
     return (
@@ -242,6 +252,11 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
                  autoComplete="tel" placeholder={d.phonePlaceholder} />
         </div>
       </div>
+
+      <label className="consent">
+        <input type="checkbox" name="whatsapp" />
+        <span>{d.reqWhatsapp}</span>
+      </label>
 
       <label className="consent">
         <input type="checkbox" name="consent" defaultChecked />

@@ -42,7 +42,7 @@ export async function GET(request: Request) {
 
   try {
     const found = await catalogPoints({
-      deal: f.deal ?? 'sale',
+      deal: f.deal ?? null,
       term: f.anyTerm && f.deal === 'rent' ? 'any' : null,
       kind: f.kind,
       city: f.city,
