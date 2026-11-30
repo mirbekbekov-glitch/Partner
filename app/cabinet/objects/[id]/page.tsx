@@ -116,7 +116,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       <div className="card">
         <div className="row">
           <span className="key">Публикация</span>
-          <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason)}</span>
+          <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
           <span className="key">Опубликован</span>
           <span>{when(object.published_at)}</span>
           <span className="key">Актуально на</span>

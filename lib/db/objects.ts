@@ -577,6 +577,55 @@ export async function withdrawObject(
 }
 
 /**
+ * Восстановить из архива.
+ *
+ * Архивный объект не удалён — его возвращают в работу. Возврат ведёт в
+ * черновик, а не сразу в каталог: объект мог уйти с завершённой сделкой
+ * и закрытым мандатом, а публиковать без активного мандата нельзя
+ * (инвариант 1). Из черновика агент publishObject'ом ставит его на
+ * витрину, когда договор снова в силе. Причина архива стирается: объект
+ * больше не завершён.
+ *
+ * published_at не трогаем: инвариант 5 держит первую дату публикации на
+ * весь срок жизни объекта, и повторная публикация её сохранит.
+ */
+export async function restoreObject(id: string): Promise<ObjectView> {
+  const agent = await requireAgent();
+
+  if (!(await canEditObject(id))) {
+    throw new Forbidden(
+      'Восстановить объект может тот, кто его завёл, '
+      + 'listing-агент активного мандата или админ',
+    );
+  }
+
+  const before = await one<ObjectRow>('select * from objects where id = ?', id);
+  if (!before) throw new NotFound('Объект не найден');
+  if (before.publication_state !== 'withdrawn') {
+    throw new Conflict('Восстановить можно только объект из архива');
+  }
+
+  const at = now();
+
+  await batch([
+    stmt(
+      `update objects set publication_state = 'draft',
+              withdrawn_reason = null, withdrawn_at = null, updated_at = ?
+        where id = ?`,
+      at, id,
+    ),
+    auditStmt('objects', id, 'update', agent.id, {
+      publication_state: { from: 'withdrawn', to: 'draft' },
+      withdrawn_reason: { from: before.withdrawn_reason, to: null },
+    }),
+  ]);
+
+  const row = await getObject(id);
+  if (!row) throw new NotFound('Объект не найден');
+  return row;
+}
+
+/**
  * Подтвердить актуальность — третий случай инварианта 5.
  *
  * Актуальность это утверждение о чужом объекте, поэтому подтверждать её
