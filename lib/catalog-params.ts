@@ -137,20 +137,41 @@ function isPhotoUrl(url: unknown): url is string {
     && (/^https?:\/\//i.test(url) || url.startsWith('/photos/'));
 }
 
-export function firstPhoto(photos: unknown): string | null {
-  if (!Array.isArray(photos)) return null;
+/**
+ * Разворачивает склейку нескольких адресов в одном значении.
+ *
+ * Импорт со старого сайта записал все снимки объекта ОДНОЙ строкой,
+ * соединив адреса вертикальной чертой, вместо массива из пяти строк.
+ * Проверка «начинается с http» пропускала такую склейку целиком, и в
+ * src уходил несуществующий адрес: пять снимков лежали в базе, а на
+ * карточке стояла заглушка.
+ *
+ * Режем только там, где за чертой начинается НОВЫЙ адрес. Вертикальная
+ * черта внутри URL законна, и деление по ней вслепую ломало бы
+ * исправные ссылки.
+ */
+function unglue(url: string): string[] {
+  return url.split(/\|(?=https?:\/\/|\/photos\/)/i);
+}
+
+/** Все годные адреса снимков, в порядке записи. */
+function photoUrls(photos: unknown): string[] {
+  if (!Array.isArray(photos)) return [];
+  const out: string[] = [];
   for (const p of photos) {
-    const url = typeof p === 'string' ? p : (p as { url?: unknown })?.url;
-    if (isPhotoUrl(url)) return url;
+    const raw = typeof p === 'string' ? p : (p as { url?: unknown })?.url;
+    if (typeof raw !== 'string') continue;
+    for (const url of unglue(raw)) if (isPhotoUrl(url)) out.push(url);
   }
-  return null;
+  return out;
+}
+
+export function firstPhoto(photos: unknown): string | null {
+  return photoUrls(photos)[0] ?? null;
 }
 
 export function allPhotos(photos: unknown): string[] {
-  if (!Array.isArray(photos)) return [];
-  return photos
-    .map((p) => (typeof p === 'string' ? p : (p as { url?: unknown })?.url))
-    .filter(isPhotoUrl);
+  return photoUrls(photos);
 }
 
 /**
