@@ -173,7 +173,15 @@ export function draftsFromCatalog(rows: CatalogRow[]): {
     // объект черновик, и такой адрес честно говорит, что уточнять.
     const address = [title, district].filter(Boolean).join(', ') || city;
     const { floor, total } = floors((r.floor ?? '').trim());
-    const photo = (r.photo_url ?? '').trim();
+    // В выгрузке все снимки объекта лежат в одной ячейке, склеенные
+    // вертикальной чертой. Разворачиваем их в отдельные адреса — иначе
+    // в базу уйдёт одна строка из пяти слитых ссылок, и карточка не
+    // покажет ни одной. Режем только там, где за чертой начинается
+    // новый адрес: черта внутри URL законна.
+    const photos = (r.photo_url ?? '')
+      .split(/\|(?=https?:\/\/)/i)
+      .map((u) => u.trim())
+      .filter(Boolean);
 
     drafts.push({
       id,
@@ -181,7 +189,10 @@ export function draftsFromCatalog(rows: CatalogRow[]): {
       deal_type: deal,
       address,
       city,
-      zone: district || null,
+      // Район, равный городу, — это не район, а повтор: в выгрузке
+      // «Бишкек» попадал и в город, и в район, и карточка показывала
+      // «Бишкек · Бишкек». Такой район — пустой: хранить нечего.
+      zone: district && district !== city ? district : null,
       rooms: num(r.rooms ?? ''),
       area: num(r.area ?? ''),
       floor,
@@ -191,7 +202,7 @@ export function draftsFromCatalog(rows: CatalogRow[]): {
       // Ссылка на чужой хостинг протухает, и это известно: Photo покажет
       // рисунок вместо битой картинки. Но агенту при правке черновика
       // ссылка нужнее пустоты — по ней он поймёт, что перезагрузить.
-      photos: photo ? [photo] : [],
+      photos,
       description: (r.description ?? '').trim() || null,
       actual_at: (r.actuality_at || r.updated_at || r.created_at || '').trim()
         || new Date().toISOString(),

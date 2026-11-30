@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
   confirmActual, createObject as addObject, publishObject,
-  updateObject as editObject, withdrawObject,
+  restoreObject, updateObject as editObject, withdrawObject,
 } from '@/lib/db/objects';
 import { createMandate, setMandateTerms, terminateMandate } from '@/lib/db/mandates';
 import { currentAgent } from '@/lib/db/session';
@@ -262,7 +262,11 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
   if (what === 'publish') {
     error = await attempt(() => publishObject(id));
   } else if (what === 'withdraw') {
-    error = await attempt(() => withdrawObject(id));
+    // Причину проверяет слой доступа (object-state): сюда она приходит
+    // из формы и может быть пустой — снятие без исхода остаётся «в архиве».
+    error = await attempt(() => withdrawObject(id, str(formData.get('reason'))));
+  } else if (what === 'restore') {
+    error = await attempt(() => restoreObject(id));
   } else if (what === 'confirm_actual') {
     error = await attempt(() => confirmActual(id));
   } else if (what === 'create_mandate') {

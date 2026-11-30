@@ -5,8 +5,9 @@ import { currentAgent } from '@/lib/db/session';
 import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
-import { STATE_RU } from '@/lib/object-state';
+import { stateLabel } from '@/lib/object-state';
 import { ZoneFilter } from '../ZoneFilter';
+import { Thumb } from '../Thumb';
 import { firstPhoto } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
 
@@ -93,7 +94,7 @@ export default async function ObjectsList({
             <option value="">любое</option>
             <option value="draft">черновик</option>
             <option value="published">опубликован</option>
-            <option value="withdrawn">снят</option>
+            <option value="withdrawn">в архиве</option>
           </select>
         </label>
         <label className="fld">
@@ -164,14 +165,17 @@ export default async function ObjectsList({
                         ради картинок размером с ноготь. */}
                     {/* Снимок — ссылка, пустая рамка — нет: подчёркнутое
                         «нет фото» читалось как кнопка, которой оно не
-                        является. */}
+                        является. Не открывшийся снимок показывается так
+                        же, как его отсутствие: часть объявлений пришла с
+                        чужими ссылками, и чужой хостинг однажды
+                        перестаёт их отдавать. */}
                     {firstPhoto(o.photos) ? (
                       <Link href={`/cabinet/objects/${o.id}`} className="tbl-thumb"
                             aria-hidden="true" tabIndex={-1}>
-                        <img src={thumbOf(firstPhoto(o.photos) as string)} alt="" loading="lazy" />
+                        <Thumb src={thumbOf(firstPhoto(o.photos) as string)} />
                       </Link>
                     ) : (
-                      <span className="tbl-thumb"><span className="tbl-nopic">нет фото</span></span>
+                      <span className="tbl-thumb"><Thumb src={null} /></span>
                     )}
                   </td>
                   <td>
@@ -190,7 +194,7 @@ export default async function ObjectsList({
                   <td data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
                   <td data-l="Состояние">
                     <span className="tag">
-                      {STATE_RU[o.publication_state] ?? o.publication_state}
+                      {stateLabel(o.publication_state, o.withdrawn_reason, o.deal_type as 'rent' | 'sale')}
                     </span>
                     {/* Состояние мандата важнее остального: без активного
                         объект нельзя опубликовать. */}

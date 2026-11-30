@@ -4,6 +4,7 @@ import {
   activityFeed, matchableObjects, requirementCard, requirementMatches,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
+import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
@@ -11,6 +12,7 @@ import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
+import { toggleTracked } from '../form-actions';
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
@@ -23,6 +25,12 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
   const requirement = await requirementCard(id);
   if (!requirement) notFound();
+
+  // Отслеживанием распоряжается тот, кто ведёт заявку, либо админ — то же
+  // право, что на правку. Остальным кнопку не показываем: чужую заявку
+  // отслеживать нельзя, и предлагать это было бы обманом.
+  const me = await currentAgent();
+  const canTrack = me?.id === requirement.agent_id || me?.role === 'admin';
 
   const [matches, objects, colleagues, activities] = await Promise.all([
     requirementMatches(id),
@@ -79,6 +87,40 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             <span className="key">Требования</span>
             <span>{requirement.requirements_text}</span>
           </div>
+        ) : null}
+      </div>
+
+      {/* Отслеживание заявки.
+          Заявка — «живой запрос»: включённое отслеживание заводит агенту
+          задачу, как только в каталог приходит новый подходящий объект.
+          Задача — в обычном списке дел, оттуда же уходит в бот. Отдельной
+          ленты нет сознательно: новый объект по клиенту — повод позвонить
+          сегодня, а не «к сведению» в отдельной вкладке. */}
+      <div className="card">
+        <div className="row">
+          <span className="key">Отслеживание</span>
+          {requirement.tracked === 1 ? (
+            <>
+              <span className="ok">включено</span>
+              <span className="tbl-note">
+                проверено {when(requirement.tracked_checked_at)} · новые
+                подходящие объекты придут задачей
+              </span>
+            </>
+          ) : (
+            <span className="tbl-note">
+              выключено · включите, и новый подходящий объект станет задачей
+            </span>
+          )}
+        </div>
+        {canTrack ? (
+          <form action={toggleTracked} style={{ marginTop: 8 }}>
+            <input type="hidden" name="id" value={requirement.id} />
+            <input type="hidden" name="on" value={requirement.tracked === 1 ? '0' : '1'} />
+            <button type="submit" className="btn">
+              {requirement.tracked === 1 ? 'Не отслеживать' : 'Отслеживать'}
+            </button>
+          </form>
         ) : null}
       </div>
 

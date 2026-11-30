@@ -273,6 +273,7 @@ export type ObjectListItem = {
   price: number;
   currency: string;
   publication_state: string;
+  withdrawn_reason: string | null;
   published_at: string | null;
   actual_at: string;
   created_at: string;
@@ -369,7 +370,7 @@ export async function objectList(query: {
   >(
     `select o.id, o.kind, o.deal_type, o.address, o.city, o.zone, o.rooms, o.area,
             o.floor, o.price_minor / 100.0 as price, o.currency,
-            o.publication_state, o.published_at, o.actual_at, o.created_at,
+            o.publication_state, o.withdrawn_reason, o.published_at, o.actual_at, o.created_at,
             m.id as mandate_id,
             coalesce(m.contract_confirmed, 0) as contract_confirmed,
             m.listing_agent_id, m.commission_rule, m.partner_rate,
@@ -608,7 +609,8 @@ export async function objectCard(id: string) {
     city: string; zone: string | null; rooms: number | null; area: number | null;
     floor: number | null; floors_total: number | null; price: number;
     currency: string; photos: string; description: string | null;
-    publication_state: string; published_at: string | null; actual_at: string;
+    publication_state: string; withdrawn_reason: string | null;
+    published_at: string | null; actual_at: string;
     created_by_agent_id: string;
     // Поля выгрузки: карточка их показывает и форма правит.
     latitude: number | null; longitude: number | null;
@@ -623,8 +625,8 @@ export async function objectCard(id: string) {
             o.deal_type, o.address, o.city, o.zone,
             o.rooms, o.area,
             o.floor, o.floors_total, o.price_minor / 100.0 as price, o.currency,
-            o.photos, o.description, o.publication_state, o.published_at,
-            o.actual_at, o.created_by_agent_id,
+            o.photos, o.description, o.publication_state, o.withdrawn_reason,
+            o.published_at, o.actual_at, o.created_by_agent_id,
             o.latitude, o.longitude, o.region, o.district, o.micro_district,
             o.house_number, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
@@ -898,12 +900,14 @@ export async function requirementCard(id: string) {
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; agent_name: string | null;
+    tracked: number; tracked_checked_at: string | null;
   }>(
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max,
             r.zones, r.rooms, r.deadline, r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
+            r.tracked, r.tracked_checked_at,
             ag.full_name as agent_name,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name
@@ -1511,4 +1515,121 @@ export async function myReminders(): Promise<Array<{
        from notifications where agent_id = ?1 order by created_at desc limit 200`,
     me.id,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Подбор под заявку
+// ---------------------------------------------------------------------------
+
+/** Объект общего пула для подбора — с комиссией и долей партнёра. */
+export type PickItem = {
+  id: string;
+  deal_type: 'rent' | 'sale';
+  kind: string;
+  address: string;
+  zone: string | null;
+  rooms: number | null;
+  area: number | null;
+  floor: number | null;
+  price: number;
+  currency: string;
+  photos: string[];
+  /** Кто ведёт объект: listing-агент мандата, иначе автор. */
+  responsible_name: string | null;
+  responsible_org_name: string | null;
+  /** Комиссия по правилу мандата от текущей цены. Индикативна. */
+  commission_total: number | null;
+  /** Сколько получит агент, который приведёт покупателя. */
+  partner_amount: number | null;
+};
+
+/**
+ * Опубликованные объекты для подбора под заявку.
+ *
+ * Берётся ВЕСЬ общий пул, а не только свои объекты: подбор — это
+ * разговорный доступ к MLS, и агент ищет среди всего, что агентство
+ * опубликовало, чтобы привести клиенту чужой объект и получить долю.
+ * Поэтому здесь нет фильтра по источнику, который есть в objectList.
+ *
+ * Жёстко отбираются только надёжные поля — сделка и вид. Комнатность,
+ * бюджет и район проверяет классификатор (lib/match/query.ts): ему важна
+ * разница между «не подходит» и «не заполнено», а SQL такую разницу
+ * теряет.
+ *
+ * Комиссия и доля партнёра считаются на лету от текущей цены — как в
+ * objectList и по той же причине: объект не продан, записанная сумма
+ * означала бы, что деньги уже поделены.
+ */
+export async function pickCandidates(
+  deal: 'rent' | 'sale' | null,
+  kind: string | null,
+): Promise<PickItem[]> {
+  await asker();
+
+  const params: Params = [];
+  const where: string[] = [`o.publication_state = 'published'`];
+  let n = 0;
+  const next = () => `?${++n}`;
+
+  if (deal) { where.push(`o.deal_type = ${next()}`); params.push(deal); }
+  if (kind) { where.push(`o.kind = ${next()}`); params.push(kind); }
+
+  const responsible = `coalesce(
+    (select m.listing_agent_id from mandates m
+      where m.object_id = o.id and m.status = 'active' limit 1),
+    o.created_by_agent_id)`;
+
+  const rows = await all<{
+    id: string; deal_type: 'rent' | 'sale'; kind: string; address: string;
+    zone: string | null; rooms: number | null; area: number | null; floor: number | null;
+    price: number; price_minor: number; currency: string; photos: string;
+    responsible_name: string | null; responsible_org_name: string | null;
+    commission_rule: string | null; partner_rate: number | null;
+  }>(
+    `select o.id, o.deal_type, o.kind, o.address, o.zone, o.rooms, o.area, o.floor,
+            o.price_minor / 100.0 as price, o.price_minor, o.currency, o.photos,
+            ra.full_name as responsible_name,
+            org.name as responsible_org_name,
+            m.commission_rule, m.partner_rate
+       from objects o
+       left join mandates m on m.object_id = o.id and m.status = 'active'
+       left join agents ra on ra.id = ${responsible}
+       left join organizations org on org.id = ra.organization_id
+      where ${where.join(' and ')}
+      order by o.actual_at desc
+      limit 500`,
+    ...params,
+  );
+
+  return rows.map((r) => ({
+    id: r.id,
+    deal_type: r.deal_type,
+    kind: r.kind,
+    address: r.address,
+    zone: r.zone,
+    rooms: r.rooms,
+    area: r.area,
+    floor: r.floor,
+    price: r.price,
+    currency: r.currency,
+    photos: jsonArray<string>(r.photos),
+    responsible_name: r.responsible_name,
+    responsible_org_name: r.responsible_org_name,
+    commission_total: fromMinor(
+      commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
+    ),
+    partner_amount: fromMinor(commissionShares(
+      commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
+      { priceMinor: r.price_minor, rate: r.partner_rate },
+    ).closing),
+  }));
+}
+
+/** Курс доллара для подбора: привести бюджет и цену к одной валюте. */
+export async function cabinetRate(): Promise<number | null> {
+  await asker();
+  const row = await one<{ som_per_unit: number }>(
+    `select som_per_unit from fx_rates where code = 'USD'`,
+  );
+  return row?.som_per_unit ?? null;
 }
