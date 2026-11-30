@@ -2,10 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { waitUntil } from 'cloudflare:workers';
 import {
-  confirmActual, createObject as addObject, publishObject,
+  confirmActual, createObject as addObject, getObject, publishObject,
   restoreObject, updateObject as editObject, withdrawObject,
 } from '@/lib/db/objects';
+import { announceListing } from '@/lib/listing-announce';
 import { createMandate, setMandateTerms, terminateMandate } from '@/lib/db/mandates';
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
@@ -263,7 +265,33 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
   let error: string | null;
 
   if (what === 'publish') {
+    // Состояние ДО публикации: по нему видно, настоящий ли это переход.
+    // Без него повторное нажатие «Опубликовать» на уже опубликованном
+    // объекте слало бы в группу дубль — а нажимают его и по второму разу,
+    // не поняв, сработало ли с первого.
+    const was = (await getObject(id))?.publication_state;
+
     error = await attempt(() => publishObject(id));
+
+    if (!error && was !== 'published') {
+      // Объявление в группу. Не ждём и не роняем публикацию: объект уже
+      // опубликован, и отменять это из-за недоставленного сообщения
+      // нельзя. Но неудачу записываем — молчащая группа иначе не
+      // отличима от того, что объявлений просто нет.
+      //
+      // waitUntil: Worker вправе оборвать незавершённое вместе с ответом,
+      // и тогда не уйдёт ни сообщение, ни запись о том, что оно не ушло.
+      const published = await getObject(id);
+      if (published) {
+        waitUntil(
+          announceListing(published).then((note) => {
+            // Текст приходит самоописательным: «не ушло» и «ушло текстом» —
+            // разные события, и дописывать к ним свой вывод нельзя.
+            if (note) console.error(`объявление ${id}: ${note}`);
+          }),
+        );
+      }
+    }
   } else if (what === 'withdraw') {
     // Причину проверяет слой доступа (object-state): сюда она приходит
     // из формы и может быть пустой — снятие без исхода остаётся «в архиве».

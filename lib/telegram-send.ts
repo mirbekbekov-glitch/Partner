@@ -11,14 +11,34 @@
  * рассылку остальным нельзя.
  */
 export async function sendTelegram(chatId: number | string, text: string): Promise<string | null> {
+  return call('sendMessage', { chat_id: chatId, text, disable_notification: false });
+}
+
+/**
+ * Снимок с подписью.
+ *
+ * Объявление без картинки в ленте недвижимости пролистывают, поэтому для
+ * него нужен именно sendPhoto. Снимок уходит ССЫЛКОЙ: Telegram забирает
+ * его сам, и гонять файл через Worker незачем.
+ *
+ * Ссылка обязана быть абсолютной и открытой без входа — Telegram ходит за
+ * ней со своей стороны, где ни cookie, ни сессии нет.
+ */
+export async function sendTelegramPhoto(
+  chatId: number | string, photo: string, caption: string,
+): Promise<string | null> {
+  return call('sendPhoto', { chat_id: chatId, photo, caption });
+}
+
+async function call(method: string, body: unknown): Promise<string | null> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return 'TELEGRAM_BOT_TOKEN не задан';
 
   try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_notification: false }),
+      body: JSON.stringify(body),
     });
 
     if (res.ok) return null;
