@@ -75,7 +75,7 @@ type Dict = {
   zoneSearch: string; zoneNone: string; regionLabel: string; otherPlaces: string;
   callAgent: string; writeWhatsapp: string; writeTelegram: string;
   tourTitle: string; tourFlag: string; retouched: string;
-  confirmedPrice: string; notFound: string; notFoundLede: string; seeWhatIsThere: string;
+  confirmedPrice: string; notFound: string; notFoundLede: string; notFoundLedeObject: string; seeWhatIsThere: string;
   // Блок агента на странице объекта. Открыты ровно три поля: имя, стаж и
   // подтверждённый номер в реестре. Телефон агента здесь намеренно
   // отсутствует — звонки идут в отдел продаж, а не минуя его.
@@ -213,7 +213,8 @@ const ru: Dict = {
   agentNotFound: 'Такого агента на сайте нет',
   toAgents: '← Все агенты', agentOf: 'Объекты агента',
   notFound: 'Страница не найдена',
-  notFoundLede: 'Возможно, объект сняли с публикации или продали.',
+  notFoundLede: 'Такой страницы не существует или она была удалена.',
+  notFoundLedeObject: 'Возможно, объект сняли с публикации или продали.',
   seeWhatIsThere: 'Посмотреть, что есть сейчас →',
   viewObject: 'Посмотреть объект',
   leadNote: 'Заявка уходит агенту, который ведёт этот объект. Телефон видит только он.',
@@ -375,7 +376,8 @@ const ky: Dict = {
   agentNotFound: 'Мындай агент сайтта жок',
   toAgents: '← Бардык агенттер', agentOf: 'Агенттин объекттери',
   notFound: 'Барак табылган жок',
-  notFoundLede: 'Объект жарыядан алынган же сатылган болушу мүмкүн.',
+  notFoundLede: 'Мындай барак жок же жок кылынган.',
+  notFoundLedeObject: 'Объект жарыядан алынган же сатылган болушу мүмкүн.',
   seeWhatIsThere: 'Азыр эмне бар экенин көрүү →',
   viewObject: 'Объектти көрүү',
   leadNote: 'Арыз ушул объектти жүргүзгөн агентке барат. Телефонду ал гана көрөт.',
@@ -536,7 +538,8 @@ const en: Dict = {
   agentNotFound: 'No such agent on this site',
   toAgents: '← All agents', agentOf: 'Listings of this agent',
   notFound: 'Page not found',
-  notFoundLede: 'The listing may have been withdrawn or sold.',
+  notFoundLede: 'This page does not exist or has been removed.',
+  notFoundLedeObject: 'The listing may have been withdrawn or sold.',
   seeWhatIsThere: 'See what is available now →',
   viewObject: 'Book a viewing',
   leadNote: 'Your request goes to the agent handling this property. Only they see your phone number.',
@@ -697,7 +700,8 @@ const zh: Dict = {
   agentNotFound: '本站没有这位经纪人',
   toAgents: '← 全部经纪人', agentOf: '该经纪人的房源',
   notFound: '页面未找到',
-  notFoundLede: '该房源可能已下架或已售出。',
+  notFoundLede: '此页面不存在或已被删除。',
+  notFoundLedeObject: '该房源可能已下架或已售出。',
   seeWhatIsThere: '看看现在有哪些房源 →',
   viewObject: '预约看房',
   leadNote: '您的请求将发送给负责该房源的经纪人，只有他能看到您的电话。',

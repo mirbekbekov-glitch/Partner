@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { DEFAULT_LANG, isLang } from '@/lib/i18n';
 import { AGENCY_NAME } from '@/lib/agency';
 import { SITE_URL } from '@/lib/site';
+import { ToastProvider } from './Toaster';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -33,9 +34,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const lang = isLang(raw) ? raw : DEFAULT_LANG;
 
   return (
-    <html lang={lang}>
+    <html lang={lang} data-theme="light">
       <head>
-        {/* Выбранная тема применяется ДО отрисовки: React сделал бы это
+        {/* Светлая тема стоит на <html> сразу, разметкой: системную мы не
+            спрашиваем. Больше половины людей приходит из Telegram, а его
+            встроенный браузер почти всегда тёмный, и объявление открывалось
+            тёмным у тех, кто об этом не просил. Тёмная включается только
+            переключателем в шапке.
+
+            Выбранная тема применяется ДО отрисовки: React сделал бы это
             после, и страница успевала бы моргнуть светлой перед тёмной.
             Скрипт крошечный и синхронный намеренно.
 
@@ -54,7 +61,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}" +
               "try{var c=navigator.connection;" +
               "if(c&&(c.saveData===true||c.effectiveType==='2g'||c.effectiveType==='slow-2g'))" +
-              "document.documentElement.dataset.slow='1'}catch(e){}",
+              "document.documentElement.dataset.slow='1'}catch(e){}" +
+              // Подпись Telegram — здесь и только здесь. Её кладут в адрес
+              // ТОЙ страницы, которую открыла кнопка бота (это каталог), и
+              // переход на «Вход» её уже не несёт: адрес другой. Поэтому
+              // ловим на первой загрузке, где бы она ни случилась, и держим
+              // в sessionStorage до страницы входа — она живёт ровно одну
+              // вкладку и чужому не достаётся.
+              "try{var h=location.hash.slice(1);if(h){" +
+              "var d=new URLSearchParams(h).get('tgWebAppData');" +
+              "if(d)sessionStorage.setItem('tg_init',d)}}catch(e){}",
           }}
         />
         {/* Ярлык на экране «Домой».
@@ -89,7 +105,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body>
-        <main>{children}</main>
+        <ToastProvider content={<main>{children}</main>} />
       </body>
     </html>
   );
