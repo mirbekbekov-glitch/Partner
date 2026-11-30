@@ -45,6 +45,11 @@ type Dict = {
   /** Телеграм-группа: заголовок колонки подвала, зачем подписываться,
       и приглашение на экране принятой заявки. */
   tgGroup: string; tgGroupLine: string; tgGroupJoin: string;
+  /** Зов в группу на экране принятой заявки. Отдельно от tgGroupLine:
+      там над строкой стоит заголовок «Телеграм-группа», и «туда» есть на
+      что указать, а здесь строка одна — и группу она должна назвать
+      сама. */
+  tgGroupInvite: string;
   /** Страна — подставляется вместо города, когда городов несколько. */
   country: string;
   // Герой
@@ -167,6 +172,7 @@ const ru: Dict = {
   tgGroup: 'Телеграм-группа',
   tgGroupLine: 'Новые заявки и объявления приходят туда сразу.',
   tgGroupJoin: 'Подписаться на группу',
+  tgGroupInvite: 'Заявки и объявления по Бишкеку мы выкладываем в телеграм-группу — там их видно первыми.',
   heroTitle: 'Найдите своё пространство для комфортной', heroEm: 'работы и жилья',
   deal: 'Сделка', anyDeal: 'Любая', sale: 'Продажа', rent: 'Аренда',
   kind: 'Тип', anyKind: 'Любой', rooms: 'Комнат', anyRooms: 'Любое',
@@ -346,6 +352,7 @@ const ky: Dict = {
   tgGroup: 'Телеграм-группа',
   tgGroupLine: 'Жаңы арыздар менен жарнамалар ошол жерге дароо келет.',
   tgGroupJoin: 'Группага жазылуу',
+  tgGroupInvite: 'Бишкек боюнча арыздар менен жарнамаларды телеграм-группага жайгыштырабыз — аларды ал жерден биринчи көрүүгө болот.',
   heroTitle: 'Ыңгайлуу жашоо жана жумуш үчүн', heroEm: 'өз мейкиндигиңизди табыңыз',
   deal: 'Бүтүм', anyDeal: 'Баары', sale: 'Сатуу', rent: 'Ижара',
   kind: 'Түрү', anyKind: 'Баары', rooms: 'Бөлмө', anyRooms: 'Баары',
@@ -514,6 +521,7 @@ const en: Dict = {
   tgGroup: 'Telegram group',
   tgGroupLine: 'New requests and listings land there as they come in.',
   tgGroupJoin: 'Join the group',
+  tgGroupInvite: 'We post Bishkek requests and listings to our Telegram group — that is where they appear first.',
   heroTitle: 'Find your space for comfortable', heroEm: 'living and work',
   deal: 'Deal', anyDeal: 'Any', sale: 'For sale', rent: 'For rent',
   kind: 'Type', anyKind: 'Any', rooms: 'Rooms', anyRooms: 'Any',
@@ -682,6 +690,7 @@ const zh: Dict = {
   tgGroup: 'Telegram 群组',
   tgGroupLine: '新的需求与房源会即时发布到群里。',
   tgGroupJoin: '加入群组',
+  tgGroupInvite: '比什凯克的需求与房源都会发布到我们的 Telegram 群组，那里最先看到。',
   heroTitle: '找到适合您的', heroEm: '居住与工作空间',
   deal: '交易', anyDeal: '不限', sale: '出售', rent: '出租',
   kind: '类型', anyKind: '不限', rooms: '房间数', anyRooms: '不限',
