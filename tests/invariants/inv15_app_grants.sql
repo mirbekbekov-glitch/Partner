@@ -90,8 +90,14 @@ select test.eq(
       and has_function_privilege('anon', p.oid, 'execute')),
   array['channel_feed', 'current_agent_id', 'feed_settings',
         'note_object_view', 'owner_cabinet', 'owner_pause', 'owner_report',
-        'record_channel_fetch', 'selection_page'],
-  'анониму открыты ровно девять функций схемы app и ни одной больше');
+        'record_channel_fetch', 'selection_page',
+        -- Приём заявки с сайта: посетитель не авторизован, и это
+        -- единственный способ дать ему оставить запрос. Таблица обращений
+        -- анониму по-прежнему закрыта и на чтение, и на запись — открыта
+        -- ровно одна дверь с проверкой телефона, защитой от повторов и
+        -- ограничением частоты внутри (миграция 0054).
+        'submit_site_inquiry'],
+  'анониму открыты ровно десять функций схемы app и ни одной больше');
 
 -- Из схемы public анониму не открыто ничего: отчёт собственника по ссылке —
 -- это app.owner_report() выше, и кабинетных функций в этом списке быть не
