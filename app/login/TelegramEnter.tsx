@@ -29,11 +29,40 @@ import { useEffect, useState, type ReactNode } from 'react';
  */
 type Phase = 'idle' | 'entering' | 'failed';
 
-/** Подпись Telegram из адреса. Нет её — страницу открыли не из Telegram. */
-function initDataFromUrl(): string | null {
-  const hash = window.location.hash.slice(1);
-  if (!hash) return null;
-  return new URLSearchParams(hash).get('tgWebAppData') || null;
+/** Ключ, под которым подпись лежит до страницы входа. Ставит app/layout.tsx. */
+const STASH = 'tg_init';
+
+/**
+ * Подпись Telegram: из адреса, а если там нет — из sessionStorage.
+ *
+ * Два источника, потому что подпись приходит в адресе ТОЙ страницы,
+ * которую открыла кнопка бота, — каталога. Нажатие «Вход» уводит на
+ * другой адрес, и в нём подписи уже нет: переход идёт внутри приложения,
+ * хеш не переносится. Поэтому скрипт в корневом макете снимает её при
+ * первой загрузке, а сюда она попадает из хранилища вкладки.
+ *
+ * Адрес всё равно проверяется первым: если кнопку бота однажды переведут
+ * прямо на /login, подпись придёт сюда напрямую, и лишнего круга через
+ * хранилище не будет.
+ */
+function initData(): string | null {
+  try {
+    const hash = window.location.hash.slice(1);
+    if (hash) {
+      const fromUrl = new URLSearchParams(hash).get('tgWebAppData');
+      if (fromUrl) return fromUrl;
+    }
+    return sessionStorage.getItem(STASH);
+  } catch {
+    // Хранилище бывает закрыто настройками приватности. Это не повод
+    // ронять страницу входа: останется форма почты.
+    return null;
+  }
+}
+
+/** Убрать подпись после входа. */
+function dropStash(): void {
+  try { sessionStorage.removeItem(STASH); } catch { /* не важно */ }
 }
 
 export function TelegramEnter({ next, children }: { next: string; children: ReactNode }) {
@@ -41,8 +70,8 @@ export function TelegramEnter({ next, children }: { next: string; children: Reac
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const initData = initDataFromUrl();
-    if (!initData) return;
+    const signed = initData();
+    if (!signed) return;
 
     let gone = false;
     setPhase('entering');
@@ -52,13 +81,18 @@ export function TelegramEnter({ next, children }: { next: string; children: Reac
         const res = await fetch('/auth/telegram', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ initData, next }),
+          body: JSON.stringify({ initData: signed, next }),
         });
         const data = await res.json() as { target?: string; error?: string };
 
         if (gone) return;
 
         if (res.ok && data.target) {
+          // Подпись гасится сразу после входа, и это не уборка мусора.
+          // Останься она — «Выйти» внутри Telegram возвращал бы на эту
+          // страницу, та входила бы снова, и выйти стало бы НЕЛЬЗЯ.
+          dropStash();
+
           // replace, а не assign: иначе «назад» возвращает на страницу
           // входа, та видит подпись в адресе и входит снова — из кабинета
           // не выйти кнопкой «назад».
@@ -66,6 +100,9 @@ export function TelegramEnter({ next, children }: { next: string; children: Reac
           return;
         }
 
+        // Негодную подпись тоже убираем: иначе она встречала бы человека
+        // одной и той же ошибкой на каждом заходе до конца вкладки.
+        dropStash();
         setError(data.error ?? 'Не удалось войти через Telegram.');
         setPhase('failed');
       } catch {
