@@ -90,8 +90,8 @@ import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/e
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
-  bumpedAt, parseListingPage, parsePrices, parseSearchPage, searchUrl, sellerOf,
-  specsOf,
+  SECTIONS, TOWNS, bumpedAt, parseListingPage, parsePrices, parseSearchPage,
+  searchUrl, sellerOf, specsOf,
 } from '@/lib/market/house-kg';
 import {
   estimate, markGone, marketLookalikes, marketSize, observedRate, ownerLeads,
@@ -3306,6 +3306,28 @@ export default {
       hoursBack('месяц назад') === 720, String(hoursBack('месяц назад')));
     check('непонятный возраст не выдаётся за свежесть',
       bumpedAt('в прошлом веке', marketBase) === null);
+
+    // Обход читал только Бишкек, и из-за этого в индексе не нашлось ни
+    // одного НАШЕГО объявления: большинство их — загородные. Коды мест
+    // взяты из хлебных крошек самих объявлений и проверены живым
+    // запросом: выдача отдаёт заголовок с нужным названием.
+    check('загородные места в обходе есть, а не только Бишкек',
+      TOWNS['с. Бостери'] === 329 && TOWNS['с. Сары-Ой'] === 426
+      && TOWNS['с. Кашка-Суу'] === 173 && TOWNS['Бишкек'] === 2,
+      JSON.stringify(TOWNS));
+
+    // Коммерции в обходе сперва не было: угаданные адреса отвечали 404.
+    // Настоящий нашёлся в хлебных крошках объявления — «kommercheskaia»
+    // через «ia». Угадать такое нельзя, и выдумывать было нельзя тоже.
+    check('коммерция обходится по настоящему адресу площадки',
+      SECTIONS.some((x) => x.kind === 'commercial' && x.deal === 'sale'
+        && x.path === 'kupit-kommercheskaia-nedvijimost')
+      && SECTIONS.some((x) => x.kind === 'commercial' && x.deal === 'rent'
+        && x.path === 'snyat-kommercheskaia-nedvijimost'),
+      SECTIONS.filter((x) => x.kind === 'commercial').map((x) => x.path).join(' '));
+
+    check('у каждого раздела свой адрес, без повторов',
+      new Set(SECTIONS.map((x) => x.path)).size === SECTIONS.length);
 
     check('первая страница раздела идёт без номера',
       searchUrl('kupit-kvartiru', 2) === 'https://www.house.kg/kupit-kvartiru?town=2'

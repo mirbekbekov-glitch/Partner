@@ -435,7 +435,7 @@ export async function marketLookalikes(ours: {
   price: number;
   currency: string;
 }): Promise<{ found: Resemblance[]; comparable: boolean }> {
-  const KNOWN: string[] = ['flat', 'room', 'house', 'land'];
+  const KNOWN: string[] = ['flat', 'room', 'house', 'land', 'commercial'];
   if (!KNOWN.includes(ours.kind)) return { found: [], comparable: false };
 
   // Площадь гуляет: площадка округляет, агент пишет по документам.

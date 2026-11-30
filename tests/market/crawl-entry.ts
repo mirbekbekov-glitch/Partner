@@ -41,6 +41,17 @@ export default {
         order by posted_at limit 5`,
     );
 
-    return Response.json({ report, rows, sample, dates });
+    // Наши ли объявления попали в индекс. Ради этого и добавлялись
+    // города: в бишкекском обходе не нашлось ни одного нашего.
+    const ours = await all<{ seller_name: string; city: string; n: number }>(
+      `select seller_name, city, count(*) as n from market_listings
+        where lower(coalesce(seller_name, '')) like '%libert%'
+        group by 1, 2`,
+    );
+    const byCity = await all<{ city: string; n: number }>(
+      `select city, count(*) as n from market_listings group by 1 order by n desc`,
+    );
+
+    return Response.json({ report, rows, sample, dates, ours, byCity });
   },
 };

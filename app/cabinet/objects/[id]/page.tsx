@@ -82,12 +82,12 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // наши факты, а «объявление опубликовано» знает только площадка.
   const exported = await exportState(object.id).catch(() => null);
 
-  const KINDS_WITH_MARKET = ['flat', 'room', 'house', 'land'];
+  const KINDS_WITH_MARKET = ['flat', 'room', 'house', 'land', 'commercial'];
   const lookalikes = await marketLookalikes(object).catch(() => null);
   const priced = object.area && KINDS_WITH_MARKET.includes(object.kind)
     ? await estimate({
       deal: object.deal_type,
-      kind: object.kind as 'flat' | 'room' | 'house' | 'land',
+      kind: object.kind as 'flat' | 'room' | 'house' | 'land' | 'commercial',
       city: object.city,
       zone: object.zone,
       rooms: object.rooms,

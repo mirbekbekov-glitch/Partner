@@ -29,6 +29,7 @@ const KINDS: Array<[ValueSpec['kind'], string]> = [
   ['room', 'комната'],
   ['house', 'дом'],
   ['land', 'участок'],
+  ['commercial', 'коммерческое помещение'],
 ];
 
 const WIDENING_NOTE: Record<string, string> = {

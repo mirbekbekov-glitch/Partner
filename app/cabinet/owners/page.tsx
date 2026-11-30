@@ -27,6 +27,7 @@ const KINDS: Array<[OwnerFilter['kind'], string]> = [
   ['room', 'комнаты'],
   ['house', 'дома'],
   ['land', 'участки'],
+  ['commercial', 'коммерческая'],
 ];
 
 const money = (usd: number | null, kgs: number | null): string => {

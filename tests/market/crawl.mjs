@@ -82,7 +82,7 @@ for (const file of readdirSync(schemaDir).filter((f) => /^\d+_.*\.sql$/.test(f))
 
 console.log('  идёт обход, это примерно минута…\n');
 const response = await mf.dispatchFetch('http://test/');
-const { report, rows, sample, dates } = await response.json();
+const { report, rows, sample, dates, ours, byCity } = await response.json();
 await mf.dispose();
 
 for (const s of report.sections) {
@@ -102,6 +102,10 @@ for (const r of rows) {
     + `${r.n} шт, цена ${usd}, собственников ${r.owners}, с площадью ${r.with_area}`,
   );
 }
+console.log('\n  по местам:');
+for (const c of byCity ?? []) console.log(`    ${c.city}: ${c.n}`);
+console.log('\n  наши объявления в индексе:',
+  ours?.length ? ours.map((o) => `${o.seller_name} / ${o.city}: ${o.n}`).join(', ') : 'НЕ НАЙДЕНЫ');
 console.log('\n  образец:', JSON.stringify(sample[0]));
 if (dates?.length) {
   console.log('\n  даты публикации у собственников:');
