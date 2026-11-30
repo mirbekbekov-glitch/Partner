@@ -124,6 +124,10 @@ type Dict = {
   reqSend: string; reqSending: string; reqSent: string; reqSentNote: string;
   reqErrPhone: string; reqErrInput: string; reqErrMany: string; reqErrGeneric: string;
   /** Бюджет ниже рынка: порог и на скольки объявлениях он стоит. */
+  /** Заголовок отказа. Называет ИСХОД и сумму: прежний блок объяснял
+      рынок, но не говорил, что заявка не ушла, — человек жал «отправить»
+      и не понимал, случилось ли что-нибудь. */
+  reqLowBudgetHead: (floor: string) => string;
   reqLowBudget: (floor: string, basedOn: number) => string;
   reqUseFloor: string;
   /** Группы и виды помещений в заявке. */
@@ -274,6 +278,7 @@ const ru: Dict = {
   reqSentNote: 'Агент свяжется с вами в течение часа. Если найдём раньше — позвоним раньше.',
   reqErrPhone: 'Проверьте номер телефона: по нему с вами свяжутся.',
   reqErrInput: 'Проверьте заполненные поля.',
+  reqLowBudgetHead: (floor) => `Заявка не отправлена: нужно от ${floor}`,
   reqLowBudget: (floor, basedOn) =>
     `По такой цене на рынке нет ни одного варианта: самое дешёвое — ${floor}`
     + ` (по ${basedOn} объявлениям). Укажите хотя бы эту сумму —`
@@ -444,6 +449,7 @@ const ky: Dict = {
   reqSentNote: 'Агент бир сааттын ичинде байланышат. Эртерээк тапсак — эртерээк чалабыз.',
   reqErrPhone: 'Телефон номерин текшериңиз: ушул номер аркылуу байланышабыз.',
   reqErrInput: 'Толтурулган талааларды текшериңиз.',
+  reqLowBudgetHead: (floor) => `Арыз жөнөтүлгөн жок: ${floor} керек`,
   reqLowBudget: (floor, basedOn) =>
     `Мындай баада базарда бир дагы вариант жок: эң арзаны — ${floor}`
     + ` (${basedOn} жарнама боюнча).`,
@@ -613,6 +619,7 @@ const en: Dict = {
   reqSentNote: 'An agent will contact you within the hour. If we find something sooner, we call sooner.',
   reqErrPhone: 'Check the phone number — the agent will call you on it.',
   reqErrInput: 'Please check the fields you filled in.',
+  reqLowBudgetHead: (floor) => `Not submitted: ${floor} or more is needed`,
   reqLowBudget: (floor, basedOn) =>
     `There is nothing at that price on the market: the cheapest is ${floor}`
     + ` (based on ${basedOn} listings).`,
@@ -782,6 +789,7 @@ const zh: Dict = {
   reqSentNote: '经纪人将在一小时内与您联系；若更早找到合适房源，会更早致电。',
   reqErrPhone: '请检查电话号码，经纪人将拨打此号码。',
   reqErrInput: '请检查已填写的内容。',
+  reqLowBudgetHead: (floor) => `未提交：至少需要 ${floor}`,
   reqLowBudget: (floor, basedOn) =>
     `市场上没有这个价位的房源，最低为 ${floor}（依据 ${basedOn} 条房源）。`,
   reqUseFloor: '使用该金额',

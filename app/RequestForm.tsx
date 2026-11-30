@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { submitRequest, type RequestError } from './request-actions';
 import { useToast } from './Toaster';
 import { t, type Lang } from '@/lib/i18n';
@@ -74,6 +74,22 @@ export function RequestForm({
   useEffect(() => {
     if (sent) showToast(d.reqSent, 'success');
   }, [sent, showToast, d.reqSent]);
+
+  // Отказ по бюджету СТОИТ НИЖЕ кнопки, то есть на телефоне за краем
+  // экрана: человек жмёт «отправить», ничего видимого не происходит, и
+  // он жмёт ещё раз. Поэтому к отказу прокручивает, а не надеется, что
+  // заметят. Фокус — туда же: иначе чтение с экрана останется на кнопке
+  // и о причине не скажет.
+  //
+  // Зависимость от result, а не от его разобранного кода: каждая отправка
+  // даёт новый объект, и повторный отказ с тем же кодом снова прокрутит.
+  const lowBudget = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result && !result.ok && result.code === 'LOW_BUDGET') {
+      lowBudget.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      lowBudget.current?.focus({ preventScroll: true });
+    }
+  }, [result]);
 
   if (result?.ok) {
     return (
@@ -331,19 +347,27 @@ export function RequestForm({
           кнопка, которая подставит порог. Человек не должен считать сам и
           не должен гадать, насколько он промахнулся. */}
       {error === 'LOW_BUDGET' && result?.floor ? (
-        <div className="low-budget">
+        <div className="low-budget" ref={lowBudget} tabIndex={-1}
+             role="alert" aria-live="assertive">
+          {/* Заголовок называет ИСХОД, а не только рынок: прежде блок
+              объяснял цены, но не говорил, что заявка не ушла, — человек
+              жал «отправить» и не понимал, случилось ли что-нибудь. */}
+          <strong>{d.reqLowBudgetHead(
+            publicMoney(lang, result.floor.amount, result.floor.currency),
+          )}</strong>
           <p>{d.reqLowBudget(
             publicMoney(lang, result.floor.amount, result.floor.currency),
             result.floor.basedOn,
           )}</p>
           <button
             type="button"
-            className="ghost"
+            className="fix-budget"
             onClick={() => {
               const field = document.getElementById('rq-budget') as HTMLInputElement | null;
               if (field && result.floor) {
                 field.value = String(result.floor.amount);
                 field.focus();
+                field.scrollIntoView({ block: 'center', behavior: 'smooth' });
               }
             }}
           >
