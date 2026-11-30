@@ -41,6 +41,7 @@ export type RequestRow = {
   /** Срок аренды в днях. */
   term_days_min: number | null;
   term_days_max: number | null;
+  city: string;
   district_id: string | null;
   district_other: string | null;
   budget_minor: number | null;
@@ -81,6 +82,9 @@ export type NewRequest = {
   /** Срок аренды в днях. У покупки не бывает. */
   term_days_min?: number | null;
   term_days_max?: number | null;
+  /** Город. Пусто — Бишкек: площадка начиналась с него, и заявка без
+      города почти наверняка оттуда. */
+  city?: string | null;
   district?: string | null;
   budget_minor?: number | null;
   budget_currency?: string | null;
@@ -147,16 +151,24 @@ export async function submitRequest(input: NewRequest): Promise<string> {
   const currency = (input.budget_currency ?? 'USD').toUpperCase();
   const budget = input.budget_minor && input.budget_minor > 0 ? input.budget_minor : null;
 
+  const city = (input.city ?? '').trim().slice(0, 80) || 'Бишкек';
+
   // Район: сначала ищем в справочнике, иначе кладём как свой вариант —
   // чтобы не портить список и не терять написанное человеком.
+  //
+  // Поиск в пределах города: справочник уникален по паре (город, имя), и
+  // «Центр» Бишкека — не «Центр» Оша. Без города заявка на центр Оша
+  // получила бы бишкекский district_id и уехала бы к агентам не того
+  // города.
   let districtId: string | null = null;
   let districtOther: string | null = null;
   const district = (input.district ?? '').trim();
 
   if (district) {
     const found = await one<{ id: string }>(
-      `select id from districts where active = 1 and name_normalized = ? limit 1`,
-      normalizeName(district),
+      `select id from districts
+        where active = 1 and city = ? and name_normalized = ? limit 1`,
+      city, normalizeName(district),
     );
     if (found) districtId = found.id;
     else districtOther = district.slice(0, 120);
@@ -219,15 +231,15 @@ export async function submitRequest(input: NewRequest): Promise<string> {
     stmt(
       `insert into requests (id, deal, offer_deal, address, housing_type, rooms,
                              space_type, term_days_min, term_days_max,
-                             district_id, district_other, budget_minor,
+                             city, district_id, district_other, budget_minor,
                              budget_currency, wishes,
                              name, phone, phone_normalized, public_consent,
                              whatsapp_on_phone,
                              status, source, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
       id, deal, offer, address, coarse, rooms,
       space, termMin, termMax,
-      districtId, districtOther, budget,
+      city, districtId, districtOther, budget,
       currency === 'KGS' ? 'KGS' : 'USD', wishes, name, phone, normalized,
       flag(input.consent ?? false), flag(input.whatsapp_on_phone ?? false),
       (input.source ?? '').trim() || null, at, at,

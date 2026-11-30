@@ -32,15 +32,23 @@ export type RequestSide = 'find' | 'own';
  * кнопкой. Без неё агент увидит только параметры: решение принимает
  * человек, и он должен видеть, что именно решает.
  */
-export function RequestForm({ lang, districts, side: initial = 'find' }: {
+export function RequestForm({
+  lang, cities, districtsByCity, side: initial = 'find',
+}: {
   lang: Lang;
-  districts: string[];
+  /** Города по областям: область — это группа в списке, не отдельное поле. */
+  cities: Array<{ region: string; cities: string[] }>;
+  /** Районы каждого города. У города без районов поле не появляется. */
+  districtsByCity: Record<string, string[]>;
   /** С какой стороны страница открылась: ссылка в шапке ведёт на «own». */
   side?: RequestSide;
 }) {
   const d = t(lang);
   const [side, setSide] = useState<RequestSide>(initial);
   const [space, setSpace] = useState('');
+  // Бишкек по умолчанию: площадка работает по нему, и выбор района виден
+  // сразу, без лишнего шага у подавляющего большинства заявок.
+  const [city, setCity] = useState('Бишкек');
   const [district, setDistrict] = useState('');
   const [term, setTerm] = useState<{ min: string; max: string }>({ min: '', max: '' });
   const [rent, setRent] = useState(false);
@@ -52,6 +60,7 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
     (t) => t.code === space && t.group === 'housing',
   );
   const own = side === 'own';
+  const zones = districtsByCity[city] ?? [];
   // useActionState, а не обработчик onSubmit: так форма уходит на сервер
   // POST-ом и без JavaScript. С ним — без перезагрузки страницы.
   const [result, action, pending] = useActionState(submitRequest, null);
@@ -198,6 +207,22 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
           </div>
         ) : null}
 
+        {/* Город списком с группировкой по областям, а не двумя полями
+            «область» и «город»: областей семь, городов три десятка, и
+            отдельное поле области стоило бы лишнего шага там, где почти
+            всегда Бишкек. Тот же приём, что у типа жилья выше. */}
+        <div className="cell">
+          <label htmlFor="rq-city">{d.reqCity}</label>
+          <select id="rq-city" name="city" value={city}
+                  onChange={(e) => { setCity(e.target.value); setDistrict(''); }}>
+            {cities.map((g) => (
+              <optgroup key={g.region} label={g.region}>
+                {g.cities.map((c) => <option key={c} value={c}>{c}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+
         {/* Выбор из справочника, а не свободный текст: на прежнем сайте
             свободное поле дало 271 написание на 280 заявок, и отфильтровать
             по такому полю нельзя. Тот же список и тот же способ выбора, что
@@ -205,18 +230,24 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
 
             Свой вариант остаётся: он набирается в поиске списка и уходит в
             district_other, не засоряя справочник. Человек в новом доме, до
-            которого справочник не дошёл, не теряется. */}
-        <ZonePick
-          name="district"
-          label={d.reqDistrict}
-          value={district}
-          options={districts.map((z) => ({ zone: z, n: 0 }))}
-          onPick={setDistrict}
-          anyLabel={d.reqDistrictAny}
-          searchHint={d.zoneSearch}
-          emptyHint={d.zoneNone}
-          customLabel={d.reqDistrictOwn}
-        />
+            которого справочник не дошёл, не теряется.
+
+            У города без районов поля нет вовсе: пустой список — обещание
+            выбора, которого не существует. Район такого города человек
+            напишет в пожеланиях. */}
+        {zones.length > 0 ? (
+          <ZonePick
+            name="district"
+            label={d.reqDistrict}
+            value={district}
+            options={zones.map((z) => ({ zone: z, n: 0 }))}
+            onPick={setDistrict}
+            anyLabel={d.reqDistrictAny}
+            searchHint={d.zoneSearch}
+            emptyHint={d.zoneNone}
+            customLabel={d.reqDistrictOwn}
+          />
+        ) : null}
         <div className="cell">
           {/* Бюджет у ищущего — потолок, у собственника — цена, которую он
               хочет. Поле одно: это сумма, вокруг которой пойдёт разговор. */}
