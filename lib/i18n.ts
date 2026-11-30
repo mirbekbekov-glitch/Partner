@@ -15,6 +15,14 @@ export const LANGS = ['ky', 'ru', 'en', 'zh'] as const;
 export type Lang = (typeof LANGS)[number];
 export const DEFAULT_LANG: Lang = 'ru';
 
+/**
+ * Cookie с выбранным языком. Корень уважает его прежде заголовка
+ * браузера: человек, один раз переключившийся на русский, при заходе на
+ * «/» больше не попадает на язык браузера. Пишет его middleware по
+ * участку пути, читает корневой редирект.
+ */
+export const LANG_COOKIE = 'lang';
+
 export const LANG_NAMES: Record<Lang, string> = {
   ky: 'Кыргызча',
   ru: 'Русский',
