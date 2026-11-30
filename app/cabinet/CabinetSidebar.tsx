@@ -151,7 +151,7 @@ export function CabinetSidebar({
               <span className="crm-nav-sep">Администратор</span>
               {link('/cabinet/admin/agents', 'Агенты', UserCog)}
               {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon)}
-              {link('/cabinet/admin/notify', 'Сообщение в группу', Send)}
+              {link('/cabinet/admin/telegram', 'Telegram', Send)}
             </>
           ) : null}
         </nav>

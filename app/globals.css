@@ -1020,6 +1020,16 @@ main:has(.auth) { max-width: none; padding: 0; }
 .sent-plate strong { display: block; font-size: 1.1875rem; color: var(--ok-fg); margin-bottom: 6px; }
 .sent-plate p { margin: 0; color: var(--fg); font-size: 0.9375rem; line-height: 1.5; }
 
+/* Зов в группу отделён чертой: без неё он читался продолжением строки о
+   том, когда перезвонит агент, — проверено на боевом. Ссылка выглядит
+   кнопкой, потому что это действие, а не примечание. */
+.tg-join { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ok-fg); }
+.tg-join p { font-size: 0.875rem; color: var(--muted); margin-bottom: 12px; }
+.tg-join a { display: inline-block; background: var(--ok-fg); color: var(--panel);
+  border-radius: var(--r-full); padding: 10px 18px; font-size: 0.875rem;
+  font-weight: 600; text-decoration: none; transition: opacity .18s; }
+.tg-join a:hover { opacity: .85; }
+
 /* --- Районы строкой ------------------------------------------------------ */
 /* Появляются волной слева направо — тем же движением, что карточки:
    одно правило на всю страницу, а не отдельный эффект в каждом месте. */

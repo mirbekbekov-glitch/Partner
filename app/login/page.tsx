@@ -5,6 +5,7 @@ import { sessionAgent } from '@/lib/db/session';
 import { safeNext } from '@/lib/next-param';
 import { AGENCY_NAME } from '@/lib/agency';
 import { LoginForm } from './LoginForm';
+import { TelegramEnter } from './TelegramEnter';
 import logo from '../../public/liberterra.png';
 import logoDark from '../../public/liberterra-dark.png';
 
@@ -44,7 +45,9 @@ export default async function LoginPage({
             Кабинет агента открывается после одобрения администратором.
           </p>
           {error ? <p className="error">{decodeURIComponent(error)}</p> : null}
-          <LoginForm next={target} />
+          <TelegramEnter next={target}>
+            <LoginForm next={target} />
+          </TelegramEnter>
         </div>
 
         <p className="auth-back">

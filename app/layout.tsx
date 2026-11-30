@@ -61,7 +61,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               "if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}" +
               "try{var c=navigator.connection;" +
               "if(c&&(c.saveData===true||c.effectiveType==='2g'||c.effectiveType==='slow-2g'))" +
-              "document.documentElement.dataset.slow='1'}catch(e){}",
+              "document.documentElement.dataset.slow='1'}catch(e){}" +
+              // Подпись Telegram — здесь и только здесь. Её кладут в адрес
+              // ТОЙ страницы, которую открыла кнопка бота (это каталог), и
+              // переход на «Вход» её уже не несёт: адрес другой. Поэтому
+              // ловим на первой загрузке, где бы она ни случилась, и держим
+              // в sessionStorage до страницы входа — она живёт ровно одну
+              // вкладку и чужому не достаётся.
+              "try{var h=location.hash.slice(1);if(h){" +
+              "var d=new URLSearchParams(h).get('tgWebAppData');" +
+              "if(d)sessionStorage.setItem('tg_init',d)}}catch(e){}",
           }}
         />
         {/* Ярлык на экране «Домой».

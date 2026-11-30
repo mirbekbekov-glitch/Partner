@@ -42,6 +42,14 @@ type Dict = {
   // Шапка и подвал
   forAgents: string; forAgentsShort: string; themeSwitch: string; agency: string; city: string; phones: string; sections: string;
   agencyLine: (place: string) => string; cabinetLine: string;
+  /** Телеграм-группа: заголовок колонки подвала, зачем подписываться,
+      и приглашение на экране принятой заявки. */
+  tgGroup: string; tgGroupLine: string; tgGroupJoin: string;
+  /** Зов в группу на экране принятой заявки. Отдельно от tgGroupLine:
+      там над строкой стоит заголовок «Телеграм-группа», и «туда» есть на
+      что указать, а здесь строка одна — и группу она должна назвать
+      сама. */
+  tgGroupInvite: string;
   /** Страна — подставляется вместо города, когда городов несколько. */
   country: string;
   // Герой
@@ -106,7 +114,11 @@ type Dict = {
   // Заявка «что я ищу»
   reqNav: string; reqTitle: string; reqLede: string;
   reqDeal: string; reqBuy: string; reqRent: string;
-  reqType: string; reqRooms: string; reqDistrict: string; reqDistrictAny: string;
+  reqType: string; reqRooms: string; reqCity: string;
+  reqDistrict: string; reqDistrictAny: string;
+  /** Свой район, которого нет в справочнике: подпись показывает, что
+      именно уйдёт в заявку, — иначе человек не знает, принято ли. */
+  reqDistrictOwn: (typed: string) => string;
   reqBudget: string; reqWishes: string; reqWishesHint: string;
   reqConsent: string; reqConsentHint: string; reqWhatsapp: string;
   reqSend: string; reqSending: string; reqSent: string; reqSentNote: string;
@@ -157,6 +169,10 @@ const ru: Dict = {
   sections: 'Разделы', agencyLine: (place) => `Платформа для профессионалов, ${place}`,
   country: 'Кыргызстан',
   cabinetLine: 'Кабинет и CRM — по входу для агентов.',
+  tgGroup: 'Телеграм-группа',
+  tgGroupLine: 'Новые заявки и объявления приходят туда сразу.',
+  tgGroupJoin: 'Подписаться на группу',
+  tgGroupInvite: 'Заявки и объявления по Бишкеку мы выкладываем в телеграм-группу — там их видно первыми.',
   heroTitle: 'Найдите своё пространство для комфортной', heroEm: 'работы и жилья',
   deal: 'Сделка', anyDeal: 'Любая', sale: 'Продажа', rent: 'Аренда',
   kind: 'Тип', anyKind: 'Любой', rooms: 'Комнат', anyRooms: 'Любое',
@@ -244,8 +260,11 @@ const ru: Dict = {
   reqTitle: 'Что вы ищете?',
   reqLede: 'Не нашли подходящее в каталоге — опишите, что нужно. Заявку разберёт агент и предложит то, чего в открытом доступе ещё нет.',
   reqDeal: 'Купить или снять', reqBuy: 'Купить', reqRent: 'Снять',
-  reqType: 'Тип жилья', reqRooms: 'Комнат', reqDistrict: 'Район',
-  reqDistrictAny: 'Любой район', reqBudget: 'Бюджет до',
+  reqType: 'Тип жилья', reqRooms: 'Комнат', reqCity: 'Город',
+  reqDistrict: 'Район',
+  reqDistrictAny: 'Любой район',
+  reqDistrictOwn: (typed) => `Указать свой: «${typed}»`,
+  reqBudget: 'Бюджет до',
   reqWishes: 'Что важно', reqWishesHint: 'Первый этаж не предлагать, нужен лифт и парковка',
   reqWhatsapp: 'Есть WhatsApp на этом номере',
   reqConsent: 'Разрешаю показать мой телефон агенту, который возьмёт заявку',
@@ -256,8 +275,8 @@ const ru: Dict = {
   reqErrPhone: 'Проверьте номер телефона: по нему с вами свяжутся.',
   reqErrInput: 'Проверьте заполненные поля.',
   reqLowBudget: (floor, basedOn) =>
-    `По такой цене в этом районе нет ни одного варианта: самое дешёвое — ${floor}`
-    + ` (по ${basedOn} объявлениям в каталоге). Укажите хотя бы эту сумму —`
+    `По такой цене на рынке нет ни одного варианта: самое дешёвое — ${floor}`
+    + ` (по ${basedOn} объявлениям). Укажите хотя бы эту сумму —`
     + ` так агент начнёт искать, а не объяснять, почему не находит.`,
   reqUseFloor: 'Подставить эту сумму',
   spaceGroups: { housing: 'Жильё', commercial: 'Коммерция', workplace: 'Рабочее место' },
@@ -316,7 +335,7 @@ const ru: Dict = {
   alsoShortHint: 'Квартиры, хостелы и рабочие места, которые сдают меньше чем на месяц.',
   forDaily: 'Посуточно',
   perDay: '/сутки',
-  kinds: { flat: 'квартира', room: 'комната', house: 'дом', townhouse: 'таунхаус',
+  kinds: { flat: 'квартира', room: 'комната, подселение', house: 'дом', townhouse: 'таунхаус',
            land: 'участок', commercial: 'коммерческая', garage: 'гараж',
            office: 'офис', cabinet: 'кабинет', desk: 'рабочее место',
            building: 'здание', retail: 'магазин',
@@ -330,6 +349,10 @@ const ky: Dict = {
   sections: 'Бөлүмдөр', agencyLine: (place) => `Кесипкөйлөр үчүн платформа, ${place}`,
   country: 'Кыргызстан',
   cabinetLine: 'Кабинет жана CRM — агенттер үчүн кирүү аркылуу.',
+  tgGroup: 'Телеграм-группа',
+  tgGroupLine: 'Жаңы арыздар менен жарнамалар ошол жерге дароо келет.',
+  tgGroupJoin: 'Группага жазылуу',
+  tgGroupInvite: 'Бишкек боюнча арыздар менен жарнамаларды телеграм-группага жайгыштырабыз — аларды ал жерден биринчи көрүүгө болот.',
   heroTitle: 'Ыңгайлуу жашоо жана жумуш үчүн', heroEm: 'өз мейкиндигиңизди табыңыз',
   deal: 'Бүтүм', anyDeal: 'Баары', sale: 'Сатуу', rent: 'Ижара',
   kind: 'Түрү', anyKind: 'Баары', rooms: 'Бөлмө', anyRooms: 'Баары',
@@ -407,8 +430,11 @@ const ky: Dict = {
   reqTitle: 'Эмне издеп жатасыз?',
   reqLede: 'Каталогдон туура келгенин таппадыңызбы — эмне керектигин жазыңыз. Арызды агент карап, ачык жарыяланбаганын сунуштайт.',
   reqDeal: 'Сатып алуу же ижара', reqBuy: 'Сатып алуу', reqRent: 'Ижарага алуу',
-  reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqDistrict: 'Район',
-  reqDistrictAny: 'Бардык райондор', reqBudget: 'Бюджет',
+  reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqCity: 'Шаар',
+  reqDistrict: 'Район',
+  reqDistrictAny: 'Бардык райондор',
+  reqDistrictOwn: (typed) => `Өзүңүздүкүн көрсөтүү: «${typed}»`,
+  reqBudget: 'Бюджет',
   reqWishes: 'Эмне маанилүү', reqWishesHint: 'Биринчи кабат керек эмес, лифт жана унаа токтотуучу жай керек',
   reqWhatsapp: 'Бул номерде WhatsApp бар',
   reqConsent: 'Арызды алган агентке телефонумду көрсөтүүгө уруксат берем',
@@ -419,8 +445,8 @@ const ky: Dict = {
   reqErrPhone: 'Телефон номерин текшериңиз: ушул номер аркылуу байланышабыз.',
   reqErrInput: 'Толтурулган талааларды текшериңиз.',
   reqLowBudget: (floor, basedOn) =>
-    `Мындай баада бул районда бир дагы вариант жок: эң арзаны — ${floor}`
-    + ` (каталогдогу ${basedOn} жарнама боюнча).`,
+    `Мындай баада базарда бир дагы вариант жок: эң арзаны — ${floor}`
+    + ` (${basedOn} жарнама боюнча).`,
   reqUseFloor: 'Ушул сумманы коюу',
   spaceGroups: { housing: 'Турак жай', commercial: 'Коммерция', workplace: 'Жумуш орду' },
   spaceTypes: {
@@ -478,7 +504,7 @@ const ky: Dict = {
   alsoShortHint: 'Бир айдан аз мөөнөткө берилген батирлер, хостелдер жана иш орундар.',
   forDaily: 'Суткасына',
   perDay: '/сутка',
-  kinds: { flat: 'батир', room: 'бөлмө', house: 'үй', townhouse: 'таунхаус',
+  kinds: { flat: 'батир', room: 'бөлмө, подселение', house: 'үй', townhouse: 'таунхаус',
            land: 'жер тилкеси', commercial: 'коммерциялык', garage: 'гараж',
            office: 'офис', cabinet: 'кабинет', desk: 'иш орун',
            building: 'имарат', retail: 'дүкөн',
@@ -492,6 +518,10 @@ const en: Dict = {
   sections: 'Sections', agencyLine: (place) => `A platform for professionals, ${place}`,
   country: 'Kyrgyzstan',
   cabinetLine: 'The agent cabinet and CRM are behind the agent login.',
+  tgGroup: 'Telegram group',
+  tgGroupLine: 'New requests and listings land there as they come in.',
+  tgGroupJoin: 'Join the group',
+  tgGroupInvite: 'We post Bishkek requests and listings to our Telegram group — that is where they appear first.',
   heroTitle: 'Find your space for comfortable', heroEm: 'living and work',
   deal: 'Deal', anyDeal: 'Any', sale: 'For sale', rent: 'For rent',
   kind: 'Type', anyKind: 'Any', rooms: 'Rooms', anyRooms: 'Any',
@@ -569,8 +599,11 @@ const en: Dict = {
   reqTitle: 'What are you looking for?',
   reqLede: 'Nothing in the catalogue fits? Tell us what you need. An agent will take it up and show you what is not listed publicly yet.',
   reqDeal: 'Buy or rent', reqBuy: 'Buy', reqRent: 'Rent',
-  reqType: 'Property type', reqRooms: 'Rooms', reqDistrict: 'District',
-  reqDistrictAny: 'Any district', reqBudget: 'Budget up to',
+  reqType: 'Property type', reqRooms: 'Rooms', reqCity: 'City',
+  reqDistrict: 'District',
+  reqDistrictAny: 'Any district',
+  reqDistrictOwn: (typed) => `Use my own: “${typed}”`,
+  reqBudget: 'Budget up to',
   reqWishes: 'What matters', reqWishesHint: 'Not the ground floor; a lift and parking are a must',
   reqWhatsapp: 'WhatsApp is available on this number',
   reqConsent: 'I allow my phone number to be shown to the agent who takes this request',
@@ -581,8 +614,8 @@ const en: Dict = {
   reqErrPhone: 'Check the phone number — the agent will call you on it.',
   reqErrInput: 'Please check the fields you filled in.',
   reqLowBudget: (floor, basedOn) =>
-    `There is nothing at that price in this district: the cheapest is ${floor}`
-    + ` (based on ${basedOn} listings in the catalogue).`,
+    `There is nothing at that price on the market: the cheapest is ${floor}`
+    + ` (based on ${basedOn} listings).`,
   reqUseFloor: 'Use this amount',
   spaceGroups: { housing: 'Housing', commercial: 'Commercial', workplace: 'Workplace' },
   spaceTypes: {
@@ -640,7 +673,7 @@ const en: Dict = {
   alsoShortHint: 'Flats, hostels and desks let for less than a month.',
   forDaily: 'By the day',
   perDay: '/day',
-  kinds: { flat: 'flat', room: 'room', house: 'house', townhouse: 'townhouse',
+  kinds: { flat: 'flat', room: 'room, shared', house: 'house', townhouse: 'townhouse',
            land: 'land', commercial: 'commercial', garage: 'garage',
            office: 'office', cabinet: 'private office', desk: 'coworking desk',
            building: 'whole building', retail: 'shop',
@@ -654,6 +687,10 @@ const zh: Dict = {
   sections: '栏目', agencyLine: (place) => `${place}房产专业人士平台`,
   country: '吉尔吉斯斯坦',
   cabinetLine: '经纪人工作台与 CRM 需登录后使用。',
+  tgGroup: 'Telegram 群组',
+  tgGroupLine: '新的需求与房源会即时发布到群里。',
+  tgGroupJoin: '加入群组',
+  tgGroupInvite: '比什凯克的需求与房源都会发布到我们的 Telegram 群组，那里最先看到。',
   heroTitle: '找到适合您的', heroEm: '居住与工作空间',
   deal: '交易', anyDeal: '不限', sale: '出售', rent: '出租',
   kind: '类型', anyKind: '不限', rooms: '房间数', anyRooms: '不限',
@@ -731,8 +768,11 @@ const zh: Dict = {
   reqTitle: '您在找什么样的房子？',
   reqLede: '目录里没有合适的？写下您的需求。经纪人会跟进，并为您提供尚未公开发布的房源。',
   reqDeal: '购买或租赁', reqBuy: '购买', reqRent: '租赁',
-  reqType: '房屋类型', reqRooms: '房间数', reqDistrict: '区域',
-  reqDistrictAny: '不限区域', reqBudget: '预算上限',
+  reqType: '房屋类型', reqRooms: '房间数', reqCity: '城市',
+  reqDistrict: '区域',
+  reqDistrictAny: '不限区域',
+  reqDistrictOwn: (typed) => `使用自填：「${typed}」`,
+  reqBudget: '预算上限',
   reqWishes: '您的要求', reqWishesHint: '不要一楼，需要电梯和车位',
   reqWhatsapp: '此号码有 WhatsApp',
   reqConsent: '同意将我的电话提供给承接此需求的经纪人',
@@ -743,7 +783,7 @@ const zh: Dict = {
   reqErrPhone: '请检查电话号码，经纪人将拨打此号码。',
   reqErrInput: '请检查已填写的内容。',
   reqLowBudget: (floor, basedOn) =>
-    `该区域没有这个价位的房源，最低为 ${floor}（依据目录中的 ${basedOn} 条房源）。`,
+    `市场上没有这个价位的房源，最低为 ${floor}（依据 ${basedOn} 条房源）。`,
   reqUseFloor: '使用该金额',
   spaceGroups: { housing: '住宅', commercial: '商业', workplace: '办公位' },
   spaceTypes: {
@@ -801,7 +841,7 @@ const zh: Dict = {
   alsoShortHint: '按不足一个月出租的公寓、青旅和工位。',
   forDaily: '日租',
   perDay: '/天',
-  kinds: { flat: '公寓', room: '单间', house: '独栋', townhouse: '联排别墅',
+  kinds: { flat: '公寓', room: '单间/合租', house: '独栋', townhouse: '联排别墅',
            land: '地块', commercial: '商业用房', garage: '车库',
            office: '办公室', cabinet: '独立办公间', desk: '联合办公工位',
            building: '整栋楼', retail: '商铺',

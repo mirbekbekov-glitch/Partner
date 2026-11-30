@@ -2,10 +2,14 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { waitUntil } from 'cloudflare:workers';
 import {
-  confirmActual, createObject as addObject, deleteObject, publishObject,
+  confirmActual, createObject as addObject, deleteObject, getObject, publishObject,
   restoreObject, updateObject as editObject, withdrawObject,
 } from '@/lib/db/objects';
+import { announceListing } from '@/lib/listing-announce';
+import { canEditObject } from '@/lib/db/access';
+import { Conflict, Forbidden, NotFound } from '@/lib/db/errors';
 import { createMandate, setMandateTerms, terminateMandate } from '@/lib/db/mandates';
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
@@ -217,7 +221,7 @@ export async function createObject(formData: FormData): Promise<FormResult> {
   revalidatePath('/cabinet');
   // ?created — чтобы карточка показала тост: redirect уносит состояние
   // формы, и об удачном сохранении иначе ничто не говорит. Метку снимает
-  // с адреса сам SavedToast.
+  // с адреса сам FlashToast.
   redirect(`/cabinet/objects/${id}?created=1`);
 }
 
@@ -281,7 +285,55 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
   let error: string | null;
 
   if (what === 'publish') {
+    // Состояние ДО публикации: по нему видно, настоящий ли это переход.
+    // Без него повторное нажатие «Опубликовать» на уже опубликованном
+    // объекте слало бы в группу дубль — а нажимают его и по второму разу,
+    // не поняв, сработало ли с первого.
+    const was = (await getObject(id))?.publication_state;
+
     error = await attempt(() => publishObject(id));
+
+    if (!error && was !== 'published') {
+      // Объявление в группу. Не ждём и не роняем публикацию: объект уже
+      // опубликован, и отменять это из-за недоставленного сообщения
+      // нельзя. Но неудачу записываем — молчащая группа иначе не
+      // отличима от того, что объявлений просто нет.
+      //
+      // waitUntil: Worker вправе оборвать незавершённое вместе с ответом,
+      // и тогда не уйдёт ни сообщение, ни запись о том, что оно не ушло.
+      const published = await getObject(id);
+      if (published) {
+        waitUntil(
+          announceListing(published).then(({ sent, note }) => {
+            if (!sent) console.error(`объявление ${id} не ушло в группу — ${note}`);
+            else if (note) console.error(`объявление ${id}: ${note}`);
+          }),
+        );
+      }
+    }
+  } else if (what === 'announce') {
+    // Выложить в группу вручную. Нужна и для объявлений, опубликованных
+    // ДО появления автоматической отправки, и потом: цену поменяли,
+    // объявление стоит показать снова.
+    //
+    // Здесь ЖДЁМ ответа, в отличие от публикации: человек нажал кнопку
+    // ради этого и должен увидеть, вышло или нет. При публикации ждать
+    // нечего — там главное уже произошло.
+    error = await attempt(async () => {
+      if (!(await canEditObject(id))) {
+        throw new Forbidden('Выкладывает объявление тот, кто его ведёт, или админ');
+      }
+      const o = await getObject(id);
+      if (!o) throw new NotFound('Объект не найден');
+      if (o.publication_state !== 'published') {
+        throw new Conflict('В группу выкладывается только опубликованное объявление.');
+      }
+      const { sent, note } = await announceListing(o);
+      // Не ушло — это ошибка действия: человек ждал результата.
+      // Ушло с оговоркой — тоже скажем, но тревоги тут нет.
+      if (!sent) throw new Conflict(`Не ушло в группу: ${note}`);
+      if (note) console.error(`объявление ${id}: ${note}`);
+    });
   } else if (what === 'withdraw') {
     // Причину проверяет слой доступа (object-state): сюда она приходит
     // из формы и может быть пустой — снятие без исхода остаётся «в архиве».
