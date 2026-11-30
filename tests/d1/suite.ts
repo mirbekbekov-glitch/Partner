@@ -126,8 +126,9 @@ import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
 import { toCall } from '@/lib/moizvonki';
-import { contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
+import { callRecordingUrl, contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
+import { GET as callRecording } from '@/app/api/calls/[id]/recording/route';
 
 type Result = { name: string; ok: boolean; note?: string };
 const results: Result[] = [];
@@ -5298,6 +5299,61 @@ export default {
     // Событие без пригодного звонка — 200, иначе сервис повторял бы вечно.
     const mzEmpty = await callHook(JSON.stringify({ hello: 'world' }), 'настоящий-секрет-звонков');
     check('непонятое событие не вызывает бесконечный повтор', mzEmpty.status === 200);
+
+    // --- Запись разговора: право на неё равно праву на контакт ------------
+    //
+    // Ссылка МоиЗвонки на запись открывается БЕЗ авторизации, то есть
+    // работает как пароль: кто её получил, слушает разговор клиента
+    // бессрочно и не входя в кабинет. Поэтому она не должна ни попадать в
+    // разметку страницы, ни отдаваться тому, кому не открыт сам контакт.
+    // Проверяется здесь именно это, а не то, что звук доехал.
+
+    const recId = async (externalId: string) => (await db.prepare(
+      `select id from calls where external_id = ?`,
+    ).bind(externalId).first<{ id: string }>())!.id;
+
+    const mzRecorded = await recId('mz-1');   // запись есть, номер — у контакта Анны
+    const mzNobody = await recId('mz-3');     // номер, которого нет ни у кого
+
+    // Сама ссылка не покидает слой доступа: в выдаче карточки только признак.
+    await loginAs(db, anna);
+    const mzShown = await contactCalls(mzCaller.id);
+    check('ссылки провайдера в выдаче карточки нет вовсе',
+      mzShown.length > 0
+      && mzShown.every((r) => !('recording_url' in r))
+      && mzShown.some((r) => r.has_recording === 1),
+      JSON.stringify(mzShown.map((r) => Object.keys(r))[0]));
+
+    // Тому, кому открыт контакт, ссылка достаётся — но только внутри сервера.
+    check('владельцу контакта слой доступа ссылку отдаёт',
+      await callRecordingUrl(mzRecorded) === 'https://liberterra.moizvonki.ru/rec/1.mp3');
+
+    // Звонок ничьего номера не слушает никто: на карточке его тоже нет.
+    await throws('запись звонка ничьего номера не отдаётся',
+      () => callRecordingUrl(mzNobody), NotFound);
+
+    const askRecording = (id: string) => callRecording(
+      new Request(`https://liberterra.kg/api/calls/${id}/recording`),
+      { params: Promise.resolve({ id }) },
+    );
+
+    // Чужой контакт — отказ, и неотличимый от «нет такого звонка»: иначе
+    // существование чужих разговоров выясняется перебором.
+    await loginAs(db, boris);
+    await throws('чужую запись слой доступа не отдаёт',
+      () => callRecordingUrl(mzRecorded), NotFound);
+    check('и маршрут отвечает отказом, а не записью',
+      (await askRecording(mzRecorded)).status === 404);
+
+    // Без сессии — отказ теми же воротами, что и весь кабинет.
+    resetCookies();
+    check('без сессии запись не отдаётся',
+      (await askRecording(mzRecorded)).status === 403);
+
+    // Несуществующий звонок отвечает так же, как чужой.
+    await loginAs(db, anna);
+    check('выдуманный идентификатор звонка — тот же отказ',
+      (await askRecording('нет-такого-звонка')).status === 404);
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

@@ -1,6 +1,9 @@
 import 'server-only';
 import { all, batch, newId, now, one, stmt } from './sql';
 import { normalizePhone } from './normalize';
+import { canSeeContact } from './access';
+import { NotFound } from './errors';
+import { requireAgent } from './session';
 import type { Call } from '../moizvonki';
 
 /**
@@ -23,7 +26,16 @@ export type CallRow = {
   answered: number;
   duration: number | null;
   started_at: string;
-  recording_url: string | null;
+  /**
+   * Запись разговора ЕСТЬ — но не сама ссылка на неё.
+   *
+   * Ссылка провайдера открывается без авторизации, то есть работает как
+   * пароль: кто её получил, слушает разговор клиента бессрочно и не
+   * входя ни в один кабинет. Попав в разметку страницы, она уезжает
+   * оттуда копированием — поэтому наружу идёт только признак, а сама
+   * запись отдаётся через свой маршрут, который спрашивает права.
+   */
+  has_recording: number;
   agent_name: string | null;
   user_account: string | null;
 };
@@ -195,7 +207,12 @@ export async function lastCallAt(): Promise<string | null> {
 export async function contactCalls(contactId: string, limit = 50): Promise<CallRow[]> {
   return all<CallRow>(
     `select c.id, c.direction, c.client_phone, c.answered, c.duration,
-            c.started_at, c.recording_url, c.user_account,
+            c.started_at, c.user_account,
+            -- Признак, а не ссылка: см. CallRow.has_recording. Пустая
+            -- строка здесь тоже «записи нет» — разбор отдаёт null, но
+            -- полагаться на это в условии доступа незачем.
+            case when c.recording_url is null or c.recording_url = ''
+                 then 0 else 1 end as has_recording,
             a.full_name as agent_name
        from calls c
        left join agents a on a.id = c.agent_id
@@ -209,4 +226,51 @@ export async function contactCalls(contactId: string, limit = 50): Promise<CallR
     contactId,
     limit,
   );
+}
+
+/**
+ * Ссылка на запись разговора — для того маршрута, который отдаёт её потоком.
+ *
+ * Эта функция существует потому, что ссылка провайдера НЕ защищена ничем:
+ * она открывается без авторизации, и значит сама работает как пароль.
+ * Отдать её агенту в разметку страницы — значит отдать запись разговора
+ * клиента всем, кому агент её переслал, бессрочно и без входа в кабинет.
+ * Поэтому ссылка не покидает сервер, а запись идёт потоком через нас.
+ *
+ * ПРАВО НА ЗАПИСЬ РАВНО ПРАВУ НА КОНТАКТ, и ни на волос шире. Контакт
+ * ищется по номеру звонка — ровно так же, как его ищет `contactCalls()`,
+ * и это не совпадение, а то же самое правило: что показано на карточке,
+ * то и слушается, а что не показано, то не отдаётся. Проверять здесь
+ * `calls.contact_id` было бы ошибкой — он пуст у звонка, пришедшего
+ * раньше контакта, и такие звонки на карточке как раз видны.
+ *
+ * Номер принадлежит одному контакту: на `contact_phones.phone_normalized`
+ * стоит уникальный индекс, поэтому выбирать между совпадениями не
+ * приходится.
+ *
+ * Отказы НЕРАЗЛИЧИМЫ: нет такого звонка, звонок чужого контакта, звонок
+ * ничьего номера, запись ещё не появилась — всё это `NotFound`. Иначе
+ * существование чужих разговоров выясняется перебором идентификаторов.
+ */
+export async function callRecordingUrl(callId: string): Promise<string> {
+  // Сессия спрашивается первой и теми же воротами, что и весь кабинет:
+  // не вошедший получает «нужен агент», а не «не найдено». Это не
+  // утечка — то, что записи вообще существуют, видно из кабинета.
+  await requireAgent();
+
+  const call = await one<{ recording_url: string | null; contact_id: string | null }>(
+    `select c.recording_url,
+            (select p.contact_id from contact_phones p
+              where p.phone_normalized = c.client_phone_normalized) as contact_id
+       from calls c
+      where c.id = ?
+        and c.client_phone_normalized <> ''`,
+    callId,
+  );
+
+  if (!call?.contact_id) throw new NotFound('Запись разговора не найдена');
+  if (!await canSeeContact(call.contact_id)) throw new NotFound('Запись разговора не найдена');
+  if (!call.recording_url) throw new NotFound('Запись разговора не найдена');
+
+  return call.recording_url;
 }

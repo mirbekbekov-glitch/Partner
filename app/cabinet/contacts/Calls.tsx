@@ -89,8 +89,15 @@ export function Calls({ rows }: { rows: CallRow[] }) {
                     {r.agent_name ?? r.user_account ?? '—'}
                   </td>
                   <td data-l="Запись">
-                    {r.recording_url ? (
-                      <a href={r.recording_url} target="_blank" rel="noopener">
+                    {/* Свой маршрут, а не ссылка МоиЗвонки. Ссылка провайдера
+                        открывается без авторизации — попав в разметку, она
+                        уходит дальше копированием, и разговор клиента
+                        слушают уже без всякой CRM. Поэтому в компонент
+                        приходит только признак has_recording, а запись
+                        отдаётся потоком через маршрут, который спрашивает
+                        право на контакт. */}
+                    {r.has_recording === 1 ? (
+                      <a href={`/api/calls/${r.id}/recording`} target="_blank" rel="noopener">
                         прослушать
                       </a>
                     ) : (
