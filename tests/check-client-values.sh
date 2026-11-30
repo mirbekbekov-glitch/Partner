@@ -68,7 +68,10 @@ for f, text in src.items():
             # Как используется: в разметке или ещё где-то.
             body = text[m.end():]
             uses = [u.start() for u in re.finditer(r'\b' + re.escape(name) + r'\b', body)]
-            jsx = len(re.findall(r'<' + re.escape(name) + r'[\s/>.]', body))
+            # И закрывающий тег: у компонента с детьми имя стоит дважды, и
+            # без </Имя> вторая половина разметки считалась бы чтением
+            # значения. Подделать это нечем — </Имя> бывает только в JSX.
+            jsx = len(re.findall(r'</?' + re.escape(name) + r'[\s/>.]', body))
             if len(uses) > jsx:
                 bad.append(f'  {os.path.relpath(f, root)}: «{name}» из '
                            f'{os.path.relpath(target, root)} (\'use client\') '
