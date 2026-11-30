@@ -109,6 +109,21 @@ export function RequestForm({
     }
   }, [result]);
 
+  // Счётчик отправок — чтобы пересобрать списки и галочки после сброса.
+  //
+  // Сброс формы в React 19 чистит DOM, а управляемому полю React пишет в
+  // DOM только когда ЗНАЧЕНИЕ изменилось между отрисовками. У полей,
+  // которых человек не трогал, оно то же — и React оставляет вычищенный
+  // DOM. Текстовым полям он состояние возвращает, спискам и галочкам нет:
+  // проверено на боевом, после отказа квартира, комнаты и WhatsApp
+  // обнулялись, а телефон и пожелания оставались.
+  //
+  // Новый key пересобирает узел, и значение проставляется заново. Только
+  // этим полям: остальные и так целы, а лишняя пересборка стоила бы
+  // потерянного курсора.
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { if (result) setAttempt((n) => n + 1); }, [result]);
+
   if (result?.ok) {
     return (
       <div className="sent-plate">
@@ -192,7 +207,7 @@ export function RequestForm({
               сразу понятно, что площадка знает про кабинеты, склады и
               коворкинг, а не только про квартиры. */}
           <label htmlFor="rq-type">{d.reqType}</label>
-          <select id="rq-type" name="space_type" value={space}
+          <select id="rq-type" name="space_type" key={`t${attempt}`} value={space}
                   onChange={(e) => setSpace(e.target.value)}>
             <option value="">{d.anyKind}</option>
             {(['housing', 'commercial', 'workplace'] as const).map((group) => (
@@ -208,7 +223,7 @@ export function RequestForm({
             места их не считают. */}
         <div className="cell" hidden={!housingChosen}>
           <label htmlFor="rq-rooms">{d.reqRooms}</label>
-          <select id="rq-rooms" name="rooms" value={v.rooms}
+          <select id="rq-rooms" name="rooms" key={`r${attempt}`} value={v.rooms}
                   onChange={(e) => set('rooms', e.target.value)}>
             <option value="">{d.anyRooms}</option>
             {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
@@ -307,7 +322,7 @@ export function RequestForm({
                    inputMode="numeric" placeholder={d.priceHint}
                    value={v.budget}
                    onChange={(e) => set('budget', e.target.value)} />
-            <select name="budget_currency" value={v.currency}
+            <select name="budget_currency" key={`m${attempt}`} value={v.currency}
                     onChange={(e) => set('currency', e.target.value)}
                     aria-label={own ? d.reqPrice : d.reqBudget}>
               <option value="USD">$</option>
@@ -356,13 +371,13 @@ export function RequestForm({
       </div>
 
       <label className="consent">
-        <input type="checkbox" name="whatsapp" checked={v.whatsapp}
+        <input type="checkbox" name="whatsapp" key={`w${attempt}`} checked={v.whatsapp}
                onChange={(e) => set('whatsapp', e.target.checked)} />
         <span>{d.reqWhatsapp}</span>
       </label>
 
       <label className="consent">
-        <input type="checkbox" name="consent" checked={v.consent}
+        <input type="checkbox" name="consent" key={`c${attempt}`} checked={v.consent}
                onChange={(e) => set('consent', e.target.checked)} />
         <span>
           {d.reqConsent}
