@@ -23,8 +23,8 @@
 
 :root {
   /* Бренд */
-  --brand: #b02b26;          /* действие и фирменный цвет */
-  --brand-deep: #8e1f1c;     /* нижняя граница кнопки, нажатие */
+  --brand: #be2c28;          /* фирменный красный, снят с логотипа */
+  --brand-deep: #9a211e;     /* нижняя граница кнопки, нажатие */
   --brand-bright: #d2302a;   /* цифры и значки на тёмном */
   --brand-soft: #fdeceb;     /* фон плашки, подложка */
 
@@ -168,11 +168,17 @@ a {
   font-size: 1.12rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+  /* Слово красное, как в логотипе: там знак и надпись одного цвета, и
+     тёмная надпись рядом с красным знаком — это уже не их логотип, а
+     похожая на него сборка. */
+  color: var(--brand);
 }
 
 .brand-mark {
-  width: 1.65rem;
-  height: 1.65rem;
+  /* Высота задаётся, ширина следует за пропорцией знака: он не квадратный,
+     256×297. Пока тут стояло 1.65rem на 1.65rem, знак сплющивало. */
+  height: 1.7rem;
+  width: auto;
   color: var(--brand);
   flex: none;
 }
@@ -1861,6 +1867,15 @@ details.fold.wide > summary { font-weight: 600; }
  * Правила ниже решают три задачи: убрать с листа то, что на листе не нужно;
  * не разрывать вариант между страницами; напечатать чёрным по белому, чтобы
  * не жечь краску на фон. */
+/* Телефон отправителя под строкой «кто и когда». Крупнее её: с листа по
+   нему звонят, и искать его глазами не должно быть работой. */
+.sent-by-call {
+  margin: -0.2rem 0 1rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.sent-by-call a { color: var(--fg); text-decoration: none; }
+
 @media print {
   :root,
   :root[data-theme="dark"],
@@ -2057,15 +2072,6 @@ details.fold.wide > summary { font-weight: 600; }
 .cab h2 .count { color: var(--muted); font-weight: 500; font-size: .8em; }
 .cab .empty { color: var(--muted); margin: 0 0 28px; }
 
-/* Логотип: своя версия под каждую тему. На тёмном фоне знак не
-   инвертируется фильтром — у марки для тёмного своя отрисовка. */
-.brand .on-dark { display: none; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .brand .on-light { display: none; }
-  :root:not([data-theme='light']) .brand .on-dark { display: block; }
-}
-:root[data-theme='dark'] .brand .on-light { display: none; }
-:root[data-theme='dark'] .brand .on-dark { display: block; }
 
 /* Переключатель языка: ссылки, а не список. */
 .langs { display: flex; gap: 2px; }

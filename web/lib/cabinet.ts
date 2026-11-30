@@ -22,6 +22,8 @@ export type Me = {
   directions: ("sale" | "rent")[];
   agency_id: string;
   agency_name: string;
+  /** Тариф агентства (инвариант 39). solo — один агент и без чужих площадок. */
+  agency_plan: "solo" | "team";
   is_admin: boolean;
   is_head: boolean;
   telegram_id: string | null;
@@ -85,7 +87,7 @@ export async function me(): Promise<Me | null> {
     const { rows } = await db.query<Me>(
       `select id, full_name, email, phone, phone_verified_at, role, status,
               directions::text[] as directions,
-              agency_id, agency_name, is_admin, is_head,
+              agency_id, agency_name, agency_plan, is_admin, is_head,
               telegram_id::text as telegram_id,
               avatar_key, certificate_no, certificate_issued_on,
               certificate_valid_to, certificate_confirmed_at, certificate_state
@@ -1129,11 +1131,16 @@ export type Notification = {
   attempts: number;
   last_error: string | null;
   state: string;
-  showing_id: string;
-  scheduled_at: Date | string;
-  showing_status: string;
-  object_id: string;
-  address: string;
+  /* Предмет ровно один из трёх, поэтому пустыми бывают все три поля. Раньше
+     они были объявлены обязательными — тип врал ещё до уведомлений об
+     объектах: у напоминания о задаче показа нет и не было. */
+  showing_id: string | null;
+  scheduled_at: Date | string | null;
+  showing_status: string | null;
+  task_id: string | null;
+  task_title: string | null;
+  object_id: string | null;
+  address: string | null;
 };
 
 /**

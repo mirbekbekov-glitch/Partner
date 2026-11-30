@@ -70,17 +70,70 @@ const had = await page.locator(".shot").count();
 log("объект:", await page.locator("h1").innerText(), "| фотографий сейчас:", had);
 await page.screenshot({ path: `${SHOT}/photo-before.png`, fullPage: true });
 
+// --- место под три снимка -----------------------------------------------------
+// У объекта есть предел числа фотографий (инвариант 11, сегодня тридцать), и
+// на пределе форма загрузки не показывается вовсе — правильно, добавлять
+// некуда. Обход годами оставлял за собой по три снимка за прогон и однажды
+// упёрся в потолок: падал на том, что не находит поля выбора файла.
+//
+// Уборка в конце прогона это прекращает, но накопленное надо разобрать. Здесь
+// обход освобождает себе место тем же путём, что агент, — кнопкой «Удалить».
+// Сколько места осталось, страница говорит сама: «осталось место для N».
+// Читать это у неё правильнее, чем держать у себя копию предела: предел —
+// решение базы (app.max_photos_per_object()), и он может измениться.
+const freeSlots = async () => {
+  if ((await page.locator('input[type="file"]').count()) === 0) return 0;
+  const text = await page.locator("text=осталось место для").first().innerText();
+  return Number(text.match(/осталось место для (\d+)/)?.[1] ?? 0);
+};
+
+for (let guard = 0; guard < 12; guard += 1) {
+  if ((await freeSlots()) >= 3) break;
+  const del = page.locator('form:has(button:text("Удалить")) button').last();
+  if ((await del.count()) === 0) {
+    throw new Error("формы загрузки нет, и удалять нечего — смотрите экран сами");
+  }
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && r.status() < 400),
+    del.click(),
+  ]);
+  await page.goto(`${BASE}${href}`, { waitUntil: "networkidle" });
+}
+const had2 = await page.locator(".shot").count();
+if (had2 !== had) log(`место освобождено: снимков стало ${had2} (было ${had})`);
+
 // --- загрузка трёх снимков --------------------------------------------------
 await page.locator('input[type="file"]').setInputFiles(files);
-await page.locator('form:has(input[type="file"]) button').click();
-await page.waitForSelector(".act-ok, .act-err", { timeout: 60000 });
-log("загрузка →", await page.locator(".act-ok, .act-err").first().innerText());
+// Ответ читается У САМОЙ ФОРМЫ ЗАГРУЗКИ, а не первый попавшийся на странице.
+// Прежняя редакция брала `.act-ok, .act-err` по всей карточке объекта и
+// печатала «включено, но объекта нет в каталоге» — ответ блока площадок. То
+// есть когда загрузка ломалась, обход показывал чужую строку, и причина
+// падения выглядела бессмыслицей.
+const uploadCard = page.locator('.card:has(input[type="file"])');
+await Promise.all([
+  page.waitForResponse((r) => r.request().method() === "POST" && r.status() < 400),
+  uploadCard.locator("form button").click(),
+]);
+// Ответ читается ДО перезагрузки: он живёт в состоянии действия, и
+// перечитанная страница о нём уже ничего не знает. В прошлой редакции
+// перезагрузка стояла раньше чтения, и обход честно печатал «ответа нет».
+await uploadCard.locator(".act-ok, .act-err").first().waitFor({ timeout: 60000 }).catch(() => {});
+// Отказ приходит У ФОРМЫ, успех — баннером страницы после возврата. Читаются
+// оба по месту: отказ нельзя брать по всей странице (там первым стоит
+// предупреждение блока площадок), а успех у формы искать бессмысленно.
+const uploadSaid =
+  (await uploadCard.locator(".act-err, .act-ok").first().innerText().catch(() => null)) ??
+  (await page.locator(".ok-banner").first().innerText().catch(() => null)) ??
+  "(ответа нет)";
+
+await page.goto(`${BASE}${href}`, { waitUntil: "networkidle" });
+log("загрузка →", uploadSaid.replace(/\n/g, " "));
 
 await page.goto(`${BASE}${href}`, { waitUntil: "networkidle" });
 const shots = await page.locator(".shot").count();
-log("фотографий в галерее:", shots, `(было ${had}, загружено 3)`);
-if (shots !== had + 3) {
-  throw new Error(`в галерее ${shots} фотографий, а должно быть ${had + 3}`);
+log("фотографий в галерее:", shots, `(было ${had2}, загружено 3)`);
+if (shots !== had2 + 3) {
+  throw new Error(`в галерее ${shots} фотографий, а должно быть ${had2 + 3}`);
 }
 await page.screenshot({ path: `${SHOT}/photo-gallery.png`, fullPage: true });
 
@@ -112,9 +165,18 @@ if (natural.w > 2000 || natural.h > 2000) {
 
 // --- не-изображение ---------------------------------------------------------
 await page.locator('input[type="file"]').setInputFiles([fake]);
-await page.locator('form:has(input[type="file"]) button').click();
-await page.waitForSelector(".act-err, .act-ok", { timeout: 30000 });
-const verdict = await page.locator(".act-err, .act-ok").first().innerText();
+// Ответ — у формы загрузки, а не первый на странице: см. выше, там же
+// объяснено, почему это важно.
+await Promise.all([
+  page.waitForResponse((r) => r.request().method() === "POST" && r.status() < 400),
+  page.locator('.card:has(input[type="file"]) form button').click(),
+]);
+const verdict = await page
+  .locator('.card:has(input[type="file"])')
+  .locator(".act-err, .act-ok")
+  .first()
+  .innerText()
+  .catch(() => "(ответа нет)");
 log("документ вместо фотографии →", verdict);
 // Проверяется не только текст, но и то, что в галерее ничего не прибавилось:
 // сообщение об отказе и отказ — разные вещи.
@@ -205,6 +267,32 @@ log(`кабинетная ссылка без входа: HTTP ${cab.status()} (
 if (cab.status() !== 401) {
   throw new Error(`кабинетная ссылка без входа отдала HTTP ${cab.status()}`);
 }
+
+// --- убираем за собой ---------------------------------------------------------
+// Каждый прогон загружает три снимка, и они оставались: к этому дню на объекте
+// скопилось двадцать девять. Галерея из тридцати заглушек ничего не проверяет,
+// а у хранилища и у базы растёт мусор. Удаляются тем же путём, что у агента, —
+// кнопкой «Удалить», а не правкой таблицы.
+// Убирается ДО исходного числа, а не «три раза подряд». Счёт удалений
+// однажды разошёлся с загруженным — снимков стало на один меньше, чем было
+// до прогона, — и обход съел чужую фотографию. Условие по числу само себя
+// поправляет: сколько лишних осталось, столько и уберётся.
+await page.goto(`${BASE}${href}`, { waitUntil: "networkidle" });
+for (let k = 0; k < 6; k += 1) {
+  if ((await page.locator(".shot").count()) <= had2) break;
+  const del = page.locator('form:has(button:text("Удалить")) button').last();
+  if ((await del.count()) === 0) break;
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && r.status() < 400),
+    del.click(),
+  ]);
+  await page.goto(`${BASE}${href}`, { waitUntil: "networkidle" });
+}
+const left = await page.locator(".shot").count();
+if (left !== had2) {
+  throw new Error(`после уборки в галерее ${left} снимков, а было ${had2}`);
+}
+log("загруженное убрано: в галерее снова", left);
 
 await browser.close();
 log("проход завершён");
