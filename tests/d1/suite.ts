@@ -125,6 +125,9 @@ import { trackRequirements } from '@/lib/db/track';
 import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
+import { toCall } from '@/lib/moizvonki';
+import { contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
+import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
 const results: Result[] = [];
@@ -4972,6 +4975,185 @@ export default {
     await throws('чужую заявку отслеживать нельзя',
       () => setRequirementTracked(trackedReq.id, false), Forbidden);
     await loginAs(db, anna);
+
+    // -----------------------------------------------------------------
+    // Звонки из МоиЗвонки: разбор, идемпотентность, связи
+    // -----------------------------------------------------------------
+    //
+    // Главное, что здесь проверяется, — что звонок нельзя записать дважды
+    // и что он находится по номеру контакта, даже если пришёл РАНЬШЕ, чем
+    // контакт завели. На этих двух свойствах держится вся привязка: первое
+    // разрешает вебхуку и добору не знать друг о друге, второе избавляет
+    // от пересчёта связей руками.
+
+    // Разбор сырого звонка. Направление у сервиса — число.
+    const rawCall = (over: Record<string, unknown> = {}) => ({
+      db_call_id: 'mz-1', direction: 1, client_number: '0709 87 65 43',
+      start_time: 1_764_500_000, duration: 95, answered: 1, ...over,
+    });
+
+    check('разбор: 1 — входящий, 2 — исходящий',
+      toCall(rawCall())?.direction === 'in'
+      && toCall(rawCall({ direction: 2 }))?.direction === 'out');
+
+    // Неизвестное направление НЕ подменяется входящим: «не знаю» и
+    // «входящий» — разные утверждения.
+    check('разбор: неизвестное направление остаётся неизвестным',
+      toCall(rawCall({ direction: 7 }))?.direction === 'unknown'
+      && toCall(rawCall({ direction: undefined }))?.direction === 'unknown');
+
+    check('разбор: unix-секунды становятся ISO',
+      toCall(rawCall())?.startedAt === new Date(1_764_500_000 * 1000).toISOString());
+
+    // Три поля обязательны: без них звонок нельзя ни записать
+    // идемпотентно, ни поставить в ленту, ни с кем связать.
+    check('разбор: без идентификатора, времени или номера — отказ',
+      toCall(rawCall({ db_call_id: null })) === null
+      && toCall(rawCall({ start_time: 0 })) === null
+      && toCall(rawCall({ client_number: '  ' })) === null);
+
+    // Чужой JSON вправе прислать номер числом, и .trim() на нём падает.
+    check('разбор: номер числом не роняет разбор',
+      toCall(rawCall({ client_number: 709876543 }))?.clientPhone === '709876543');
+
+    check('разбор: мусор вместо объекта — отказ, а не падение',
+      toCall(null) === null && toCall('строка') === null && toCall([]) === null);
+
+    // Время ответа — то же утверждение, что и признак ответа. Второе
+    // страхует первое, когда поле не пришло.
+    check('разбор: время ответа означает «ответили»',
+      toCall(rawCall({ answered: undefined, answer_time: 1_764_500_010 }))?.answered === true
+      && toCall(rawCall({ answered: 0, answer_time: 0 }))?.answered === false);
+
+    // --- Идемпотентность -------------------------------------------------
+    const callOf = (over: Record<string, unknown> = {}) => toCall(rawCall(over))!;
+
+    const mzFirst = await saveCalls([callOf()]);
+    check('звонок записался', mzFirst.received === 1 && mzFirst.created === 1);
+
+    // Тот же внешний идентификатор — вебхук и добор принесли один звонок.
+    const mzAgain = await saveCalls([callOf()]);
+    check('повторная запись того же звонка не создаёт второй',
+      mzAgain.created === 0, JSON.stringify(mzAgain));
+
+    const howMany = await db.prepare(
+      `select count(*) as n from calls where external_id = 'mz-1'`,
+    ).first<{ n: number }>();
+    check('в базе он один', howMany?.n === 1, String(howMany?.n));
+
+    // Ссылка на запись разговора появляется ПОЗЖЕ звонка — добор обязан
+    // её дописать, а не оставить прежнюю пустоту.
+    await saveCalls([callOf({ recording: 'https://liberterra.moizvonki.ru/rec/1.mp3' })]);
+    const withRec = await db.prepare(
+      `select recording_url, duration from calls where external_id = 'mz-1'`,
+    ).first<{ recording_url: string | null; duration: number | null }>();
+    check('добор дописывает ссылку на запись разговора',
+      withRec?.recording_url === 'https://liberterra.moizvonki.ru/rec/1.mp3',
+      JSON.stringify(withRec));
+
+    // И не стирает уже известное, когда поле не пришло.
+    await saveCalls([callOf({ recording: undefined, duration: undefined })]);
+    const mzKept = await db.prepare(
+      `select recording_url, duration from calls where external_id = 'mz-1'`,
+    ).first<{ recording_url: string | null; duration: number | null }>();
+    check('пустое поле не стирает уже записанное',
+      mzKept?.recording_url !== null && mzKept?.duration === 95, JSON.stringify(mzKept));
+
+    // --- Связь с контактом, в том числе задним числом --------------------
+    //
+    // Звонок уже записан, контакта с этим номером ещё нет. Заводим его
+    // ПОСЛЕ звонка — история обязана найтись, иначе связи пришлось бы
+    // пересчитывать руками.
+    await loginAs(db, anna);
+    const mzCaller = await createContact({ name: 'Позвонивший', phone: '0709 87 65 43' });
+
+    const mzFound = await contactCalls(mzCaller.id);
+    check('звонок, пришедший до создания контакта, находится по его номеру',
+      mzFound.length === 1 && mzFound[0].client_phone === '0709 87 65 43',
+      JSON.stringify(mzFound.map((r) => r.client_phone)));
+
+    // Номер того же человека в другой записи — та же нормализация.
+    await saveCalls([callOf({ db_call_id: 'mz-2', client_number: '+996 709 876543' })]);
+    const bothForms = await contactCalls(mzCaller.id);
+    check('номер в другой записи считается тем же номером',
+      bothForms.length === 2, String(bothForms.length));
+
+    // Чужой номер в историю контакта не попадает.
+    await saveCalls([callOf({ db_call_id: 'mz-3', client_number: '0709 00 00 11' })]);
+    const stillTwo = await contactCalls(mzCaller.id);
+    check('чужой номер в историю контакта не попадает',
+      stillTwo.length === 2, String(stillTwo.length));
+
+    // --- Связь с сотрудником по почте ------------------------------------
+    await saveCalls([callOf({ db_call_id: 'mz-4', user_account: 'ANNA@example.kg' })]);
+    const mzByAgent = await db.prepare(
+      `select agent_id, user_account from calls where external_id = 'mz-4'`,
+    ).first<{ agent_id: string | null; user_account: string | null }>();
+    check('сотрудник находится по почте, регистр не мешает',
+      mzByAgent?.agent_id === anna, JSON.stringify(mzByAgent));
+
+    // Сотрудника с такой почтой в CRM нет — звонок всё равно записан, и
+    // почта при нём осталась: «чей это звонок» должно иметь ответ.
+    await saveCalls([callOf({ db_call_id: 'mz-5', user_account: 'никого@example.kg' })]);
+    const mzNoAgent = await db.prepare(
+      `select agent_id, user_account from calls where external_id = 'mz-5'`,
+    ).first<{ agent_id: string | null; user_account: string | null }>();
+    check('звонок незнакомого сотрудника не теряется, почта сохранена',
+      mzNoAgent?.agent_id === null && mzNoAgent?.user_account === 'никого@example.kg',
+      JSON.stringify(mzNoAgent));
+
+    // --- Курсор добора ---------------------------------------------------
+    const mzCursor = await lastCallAt();
+    check('курсор добора выводится из самих звонков',
+      mzCursor === new Date(1_764_500_000 * 1000).toISOString(), String(mzCursor));
+
+    // --- Подлинность вебхука ---------------------------------------------
+    //
+    // У МоиЗвонки нет ни подписи события, ни ключа в теле: единственное,
+    // что отличает событие от чужого запроса, — секрет в адресе. Поэтому
+    // отказ без него проверяется так же строго, как у бота.
+    const callHook = (body: string, secret?: string) => moizvonkiWebhook(new Request(
+      'https://liberterra.kg/api/moizvonki/webhook'
+        + (secret === undefined ? '' : `?secret=${encodeURIComponent(secret)}`),
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body },
+    ));
+
+    const hookBody = JSON.stringify(rawCall({ db_call_id: 'mz-hook' }));
+
+    delete (process.env as Record<string, string | undefined>).MOIZVONKI_WEBHOOK_SECRET;
+    check('без секрета обработчик звонков отключён',
+      (await callHook(hookBody)).status === 503);
+
+    process.env.MOIZVONKI_WEBHOOK_SECRET = 'настоящий-секрет-звонков';
+
+    check('без секрета в адресе — отказ',
+      (await callHook(hookBody)).status === 401);
+    check('с чужим секретом — отказ',
+      (await callHook(hookBody, 'подделка')).status === 401);
+
+    const afterDenied = await db.prepare(
+      `select count(*) as n from calls where external_id = 'mz-hook'`,
+    ).first<{ n: number }>();
+    check('после отказов звонок не записан', afterDenied?.n === 0, String(afterDenied?.n));
+
+    const mzAccepted = await callHook(hookBody, 'настоящий-секрет-звонков');
+    check('с верным секретом звонок принят', mzAccepted.status === 200);
+    const afterHook = await db.prepare(
+      `select count(*) as n from calls where external_id = 'mz-hook'`,
+    ).first<{ n: number }>();
+    check('и записан', afterHook?.n === 1, String(afterHook?.n));
+
+    // Повторная доставка того же события — не второй звонок.
+    await callHook(hookBody, 'настоящий-секрет-звонков');
+    const afterRetry = await db.prepare(
+      `select count(*) as n from calls where external_id = 'mz-hook'`,
+    ).first<{ n: number }>();
+    check('повторная доставка события не плодит звонки',
+      afterRetry?.n === 1, String(afterRetry?.n));
+
+    // Событие без пригодного звонка — 200, иначе сервис повторял бы вечно.
+    const mzEmpty = await callHook(JSON.stringify({ hello: 'world' }), 'настоящий-секрет-звонков');
+    check('непонятое событие не вызывает бесконечный повтор', mzEmpty.status === 200);
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден
