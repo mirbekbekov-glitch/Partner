@@ -5,7 +5,7 @@ import { currentAgent } from '@/lib/db/session';
 import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
-import { STATE_RU } from '@/lib/object-state';
+import { stateLabel } from '@/lib/object-state';
 import { ZoneFilter } from '../ZoneFilter';
 import { firstPhoto } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
@@ -190,7 +190,7 @@ export default async function ObjectsList({
                   <td data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
                   <td data-l="Состояние">
                     <span className="tag">
-                      {STATE_RU[o.publication_state] ?? o.publication_state}
+                      {stateLabel(o.publication_state, o.withdrawn_reason)}
                     </span>
                     {/* Состояние мандата важнее остального: без активного
                         объект нельзя опубликовать. */}

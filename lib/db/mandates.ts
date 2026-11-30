@@ -55,11 +55,15 @@ function today(): string {
 export function releaseStmts(objectId: string, at: string) {
   return [
     stmt(
-      `update objects set publication_state = 'withdrawn', updated_at = ?
+      // Причина — «расторгнут мандат»: объект снят не как пауза и не как
+      // продажа, а потому что без договора его в каталоге быть не может.
+      // В списке это видно наравне с остальными исходами.
+      `update objects set publication_state = 'withdrawn',
+              withdrawn_reason = 'mandate_ended', withdrawn_at = ?, updated_at = ?
         where id = ? and publication_state = 'published'
           and not exists (select 1 from mandates m
                            where m.object_id = objects.id and m.status = 'active')`,
-      at, objectId,
+      at, at, objectId,
     ),
     stmt(
       `update publication_channels set status = 'withdrawn', last_sync_at = ?, updated_at = ?

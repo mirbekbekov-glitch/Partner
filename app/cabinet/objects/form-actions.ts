@@ -262,7 +262,9 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
   if (what === 'publish') {
     error = await attempt(() => publishObject(id));
   } else if (what === 'withdraw') {
-    error = await attempt(() => withdrawObject(id));
+    // Причину проверяет слой доступа (object-state): сюда она приходит
+    // из формы и может быть пустой — снятие без исхода остаётся «снят».
+    error = await attempt(() => withdrawObject(id, str(formData.get('reason'))));
   } else if (what === 'confirm_actual') {
     error = await attempt(() => confirmActual(id));
   } else if (what === 'create_mandate') {

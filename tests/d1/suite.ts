@@ -67,6 +67,7 @@ import {
 } from '@/lib/catalog-params';
 import { listingSchema } from '@/lib/listing-schema';
 import { LANGS, placeName, spaceName, t } from '@/lib/i18n';
+import { stateLabel } from '@/lib/object-state';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -215,11 +216,35 @@ export default {
     const firstPublished = published.published_at;
     const beforeActual = published.actual_at;
 
-    await withdrawObject(obj.id);
+    // Снятие с рынка несёт причину: по ней аренду-паузу и проданную
+    // квартиру различают в списке.
+    const paused = await withdrawObject(obj.id, 'paused');
+    check('снятие пишет причину и время',
+      paused.publication_state === 'withdrawn'
+      && paused.withdrawn_reason === 'paused' && paused.withdrawn_at !== null,
+      JSON.stringify([paused.withdrawn_reason, paused.withdrawn_at]));
+    await throws('неизвестная причина снятия отклонена',
+      () => withdrawObject(obj.id, 'продал сосед'), Invalid);
+
     const again = await publishObject(obj.id);
     check('инв.5: повторная публикация хранит первую дату',
       again.published_at === firstPublished,
       `было ${firstPublished}, стало ${again.published_at}`);
+    check('публикация стирает причину снятия',
+      again.withdrawn_reason === null && again.withdrawn_at === null,
+      JSON.stringify([again.withdrawn_reason, again.withdrawn_at]));
+
+    // Исход продажи — та же причина, другое значение.
+    const sold = await withdrawObject(obj.id, 'sold_by_owner');
+    check('снятие продажи несёт исход',
+      sold.withdrawn_reason === 'sold_by_owner');
+    check('снятое с исходом читается «снят · продано собственником»',
+      stateLabel(sold.publication_state, sold.withdrawn_reason)
+        === 'снят · продано собственником',
+      stateLabel(sold.publication_state, sold.withdrawn_reason));
+    check('снятое без причины читается просто «снят»',
+      stateLabel('withdrawn', null) === 'снят');
+    await publishObject(obj.id);
 
     const repriced = await updateObject(obj.id, { price_minor: 60_000_000 });
     check('инв.5: правка цены поднимает актуальность',
@@ -243,6 +268,9 @@ export default {
     check('инв.1: расторжение снимает объект с публикации',
       afterRelease?.publication_state === 'withdrawn',
       `состояние: ${afterRelease?.publication_state}`);
+    check('расторжение мандата проставляет причину снятия',
+      afterRelease?.withdrawn_reason === 'mandate_ended',
+      `причина: ${afterRelease?.withdrawn_reason}`);
 
     // Истечение по дате: мандат заводится сегодняшним днём, затем срок
     // сдвигается в прошлое прямой записью — так же, как это делает время.
