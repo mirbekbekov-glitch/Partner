@@ -5,6 +5,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { Activities, type ActivityRow, type Colleague } from '../../Activities';
 import { money, day } from '@/lib/list-params';
 import { DealActions } from '../DealActions';
+import { DealProgress } from '../DealProgress';
 import { DEAL_STATUS_RU } from '../page';
 
 export const metadata = { title: 'Сделка' };
@@ -33,6 +34,8 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
         {d.deal_type === 'sale' ? 'продажа' : 'аренда'}
         {d.zone ? ` · ${d.zone}` : ''}
       </p>
+
+      <DealProgress status={d.status} />
 
       <div className="card">
         <div className="row">
