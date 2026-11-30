@@ -27,6 +27,7 @@ export type ZoneOption = { zone: string; n: number };
 
 export function ZonePick({
   label, value, options, onPick, anyLabel, searchHint, emptyHint,
+  name = 'zone', customLabel,
 }: {
   label: string;
   value: string;
@@ -37,6 +38,20 @@ export function ZonePick({
   anyLabel: string;
   searchHint: string;
   emptyHint: string;
+  /** Имя поля в форме. У каталога это «zone», у заявки — «district»:
+      одно и то же в отправке называется по-разному, потому что это
+      разные формы, а не разные списки. */
+  name?: string;
+  /**
+   * Разрешить свой вариант — и подпись к нему.
+   *
+   * В каталоге его нет: искать по названию, которого в базе не
+   * встречается, значит получить пустую выдачу. В заявке наоборот —
+   * человек живёт в новом доме, которого в списке ещё нет, и отказ
+   * вписать своё стоил бы заявки. База к этому готова: ненайденное имя
+   * ложится в district_other, не засоряя справочник.
+   */
+  customLabel?: (query: string) => string;
 }) {
   const id = useId();
   const [ready, setReady] = useState(false);
@@ -54,7 +69,19 @@ export function ZonePick({
   // Сравнение живёт в словаре географии: там же сказано, почему «6 мкр»,
   // «6 м-н» и «6 микрорайон» — одно и то же место.
   const found = options.filter((o) => zoneMatch(o.zone, query));
-  const rows: Array<ZoneOption | null> = [null, ...found];
+
+  // Свой вариант предлагается только когда набранного нет в списке:
+  // иначе строка «Указать: Асанбай» стояла бы рядом с самим Асанбаем и
+  // человек выбирал бы между двумя одинаковыми ответами.
+  const typed = query.trim();
+  const custom = customLabel && typed.length >= 2
+    && !options.some((o) => o.zone.toLowerCase() === typed.toLowerCase())
+    ? typed
+    : null;
+
+  const rows: Array<ZoneOption | null> = [
+    null, ...found, ...(custom ? [{ zone: custom, n: 0 }] : []),
+  ];
 
   useEffect(() => {
     if (!open) return;
@@ -101,7 +128,7 @@ export function ZonePick({
     <div className="cell pick" ref={box}>
       <span className="pick-label" id={`${id}-l`}>{label}</span>
 
-      <input type="hidden" name={ready ? 'zone' : undefined} value={picked} />
+      <input type="hidden" name={ready ? name : undefined} value={picked} />
 
       <button
         type="button"
@@ -131,6 +158,7 @@ export function ZonePick({
             {rows.map((row, i) => {
               const zone = row ? row.zone : '';
               const on = picked === zone;
+              const isCustom = custom !== null && i === rows.length - 1;
               return (
                 <button
                   key={zone || '*'}
@@ -138,24 +166,26 @@ export function ZonePick({
                   role="option"
                   aria-selected={on}
                   data-at={i === cursor ? 'true' : undefined}
-                  className="pick-row"
+                  className={isCustom ? 'pick-row pick-own' : 'pick-row'}
                   onMouseEnter={() => setCursor(i)}
                   onClick={() => choose(zone)}
                 >
-                  <span>{row ? row.zone : anyLabel}</span>
+                  <span>
+                    {isCustom ? customLabel!(custom) : row ? row.zone : anyLabel}
+                  </span>
                   {/* Число — не украшение: оно говорит, стоит ли нажимать.
                       У района без объектов числа нет, и это тоже ответ. */}
-                  {row && row.n > 0 ? <small className="num">{row.n}</small> : null}
+                  {row && !isCustom && row.n > 0 ? <small className="num">{row.n}</small> : null}
                 </button>
               );
             })}
-            {found.length === 0 ? <p className="pick-none">{emptyHint}</p> : null}
+            {found.length === 0 && !custom ? <p className="pick-none">{emptyHint}</p> : null}
           </div>
         </div>
       ) : null}
 
       <noscript>
-        <select name="zone" defaultValue={value} className="pick-plain">
+        <select name={name} defaultValue={value} className="pick-plain">
           <option value="">{anyLabel}</option>
           {options.map((o) => <option key={o.zone} value={o.zone}>{o.zone}</option>)}
         </select>
