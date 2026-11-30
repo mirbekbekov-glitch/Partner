@@ -102,19 +102,6 @@ export default async function MapPage({
           shown={found.shown}
           query={query.toString()}
           tiles={tileSource()}
-          d={{
-            moveSearch: d.mapMove,
-            found: d.objectsCount,
-            partial: d.mapPartial,
-            empty: d.mapEmpty,
-            loading: d.mapLoading,
-            roomsShort: d.roomsShort,
-            sqm: d.sqm,
-            mapFix: d.mapFix,
-            mln: d.mln,
-            thd: d.thd,
-            som: d.somShort,
-          }}
         />
       )}
     </>
