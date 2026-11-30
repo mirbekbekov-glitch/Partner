@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { STATE_RU } from '@/lib/object-state';
+import { stateLabel } from '@/lib/object-state';
 import { notFound } from 'next/navigation';
 import {
   activeMandateOf, activityFeed, objectCard, objectMatches, openRequirements,
@@ -115,7 +115,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       <div className="card">
         <div className="row">
           <span className="key">Публикация</span>
-          <span className="tag">{STATE_RU[object.publication_state] ?? object.publication_state}</span>
+          <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason)}</span>
           <span className="key">Опубликован</span>
           <span>{when(object.published_at)}</span>
           <span className="key">Актуально на</span>
@@ -243,6 +243,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
       <ObjectActions
         objectId={object.id}
+        dealType={object.deal_type as 'rent' | 'sale'}
         publicationState={object.publication_state}
         activeMandateId={mandate?.id ?? null}
         canEdit={canEdit === true}

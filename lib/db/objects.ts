@@ -6,6 +6,7 @@ import { requireAgent } from './session';
 import { canEditObject } from './access';
 import { normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
+import { isWithdrawReason } from '../object-state';
 
 /**
  * Объекты — инварианты 1 и 5.
@@ -59,6 +60,10 @@ export type ObjectRow = {
   publication_state: 'draft' | 'published' | 'withdrawn';
   published_at: string | null;
   actual_at: string;
+  // Почему объект снят с рынка. Пусто у черновика и у опубликованного.
+  // Набор значений держит lib/object-state.ts, а не CHECK в базе.
+  withdrawn_reason: string | null;
+  withdrawn_at: string | null;
   created_by_agent_id: string;
   created_at: string;
   updated_at: string;
@@ -495,7 +500,11 @@ export async function publishObject(id: string): Promise<ObjectView> {
 
   await batch([
     stmt(
+      // Публикация снимает причину снятия: объект снова на рынке, и
+      // «продано собственником» на опубликованном объекте читалось бы
+      // как ошибка. История перехода остаётся в журнале.
       `update objects set publication_state = 'published', published_at = ?,
+                          withdrawn_reason = null, withdrawn_at = null,
                           updated_at = ? where id = ?`,
       stamps.published_at, at, id,
     ),
@@ -509,8 +518,22 @@ export async function publishObject(id: string): Promise<ObjectView> {
   return row;
 }
 
-/** Снять с публикации. Каналы выгрузки помечаются снятыми тем же батчем. */
-export async function withdrawObject(id: string): Promise<ObjectView> {
+/**
+ * Снять с публикации, с причиной. Каналы выгрузки помечаются снятыми тем
+ * же батчем.
+ *
+ * Причина — не формальность: по «пауза» аренда вернётся на рынок, по
+ * «продано» работа закончена. Набор значений проверяет код, а не база
+ * (см. object-state.ts), поэтому проверка здесь. Пустая причина
+ * допустима — снятие без исхода остаётся просто «снят».
+ *
+ * Формальную продажу с комиссией фиксирует закрытие сделки, не это.
+ * Здесь объект-уровневый исход: объявление ушло с рынка, и почему.
+ */
+export async function withdrawObject(
+  id: string,
+  reason?: string | null,
+): Promise<ObjectView> {
   const agent = await requireAgent();
 
   if (!(await canEditObject(id))) {
@@ -520,6 +543,10 @@ export async function withdrawObject(id: string): Promise<ObjectView> {
     );
   }
 
+  if (reason != null && !isWithdrawReason(reason)) {
+    throw new Invalid('Неизвестная причина снятия');
+  }
+
   const before = await one<ObjectRow>('select * from objects where id = ?', id);
   if (!before) throw new NotFound('Объект не найден');
 
@@ -527,8 +554,10 @@ export async function withdrawObject(id: string): Promise<ObjectView> {
 
   await batch([
     stmt(
-      `update objects set publication_state = 'withdrawn', updated_at = ? where id = ?`,
-      at, id,
+      `update objects set publication_state = 'withdrawn',
+              withdrawn_reason = ?, withdrawn_at = ?, updated_at = ?
+        where id = ?`,
+      reason ?? null, at, at, id,
     ),
     stmt(
       `update publication_channels set status = 'withdrawn', last_sync_at = ?,
@@ -538,6 +567,7 @@ export async function withdrawObject(id: string): Promise<ObjectView> {
     ),
     auditStmt('objects', id, 'update', agent.id, {
       publication_state: { from: before.publication_state, to: 'withdrawn' },
+      withdrawn_reason: { from: before.withdrawn_reason, to: reason ?? null },
     }),
   ]);
 

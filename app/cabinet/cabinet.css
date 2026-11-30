@@ -581,3 +581,8 @@ a.tbl-sub:hover { color: var(--accent); }
   display: flex; flex-direction: column; gap: 2px;
   font-size: 0.875rem; color: var(--warn-fg); }
 .pano-item { flex-wrap: wrap; }
+
+/* Снятие продажи с рынка: исход и кнопка стоят вместе, одной группой.
+   Это одно действие с выбором, а не поле формы и отдельная кнопка. */
+.withdraw-sale { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.withdraw-sale select { padding: 6px 8px; }
