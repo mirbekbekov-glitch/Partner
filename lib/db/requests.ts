@@ -50,6 +50,7 @@ export type RequestRow = {
   phone: string;
   phone_normalized: string;
   public_consent: number;
+  whatsapp_on_phone: number;
   status: 'new' | 'in_work' | 'closed' | 'expired';
   agent_id: string | null;
   taken_at: string | null;
@@ -88,6 +89,7 @@ export type NewRequest = {
   offer_deal?: string | null;
   address?: string | null;
   consent?: boolean;
+  whatsapp_on_phone?: boolean;
   source?: string | null;
   /** Поле-приманка. Заполнено — отвечаем как при успехе, но не пишем. */
   trap?: string | null;
@@ -220,13 +222,15 @@ export async function submitRequest(input: NewRequest): Promise<string> {
                              district_id, district_other, budget_minor,
                              budget_currency, wishes,
                              name, phone, phone_normalized, public_consent,
+                             whatsapp_on_phone,
                              status, source, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
       id, deal, offer, address, coarse, rooms,
       space, termMin, termMax,
       districtId, districtOther, budget,
       currency === 'KGS' ? 'KGS' : 'USD', wishes, name, phone, normalized,
-      flag(input.consent ?? false), (input.source ?? '').trim() || null, at, at,
+      flag(input.consent ?? false), flag(input.whatsapp_on_phone ?? false),
+      (input.source ?? '').trim() || null, at, at,
     ),
     auditStmt('requests', id, 'insert', null,
       { deal, offer_deal: offer, housing_type: kind }),
