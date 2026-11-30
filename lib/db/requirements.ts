@@ -27,6 +27,8 @@ export type RequirementRow = {
   agent_id: string;
   status: 'new' | 'qualified' | 'in_showings' | 'in_deal' | 'closed' | 'lost';
   closed_reason: string | null;
+  tracked: number;
+  tracked_checked_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -237,4 +239,38 @@ export async function transferRequirement(
   const row = await getRequirement(id);
   if (!row) throw new NotFound('Потребность не найдена');
   return row;
+}
+
+/**
+ * Включить или выключить отслеживание заявки.
+ *
+ * Отслеживаемая заявка — подписка: трек-прогон будет заводить агенту
+ * задачу, как только в каталог придёт новый подходящий объект. Право то
+ * же, что на правку: распоряжается заявкой тот, кто её ведёт, либо админ.
+ *
+ * При ВКЛЮЧЕНИИ отметка «докуда посмотрел» ставится на текущий момент:
+ * иначе первый же прогон завёл бы задачи по всему каталогу, который
+ * подходит под заявку, — а это не новости, это история. Отслеживание —
+ * про то, что появилось ПОСЛЕ, а не про всё сразу.
+ */
+export async function setRequirementTracked(
+  id: string,
+  on: boolean,
+): Promise<RequirementView> {
+  const agent = await requireAgent();
+  const before = await requireOwnRequirement(id);
+
+  const at = now();
+  await batch([
+    stmt(
+      `update requirements set tracked = ?, tracked_checked_at = ?, updated_at = ? where id = ?`,
+      on ? 1 : 0, on ? at : null, at, id,
+    ),
+    auditStmt('requirements', id, 'update', agent.id,
+      { tracked: { from: before.tracked, to: on ? 1 : 0 } }),
+  ]);
+
+  const updated = await getRequirement(id);
+  if (!updated) throw new NotFound('Потребность не найдена');
+  return updated;
 }

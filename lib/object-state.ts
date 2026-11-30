@@ -9,5 +9,72 @@
 export const STATE_RU: Record<string, string> = {
   draft: 'черновик',
   published: 'опубликован',
-  withdrawn: 'снят',
+  // «withdrawn» в базе — это архив на экране: объект ушёл с рынка, но не
+  // удалён и его можно восстановить. «Снят» звучало как край пути, а он
+  // не край.
+  withdrawn: 'в архиве',
 };
+
+/**
+ * Почему объект ушёл в архив.
+ *
+ * Состояние у архивного объекта одно — «withdrawn», — но причин
+ * несколько, и они не равнозначны. Три из них — исход сделки: объект
+ * завершён, и кем: нами, самим собственником или агентом-партнёром
+ * (соброкеридж). Четвёртая — пауза: объект временно неактуален и
+ * вернётся. По паузе работа продолжится, по исходу закончена, и список
+ * обязан их различать.
+ *
+ * Коды исхода не говорят «продано» или «сдано»: то и другое — завершение
+ * сделки, и у аренды оно значит ровно то же, что у продажи. Продано это
+ * или сдано, решает тип объекта, а не отдельный код, иначе их пришлось
+ * бы держать в согласии руками.
+ *
+ * Набор держит код, а не CHECK в базе: причины — продуктовая вещь, они
+ * ещё будут расти, а CHECK под правилом «только add column» потом не
+ * изменить. mandate_ended ставит не агент кнопкой, а расторжение мандата:
+ * без договора объект в каталоге быть не может и уходит в архив сам.
+ */
+export const WITHDRAW_REASONS = [
+  'paused',
+  'closed_by_us',
+  'closed_by_owner',
+  'closed_by_partner',
+  'mandate_ended',
+] as const;
+
+export type WithdrawReason = (typeof WITHDRAW_REASONS)[number];
+
+export function isWithdrawReason(v: unknown): v is WithdrawReason {
+  return typeof v === 'string' && (WITHDRAW_REASONS as readonly string[]).includes(v);
+}
+
+/** Три исхода сделки — то, что агент выбирает, завершая объект. */
+export const CLOSE_OUTCOMES = ['closed_by_us', 'closed_by_owner', 'closed_by_partner'] as const;
+export type CloseOutcome = (typeof CLOSE_OUTCOMES)[number];
+
+/**
+ * Причина архива по-русски. Исход завершения зависит от типа объекта:
+ * у продажи «продано», у аренды «сдано» — одно завершение, разные слова.
+ */
+export function reasonLabel(reason: string, dealType: 'rent' | 'sale'): string | null {
+  if (!isWithdrawReason(reason)) return null;
+  if (reason === 'paused') return 'пауза';
+  if (reason === 'mandate_ended') return 'расторгнут мандат';
+  const verb = dealType === 'sale' ? 'продано' : 'сдано';
+  if (reason === 'closed_by_us') return `${verb} нами`;
+  if (reason === 'closed_by_owner') return `${verb} собственником`;
+  return `${verb} партнёром (соброкеридж)`; // closed_by_partner
+}
+
+/** «в архиве · продано нами» или просто состояние, если причины нет. */
+export function stateLabel(
+  state: string,
+  reason?: string | null,
+  dealType: 'rent' | 'sale' = 'sale',
+): string {
+  const base = STATE_RU[state] ?? state;
+  if (state !== 'withdrawn' || !reason) return base;
+  const tail = reasonLabel(reason, dealType);
+  return tail ? `${base} · ${tail}` : base;
+}

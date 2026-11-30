@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
   createRequirement as addRequirement, updateRequirement as editRequirement,
+  setRequirementTracked,
 } from '@/lib/db/requirements';
 import { toMinor } from '@/lib/db/money';
 import { attempt, explain } from '@/lib/db/report';
@@ -77,4 +78,21 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
   revalidatePath(`/cabinet/requirements/${id}`);
   revalidatePath('/cabinet/requirements');
   redirect(`/cabinet/requirements/${id}`);
+}
+
+/**
+ * Включить или выключить отслеживание заявки.
+ *
+ * Отдельным действием, а не через общую правку: это не поле формы, а
+ * кнопка-переключатель, и у неё свой простой контракт — id и желаемое
+ * состояние.
+ */
+export async function toggleTracked(formData: FormData): Promise<void> {
+  const id = String(formData.get('id') ?? '');
+  const on = String(formData.get('on') ?? '') === '1';
+  // Право проверяет setRequirementTracked (владелец заявки или админ);
+  // кнопка и так показывается только им, но проверка в данных, а не в
+  // том, что кнопки не видно.
+  await setRequirementTracked(id, on);
+  revalidatePath(`/cabinet/requirements/${id}`);
 }

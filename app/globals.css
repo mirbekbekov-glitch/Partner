@@ -66,6 +66,21 @@
      утопленном блоке. На тёмных полосах (подвал, призыв к заявке) его
      перекрывает белое — см. правило .foot :focus-visible ниже. */
   --focus: #0E1116;
+  /* --- Моушн-дизайн ------------------------------------------------------
+     Единственный источник длительностей и кривых: правка здесь меняет все
+     микро-анимации разом. Правила: двигаем только transform и opacity;
+     появление — ease-out, уход — ease-in, перемещение — ease-in-out;
+     потолок 400мс. */
+  --dur-press: 100ms;   /* отклик на нажатие */
+  --dur-base: 200ms;    /* появление элемента */
+  --dur-hover: 150ms;   /* наведение (подъём, тень) */
+  --dur-panel: 250ms;   /* раскрытие панели */
+  --dur-screen: 300ms;  /* переход между экранами */
+  --dur-max: 400ms;     /* полоса прогресса и прочий потолок */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-move: cubic-bezier(0.4, 0, 0.2, 1);
+  --stagger: 40ms;      /* шаг волны карточек */
   /* Системным частям полей (значок календаря, список выпадающего меню,
      полосы прокрутки, подсветка автозаполнения) цвета задаёт не CSS, а
      браузер, и берёт он их отсюда. Без этой строки человек, выбравший
@@ -397,7 +412,8 @@ a.tile:hover { border-color: var(--accent); }
    соседних, которые открываются по щелчку, её не отличить никак: признак
    был только в наведении, то есть его не было у того, кто не навёл. */
 div.tile { background: var(--sunk); }
-.tile-n { font-size: 1.6rem; font-weight: 600; line-height: 1.1; }
+/* tabular-nums: при разбеге счётчика (п.7) цифры не пляшут по ширине. */
+.tile-n { font-size: 1.6rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .tile-t { font-size: 0.9375rem; }
 
 /* Фильтры списков */
@@ -695,6 +711,9 @@ main:has(.auth) { max-width: none; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   .hero-art img { animation: none; }
 }
+/* На медленной сети — тоже сразу: это анимация появления, а они гасятся
+   по save-data/2g наравне с карточками и чипами. */
+:root[data-slow] .hero-art img { animation: none; }
 /* Свет идёт за курсором. Координаты ставит HeroArt; пока их нет —
    пятно стоит там же, где раньше стояло статичное свечение. */
 /* Свет за курсором — БЕЗ цвета. Разбавленный красный на тёплом белом
@@ -845,6 +864,13 @@ main:has(.auth) { max-width: none; padding: 0; }
 .more summary::after { content: ' ▾'; }
 .more[open] summary::after { content: ' ▴'; }
 .more[open] summary { margin-bottom: 10px; }
+/* П.5: содержимое «Ещё фильтров» въезжает при раскрытии — fade + лёгкий
+   сдвиг. Высоту НЕ анимируем (нативный <details> и запрет из ТЗ): едет
+   только появление содержимого. */
+.more[open] .row.sub { animation: panel-open var(--dur-panel) var(--ease-out); }
+@keyframes panel-open { from { opacity: 0; transform: translateY(-6px); } }
+:root[data-slow] .more[open] .row.sub { animation: none; }
+@media (prefers-reduced-motion: reduce) { .more[open] .row.sub { animation: none; } }
 .console .row.sub { padding: 0; }
 
 /* Поля пульта — потоком, а не жёсткой сеткой из пяти колонок. Состав
@@ -1018,11 +1044,18 @@ main:has(.auth) { max-width: none; padding: 0; }
 .item { position: relative; display: flex; flex-direction: column; background: var(--panel);
   border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden;
   text-decoration: none; color: inherit; min-width: 0;
-  transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s, border-color .2s;
-  /* Карточки появляются волной слева направо: взгляд получает направление,
-     а не вываливающуюся стену. Задержку задаёт страница через --i. */
-  animation: rise .42s cubic-bezier(.2,.7,.3,1) backwards;
-  animation-delay: calc(var(--i, 0) * 45ms); }
+  transition: transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s, border-color .2s; }
+/* Появляются волной слева направо только карточки первого экрана: класс
+   .appear и переменную --i (0..7) им ставит страница. Остальные —
+   подгружаемые постранично — появляются сразу, без анимации и без
+   IntersectionObserver. Сдвиг ровно 8px, длительность и кривая — из
+   токенов. */
+.item.appear { animation: card-in var(--dur-base) var(--ease-out) backwards;
+  animation-delay: calc(var(--i, 0) * var(--stagger)); }
+@keyframes card-in { from { opacity: 0; transform: translateY(8px); } }
+/* Медленная сеть (saveData / 2g): данные важнее появления — карточки
+   встают сразу. */
+:root[data-slow] .item.appear { animation: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 .item:hover { transform: translateY(-4px); box-shadow: var(--sh-lg); border-color: var(--steel); }
 /* Ступенчатая метка из знака: на наведении загорается. Единственная
@@ -1042,6 +1075,15 @@ main:has(.auth) { max-width: none; padding: 0; }
 .pic img, .pic svg { width: 100%; height: 100%; display: block; object-fit: cover;
   transition: transform .5s cubic-bezier(.2,.7,.3,1); }
 .item:hover .pic img { transform: scale(1.04); }
+/* П.6: фото проявляется из прозрачности после события load. opacity: 0
+   ставим ТОЛЬКО при наличии JS (data-js) — иначе при выключённом JS
+   картинка осталась бы невидимой. Transform наведения сохраняем в том же
+   transition. На медленной сети появление отключено. */
+:root[data-js] .pic img.ph { opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out),
+              transform .5s cubic-bezier(.2,.7,.3,1); }
+:root[data-js] .pic img.ph.loaded { opacity: 1; }
+:root[data-slow] .pic img.ph { opacity: 1 !important; transition: none; }
 /* Притенение сверху: бейджу на светлой фотографии нужна земля под ногами. */
 .pic::after { content: ""; position: absolute; inset: 0 0 auto; height: 78px; pointer-events: none;
   background: linear-gradient(rgba(14,17,22,.3), rgba(14,17,22,0)); }
@@ -1070,6 +1112,20 @@ main:has(.auth) { max-width: none; padding: 0; }
 .ok-mark { display: inline-flex; align-items: center; gap: 5px; margin-left: auto;
   font-size: 0.75rem; font-weight: 600; color: var(--ok-fg); white-space: nowrap; }
 .ok-mark .pulse { background: var(--ok-fg); }
+/* П.3: галочка «Проверен» прочерчивается один раз, следом за появлением
+   карточки, и больше никогда — ни на наведении, ни на возврате. Рисуется
+   только у карточек первого экрана (.appear). pathLength=1 нормирует
+   длину пути, чтобы штрих считался в долях независимо от геометрии. */
+.appear .ok-mark .check-draw path {
+  stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: check-draw var(--dur-screen) var(--ease-out) forwards;
+  /* 150мс после того, как карточка доехала (её появление — --i*stagger + 200мс). */
+  animation-delay: calc(var(--i, 0) * var(--stagger) + 350ms); }
+@keyframes check-draw { to { stroke-dashoffset: 0; } }
+:root[data-slow] .appear .ok-mark .check-draw path { animation: none; stroke-dashoffset: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .appear .ok-mark .check-draw path { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+}
 /* Текст только для экранного диктора: на карточке у отметки места на
    полную фразу нет, а диктору «сегодня» без глагола ничего не говорит. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
@@ -1093,6 +1149,42 @@ main:has(.auth) { max-width: none; padding: 0; }
 .pager .key { font-size: 0.8125rem; }
 .pager a { font-weight: 600; text-decoration: none; }
 .pager a:hover { text-decoration: underline; }
+
+/* --- Скелетоны загрузки каталога ---------------------------------------- */
+/* Карточка-скелетон носит класс .item и те же .pic/.info — геометрия
+   совпадает с реальной карточкой, поэтому при подмене данными сетка не
+   дёргается (нулевой layout shift). Рамка карточки статична, а внутри
+   пульсируют серые плашки: пульс — ТОЛЬКО прозрачность, 1.5с, бесконечно. */
+.skel-card { pointer-events: none; }
+.skel-card .pic::after { display: none; }
+.skel { background: var(--line); border-radius: 6px;
+  animation: skel-pulse 1.5s ease-in-out infinite; }
+.skel-pic { position: absolute; inset: 0; border-radius: 0; }
+.skel-line { height: 13px; }
+@keyframes skel-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+/* --- П.4 Отклик на нажатие и наведение ---------------------------------- */
+/* Нажатие — крошечная просадка масштабом: палец видит, что попал. Одна и
+   та же transform получает две скорости: подъём на наведении — 150мс,
+   просадка на нажатии — 100мс (её задаёт правило :active). */
+.item, .go-main, .go-side, .go, .sort, .zone, .pitch-go, .tab,
+.btn, .chip, .tile {
+  transition-property: transform, box-shadow, border-color, color, background;
+  transition-duration: var(--dur-hover);
+  transition-timing-function: var(--ease-move); }
+.item:active, .go-main:active, .go-side:active, .go:active, .sort:active,
+.zone:active, .pitch-go:active, .tab:active,
+.btn:active, .chip:active, a.tile:active {
+  transform: scale(0.98); transition-duration: var(--dur-press); }
+/* На тач-экране наведение «залипает» после тапа: подъём и тень — только
+   там, где есть настоящий курсор. Цветовые ховеры безвредны и остаются. */
+@media (hover: none) {
+  .item:hover { transform: none; box-shadow: none; border-color: var(--line); }
+  .item:hover .pic img { transform: none; }
+  .item:hover .stair i { opacity: .4; }
+  .zone:hover, .pitch-go:hover { transform: none; }
+  .agent-tile:hover { transform: none; box-shadow: var(--sh-md); }
+}
 
 /* --- Страница объекта --------------------------------------------------- */
 .back { display: inline-flex; align-items: center; gap: 7px; font-size: 0.875rem; font-weight: 600;
@@ -1358,6 +1450,10 @@ main:has(.auth) { max-width: none; padding: 0; }
   .hero-glow { display: none; }
   .item:hover { transform: none; }
   .item:hover .pic img { transform: none; }
+  /* Просадка на нажатии — это transform, значит под «меньше движения» её нет. */
+  .item:active, .go-main:active, .go-side:active, .go:active, .sort:active,
+  .zone:active, .pitch-go:active, .tab:active,
+  .btn:active, .chip:active, a.tile:active { transform: none; }
 }
 
 /* === Полоса «оставьте заявку» ============================================ */
@@ -1681,3 +1777,35 @@ a.agent-row:hover { background: var(--sunk); }
   .map-side { border-right: 0; border-top: 1px solid var(--line); }
   .map-list { overflow: visible; }
 }
+
+/* --- П.А Анимация чипов -------------------------------------------------- */
+/* Чипы фильтров появляются с fade+scale. Задержки нет — DOM строится разом.
+   data-slow: медленная сеть, appearance-анимации выключены. */
+:root[data-js] .chip { animation: chip-in var(--dur-base) var(--ease-out) backwards; }
+@keyframes chip-in { from { opacity: 0; transform: scale(0.9); } }
+:root[data-slow] .chip { animation: none; }
+/* Селектор повторён целиком: media query не добавляет веса, и голый .chip
+   проиграл бы :root[data-js] .chip — «меньше движения» молча не сработало бы. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-js] .chip { animation: none; }
+}
+
+/* --- П.Б Перекрёстное затухание страниц ---------------------------------- */
+/* Контент кабинета и сетка каталога проявляются при смене страницы.
+   Только opacity — нет сдвига, нет layout shift. */
+:root[data-js] .crm-content { animation: page-in var(--dur-base) var(--ease-out); }
+:root[data-js] .grid { animation: page-in var(--dur-base) var(--ease-out); }
+@keyframes page-in { from { opacity: 0; } }
+:root[data-slow] .crm-content,
+:root[data-slow] .grid { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-js] .crm-content,
+  :root[data-js] .grid { animation: none; }
+}
+
+/* --- П.В Кнопки-миниатюры галереи --------------------------------------- */
+/* Боковые снимки галереи объекта — кнопки без стандартного вида.
+   cursor: pointer сигнализирует, что снимок переключится. */
+.pic-btn { all: unset; cursor: pointer; display: block; }
+.pic-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
+  border-radius: var(--r-lg); }

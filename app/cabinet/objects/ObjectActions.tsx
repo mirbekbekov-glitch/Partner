@@ -5,6 +5,7 @@ import { objectAction, type FormResult } from './form-actions';
 
 type Props = {
   objectId: string;
+  dealType: 'rent' | 'sale';
   publicationState: string;
   activeMandateId: string | null;
   canEdit: boolean;
@@ -51,7 +52,60 @@ function Act({
   );
 }
 
-export function ObjectActions({ objectId, publicationState, activeMandateId, canEdit }: Props) {
+/**
+ * Завершить объект — с исходом сделки.
+ *
+ * Завершение это итог: сделку закрыли мы, сам собственник или
+ * агент-партнёр (соброкеридж). У продажи это «продано», у аренды —
+ * «сдано», но действие одно, поэтому и подписи исходов меняются типом
+ * объекта, а не отдельными кнопками. Объект уходит в архив — не
+ * удаляется, его можно восстановить.
+ *
+ * Отдельная форма с выбором, а не три кнопки в ряд: три «Завершить…»
+ * рядом читались бы как три разных действия, а оно одно — меняется
+ * только исход. Формальную комиссию по-прежнему фиксирует закрытие
+ * сделки в CRM; здесь — объект-уровневый итог: объявление закрыто, и кем.
+ */
+function FinishObject({ objectId, dealType }: {
+  objectId: string;
+  dealType: 'rent' | 'sale';
+}) {
+  const [state, formAction, pending] = useActionState<FormResult, FormData>(
+    async (_prev, fd) => objectAction(fd),
+    { error: null },
+  );
+  const verb = dealType === 'sale' ? 'Продано' : 'Сдано';
+
+  return (
+    <>
+      <form
+        action={formAction}
+        className="finish-object"
+        onSubmit={(e) => {
+          if (!window.confirm('Завершить объект? Он уйдёт в архив — из каталога и каналов, но не удалится и его можно будет восстановить.')) {
+            e.preventDefault();
+          }
+        }}
+      >
+        <input type="hidden" name="id" value={objectId} />
+        <input type="hidden" name="what" value="withdraw" />
+        <select name="reason" defaultValue="closed_by_us" aria-label="Исход">
+          <option value="closed_by_us">{verb} нами</option>
+          <option value="closed_by_owner">{verb} собственником</option>
+          <option value="closed_by_partner">{verb} партнёром (соброкеридж)</option>
+        </select>
+        <button type="submit" disabled={pending} className="ghost">
+          {pending ? '…' : 'Завершить'}
+        </button>
+      </form>
+      {state.error ? <span className="error inline-error">{state.error}</span> : null}
+    </>
+  );
+}
+
+export function ObjectActions({
+  objectId, dealType, publicationState, activeMandateId, canEdit,
+}: Props) {
   if (!canEdit) {
     return (
       <p className="key">
@@ -69,12 +123,40 @@ export function ObjectActions({ objectId, publicationState, activeMandateId, can
         <Act objectId={objectId} what="publish" label="Опубликовать" />
       ) : null}
 
-      {publicationState === 'published' ? (
+      {/* Из архива — возврат в работу. Ведёт в черновик, а не сразу на
+          витрину: объект мог уйти с закрытым мандатом, а без активного
+          публиковать нельзя. Из черновика его публикуют, когда договор
+          снова в силе. */}
+      {publicationState === 'withdrawn' ? (
+        <Act
+          objectId={objectId}
+          what="restore"
+          label="Восстановить из архива"
+          confirmText="Вернуть объект из архива в черновики? Дальше его можно будет опубликовать."
+        />
+      ) : null}
+
+      {/* Завершение объекта — с исходом сделки. Доступно на всём, что ещё
+          не в архиве: и на черновике тоже. Сделку закрывают и по объекту,
+          который до витрины не дошёл (продан до публикации, или заведён
+          импортом и уже не нужен), — требовать публикации значило бы
+          прятать кнопку ровно там, где она и нужна. Объект уходит в архив,
+          не удаляется; исход (нами / собственником / партнёром) уходит
+          причиной в базу и виден в списке. */}
+      {publicationState !== 'withdrawn' ? (
+        <FinishObject objectId={objectId} dealType={dealType} />
+      ) : null}
+
+      {/* Пауза — для аренды, которая временно занята и вернётся: это не
+          исход сделки, а «пока недоступно». Объект так же уходит в архив,
+          но причиной «пауза», и восстанавливается тем же образом. */}
+      {publicationState === 'published' && dealType === 'rent' ? (
         <Act
           objectId={objectId}
           what="withdraw"
-          label="Снять с публикации"
-          confirmText="Снять объект с публикации? Он исчезнет из каталога и из каналов."
+          label="В паузу (временно)"
+          extra={{ reason: 'paused' }}
+          confirmText="Отправить аренду в паузу? Объект уйдёт в архив как временно недоступный и вернётся восстановлением."
         />
       ) : null}
 

@@ -4,6 +4,7 @@ import {
 import { idleRequests, markRequestNudged } from '@/lib/db/requests';
 import { sweepExpired } from '@/lib/db/session';
 import { expireMandates } from '@/lib/db/mandates';
+import { trackRequirements } from '@/lib/db/track';
 import { denyCron } from '@/lib/cron-auth';
 // Общая отправка: второй маршрут с расписанием использует её же.
 import { sendTelegram } from '@/lib/telegram-send';
@@ -50,6 +51,20 @@ export async function GET(request: Request) {
   // Уборка протухшего. Просроченные строки и так не пускают — проверка по
   // сроку стоит в запросе, — но без уборки таблицы растут вечно.
   const swept = await sweepExpired().catch(() => ({ sessions: 0, tokens: 0 }));
+  const reasonsEarly: Record<string, number> = {};
+  let trackError: string | null = null;
+
+  // Отслеживание заявок: новый подходящий объект становится задачей. Это
+  // ДО постановки напоминаний в очередь — тогда заведённая сейчас задача
+  // уйдёт в бот тем же прогоном, а не завтрашним. Отслеживание не роняет
+  // рассылку: не сработало — агент всё равно получит старые напоминания.
+  let tracked = { requirements: 0, tasks: 0 };
+  try {
+    tracked = await trackRequirements();
+  } catch (e) {
+    reasonsEarly['отслеживание сорвалось'] = 1;
+    trackError = e instanceof Error ? e.message : String(e);
+  }
 
   // 1. Решаем, о чём напоминать. Идемпотентно: повторный вызов расписания
   //    дубликатов не создаёт.
@@ -79,7 +94,7 @@ export async function GET(request: Request) {
 
   let sent = 0;
   let failed = 0;
-  const reasons: Record<string, number> = {};
+  const reasons: Record<string, number> = { ...reasonsEarly };
 
   for (const row of rows) {
     let error: string | null;
@@ -129,6 +144,8 @@ export async function GET(request: Request) {
   return Response.json({
     expired_mandates: expired,
     swept,
+    tracked,
+    track_error: trackError,
     queued,
     claimed: rows.length,
     sent,

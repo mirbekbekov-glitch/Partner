@@ -20,7 +20,7 @@ import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
   confirmActual, createObject, getObject, publishObject,
-  updateObject, withdrawObject,
+  restoreObject, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
   createMandate, expireMandates, setMandateTerms, terminateMandate,
@@ -63,10 +63,11 @@ import {
 import { refreshRates, usdRate } from '@/lib/db/fx';
 import { GET as exportContacts } from '@/app/cabinet/contacts/export/route';
 import {
-  catalogHref, hasAnyFilter, parseCatalogFilters,
+  allPhotos, catalogHref, firstPhoto, hasAnyFilter, parseCatalogFilters,
 } from '@/lib/catalog-params';
 import { listingSchema } from '@/lib/listing-schema';
 import { LANGS, placeName, spaceName, t } from '@/lib/i18n';
+import { stateLabel } from '@/lib/object-state';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -116,6 +117,11 @@ import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
 } from '@/lib/match/query';
 import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
+import {
+  objectMatchesRequirement, type Requirement as MatchReq,
+} from '@/lib/match/requirement';
+import { setRequirementTracked } from '@/lib/db/requirements';
+import { trackRequirements } from '@/lib/db/track';
 import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
@@ -215,11 +221,53 @@ export default {
     const firstPublished = published.published_at;
     const beforeActual = published.actual_at;
 
-    await withdrawObject(obj.id);
+    // Архив несёт причину: по ней паузу и завершённую сделку различают
+    // в списке.
+    const paused = await withdrawObject(obj.id, 'paused');
+    check('архив пишет причину и время',
+      paused.publication_state === 'withdrawn'
+      && paused.withdrawn_reason === 'paused' && paused.withdrawn_at !== null,
+      JSON.stringify([paused.withdrawn_reason, paused.withdrawn_at]));
+    await throws('неизвестная причина архива отклонена',
+      () => withdrawObject(obj.id, 'продал сосед'), Invalid);
+
+    // Восстановление возвращает из архива в черновик и стирает причину.
+    const restored = await restoreObject(obj.id);
+    check('восстановление ведёт из архива в черновик',
+      restored.publication_state === 'draft'
+      && restored.withdrawn_reason === null && restored.withdrawn_at === null,
+      JSON.stringify([restored.publication_state, restored.withdrawn_reason]));
+    await throws('восстановить не-архивный объект нельзя',
+      () => restoreObject(obj.id), Conflict);
+
     const again = await publishObject(obj.id);
     check('инв.5: повторная публикация хранит первую дату',
       again.published_at === firstPublished,
       `было ${firstPublished}, стало ${again.published_at}`);
+    check('публикация стирает причину архива',
+      again.withdrawn_reason === null && again.withdrawn_at === null,
+      JSON.stringify([again.withdrawn_reason, again.withdrawn_at]));
+
+    // Исход завершения: у продажи «продано», у аренды «сдано» — один код,
+    // слово по типу объекта.
+    const sold = await withdrawObject(obj.id, 'closed_by_owner');
+    check('завершение несёт исход',
+      sold.withdrawn_reason === 'closed_by_owner');
+    check('продажа: «в архиве · продано собственником»',
+      stateLabel(sold.publication_state, sold.withdrawn_reason, 'sale')
+        === 'в архиве · продано собственником',
+      stateLabel(sold.publication_state, sold.withdrawn_reason, 'sale'));
+    check('аренда: тот же код — «в архиве · сдано собственником»',
+      stateLabel('withdrawn', 'closed_by_owner', 'rent')
+        === 'в архиве · сдано собственником',
+      stateLabel('withdrawn', 'closed_by_owner', 'rent'));
+    check('соброкеридж назван в подписи',
+      stateLabel('withdrawn', 'closed_by_partner', 'sale')
+        === 'в архиве · продано партнёром (соброкеридж)');
+    check('архив без причины читается просто «в архиве»',
+      stateLabel('withdrawn', null, 'sale') === 'в архиве');
+    await restoreObject(obj.id);
+    await publishObject(obj.id);
 
     const repriced = await updateObject(obj.id, { price_minor: 60_000_000 });
     check('инв.5: правка цены поднимает актуальность',
@@ -243,6 +291,9 @@ export default {
     check('инв.1: расторжение снимает объект с публикации',
       afterRelease?.publication_state === 'withdrawn',
       `состояние: ${afterRelease?.publication_state}`);
+    check('расторжение мандата проставляет причину снятия',
+      afterRelease?.withdrawn_reason === 'mandate_ended',
+      `причина: ${afterRelease?.withdrawn_reason}`);
 
     // Истечение по дате: мандат заводится сегодняшним днём, затем срок
     // сдвигается в прошлое прямой записью — так же, как это делает время.
@@ -3476,6 +3527,26 @@ export default {
     check('панорама убирается и из записи',
       (await panoramasOf(withPhotos.id)).length === 0);
 
+    // Снимки объекта. Импорт со старого сайта записал все адреса ОДНОЙ
+    // строкой через вертикальную черту, и проверка «начинается с http»
+    // пропускала склейку целиком: в src уходил несуществующий адрес, и
+    // объект с пятью снимками показывал заглушку.
+    const glued = ['https://x.test/a.jpg|https://x.test/b.jpg|/photos/c.jpg'];
+    check('склейка адресов через черту разбирается',
+      allPhotos(glued).length === 3, JSON.stringify(allPhotos(glued)));
+    check('первым снимком берётся первый адрес склейки',
+      firstPhoto(glued) === 'https://x.test/a.jpg', String(firstPhoto(glued)));
+    check('черта ВНУТРИ адреса ссылку не режет',
+      allPhotos(['https://x.test/a|b.jpg']).length === 1);
+    check('обычный массив адресов не меняется',
+      allPhotos(['https://x.test/a.jpg', 'https://x.test/b.jpg']).length === 2);
+    check('массив объектов {url} по-прежнему читается',
+      firstPhoto([{ url: 'https://x.test/a.jpg' }]) === 'https://x.test/a.jpg');
+    check('мусор в поле снимков отбрасывается',
+      allPhotos(['не ссылка', null, 42, {}]).length === 0);
+    check('пустое поле снимков не падает',
+      firstPhoto(null) === null && allPhotos(undefined).length === 0);
+
     // Проверка съёмки — чистые функции, и проверяются они как функции:
     // ни холста, ни картинок в Worker'е нет, а арифметика та же самая.
     const flat = (v: number, w: number, h: number) => {
@@ -3797,6 +3868,8 @@ export default {
       s2?.floor === 8 && s2?.floors_total === 9);
     check('перенос: адрес собран из вида и района',
       s1?.address === 'Дом, Азия Молл' && s1?.zone === 'Азия Молл', s1?.address);
+    check('перенос: район, равный городу, в район не кладётся',
+      s2?.zone === null, String(s2?.zone));
 
     // Теперь то же самое, но через настоящую базу снимка.
     const snapshotCsv = [
@@ -4776,6 +4849,129 @@ export default {
     check('подбор по настоящему каталогу находит двушку в Асанбае',
       picked.exact.length === 1 && picked.exact[0].object.id === 'pick-flat-1',
       JSON.stringify(picked.exact.map((x) => x.object.id)));
+
+
+    // -----------------------------------------------------------------
+    // Отслеживание заявки: новый подходящий объект становится задачей
+    // -----------------------------------------------------------------
+
+    // Предикат совпадения — консервативный: при любой неясности НЕ
+    // совпадает, потому что ложное совпадение это спам-задача, от которой
+    // отслеживание выключат, а пропуск — тихая мелочь.
+    const needReq: MatchReq = {
+      deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: 60000,
+      zones: ['Асанбай'], rooms: [2],
+    };
+    const trkObj = (over: Partial<Parameters<typeof objectMatchesRequirement>[1]> = {}) => ({
+      deal_type: 'sale' as const, address: 'Асанбай 1', zone: 'Асанбай',
+      rooms: 2, price: 55000, currency: 'USD', ...over,
+    });
+
+    check('совпадение: та сделка, бюджет, комнаты и район',
+      objectMatchesRequirement(needReq, trkObj(), 87) === true);
+    check('другая сделка не совпадает',
+      objectMatchesRequirement(needReq, trkObj({ deal_type: 'rent' }), 87) === false);
+    check('дороже бюджета не совпадает',
+      objectMatchesRequirement(needReq, trkObj({ price: 80000 }), 87) === false);
+    check('чужая комнатность не совпадает',
+      objectMatchesRequirement(needReq, trkObj({ rooms: 3 }), 87) === false);
+    check('незаполненная комнатность толкуется против совпадения',
+      objectMatchesRequirement(needReq, trkObj({ rooms: null }), 87) === false);
+    check('другой район не совпадает',
+      objectMatchesRequirement(needReq, trkObj({ zone: 'Джал', address: 'Джал 5' }), 87) === false);
+    // Цена в сомах приводится к долларам: 5 000 000 / 87 ≈ 57 471 < 60 000.
+    check('цена в сомах сводится к бюджету в долларах',
+      objectMatchesRequirement(needReq, trkObj({ currency: 'KGS', price: 5_000_000 }), 87) === true);
+    check('без курса сомовая цена против бюджета не проверяется и не совпадает',
+      objectMatchesRequirement(needReq, trkObj({ currency: 'KGS', price: 5_000_000 }), null) === false);
+
+    // --- трек-прогон по настоящей базе ---
+
+    await loginAs(db, anna);
+    const client = await createContact({ name: 'Клиент Отслеж', phone: '0555 77 00 11' });
+    const trackedReq = await createRequirement({
+      deal_type: 'sale', contact_id: client.id,
+      budget_max_minor: 60000_00, zones: ['Асанбай'], rooms: [2],
+    });
+
+    // Включаем отслеживание и ставим отметку «посмотрено» в прошлое, чтобы
+    // управлять тем, что считается новым.
+    const mark = new Date(Date.now() - 3600_000).toISOString();
+    await db.prepare(
+      `update requirements set tracked = 1, tracked_checked_at = ? where id = ?`,
+    ).bind(mark, trackedReq.id).run();
+
+    await db.prepare(
+      `insert or replace into fx_rates (code, som_per_unit, as_of, fetched_at)
+       values ('USD', 87.0, ?, ?)`,
+    ).bind(iso(), iso()).run();
+
+    const seedPub = async (id: string, rooms: number | null, priceMinor: number,
+      zone: string, publishedAt: string) => {
+      await db.prepare(
+        `insert into objects (id, kind, deal_type, address, city, zone, rooms, price_minor,
+            currency, photos, search_text, publication_state, published_at, actual_at,
+            created_by_agent_id, created_at, updated_at)
+         values (?, 'flat', 'sale', ?, 'Бишкек', ?, ?, ?, 'USD', '[]', ?, 'published', ?, ?, ?, ?, ?)`,
+      ).bind(id, `${zone} ${id}`, zone, rooms, priceMinor, zone.toLowerCase(),
+        publishedAt, iso(), boris, iso(), iso()).run();
+    };
+
+    const pubAfter = iso();
+    const pubBefore = new Date(Date.now() - 7200_000).toISOString();
+    await seedPub('trk-match', 2, 55000_00, 'Асанбай', pubAfter);     // новый и подходит
+    await seedPub('trk-old', 2, 55000_00, 'Асанбай', pubBefore);      // подходит, но старый
+    await seedPub('trk-rooms', 3, 55000_00, 'Асанбай', pubAfter);     // новый, но трёшка
+    await seedPub('trk-zone', 2, 55000_00, 'Джал', pubAfter);         // новый, но другой район
+
+    const report1 = await trackRequirements();
+    check('трек заводит задачу по новому подходящему объекту',
+      report1.tasks === 1, JSON.stringify(report1));
+
+    const trkTask = await db.prepare(
+      `select kind, entity_type, body, due_at, agent_id from activities
+        where entity_type = 'requirement' and entity_id = ? and kind = 'task'
+        order by created_at desc limit 1`,
+    ).bind(trackedReq.id).first<{ kind: string; entity_type: string; body: string;
+      due_at: string | null; agent_id: string }>();
+    check('задача — на потребности, со сроком, и называет объект',
+      trkTask?.kind === 'task' && trkTask?.due_at !== null
+      && (trkTask?.body ?? '').includes('trk-match') && trkTask?.agent_id === anna,
+      JSON.stringify(trkTask));
+
+    // Старый, трёшка и чужой район — не породили задач.
+    const taskCount = await db.prepare(
+      `select count(*) as n from activities
+        where entity_type = 'requirement' and entity_id = ? and kind = 'task'`,
+    ).bind(trackedReq.id).first<{ n: number }>();
+    check('старые и неподходящие объекты задач не плодят',
+      taskCount?.n === 1, String(taskCount?.n));
+
+    // Второй прогон — ничего нового: отметка «посмотрено» уехала вперёд,
+    // а published_at подходящего объекта её уже не превышает.
+    const report2 = await trackRequirements();
+    check('повторный прогон не повторяет задачу по тому же объекту',
+      report2.tasks === 0, JSON.stringify(report2));
+
+    // Выключенное отслеживание трек не трогает.
+    await db.prepare(`update requirements set tracked = 0 where id = ?`).bind(trackedReq.id).run();
+    await seedPub('trk-after-off', 2, 55000_00, 'Асанбай', iso());
+    const report3 = await trackRequirements();
+    check('выключенную заявку трек не отслеживает',
+      report3.requirements === 0 || report3.tasks === 0,
+      JSON.stringify(report3));
+
+    // Переключатель отслеживания и его право.
+    await loginAs(db, anna);
+    const toggled = await setRequirementTracked(trackedReq.id, true);
+    check('включение отслеживания ставит отметку «посмотрено»',
+      toggled.tracked === 1 && toggled.tracked_checked_at !== null,
+      JSON.stringify({ t: toggled.tracked, at: toggled.tracked_checked_at }));
+
+    await loginAs(db, boris);
+    await throws('чужую заявку отслеживать нельзя',
+      () => setRequirementTracked(trackedReq.id, false), Forbidden);
+    await loginAs(db, anna);
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

@@ -273,6 +273,7 @@ export type ObjectListItem = {
   price: number;
   currency: string;
   publication_state: string;
+  withdrawn_reason: string | null;
   published_at: string | null;
   actual_at: string;
   created_at: string;
@@ -369,7 +370,7 @@ export async function objectList(query: {
   >(
     `select o.id, o.kind, o.deal_type, o.address, o.city, o.zone, o.rooms, o.area,
             o.floor, o.price_minor / 100.0 as price, o.currency,
-            o.publication_state, o.published_at, o.actual_at, o.created_at,
+            o.publication_state, o.withdrawn_reason, o.published_at, o.actual_at, o.created_at,
             m.id as mandate_id,
             coalesce(m.contract_confirmed, 0) as contract_confirmed,
             m.listing_agent_id, m.commission_rule, m.partner_rate,
@@ -608,7 +609,8 @@ export async function objectCard(id: string) {
     city: string; zone: string | null; rooms: number | null; area: number | null;
     floor: number | null; floors_total: number | null; price: number;
     currency: string; photos: string; description: string | null;
-    publication_state: string; published_at: string | null; actual_at: string;
+    publication_state: string; withdrawn_reason: string | null;
+    published_at: string | null; actual_at: string;
     created_by_agent_id: string;
     // Поля выгрузки: карточка их показывает и форма правит.
     latitude: number | null; longitude: number | null;
@@ -623,8 +625,8 @@ export async function objectCard(id: string) {
             o.deal_type, o.address, o.city, o.zone,
             o.rooms, o.area,
             o.floor, o.floors_total, o.price_minor / 100.0 as price, o.currency,
-            o.photos, o.description, o.publication_state, o.published_at,
-            o.actual_at, o.created_by_agent_id,
+            o.photos, o.description, o.publication_state, o.withdrawn_reason,
+            o.published_at, o.actual_at, o.created_by_agent_id,
             o.latitude, o.longitude, o.region, o.district, o.micro_district,
             o.house_number, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
@@ -898,12 +900,14 @@ export async function requirementCard(id: string) {
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; agent_name: string | null;
+    tracked: number; tracked_checked_at: string | null;
   }>(
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max,
             r.zones, r.rooms, r.deadline, r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
+            r.tracked, r.tracked_checked_at,
             ag.full_name as agent_name,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name

@@ -3,6 +3,7 @@
 import { submitRequest as acceptRequest } from '@/lib/db/requests';
 import { BudgetTooLow, Invalid } from '@/lib/db/errors';
 import { toMinor } from '@/lib/db/money';
+import { sendTelegram } from '@/lib/telegram-send';
 
 /**
  * Код причины, а не готовая фраза: язык страницы знает форма, а не сервер.
@@ -51,34 +52,56 @@ export async function submitRequest(
   };
 
   try {
+    const phone      = String(formData.get('phone') ?? '');
+    const name       = str('name');
+    const deal       = str('deal');
+    const offerDeal  = str('offer_deal');
+    const spaceType  = str('space_type');
+    const rooms      = num('rooms');
+    const district   = str('district');
+    const budget     = str('budget');
+    const currency   = str('budget_currency') ?? 'USD';
+    const wishes     = str('wishes');
+    const whatsapp   = formData.get('whatsapp') === 'on';
+
     await acceptRequest({
-      phone: String(formData.get('phone') ?? ''),
-      name: str('name'),
-      deal: str('deal'),
+      phone,
+      name,
+      deal,
       // Сторона заявки. Отдельного поля «сторона» в базе нет: заполненный
       // offer_deal и означает, что заявку оставил собственник.
-      offer_deal: str('offer_deal'),
+      offer_deal: offerDeal,
       address: str('address'),
       // Подробный тип. housing_type слой доступа выводит из него сам —
       // два поля из формы разошлись бы, и заявка на кабинет приехала бы
       // заявкой на квартиру.
-      space_type: str('space_type'),
+      space_type: spaceType,
       term_days_min: num('term_days_min'),
       term_days_max: num('term_days_max'),
-      rooms: num('rooms'),
-      district: str('district'),
+      rooms,
+      district,
       // Человек вводит бюджет в долларах или сомах, а в базе деньги целые
       // и минорные — перевод здесь, на границе формы.
-      budget_minor: toMinor(str('budget')),
-      budget_currency: str('budget_currency') ?? 'USD',
-      wishes: str('wishes'),
+      budget_minor: toMinor(budget),
+      budget_currency: currency,
+      wishes,
       consent: formData.get('consent') === 'on',
+      whatsapp_on_phone: whatsapp,
       source: str('source'),
       // Приманка для ботов: поле скрыто от человека, но живо в разметке.
       // Заполнено — значит заполнял не человек. Слой доступа ответит как
       // при успехе, чтобы бот не знал, по какому признаку его отличили.
       trap: String(formData.get('website') ?? ''),
     });
+
+    // Нотификация в Telegram-группу. Не блокирует ответ форме: ошибка
+    // доставки не отменяет принятую заявку.
+    const leadsChat = process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
+    void sendTelegram(leadsChat, buildLeadMessage({
+      phone, name, deal, offerDeal, spaceType, rooms, district,
+      budget, currency, wishes, whatsapp,
+    }));
+
     return { ok: true, code: null };
   } catch (e) {
     // По ТИПУ ошибки, а не по тексту: тип переживает перевод, текст нет.
@@ -100,4 +123,25 @@ export async function submitRequest(
     }
     return { ok: false, code: 'OTHER' };
   }
+}
+
+function buildLeadMessage(p: {
+  phone: string; name: string | null;
+  deal: string | null; offerDeal: string | null;
+  spaceType: string | null; rooms: number | null;
+  district: string | null; budget: string | null; currency: string;
+  wishes: string | null; whatsapp: boolean;
+}): string {
+  const side = p.offerDeal
+    ? (p.offerDeal === 'sale' ? 'Продаёт' : 'Сдаёт')
+    : (p.deal === 'rent'     ? 'Ищет аренду' : 'Покупает');
+  const lines: string[] = ['🏠 Новая заявка с liberterra.kg', '', `Сделка: ${side}`];
+  if (p.spaceType) lines.push(`Тип: ${p.spaceType}${p.rooms ? `, ${p.rooms} ком.` : ''}`);
+  if (p.district)  lines.push(`Район: ${p.district}`);
+  if (p.budget)    lines.push(`Бюджет: ${Number(p.budget).toLocaleString('ru')} ${p.currency === 'KGS' ? 'сом' : '$'}`);
+  lines.push('');
+  if (p.name)  lines.push(`👤 ${p.name}`);
+  lines.push(`📞 ${p.phone}${p.whatsapp ? ' ✅ WhatsApp' : ''}`);
+  if (p.wishes) lines.push('', `💬 ${p.wishes}`);
+  return lines.join('\n');
 }

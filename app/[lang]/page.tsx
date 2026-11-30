@@ -188,9 +188,9 @@ function Search({ lang, f, deal, geo, currencies, money }: {
 
 /** Галочка подтверждения. */
 const Check = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true" className="check-draw">
     <path d="M2.5 7.5 L5.5 10.5 L11.5 3.5" stroke="currentColor" strokeWidth="2.2"
-          strokeLinecap="round" strokeLinejoin="round" />
+          strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
   </svg>
 );
 
@@ -308,13 +308,31 @@ export default async function Catalog({
     if (!list.includes(city)) list.push(city);
   }
 
-  const shown = f.city ?? (cities.length === 1 ? cities[0] : null);
+  // Районы — для КАЖДОГО города, у которого есть раскладка, а не только
+  // для «показанного». Раньше словарь заполнялся одним городом (тем, что
+  // сервер угадал, когда он в каталоге один), и стоило в каталоге
+  // появиться второму городу, как «показанного» не оставалось — а значит
+  // у Бишкека район пропадал, и поле не появлялось, даже когда Бишкек
+  // выбирали в списке. Раскладка города от выдачи не зависит: её и кладём
+  // заранее, целиком.
   const geoZones: Record<string, string[]> = {};
+  for (const region of GEO) {
+    for (const c of region.cities) {
+      const layout = zonesOf(c.name);
+      if (layout.length) geoZones[c.name] = [...layout];
+    }
+  }
+
+  // К показанному городу подмешиваем районы из самих объявлений (агент мог
+  // написать посёлок, которого в раскладке нет) и выбранный район, если
+  // его в раскладке не оказалось. Числа объектов по районам тоже про
+  // показанный город — других мы не считали.
+  const shown = f.city ?? (cities.length === 1 ? cities[0] : null);
   if (shown) {
-    const order = zonesOf(shown);
-    const extra = zoneCounts.map((z) => z.zone).filter((z) => !order.includes(z));
-    if (f.zone && !order.includes(f.zone) && !extra.includes(f.zone)) extra.push(f.zone);
-    geoZones[shown] = [...order, ...extra.sort((a, b) => a.localeCompare(b, 'ru'))];
+    const base = geoZones[shown] ?? [];
+    const extra = zoneCounts.map((z) => z.zone).filter((z) => !base.includes(z));
+    if (f.zone && !base.includes(f.zone) && !extra.includes(f.zone)) extra.push(f.zone);
+    geoZones[shown] = [...base, ...extra.sort((a, b) => a.localeCompare(b, 'ru'))];
   }
 
   const geo = {
@@ -476,8 +494,12 @@ export default async function Catalog({
               const facade = <Facade o={o} alt={d.drawingAlt} />;
               const kind = spaceName(lang, o);
               return (
-                <Link className="item" key={o.id} href={`/${lang}/objects/${o.id}`}
-                      style={{ '--i': i } as React.CSSProperties}>
+                // Анимируются только карточки первого экрана (первые 8):
+                // им достаётся класс .appear и индекс --i для волны. Всё
+                // ниже сгиба и на следующих страницах появляется сразу.
+                <Link className={i < 8 ? 'item appear' : 'item'} key={o.id}
+                      href={`/${lang}/objects/${o.id}`}
+                      style={i < 8 ? ({ '--i': i } as React.CSSProperties) : undefined}>
                   <Stair />
                   <div className="pic">
                     {photo ? <Photo src={photo} fallback={facade} /> : facade}

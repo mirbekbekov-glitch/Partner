@@ -14,11 +14,11 @@ import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
 import { RequestPitch } from '../../../RequestPitch';
 import { Facade } from '../../../Facade';
-import { Photo } from '../../../Photo';
 import { AgentFace } from '../../../AgentFace';
 import { LeadForm } from '../../../LeadForm';
 import { ContactRow } from '../../../ContactRow';
 import { Tour360 } from '../../../Tour360';
+import { Gallery } from './Gallery';
 
 export const dynamic = 'force-dynamic';
 
@@ -168,18 +168,7 @@ export default async function PublicObject({
 
         <div className="detail">
           <div>
-            <div className="gal">
-              <div className="pic">
-                {slots[0].photo ? <Photo src={slots[0].photo} fallback={slots[0].facade} /> : slots[0].facade}
-              </div>
-              <div className="side">
-                {slots.slice(1).map((s, i) => (
-                  <div className="pic" key={i}>
-                    {s.photo ? <Photo src={s.photo} fallback={s.facade} /> : s.facade}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <Gallery slots={slots} />
 
             <div className="dhead">
               <h1>{o.address}</h1>

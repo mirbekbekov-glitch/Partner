@@ -10,6 +10,10 @@ import {
 import { resembleAll, type Resemblance } from '@/lib/market/duplicate';
 import { rank, type OwnerLead } from '@/lib/market/owners';
 import { AGENCY_NAME } from '@/lib/agency';
+import {
+  lalafoRows, lalafoOwnerRows, lalafoPriceHistory,
+  lalafoCities, lalafoRatePairs,
+} from './lalafo';
 
 /**
  * Индекс рынка: запись наблюдений за чужими объявлениями.
@@ -289,6 +293,8 @@ type Row = {
 /**
  * Курс по самим объявлениям: медиана отношения цен там, где площадка
  * назвала обе валюты. Подробно — в lib/market/valuation.ts.
+ *
+ * Берём пары из обеих площадок — больше данных, точнее медиана.
  */
 export async function observedRate(): Promise<number | null> {
   const rows = await all<{ price_usd_minor: number; price_kgs_minor: number }>(
@@ -298,9 +304,11 @@ export async function observedRate(): Promise<number | null> {
         and gone_at is null
       limit 2000`,
   );
-  return rateFromPairs(
-    rows.map((r) => ({ usdMinor: r.price_usd_minor, kgsMinor: r.price_kgs_minor })),
-  );
+  const lalafoPairs = await lalafoRatePairs();
+  return rateFromPairs([
+    ...rows.map((r) => ({ usdMinor: r.price_usd_minor, kgsMinor: r.price_kgs_minor })),
+    ...lalafoPairs,
+  ]);
 }
 
 /** Цена строки в нужной валюте; при нехватке — приведение по курсу. */
@@ -332,7 +340,7 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
   const since = from_now(-FRESH_DAYS * 24 * 3600_000);
   const rate = await observedRate();
 
-  const rows = await all<Row>(
+  const houseRows = await all<Row>(
     `select id, url, price_usd_minor, price_kgs_minor, area, rooms, address,
             seller_kind, bumped_at, search_text
        from market_listings
@@ -342,6 +350,8 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
     HOUSE_KG, spec.deal, spec.kind, spec.city, since,
     spec.period, spec.period,
   );
+  const lalafo = await lalafoRows(spec.deal, spec.kind, spec.city, since, spec.period);
+  const rows: Row[] = [...houseRows, ...(lalafo as Row[])];
 
   if (rows.length === 0) {
     return { valuation: null, reason: 'индекс пуст', rate, pool: 0 };
@@ -394,19 +404,28 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
   return { valuation: null, reason: 'мало похожих', rate, pool: pool.length };
 }
 
-/** Города, по которым в индексе вообще что-то есть. */
+/** Города, по которым в индексе вообще что-то есть (обе площадки). */
 export async function marketCities(): Promise<string[]> {
-  const rows = await all<{ city: string }>(
+  const rows = await all<{ city: string; n: number }>(
     `select city, count(*) as n from market_listings
-      where gone_at is null group by city order by n desc`,
+      where gone_at is null group by city
+     union all
+     select city, count(*) as n from lalafo_listings
+      where gone_at is null group by city`,
   );
-  return rows.map((r) => r.city);
+  const totals = new Map<string, number>();
+  for (const r of rows) totals.set(r.city, (totals.get(r.city) ?? 0) + r.n);
+  return [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
 }
 
-/** Когда индекс обновлялся в последний раз: без этого оценка безродная. */
+/** Когда индекс обновлялся в последний раз (обе площадки). */
 export async function marketUpdatedAt(): Promise<string | null> {
   const row = await one<{ at: string | null }>(
-    `select max(last_seen_at) as at from market_listings`,
+    `select max(t) as at from (
+       select max(last_seen_at) as t from market_listings
+       union all
+       select max(last_seen_at) as t from lalafo_listings
+     )`,
   );
   return row?.at ?? null;
 }
@@ -538,7 +557,7 @@ export type OwnerFilter = {
  * данных: сами объявления и их история цен.
  */
 export async function ownerLeads(filter: OwnerFilter): Promise<OwnerLead[]> {
-  const rows = await all<{
+  const houseRows = await all<{
     id: string; url: string; address: string | null; rooms: number | null;
     area: number | null; price_usd_minor: number | null; price_kgs_minor: number | null;
     posted_at: string | null; first_seen_at: string; bumped: number; search_text: string;
@@ -551,6 +570,8 @@ export async function ownerLeads(filter: OwnerFilter): Promise<OwnerLead[]> {
       limit 500`,
     HOUSE_KG, filter.deal, filter.kind, filter.city,
   );
+  const lalafoR = await lalafoOwnerRows(filter.deal, filter.kind, filter.city);
+  const rows = [...houseRows, ...lalafoR];
 
   const zoneKey = filter.zone ? searchText(filter.zone) : '';
   const picked = zoneKey === ''
@@ -561,9 +582,13 @@ export async function ownerLeads(filter: OwnerFilter): Promise<OwnerLead[]> {
 
   // История цен одним запросом на всех, а не запросом на строку.
   const prices = new Map<string, number[]>();
-  const ids = picked.map((r) => r.id);
-  for (let i = 0; i < ids.length; i += 50) {
-    const chunk = ids.slice(i, i + 50);
+
+  // house.kg цены
+  const houseIds = picked
+    .filter((r) => houseRows.some((h) => h.id === r.id))
+    .map((r) => r.id);
+  for (let i = 0; i < houseIds.length; i += 50) {
+    const chunk = houseIds.slice(i, i + 50);
     const rowsPrices = await all<{ listing_id: string; usd: number | null; kgs: number | null }>(
       `select listing_id, price_usd_minor as usd, price_kgs_minor as kgs
          from market_prices
@@ -572,6 +597,21 @@ export async function ownerLeads(filter: OwnerFilter): Promise<OwnerLead[]> {
       ...chunk,
     );
     for (const p of rowsPrices) {
+      const value = p.usd ?? p.kgs;
+      if (value === null) continue;
+      const list = prices.get(p.listing_id) ?? [];
+      list.push(value);
+      prices.set(p.listing_id, list);
+    }
+  }
+
+  // lalafo цены
+  const lalafoIds = picked
+    .filter((r) => lalafoR.some((l) => l.id === r.id))
+    .map((r) => r.id);
+  if (lalafoIds.length > 0) {
+    const lalafoP = await lalafoPriceHistory(lalafoIds);
+    for (const p of lalafoP) {
       const value = p.usd ?? p.kgs;
       if (value === null) continue;
       const list = prices.get(p.listing_id) ?? [];
