@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import 'leaflet/dist/leaflet.css';
-import type { Lang } from '@/lib/i18n';
+import { t, type Lang } from '@/lib/i18n';
 import type { MapPoint } from '@/lib/db/catalog';
 import { cluster, middle, shortPrice } from '@/lib/map-cluster';
 
@@ -33,19 +33,6 @@ const BISHKEK: [number, number] = [42.8746, 74.6122];
 /** Сторона клетки сгущения в пикселях экрана. */
 const CELL = 64;
 
-type Dict = {
-  moveSearch: string;
-  found: (n: number) => string;
-  partial: (shown: number, total: number) => string;
-  empty: string;
-  loading: string;
-  roomsShort: string;
-  sqm: string;
-  mapFix: string;
-  mln: string;
-  thd: string;
-  som: string;
-};
 
 /**
  * Булавка с подписью, которая не вываливается из иконки.
@@ -78,7 +65,7 @@ function pin(
 }
 
 export function CatalogMap({
-  lang, points, total, shown, query, tiles, d,
+  lang, points, total, shown, query, tiles,
 }: {
   lang: Lang;
   points: MapPoint[];
@@ -88,8 +75,14 @@ export function CatalogMap({
   query: string;
   /** Откуда плитки и чьей подписью. Приходит настройкой, а не вшит. */
   tiles: { url: string; attribution: string };
-  d: Dict;
 }) {
+  // Подписи берём здесь, а не приходят свойством: словарь — это
+  // объект с функциями (множественное число, подстановка чисел), а
+  // функцию через границу сервер → браузер передать нельзя. Страница,
+  // которая это делала, падала целиком.
+  const d = t(lang);
+  // shortPrice ждёт ровно три подписи, а не весь словарь.
+  const units = { mln: d.mln, thd: d.thd, som: d.somShort };
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<import('leaflet').Map | null>(null);
   const layer = useRef<import('leaflet').LayerGroup | null>(null);
@@ -208,7 +201,7 @@ export function CatalogMap({
           const on = active === p.id;
           mod.marker([p.latitude, p.longitude], {
             icon: pin(mod, `map-price${on ? ' on' : ''}`,
-              shortPrice(p.price, p.currency, d)),
+              shortPrice(p.price, p.currency, units)),
           })
             .addTo(group)
             .on('click', () => setActive(p.id));
@@ -237,17 +230,17 @@ export function CatalogMap({
     <div className="map-page">
       <div className="map-side">
         <div className="map-head">
-          <b className="num">{d.found(state.total)}</b>
-          {busy ? <span className="key">{d.loading}</span> : null}
+          <b className="num">{d.objectsCount(state.total)}</b>
+          {busy ? <span className="key">{d.mapLoading}</span> : null}
           <label className="map-live">
             <input type="checkbox" checked={live}
                    onChange={(e) => setLive(e.target.checked)} />
-            <span>{d.moveSearch}</span>
+            <span>{d.mapMove}</span>
           </label>
           {/* Показана часть — об этом говорим прямо: молчаливые пятьсот
               случайных булавок выглядели бы как весь рынок. */}
           {state.shown < state.total ? (
-            <p className="key">{d.partial(state.shown, state.total)}</p>
+            <p className="key">{d.mapPartial(state.shown, state.total)}</p>
           ) : null}
           {/* Ошибку в самой карте — не в объявлении — правят в
               OpenStreetMap, и ссылку на это просит их же политика.
@@ -259,12 +252,12 @@ export function CatalogMap({
 
         <div className="map-list">
           {state.points.length === 0 ? (
-            <p className="empty">{d.empty}</p>
+            <p className="empty">{d.mapEmpty}</p>
           ) : state.points.map((p) => (
             <Link key={p.id} href={`/${lang}/objects/${p.id}`}
                   className={active === p.id ? 'map-card on' : 'map-card'}
                   onMouseEnter={() => setActive(p.id)}>
-              <span className="price num">{shortPrice(p.price, p.currency, d)}</span>
+              <span className="price num">{shortPrice(p.price, p.currency, units)}</span>
               <span className="addr">{p.address}</span>
               <span className="key">
                 {[p.rooms ? `${p.rooms} ${d.roomsShort}` : null,
