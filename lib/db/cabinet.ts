@@ -898,12 +898,14 @@ export async function requirementCard(id: string) {
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; agent_name: string | null;
+    tracked: number; tracked_checked_at: string | null;
   }>(
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max,
             r.zones, r.rooms, r.deadline, r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
+            r.tracked, r.tracked_checked_at,
             ag.full_name as agent_name,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name
