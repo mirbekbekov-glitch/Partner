@@ -89,8 +89,12 @@ export function Calls({ rows }: { rows: CallRow[] }) {
                     {r.agent_name ?? r.user_account ?? '—'}
                   </td>
                   <td data-l="Запись">
-                    {r.recording_url ? (
-                      <a href={r.recording_url} target="_blank" rel="noopener">
+                    {/* Ссылка НАША, а не провайдера. Адрес МоиЗвонки
+                        открывается без авторизации, то есть работает как
+                        пароль: в разметке страницы он стал бы копируемым и
+                        пересылаемым, и отозвать его потом нечем. */}
+                    {r.has_recording === 1 ? (
+                      <a href={`/api/calls/${r.id}/recording`} target="_blank" rel="noopener">
                         прослушать
                       </a>
                     ) : (

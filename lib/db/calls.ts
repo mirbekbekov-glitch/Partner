@@ -1,6 +1,9 @@
 import 'server-only';
 import { all, batch, newId, now, one, stmt } from './sql';
 import { normalizePhone } from './normalize';
+import { canSeeContact } from './access';
+import { Forbidden, NotFound } from './errors';
+import { isAdmin, requireAgent } from './session';
 import type { Call } from '../moizvonki';
 
 /**
@@ -15,7 +18,16 @@ import type { Call } from '../moizvonki';
  * появляется ссылка на запись разговора), а не дублируется.
  */
 
-/** Звонок в том виде, в каком его показывает карточка. */
+/**
+ * Звонок в том виде, в каком его показывает карточка.
+ *
+ * Ссылки на запись разговора здесь НЕТ намеренно, и это не экономия поля.
+ * Ссылка провайдера открывается без авторизации — то есть работает как
+ * пароль: кто её получил, слушает разговор клиента бессрочно и не заходя
+ * в кабинет. Попав в разметку страницы, она становится копируемой и
+ * пересылаемой. Поэтому наружу идёт только признак «запись есть», а сама
+ * ссылка живёт в базе и читается callRecording() под проверкой прав.
+ */
 export type CallRow = {
   id: string;
   direction: 'in' | 'out' | 'unknown';
@@ -23,7 +35,7 @@ export type CallRow = {
   answered: number;
   duration: number | null;
   started_at: string;
-  recording_url: string | null;
+  has_recording: number;
   agent_name: string | null;
   user_account: string | null;
 };
@@ -195,7 +207,9 @@ export async function lastCallAt(): Promise<string | null> {
 export async function contactCalls(contactId: string, limit = 50): Promise<CallRow[]> {
   return all<CallRow>(
     `select c.id, c.direction, c.client_phone, c.answered, c.duration,
-            c.started_at, c.recording_url, c.user_account,
+            c.started_at, c.user_account,
+            case when c.recording_url is null or c.recording_url = ''
+                 then 0 else 1 end as has_recording,
             a.full_name as agent_name
        from calls c
        left join agents a on a.id = c.agent_id
@@ -209,4 +223,56 @@ export async function contactCalls(contactId: string, limit = 50): Promise<CallR
     contactId,
     limit,
   );
+}
+
+/**
+ * Ссылка на запись разговора — только тому, кому она открыта.
+ *
+ * Ворота здесь ТЕ ЖЕ, что у телефона контакта (canSeeContact), и это
+ * сознательно: запись разговора не менее чувствительна, чем номер, а
+ * второй набор правил для того же человека разошёлся бы с первым.
+ *
+ * Контакт ищется ПО НОМЕРУ, а не по сохранённому contact_id. Иначе вышла
+ * бы расходящаяся пара: карточка показывает звонок всем, кому открыт
+ * контакт (она тоже ищет по номеру), а маршрут отказывал бы, пока
+ * contact_id у звонка пуст — то есть кнопка есть, а запись не играет.
+ *
+ * Звонок с номера, которого нет ни у одного контакта, в кабинете не
+ * показывается нигде. Такую запись слушает только тот, чей это звонок, и
+ * админ: отказать совсем значило бы, что агент не может переслушать свой
+ * собственный разговор.
+ */
+export async function callRecording(callId: string): Promise<string> {
+  const agent = await requireAgent();
+
+  const call = await one<{
+    recording_url: string | null;
+    agent_id: string | null;
+    phone: string;
+  }>(
+    `select recording_url, agent_id, client_phone_normalized as phone
+       from calls where id = ?`,
+    callId,
+  );
+
+  if (!call) throw new NotFound('Звонок не найден');
+  if (!call.recording_url) throw new NotFound('У этого звонка записи нет');
+
+  // Чей номер. Пустая нормализация в поиск не идёт: пустая строка
+  // совпала бы со всеми такими же.
+  const owner = call.phone
+    ? await one<{ contact_id: string }>(
+        `select contact_id from contact_phones
+          where phone_normalized = ? and phone_normalized <> ''`,
+        call.phone,
+      )
+    : null;
+
+  const allowed = owner
+    ? await canSeeContact(owner.contact_id)
+    : call.agent_id === agent.id || await isAdmin();
+
+  if (!allowed) throw new Forbidden('Запись этого разговора вам не открыта');
+
+  return call.recording_url;
 }

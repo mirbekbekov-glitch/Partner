@@ -126,7 +126,7 @@ import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
 import { toCall } from '@/lib/moizvonki';
-import { contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
+import { callRecording, contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -5219,6 +5219,60 @@ export default {
     const mzCursor = await lastCallAt();
     check('курсор добора выводится из самих звонков',
       mzCursor === new Date(1_764_500_000 * 1000).toISOString(), String(mzCursor));
+
+    // --- Запись разговора отдаётся только тому, кому открыт контакт ------
+    //
+    // Ссылка провайдера открывается без авторизации, то есть работает как
+    // пароль. Поэтому в выдаче карточки её быть не должно вовсе, а читать
+    // её можно только через те же ворота, что защищают телефон контакта.
+
+    const mzShown = await contactCalls(mzCaller.id);
+    check('ссылки провайдера в выдаче карточки нет',
+      mzShown.every((r) => !('recording_url' in r)),
+      JSON.stringify(Object.keys(mzShown[0] ?? {})));
+    check('вместо неё — только признак наличия записи',
+      mzShown.some((r) => r.has_recording === 1) && mzShown.some((r) => r.has_recording === 0),
+      JSON.stringify(mzShown.map((r) => r.has_recording)));
+
+    const mzWithRec = await db.prepare(
+      `select id from calls where external_id = 'mz-1'`,
+    ).first<{ id: string }>();
+    const mzNoRec = await db.prepare(
+      `select id from calls where external_id = 'mz-2'`,
+    ).first<{ id: string }>();
+
+    await loginAs(db, anna);
+    check('кому открыт контакт — тому открыта и запись',
+      await callRecording(mzWithRec!.id) === 'https://liberterra.moizvonki.ru/rec/1.mp3');
+
+    await throws('у звонка без записи записи нет, а не отказ в правах',
+      () => callRecording(mzNoRec!.id), NotFound);
+    await throws('несуществующий звонок — не найден',
+      () => callRecording(crypto.randomUUID()), NotFound);
+
+    // Борис контакт Анны не видит — значит не слышит и разговор с ним.
+    await loginAs(db, boris);
+    await throws('чужой контакт — чужая запись',
+      () => callRecording(mzWithRec!.id), Forbidden);
+
+    // Звонок с номера, которого нет ни у одного контакта, в кабинете не
+    // виден нигде. Свой разговор агент переслушать может, чужой — нет.
+    await loginAs(db, anna);
+    await saveCalls([callOf({
+      db_call_id: 'mz-6', client_number: '0709 00 00 22',
+      user_account: 'anna@example.kg', recording: 'https://liberterra.moizvonki.ru/rec/6.mp3',
+    })]);
+    const mzOrphan = await db.prepare(
+      `select id from calls where external_id = 'mz-6'`,
+    ).first<{ id: string }>();
+
+    check('свой звонок без контакта переслушать можно',
+      await callRecording(mzOrphan!.id) === 'https://liberterra.moizvonki.ru/rec/6.mp3');
+
+    await loginAs(db, boris);
+    await throws('чужой звонок без контакта — отказ',
+      () => callRecording(mzOrphan!.id), Forbidden);
+    await loginAs(db, anna);
 
     // --- Подлинность вебхука ---------------------------------------------
     //
