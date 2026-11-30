@@ -263,8 +263,8 @@ const ru: Dict = {
   reqErrPhone: 'Проверьте номер телефона: по нему с вами свяжутся.',
   reqErrInput: 'Проверьте заполненные поля.',
   reqLowBudget: (floor, basedOn) =>
-    `По такой цене в этом районе нет ни одного варианта: самое дешёвое — ${floor}`
-    + ` (по ${basedOn} объявлениям в каталоге). Укажите хотя бы эту сумму —`
+    `По такой цене на рынке нет ни одного варианта: самое дешёвое — ${floor}`
+    + ` (по ${basedOn} объявлениям). Укажите хотя бы эту сумму —`
     + ` так агент начнёт искать, а не объяснять, почему не находит.`,
   reqUseFloor: 'Подставить эту сумму',
   spaceGroups: { housing: 'Жильё', commercial: 'Коммерция', workplace: 'Рабочее место' },
@@ -323,7 +323,7 @@ const ru: Dict = {
   alsoShortHint: 'Квартиры, хостелы и рабочие места, которые сдают меньше чем на месяц.',
   forDaily: 'Посуточно',
   perDay: '/сутки',
-  kinds: { flat: 'квартира', room: 'комната', house: 'дом', townhouse: 'таунхаус',
+  kinds: { flat: 'квартира', room: 'комната, подселение', house: 'дом', townhouse: 'таунхаус',
            land: 'участок', commercial: 'коммерческая', garage: 'гараж',
            office: 'офис', cabinet: 'кабинет', desk: 'рабочее место',
            building: 'здание', retail: 'магазин',
@@ -429,8 +429,8 @@ const ky: Dict = {
   reqErrPhone: 'Телефон номерин текшериңиз: ушул номер аркылуу байланышабыз.',
   reqErrInput: 'Толтурулган талааларды текшериңиз.',
   reqLowBudget: (floor, basedOn) =>
-    `Мындай баада бул районда бир дагы вариант жок: эң арзаны — ${floor}`
-    + ` (каталогдогу ${basedOn} жарнама боюнча).`,
+    `Мындай баада базарда бир дагы вариант жок: эң арзаны — ${floor}`
+    + ` (${basedOn} жарнама боюнча).`,
   reqUseFloor: 'Ушул сумманы коюу',
   spaceGroups: { housing: 'Турак жай', commercial: 'Коммерция', workplace: 'Жумуш орду' },
   spaceTypes: {
@@ -488,7 +488,7 @@ const ky: Dict = {
   alsoShortHint: 'Бир айдан аз мөөнөткө берилген батирлер, хостелдер жана иш орундар.',
   forDaily: 'Суткасына',
   perDay: '/сутка',
-  kinds: { flat: 'батир', room: 'бөлмө', house: 'үй', townhouse: 'таунхаус',
+  kinds: { flat: 'батир', room: 'бөлмө, подселение', house: 'үй', townhouse: 'таунхаус',
            land: 'жер тилкеси', commercial: 'коммерциялык', garage: 'гараж',
            office: 'офис', cabinet: 'кабинет', desk: 'иш орун',
            building: 'имарат', retail: 'дүкөн',
@@ -594,8 +594,8 @@ const en: Dict = {
   reqErrPhone: 'Check the phone number — the agent will call you on it.',
   reqErrInput: 'Please check the fields you filled in.',
   reqLowBudget: (floor, basedOn) =>
-    `There is nothing at that price in this district: the cheapest is ${floor}`
-    + ` (based on ${basedOn} listings in the catalogue).`,
+    `There is nothing at that price on the market: the cheapest is ${floor}`
+    + ` (based on ${basedOn} listings).`,
   reqUseFloor: 'Use this amount',
   spaceGroups: { housing: 'Housing', commercial: 'Commercial', workplace: 'Workplace' },
   spaceTypes: {
@@ -653,7 +653,7 @@ const en: Dict = {
   alsoShortHint: 'Flats, hostels and desks let for less than a month.',
   forDaily: 'By the day',
   perDay: '/day',
-  kinds: { flat: 'flat', room: 'room', house: 'house', townhouse: 'townhouse',
+  kinds: { flat: 'flat', room: 'room, shared', house: 'house', townhouse: 'townhouse',
            land: 'land', commercial: 'commercial', garage: 'garage',
            office: 'office', cabinet: 'private office', desk: 'coworking desk',
            building: 'whole building', retail: 'shop',
@@ -759,7 +759,7 @@ const zh: Dict = {
   reqErrPhone: '请检查电话号码，经纪人将拨打此号码。',
   reqErrInput: '请检查已填写的内容。',
   reqLowBudget: (floor, basedOn) =>
-    `该区域没有这个价位的房源，最低为 ${floor}（依据目录中的 ${basedOn} 条房源）。`,
+    `市场上没有这个价位的房源，最低为 ${floor}（依据 ${basedOn} 条房源）。`,
   reqUseFloor: '使用该金额',
   spaceGroups: { housing: '住宅', commercial: '商业', workplace: '办公位' },
   spaceTypes: {
@@ -817,7 +817,7 @@ const zh: Dict = {
   alsoShortHint: '按不足一个月出租的公寓、青旅和工位。',
   forDaily: '日租',
   perDay: '/天',
-  kinds: { flat: '公寓', room: '单间', house: '独栋', townhouse: '联排别墅',
+  kinds: { flat: '公寓', room: '单间/合租', house: '独栋', townhouse: '联排别墅',
            land: '地块', commercial: '商业用房', garage: '车库',
            office: '办公室', cabinet: '独立办公间', desk: '联合办公工位',
            building: '整栋楼', retail: '商铺',

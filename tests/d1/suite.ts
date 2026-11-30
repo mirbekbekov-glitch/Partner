@@ -680,57 +680,114 @@ export default {
     // -----------------------------------------------------------------
     // Порог рынка: заявку ниже самого дешёвого объявления не принимаем
     // -----------------------------------------------------------------
-    // Пять однокомнатных в Джале по 30 000–50 000 сом. Пять — ровно
-    // столько, сколько нужно, чтобы порог вообще появился.
+    // Считается по ОБЪЯВЛЕНИЯМ РЫНКА, а не по нашему каталогу. Раньше по
+    // каталогу — и это ровно столько же, сколько не работало: объектов в
+    // нём четыре при отсечке в пять, порога не было ни по какому срезу.
     await loginAs(db, anna);
-    const market: string[] = [];
-    for (const price of [30_000_00, 35_000_00, 40_000_00, 45_000_00, 50_000_00]) {
-      const o = await createObject({
-        kind: 'flat', deal_type: 'rent', address: `Джалская ${price}`,
-        zone: 'Джал', price_minor: price, currency: 'KGS',
-      });
-      await createMandate({ object_id: o.id, kind: 'non_exclusive' });
-      await publishObject(o.id);
-      market.push(o.id);
+
+    let adNo = 0;
+    const addAd = (p: {
+      kind?: string; deal?: 'rent' | 'sale'; city?: string;
+      rooms?: number | null; period?: 'month' | 'day' | null;
+      kgs?: number | null; usd?: number | null;
+    }) => db.prepare(
+      `insert into market_listings
+         (id, source, source_id, url, deal_type, kind, city, rooms,
+          price_kgs_minor, price_usd_minor, rent_period,
+          first_seen_at, last_seen_at)
+       values (?, 'house.kg', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      `ad-${++adNo}`, `src-${adNo}`, `https://example.invalid/${adNo}`,
+      p.deal ?? 'rent', p.kind ?? 'flat', p.city ?? 'Бишкек',
+      p.rooms ?? null, p.kgs ?? null, p.usd ?? null,
+      p.period === undefined ? 'month' : p.period,
+      '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z',
+    ).run();
+
+    // Пять однокомнатных по 30 000–50 000 сом. Пять — ровно столько,
+    // сколько нужно, чтобы порог вообще появился.
+    for (const kgs of [30_000_00, 35_000_00, 40_000_00, 45_000_00, 50_000_00]) {
+      await addAd({ rooms: 1, kgs });
     }
 
-    const floor = await priceFloor({ deal: 'rent', kind: 'flat', zone: 'Джал' });
+    const floor = await priceFloor({
+      deal: 'rent', kind: 'flat', city: 'Бишкек', rooms: 1,
+      rentPeriod: 'month', currency: 'KGS',
+    });
     check('порог равен самой дешёвой цене, а не средней',
       floor?.floor_minor === 30_000_00, String(floor?.floor_minor));
     check('и видно, по скольки объявлениям он посчитан',
       floor?.based_on === 5, String(floor?.based_on));
-    check('валюта порога — валюта объявлений', floor?.currency === 'KGS');
+    check('валюта порога — валюта бюджета', floor?.currency === 'KGS');
+
+    // Комнатность. Ради неё всё и затевалось: порог без неё считался бы
+    // по самой дешёвой однушке и трёшку пропускал бы любую.
+    for (const kgs of [70_000_00, 75_000_00, 80_000_00, 85_000_00, 90_000_00]) {
+      await addAd({ rooms: 3, kgs });
+    }
+    const floor3 = await priceFloor({
+      deal: 'rent', kind: 'flat', city: 'Бишкек', rooms: 3,
+      rentPeriod: 'month', currency: 'KGS',
+    });
+    check('у трёхкомнатных порог свой, а не общий с однушками',
+      floor3?.floor_minor === 70_000_00, String(floor3?.floor_minor));
+    check('и посчитан только по ним', floor3?.based_on === 5, String(floor3?.based_on));
+
+    // Период аренды. Однокомнатная посуточно стоит 3000 сом: смешай их с
+    // помесячными — и помесячная заявка перестанет проверяться вовсе.
+    for (const kgs of [3_000_00, 3_200_00, 3_400_00, 3_600_00, 3_800_00]) {
+      await addAd({ rooms: 1, kgs, period: 'day' });
+    }
+    check('посуточные не роняют помесячный порог',
+      (await priceFloor({
+        deal: 'rent', kind: 'flat', city: 'Бишкек', rooms: 1,
+        rentPeriod: 'month', currency: 'KGS',
+      }))?.floor_minor === 30_000_00);
+    check('а у посуточных порог свой',
+      (await priceFloor({
+        deal: 'rent', kind: 'flat', city: 'Бишкек', rooms: 1,
+        rentPeriod: 'day', currency: 'KGS',
+      }))?.floor_minor === 3_000_00);
+
+    // Город. Бишкекские цены не должны запрещать заявку в другом городе.
+    check('в городе без объявлений порога нет',
+      (await priceFloor({
+        deal: 'rent', kind: 'flat', city: 'Ош', rooms: 1,
+        rentPeriod: 'month', currency: 'KGS',
+      })) === null);
+
+    // Валюта. Объявления в сомах не дают порога долларовому бюджету:
+    // пересчитывать нечем, а запрет по чужой валюте был бы ложным.
+    check('сомовые объявления не дают порога долларовому бюджету',
+      (await priceFloor({
+        deal: 'rent', kind: 'flat', city: 'Бишкек', rooms: 1,
+        rentPeriod: 'month', currency: 'USD',
+      })) === null);
 
     // Мало данных — порога нет. Запрет по незнанию хуже отсутствия
     // запрета: в этом срезе рынок нам неизвестен.
     //
-    // Район с ТРЕМЯ объявлениями, а не с нулём: на нуле проверка прошла бы
-    // и без порога по числу — порога там нет просто потому, что нечего
-    // считать. Это показала мутация.
-    const thin: string[] = [];
-    for (const price of [60_000_00, 70_000_00, 80_000_00]) {
-      const o = await createObject({
-        kind: 'flat', deal_type: 'rent', address: `Тонкая ${price}`,
-        zone: 'Тонкий', price_minor: price, currency: 'KGS',
-      });
-      await createMandate({ object_id: o.id, kind: 'non_exclusive' });
-      await publishObject(o.id);
-      thin.push(o.id);
+    // ТРИ объявления, а не ноль: на нуле проверка прошла бы и без отсечки
+    // по числу — порога там нет просто потому, что нечего считать.
+    for (const kgs of [60_000_00, 70_000_00, 80_000_00]) {
+      await addAd({ rooms: 4, kgs });
     }
     check('по трём объявлениям порога нет — выборка слишком мала',
-      (await priceFloor({ deal: 'rent', kind: 'flat', zone: 'Тонкий' })) === null);
+      (await priceFloor({
+        deal: 'rent', kind: 'flat', city: 'Бишкек', rooms: 4,
+        rentPeriod: 'month', currency: 'KGS',
+      })) === null);
     check('и такая заявка проходит',
       Boolean(await submitRequest({
         phone: '0555 77 66 52', deal: 'rent', housing_type: 'flat',
-        district: 'Тонкий', budget_minor: 1_000_00, budget_currency: 'KGS',
+        rooms: 4, budget_minor: 1_000_00, budget_currency: 'KGS',
       })));
-    for (const id of thin) {
-      await db.prepare('delete from mandates where object_id = ?').bind(id).run();
-      await db.prepare('delete from objects where id = ?').bind(id).run();
-    }
 
-    check('и по виду жилья, которого в каталоге нет',
-      (await priceFloor({ deal: 'rent', kind: 'garage', zone: 'Джал' })) === null);
+    check('и по виду жилья, которого на рынке нет',
+      (await priceFloor({
+        deal: 'rent', kind: 'garage', city: 'Бишкек', rooms: 1,
+        rentPeriod: 'month', currency: 'KGS',
+      })) === null);
 
     // Город заявки. Район ищется В ПРЕДЕЛАХ города: справочник уникален
     // по паре (город, имя), и одно и то же название встречается в разных
@@ -757,7 +814,8 @@ export default {
       ).bind(elsewhere).first<{ city: string; district_id: string | null; district_other: string | null }>();
       check('то же название в другом городе НЕ берёт чужой district_id',
         o?.district_id === null, JSON.stringify(o));
-      check('а ложится своим вариантом', o?.district_other === 'Джал', o?.district_other);
+      check('а ложится своим вариантом', o?.district_other === 'Джал',
+        o?.district_other ?? undefined);
       check('и город у неё свой', o?.city === 'Ош', o?.city);
 
       const noCity = await submitRequest({
@@ -771,11 +829,13 @@ export default {
 
     // Заявка ниже порога не принимается, и отказ несёт ЧИСЛА: форме нужен
     // порог и число объявлений, а не фраза, из которой их не достать.
+    // Однокомнатная за 20 000 при пороге 30 000 — тот самый случай, ради
+    // которого порог и считается по комнатности.
     let low: unknown = null;
     try {
       await submitRequest({
         phone: '0555 77 66 55', deal: 'rent', housing_type: 'flat',
-        district: 'Джал', budget_minor: 20_000_00, budget_currency: 'KGS',
+        rooms: 1, district: 'Джал', budget_minor: 20_000_00, budget_currency: 'KGS',
       });
     } catch (e) { low = e; }
 
@@ -783,7 +843,24 @@ export default {
     check('и в отказе есть сам порог',
       (low as BudgetTooLow)?.floor === 30_000, String((low as BudgetTooLow)?.floor));
     check('и число объявлений, на которых он стоит',
-      (low as BudgetTooLow)?.basedOn === 5);
+      (low as BudgetTooLow)?.basedOn === 5, String((low as BudgetTooLow)?.basedOn));
+
+    // Заявка без комнатности меряется всем рынком этого вида: человек не
+    // назвал комнат — значит подойдёт любая, и запрещать можно только то,
+    // чего нет совсем. Порог тот же, а объявлений под ним больше.
+    let anyRooms: unknown = null;
+    try {
+      await submitRequest({
+        phone: '0555 77 66 56', deal: 'rent', housing_type: 'flat',
+        district: 'Джал', budget_minor: 20_000_00, budget_currency: 'KGS',
+      });
+    } catch (e) { anyRooms = e; }
+    check('без комнатности порог берётся по всем квартирам',
+      (anyRooms as BudgetTooLow)?.floor === 30_000,
+      String((anyRooms as BudgetTooLow)?.floor));
+    check('и объявлений под ним больше, чем у одной комнатности',
+      (anyRooms as BudgetTooLow)?.basedOn === 13,
+      String((anyRooms as BudgetTooLow)?.basedOn));
 
     // А ровно по порогу — принимается: «дешевле нет» не значит «нет».
     // Через try: если порог начнёт отсекать и равные, исключение оборвало
@@ -813,10 +890,9 @@ export default {
     check('бюджет в другой валюте порогом не отсекается',
       Boolean(otherMoney), otherWhy ?? '');
 
-    for (const id of market) {
-      await db.prepare('delete from mandates where object_id = ?').bind(id).run();
-      await db.prepare('delete from objects where id = ?').bind(id).run();
-    }
+    // Объявления рынка убираются: иначе их порог отсекал бы заявки
+    // следующих разделов, где речь не о деньгах вовсе.
+    await db.prepare(`delete from market_listings where source_id like 'src-%'`).run();
 
     // -----------------------------------------------------------------
     // Застоявшаяся заявка: бот пишет агенту, который её взял
