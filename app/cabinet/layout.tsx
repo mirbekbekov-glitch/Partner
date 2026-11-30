@@ -3,6 +3,7 @@ import { sessionAgent } from '@/lib/db/session';
 import { getAgent, listOrganizations } from '@/lib/db/agents';
 import { SignOutButton } from './SignOutButton';
 import { CabinetSidebar } from './CabinetSidebar';
+import { CabinetOuterLayout } from './CabinetOuterLayout';
 import './cabinet.css';
 import { ProfileForm } from './profile/ProfileForm';
 
@@ -82,14 +83,16 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   }
 
   return (
-    <div className="crm-shell">
-      <CabinetSidebar
-        fullName={agent.full_name}
-        isAdmin={agent.role === 'admin'}
-        footer={<SignOutButton />}
-      />
-      <div className="crm-content">{children}</div>
-    </div>
+    <CabinetOuterLayout
+      sidebar={
+        <CabinetSidebar
+          fullName={agent.full_name}
+          isAdmin={agent.role === 'admin'}
+          footer={<SignOutButton />}
+        />
+      }
+      content={children}
+    />
   );
 }
 
