@@ -1809,3 +1809,33 @@ a.agent-row:hover { background: var(--sunk); }
 .pic-btn { all: unset; cursor: pointer; display: block; }
 .pic-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
   border-radius: var(--r-lg); }
+
+/* --- Тост-уведомления ----------------------------------------------------- */
+/* Лоток фиксирован внизу справа, вне потока: тост не сдвигает вёрстку.
+   Появление и уход — opacity+translateY, то есть без reflow. Цвета взяты
+   инверсией (--fg на --bg): тост должен выделяться из страницы, а не
+   сливаться с карточками. */
+.toast-tray { position: fixed; bottom: 24px; right: 24px; z-index: 1000;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; border-radius: var(--r-md);
+  background: var(--fg); color: var(--bg);
+  font-size: 0.875rem; font-weight: 500; max-width: 320px;
+  animation: toast-in var(--dur-base) var(--ease-out) backwards; }
+.toast.toast-out { animation: toast-out var(--dur-base) var(--ease-out) forwards; }
+.toast.toast-success { background: var(--ok-fg); color: var(--bg); }
+.toast.toast-error { background: var(--error-fg); color: var(--bg); }
+.toast-msg { flex: 1 1 auto; }
+.toast-close { background: none; border: none; cursor: pointer;
+  color: inherit; opacity: 0.7; font-size: 1.1rem; line-height: 1; padding: 0;
+  flex: none; font-family: inherit; }
+.toast-close:hover { opacity: 1; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+:root[data-slow] .toast { animation: none; }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.toast-out { animation: none; } }
+@media (max-width: 600px) {
+  .toast-tray { bottom: 16px; right: 16px; left: 16px; }
+  .toast { max-width: 100%; }
+}
