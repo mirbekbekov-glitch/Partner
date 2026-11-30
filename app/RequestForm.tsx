@@ -71,6 +71,10 @@ export function RequestForm({
     setV((prev) => ({ ...prev, [k]: value }));
   const [term, setTerm] = useState<{ min: string; max: string }>({ min: '', max: '' });
   const [rent, setRent] = useState(false);
+  // Что отдаёт собственник. Как и «снять/купить», в состоянии: на
+  // defaultChecked сброс формы вернул бы «продать», и заявка на сдачу
+  // ушла бы продажей.
+  const [offer, setOffer] = useState<'sale' | 'rent'>('sale');
 
   // Комнаты и срок спрашиваются не всегда: у склада комнат не считают, а
   // у покупки нет срока. Прятать лишнее важнее, чем показать всё: длинная
@@ -179,18 +183,26 @@ export function RequestForm({
       {own ? (
         <fieldset className="seg" key="own">
           <legend>{d.reqOwnDeal}</legend>
-          <label><input type="radio" name="offer_deal" value="sale" defaultChecked />{d.reqSell}</label>
-          <label><input type="radio" name="offer_deal" value="rent" />{d.reqLet}</label>
+          <label>
+            <input type="radio" name="offer_deal" value="sale"
+                   checked={offer === 'sale'} onChange={() => setOffer('sale')} />
+            {d.reqSell}
+          </label>
+          <label>
+            <input type="radio" name="offer_deal" value="rent"
+                   checked={offer === 'rent'} onChange={() => setOffer('rent')} />
+            {d.reqLet}
+          </label>
         </fieldset>
       ) : (
         <fieldset className="seg" key="find">
           <legend>{d.reqDeal}</legend>
           <label>
-            <input type="radio" name="deal" value="buy" defaultChecked
+            <input type="radio" name="deal" value="buy" checked={!rent}
                    onChange={() => setRent(false)} />{d.reqBuy}
           </label>
           <label>
-            <input type="radio" name="deal" value="rent"
+            <input type="radio" name="deal" value="rent" checked={rent}
                    onChange={() => setRent(true)} />{d.reqRent}
           </label>
         </fieldset>
