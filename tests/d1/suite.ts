@@ -20,7 +20,7 @@ import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
   confirmActual, createObject, getObject, publishObject,
-  updateObject, withdrawObject,
+  restoreObject, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
   createMandate, expireMandates, setMandateTerms, terminateMandate,
@@ -210,34 +210,52 @@ export default {
     const firstPublished = published.published_at;
     const beforeActual = published.actual_at;
 
-    // Снятие с рынка несёт причину: по ней аренду-паузу и проданную
-    // квартиру различают в списке.
+    // Архив несёт причину: по ней паузу и завершённую сделку различают
+    // в списке.
     const paused = await withdrawObject(obj.id, 'paused');
-    check('снятие пишет причину и время',
+    check('архив пишет причину и время',
       paused.publication_state === 'withdrawn'
       && paused.withdrawn_reason === 'paused' && paused.withdrawn_at !== null,
       JSON.stringify([paused.withdrawn_reason, paused.withdrawn_at]));
-    await throws('неизвестная причина снятия отклонена',
+    await throws('неизвестная причина архива отклонена',
       () => withdrawObject(obj.id, 'продал сосед'), Invalid);
+
+    // Восстановление возвращает из архива в черновик и стирает причину.
+    const restored = await restoreObject(obj.id);
+    check('восстановление ведёт из архива в черновик',
+      restored.publication_state === 'draft'
+      && restored.withdrawn_reason === null && restored.withdrawn_at === null,
+      JSON.stringify([restored.publication_state, restored.withdrawn_reason]));
+    await throws('восстановить не-архивный объект нельзя',
+      () => restoreObject(obj.id), Conflict);
 
     const again = await publishObject(obj.id);
     check('инв.5: повторная публикация хранит первую дату',
       again.published_at === firstPublished,
       `было ${firstPublished}, стало ${again.published_at}`);
-    check('публикация стирает причину снятия',
+    check('публикация стирает причину архива',
       again.withdrawn_reason === null && again.withdrawn_at === null,
       JSON.stringify([again.withdrawn_reason, again.withdrawn_at]));
 
-    // Исход продажи — та же причина, другое значение.
-    const sold = await withdrawObject(obj.id, 'sold_by_owner');
-    check('снятие продажи несёт исход',
-      sold.withdrawn_reason === 'sold_by_owner');
-    check('снятое с исходом читается «снят · продано собственником»',
-      stateLabel(sold.publication_state, sold.withdrawn_reason)
-        === 'снят · продано собственником',
-      stateLabel(sold.publication_state, sold.withdrawn_reason));
-    check('снятое без причины читается просто «снят»',
-      stateLabel('withdrawn', null) === 'снят');
+    // Исход завершения: у продажи «продано», у аренды «сдано» — один код,
+    // слово по типу объекта.
+    const sold = await withdrawObject(obj.id, 'closed_by_owner');
+    check('завершение несёт исход',
+      sold.withdrawn_reason === 'closed_by_owner');
+    check('продажа: «в архиве · продано собственником»',
+      stateLabel(sold.publication_state, sold.withdrawn_reason, 'sale')
+        === 'в архиве · продано собственником',
+      stateLabel(sold.publication_state, sold.withdrawn_reason, 'sale'));
+    check('аренда: тот же код — «в архиве · сдано собственником»',
+      stateLabel('withdrawn', 'closed_by_owner', 'rent')
+        === 'в архиве · сдано собственником',
+      stateLabel('withdrawn', 'closed_by_owner', 'rent'));
+    check('соброкеридж назван в подписи',
+      stateLabel('withdrawn', 'closed_by_partner', 'sale')
+        === 'в архиве · продано партнёром (соброкеридж)');
+    check('архив без причины читается просто «в архиве»',
+      stateLabel('withdrawn', null, 'sale') === 'в архиве');
+    await restoreObject(obj.id);
     await publishObject(obj.id);
 
     const repriced = await updateObject(obj.id, { price_minor: 60_000_000 });

@@ -9,28 +9,37 @@
 export const STATE_RU: Record<string, string> = {
   draft: 'черновик',
   published: 'опубликован',
-  withdrawn: 'снят',
+  // «withdrawn» в базе — это архив на экране: объект ушёл с рынка, но не
+  // удалён и его можно восстановить. «Снят» звучало как край пути, а он
+  // не край.
+  withdrawn: 'в архиве',
 };
 
 /**
- * Почему объект снят с рынка.
+ * Почему объект ушёл в архив.
  *
- * Состояние у снятого объекта одно — «withdrawn», — но причин несколько,
- * и они не равнозначны. У аренды снятие это пауза: объект вернётся, когда
- * снова освободится. У продажи это исход: продали мы, продал сам
- * собственник, или он передумал продавать. По первому работа
- * продолжается, по остальным закончена, и список обязан их различать.
+ * Состояние у архивного объекта одно — «withdrawn», — но причин
+ * несколько, и они не равнозначны. Три из них — исход сделки: объект
+ * завершён, и кем: нами, самим собственником или агентом-партнёром
+ * (соброкеридж). Четвёртая — пауза: объект временно неактуален и
+ * вернётся. По паузе работа продолжится, по исходу закончена, и список
+ * обязан их различать.
+ *
+ * Коды исхода не говорят «продано» или «сдано»: то и другое — завершение
+ * сделки, и у аренды оно значит ровно то же, что у продажи. Продано это
+ * или сдано, решает тип объекта, а не отдельный код, иначе их пришлось
+ * бы держать в согласии руками.
  *
  * Набор держит код, а не CHECK в базе: причины — продуктовая вещь, они
  * ещё будут расти, а CHECK под правилом «только add column» потом не
  * изменить. mandate_ended ставит не агент кнопкой, а расторжение мандата:
- * без договора объект в каталоге быть не может и снимается сам.
+ * без договора объект в каталоге быть не может и уходит в архив сам.
  */
 export const WITHDRAW_REASONS = [
   'paused',
-  'sold_by_us',
-  'sold_by_owner',
-  'taken_off',
+  'closed_by_us',
+  'closed_by_owner',
+  'closed_by_partner',
   'mandate_ended',
 ] as const;
 
@@ -40,22 +49,32 @@ export function isWithdrawReason(v: unknown): v is WithdrawReason {
   return typeof v === 'string' && (WITHDRAW_REASONS as readonly string[]).includes(v);
 }
 
-/** Причина снятия по-русски — короткой припиской к «снят». */
-export const WITHDRAW_REASON_RU: Record<WithdrawReason, string> = {
-  paused: 'пауза',
-  sold_by_us: 'продано нами',
-  sold_by_owner: 'продано собственником',
-  taken_off: 'снято собственником',
-  mandate_ended: 'расторгнут мандат',
-};
+/** Три исхода сделки — то, что агент выбирает, завершая объект. */
+export const CLOSE_OUTCOMES = ['closed_by_us', 'closed_by_owner', 'closed_by_partner'] as const;
+export type CloseOutcome = (typeof CLOSE_OUTCOMES)[number];
 
-/** «снят · пауза» или просто «снят», если причина не записана. */
+/**
+ * Причина архива по-русски. Исход завершения зависит от типа объекта:
+ * у продажи «продано», у аренды «сдано» — одно завершение, разные слова.
+ */
+export function reasonLabel(reason: string, dealType: 'rent' | 'sale'): string | null {
+  if (!isWithdrawReason(reason)) return null;
+  if (reason === 'paused') return 'пауза';
+  if (reason === 'mandate_ended') return 'расторгнут мандат';
+  const verb = dealType === 'sale' ? 'продано' : 'сдано';
+  if (reason === 'closed_by_us') return `${verb} нами`;
+  if (reason === 'closed_by_owner') return `${verb} собственником`;
+  return `${verb} партнёром (соброкеридж)`; // closed_by_partner
+}
+
+/** «в архиве · продано нами» или просто состояние, если причины нет. */
 export function stateLabel(
   state: string,
   reason?: string | null,
+  dealType: 'rent' | 'sale' = 'sale',
 ): string {
   const base = STATE_RU[state] ?? state;
   if (state !== 'withdrawn' || !reason) return base;
-  const tail = isWithdrawReason(reason) ? WITHDRAW_REASON_RU[reason] : null;
+  const tail = reasonLabel(reason, dealType);
   return tail ? `${base} · ${tail}` : base;
 }

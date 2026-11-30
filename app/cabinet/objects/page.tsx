@@ -93,7 +93,7 @@ export default async function ObjectsList({
             <option value="">любое</option>
             <option value="draft">черновик</option>
             <option value="published">опубликован</option>
-            <option value="withdrawn">снят</option>
+            <option value="withdrawn">в архиве</option>
           </select>
         </label>
         <label className="fld">
@@ -190,7 +190,7 @@ export default async function ObjectsList({
                   <td data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
                   <td data-l="Состояние">
                     <span className="tag">
-                      {stateLabel(o.publication_state, o.withdrawn_reason)}
+                      {stateLabel(o.publication_state, o.withdrawn_reason, o.deal_type as 'rent' | 'sale')}
                     </span>
                     {/* Состояние мандата важнее остального: без активного
                         объект нельзя опубликовать. */}
