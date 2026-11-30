@@ -193,9 +193,15 @@ export async function submitRequest(input: NewRequest): Promise<string> {
     // помесячно, так спрашивают почти всегда.
     const shortTerm = termMax !== null && termMax <= 14;
 
+    // coarse, а не kind. kind — это housing_type, пришедший снаружи, а
+    // форма его НЕ шлёт: она шлёт подробный space_type, и огрубление
+    // выводится из него. То есть kind здесь всегда null, фильтра по виду
+    // жилья не было, и порог однокомнатной КВАРТИРЫ считался заодно по
+    // комнатам в подселении — 10 512 сом вместо 30 000. Заявка за 25 000
+    // проходила.
     const floor = await priceFloor({
       deal: deal === 'buy' ? 'sale' : 'rent',
-      kind,
+      kind: coarse,
       city,
       rooms,
       rentPeriod: deal === 'rent' ? (shortTerm ? 'day' : 'month') : null,
