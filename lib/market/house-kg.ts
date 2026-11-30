@@ -17,6 +17,8 @@
  * (tests/fixtures/house-kg-search.html) без сети и без базы.
  */
 
+import { AGENCY_NAME, AGENCY_PHONES } from '@/lib/agency';
+
 /** Сделка, как она называется во всей базе. */
 export type DealType = 'rent' | 'sale';
 
@@ -370,11 +372,25 @@ export function sellerOf(cardHtml: string): {
   kind: 'owner' | 'agency' | 'unknown';
   name: string | null;
 } {
-  const signature = cardHtml.match(/>\s*От\s+([^<]{2,60}?)\s*</);
+  const signature = cardHtml.match(/>[^<]*От\s+([^<]{2,60}?)\s*</);
   const badge = /Собственник/.test(cardHtml);
 
-  if (signature) return { kind: 'agency', name: text(signature[1]) };
+  if (signature) {
+    const name = text(signature[1]);
+    // Галочка «✓ От Liberterra» — убираем возможный мусор перед именем
+    return { kind: 'agency', name };
+  }
   if (badge) return { kind: 'owner', name: null };
+
+  // Телефон агентства виден в карточке в усечённом виде: «+996 505 …»
+  // Если один из наших номеров начинается с видимого префикса — это наш объект.
+  const phoneMatch = cardHtml.match(/\+996\s+(\d{3})/);
+  if (phoneMatch) {
+    const visible = `+996 ${phoneMatch[1]}`;
+    const isOurs = AGENCY_PHONES.some((p) => p.display.startsWith(visible));
+    if (isOurs) return { kind: 'agency', name: AGENCY_NAME };
+  }
+
   return { kind: 'unknown', name: null };
 }
 
