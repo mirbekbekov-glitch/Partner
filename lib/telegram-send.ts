@@ -10,7 +10,7 @@
  * бросает: неудачная доставка — обычное дело, и обрывать из-за неё
  * рассылку остальным нельзя.
  */
-export async function sendTelegram(chatId: number, text: string): Promise<string | null> {
+export async function sendTelegram(chatId: number | string, text: string): Promise<string | null> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return 'TELEGRAM_BOT_TOKEN не задан';
 
