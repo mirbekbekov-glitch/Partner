@@ -1,4 +1,4 @@
-import { AGENCY_NAME, AGENCY_PHONES } from '@/lib/agency';
+import { AGENCY_NAME, AGENCY_PHONES, TELEGRAM_GROUP } from '@/lib/agency';
 import { placeName, t, type Lang } from '@/lib/i18n';
 import { catalogCities } from '@/lib/db/catalog';
 
@@ -26,6 +26,17 @@ export async function CatalogFooter({ lang }: { lang: Lang }) {
           {AGENCY_PHONES.map((p) => (
             <a key={p.href} href={p.href} className="mono">{p.display}</a>
           ))}
+        </div>
+        {/* Группа стоит рядом с телефонами, а не под кабинетом агента:
+            это вход для ТЕХ ЖЕ людей, что звонят, — им она и нужна.
+            rel против noopener стоит всегда при target=_blank: без него
+            открытая страница получает доступ к нашей через opener. */}
+        <div>
+          <h4>{d.tgGroup}</h4>
+          <a href={TELEGRAM_GROUP.url} target="_blank" rel="noopener noreferrer">
+            {TELEGRAM_GROUP.handle}
+          </a>
+          <p className="fine">{d.tgGroupLine}</p>
         </div>
         <div>
           <h4>{d.forAgents}</h4>

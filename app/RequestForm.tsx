@@ -7,6 +7,7 @@ import { t, type Lang } from '@/lib/i18n';
 import { SPACE_TYPES, TERM_PRESETS } from '@/lib/space-types';
 import { publicMoney } from '@/lib/catalog-params';
 import { ZonePick } from './ZonePick';
+import { TELEGRAM_GROUP } from '@/lib/agency';
 
 /** Сторона заявки: человек ищет жильё или отдаёт своё. */
 export type RequestSide = 'find' | 'own';
@@ -79,6 +80,14 @@ export function RequestForm({
       <div className="sent-plate">
         <strong>{d.reqSent}</strong>
         <p>{own ? d.reqOwnSentNote : d.reqSentNote}</p>
+        {/* Зов в группу стоит ЗДЕСЬ, а не только в подвале: человек
+            только что оставил заявку и ждёт — это единственная минута,
+            когда подписка ему очевидно полезна, а не навязана. */}
+        <p className="fine">{d.tgGroupLine}</p>
+        <a className="ghost" href={TELEGRAM_GROUP.url}
+           target="_blank" rel="noopener noreferrer">
+          {d.tgGroupJoin}
+        </a>
       </div>
     );
   }
