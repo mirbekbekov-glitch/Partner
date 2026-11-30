@@ -186,10 +186,20 @@ export async function submitRequest(input: NewRequest): Promise<string> {
   // когда сопоставимых объявлений мало: рынок в этом срезе нам неизвестен,
   // и запрет по незнанию хуже отсутствия запрета.
   if (budget && deal) {
+    // Посуточно или помесячно. Однокомнатная посуточно стоит 3000 сом, а
+    // помесячно 28 000: один порог на оба означал бы, что помесячную
+    // заявку мы не проверяем вовсе. Граница в две недели — там, где
+    // «посуточно» перестаёт так называться; срока нет вовсе — значит
+    // помесячно, так спрашивают почти всегда.
+    const shortTerm = termMax !== null && termMax <= 14;
+
     const floor = await priceFloor({
       deal: deal === 'buy' ? 'sale' : 'rent',
       kind,
-      zone: districtId || districtOther ? district : null,
+      city,
+      rooms,
+      rentPeriod: deal === 'rent' ? (shortTerm ? 'day' : 'month') : null,
+      currency: currency === 'KGS' ? 'KGS' : 'USD',
     });
 
     if (floor && floor.currency === currency && budget < floor.floor_minor) {
@@ -602,11 +612,12 @@ export async function idleRequests(idleMs = DAY_MS): Promise<RequestNudge[]> {
     id: string; name: string | null; phone: string;
     deal: string | null; housing_type: string | null;
     budget_minor: number | null; budget_currency: string;
+    city: string; rooms: number | null;
     district: string | null; agent_id: string; telegram_id: number;
     taken_at: string;
   }>(
     `select r.id, r.name, r.phone, r.deal, r.housing_type,
-            r.budget_minor, r.budget_currency,
+            r.budget_minor, r.budget_currency, r.city, r.rooms,
             coalesce(d.name, r.district_other) as district,
             r.agent_id, ag.telegram_id, r.taken_at
        from requests r
@@ -644,11 +655,16 @@ export async function idleRequests(idleMs = DAY_MS): Promise<RequestNudge[]> {
     // Есть что показать — напоминать не о чем: агент сам разберётся.
     if ((fits?.n ?? 0) > 0) continue;
 
+    // Тот же срез, что и при приёме заявки: иначе напоминание называло
+    // бы агенту не ту цифру, которую человек видел в форме.
     const floor = row.deal
       ? await priceFloor({
           deal: row.deal === 'rent' ? 'rent' : 'sale',
           kind: row.housing_type,
-          zone: row.district,
+          city: row.city,
+          rooms: row.rooms,
+          rentPeriod: row.deal === 'rent' ? 'month' : null,
+          currency: row.budget_currency === 'KGS' ? 'KGS' : 'USD',
         })
       : null;
 
