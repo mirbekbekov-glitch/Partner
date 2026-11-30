@@ -3,6 +3,7 @@
 import { submitRequest as acceptRequest } from '@/lib/db/requests';
 import { BudgetTooLow, Invalid } from '@/lib/db/errors';
 import { toMinor } from '@/lib/db/money';
+import { waitUntil } from 'cloudflare:workers';
 import { sendTelegram } from '@/lib/telegram-send';
 
 /**
@@ -95,12 +96,29 @@ export async function submitRequest(
     });
 
     // Нотификация в Telegram-группу. Не блокирует ответ форме: ошибка
-    // доставки не отменяет принятую заявку.
+    // доставки не отменяет принятую заявку — заявка уже в базе.
+    //
+    // Но неудача записывается в журнал, и вот зачем. Это единственное
+    // место, где поломка не видна НИКОМУ: человек получил «спасибо»,
+    // заявка легла в базу, а в группу не пришло ничего — и узнать об
+    // этом неоткуда, пока кто-нибудь не хватится заявки вручную.
+    // Достаточно сменить бота и забыть позвать его в группу.
+    //
+    // waitUntil, а не голый вызов: Worker вправе оборвать незавершённое
+    // вместе с ответом. Тогда не уходит ни сообщение, ни запись о том,
+    // что оно не ушло, — то есть запись без waitUntil ничего бы не
+    // гарантировала.
     const leadsChat = process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
-    void sendTelegram(leadsChat, buildLeadMessage({
-      phone, name, deal, offerDeal, spaceType, rooms, district,
-      budget, currency, wishes, whatsapp,
-    }));
+    waitUntil(
+      sendTelegram(leadsChat, buildLeadMessage({
+        phone, name, deal, offerDeal, spaceType, rooms, district,
+        budget, currency, wishes, whatsapp,
+      })).then((error) => {
+        if (error) {
+          console.error(`заявка не ушла в группу ${leadsChat} — ${error}`);
+        }
+      }),
+    );
 
     return { ok: true, code: null };
   } catch (e) {
