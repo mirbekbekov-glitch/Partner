@@ -283,6 +283,33 @@ export async function deletePhoto(objectId: string, key: string): Promise<void> 
 }
 
 /**
+ * Все снимки объекта разом — уборка после его удаления.
+ *
+ * Отдельно от deletePhoto, и не ради удобства. Тот спрашивает право на
+ * правку объекта, а объекта к этому моменту уже нет; и берёт он один
+ * названный ключ, тогда как здесь надо всё под префиксом, вместе с
+ * миниатюрами.
+ *
+ * Листается постранично: R2 отдаёт тысячу ключей за раз. У объекта их
+ * обычно десятки, но «обычно» — не повод оставить второй странице шанс
+ * уцелеть, а на осиротевшие ключи потом неоткуда будет и посмотреть.
+ */
+export async function deleteAllPhotos(objectId: string): Promise<void> {
+  await requireAdmin();
+
+  const b = bucket();
+  let cursor: string | undefined;
+
+  do {
+    const page = await b.list({ prefix: `objects/${objectId}/`, limit: 1000, cursor });
+    if (page.objects.length > 0) {
+      await b.delete(page.objects.map((o) => o.key));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
+
+/**
  * Снимок агента.
  *
  * Отдельная функция, а не putPhoto с другим ключом. Разница не в пути:

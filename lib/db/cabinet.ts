@@ -304,8 +304,27 @@ export type ObjectListItem = {
 
 export type ObjectSource = 'mine' | 'org' | 'others' | 'all';
 
+/**
+ * Какую часть списка показывать.
+ *
+ * 'active' — то, с чем идёт работа: архив скрыт. Архивных со временем
+ * становится больше живых, и список превращается в кладбище, по которому
+ * приходится искать глазами.
+ *
+ * 'closed' — завершённые сделки, и только они. Пауза и расторгнутый мандат
+ * сюда НЕ попадают, хотя тоже лежат в архиве: по паузе работа продолжится,
+ * а мандат можно перезаключить. Завершение — единственное, что кончилось.
+ *
+ * 'all' — всё подряд: нужно, когда состояние выбрано фильтром явно.
+ */
+export type ObjectView = 'active' | 'closed' | 'all';
+
+/** Исходы сделки — то, что считается завершённым. */
+const CLOSED_REASONS = ['closed_by_us', 'closed_by_owner', 'closed_by_partner'];
+
 export async function objectList(query: {
   state?: string | null;
+  view?: ObjectView;
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
@@ -326,6 +345,17 @@ export async function objectList(query: {
   const next = () => `?${++n}`;
 
   if (query.state) { where.push(`o.publication_state = ${next()}`); params.push(query.state); }
+
+  // Срез идёт ПОСЛЕ состояния и не спорит с ним: страница, выбравшая
+  // состояние руками, присылает view 'all'.
+  if (query.view === 'active') {
+    where.push(`o.publication_state <> 'withdrawn'`);
+  } else if (query.view === 'closed') {
+    const marks = CLOSED_REASONS.map(() => next()).join(', ');
+    where.push(`o.publication_state = 'withdrawn' and o.withdrawn_reason in (${marks})`);
+    params.push(...CLOSED_REASONS);
+  }
+
   if (query.deal)  { where.push(`o.deal_type = ${next()}`); params.push(query.deal); }
   if (query.zone)  { where.push(`o.zone = ${next()}`); params.push(query.zone); }
 

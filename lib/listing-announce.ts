@@ -1,5 +1,5 @@
 import type { ObjectView } from './db/objects';
-import { sendTelegram, sendTelegramPhoto } from './telegram-send';
+import { leadsChat, sendTelegram, sendTelegramPhoto } from './telegram-send';
 import { fromMinor } from './db/money';
 import { publicMoney } from './catalog-params';
 import { spaceName } from './i18n';
@@ -72,7 +72,7 @@ export type Announced = {
 };
 
 export async function announceListing(o: ObjectView): Promise<Announced> {
-  const chat = process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
+  const chat = leadsChat();
   const caption = buildListingMessage(o);
   const photo = o.photos.find(ownPhoto);
 

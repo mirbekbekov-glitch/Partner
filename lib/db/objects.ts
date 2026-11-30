@@ -2,11 +2,12 @@ import 'server-only';
 import { coarseOf, termRange } from '../space-types';
 import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson } from './sql';
 import { auditStmt, diffOf } from './audit';
-import { requireAgent } from './session';
+import { requireAdmin, requireAgent } from './session';
 import { canEditObject } from './access';
 import { normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
 import { isWithdrawReason } from '../object-state';
+import { deleteAllPhotos } from './photos';
 
 /**
  * Объекты — инварианты 1 и 5.
@@ -720,6 +721,66 @@ export async function transferObject(
   ]);
 
   return { object_id: objectId, address: object.address, mandate_moved: mandateId !== null };
+}
+
+/**
+ * Удаление объекта. Только админ.
+ *
+ * Обычный путь с рынка — архив: объект остаётся, его видно и можно
+ * вернуть. Удаление для другого — для того, чего в базе быть не должно:
+ * дубль, занесённая по ошибке строка, мусор из импорта каталога.
+ * Поэтому право у админа, а не у того, кто объект ведёт.
+ *
+ * Сделка удалить не даёт, и это не формальность: сделка — деньги и
+ * обязательства, а не карточка. Внешний ключ объявлен on delete restrict,
+ * то есть база отказала бы и сама; мы спрашиваем заранее, чтобы агент
+ * получил фразу, а не сообщение SQLite про нарушение ограничения.
+ *
+ * Отмены у удаления нет. Значит журнал — единственное место, где
+ * содержимое объекта остаётся, и писать туда один адрес мало: кладётся
+ * вся строка целиком, как в объединении контактов.
+ */
+export async function deleteObject(id: string): Promise<void> {
+  const admin = await requireAdmin();
+
+  const object = await one<Record<string, unknown>>(
+    'select * from objects where id = ?', id,
+  );
+  if (!object) throw new NotFound('Объект не найден: возможно, его уже удалили.');
+
+  const deal = await one<{ id: string }>(
+    'select id from deals where object_id = ? limit 1', id,
+  );
+  if (deal) {
+    throw new Conflict(
+      'По объекту идёт или шла сделка — удалить нельзя. Завершите объект: '
+      + 'он уйдёт в архив, а история сделки останется на месте.',
+    );
+  }
+
+  await batch([
+    // Задачи ссылаются парой entity_type/entity_id, внешнего ключа на
+    // объект у них нет: CASCADE до них не достанет, и в списке остались
+    // бы звонки по объекту, которого больше не существует.
+    stmt(`delete from activities where entity_type = 'object' and entity_id = ?`, id),
+    // Мандаты, подборы, заявки, собственность и каналы публикации
+    // уносит CASCADE — он объявлен на них в схеме.
+    stmt('delete from objects where id = ?', id),
+    auditStmt('objects', id, 'delete', admin.id, { object }),
+  ]);
+
+  // Снимки — ПОСЛЕ строки, не до. Удали их первыми, и неудача записи
+  // оставила бы объект без фотографий: потерю видно людям. Обратный
+  // порядок оставляет ключи в хранилище, а их не видит никто, кроме
+  // счёта за него.
+  //
+  // Поэтому же неудача уборки не делает удаление неудачным: строки уже
+  // нет, и ответить «не получилось» значило бы соврать.
+  try {
+    await deleteAllPhotos(id);
+  } catch (e) {
+    console.error('снимки удалённого объекта остались в хранилище', id, e);
+  }
 }
 
 /** Пустая строка — это отсутствие значения, а не значение. */

@@ -8,12 +8,14 @@ import { SortTh } from '../SortTh';
 import { stateLabel } from '@/lib/object-state';
 import { ZoneFilter } from '../ZoneFilter';
 import { Thumb } from '../Thumb';
+import { FlashToast } from '../FlashToast';
 import { firstPhoto } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
 
 export const metadata = { title: 'Объекты' };
 
 const BASE = '/cabinet/objects';
+const CLOSED = '/cabinet/closed';
 
 
 export default async function ObjectsList({
@@ -48,6 +50,10 @@ export default async function ObjectsList({
   try {
     ({ rows, total } = await objectList({
       state: f.state, deal: f.deal, zone: f.zone, q: f.q,
+      // Архив из рабочего списка убран: его становится больше живых
+      // объектов, и список превращается в кладбище. Но выбранное руками
+      // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
+      view: f.state ? 'all' : 'active',
       source, agentId, sort: f.sort, dir: f.dir, page: f.page,
     }));
   } catch (e) {
@@ -58,6 +64,7 @@ export default async function ObjectsList({
 
   return (
     <>
+      <FlashToast />
       <div className="head">
         <h1>Объекты</h1>
         <span className="actions">
@@ -67,7 +74,15 @@ export default async function ObjectsList({
           <Link className="btn" href="/cabinet/objects/new">Новый объект</Link>
         </span>
       </div>
-      <p className="sub">Всего {count ?? 0}. Собственник виден тем, кому он положен.</p>
+      {/* Счёт описывает то, что на экране. «Всего», пока архив скрыт,
+          расходилось бы с числом объектов в базе. */}
+      <p className="sub">
+        {f.state ? `Найдено ${count ?? 0}.` : `В работе ${count ?? 0}.`}
+        {' '}Собственник виден тем, кому он положен.
+        {!f.state ? (
+          <> Завершённые сделки — <Link href={CLOSED}>в отдельном разделе</Link>.</>
+        ) : null}
+      </p>
 
       {/* Подпись над каждым полем, а не подсказка внутри. Подсказка
           пропадает с первым введённым символом, а у списка — с первым
@@ -91,7 +106,10 @@ export default async function ObjectsList({
         <label className="fld">
           <span>Состояние</span>
           <select name="state" defaultValue={f.state ?? ''}>
-            <option value="">любое</option>
+            {/* Не «любое»: без выбора список показывает только то, с чем
+                идёт работа. Обещать «любое» и скрывать архив — врать
+                подписью. Архив достаётся отсюда же, выбором. */}
+            <option value="">в работе</option>
             <option value="draft">черновик</option>
             <option value="published">опубликован</option>
             <option value="withdrawn">в архиве</option>

@@ -4,7 +4,7 @@ import { submitRequest as acceptRequest } from '@/lib/db/requests';
 import { BudgetTooLow, Invalid } from '@/lib/db/errors';
 import { toMinor } from '@/lib/db/money';
 import { waitUntil } from 'cloudflare:workers';
-import { sendTelegram } from '@/lib/telegram-send';
+import { leadsChat, sendTelegram } from '@/lib/telegram-send';
 
 /**
  * Код причины, а не готовая фраза: язык страницы знает форма, а не сервер.
@@ -102,14 +102,14 @@ export async function submitRequest(
     //
     // waitUntil, а не голый вызов: Worker вправе оборвать незавершённое
     // вместе с ответом.
-    const leadsChat = process.env.TELEGRAM_LEADS_CHAT ?? '@NedvizhimostKGZ';
+    const chat = leadsChat();
     waitUntil(
-      sendTelegram(leadsChat, buildLeadMessage({
+      sendTelegram(chat, buildLeadMessage({
         phone, name, deal, offerDeal, spaceType, rooms, city, district,
         budget, currency, wishes, whatsapp,
       })).then((error) => {
         if (error) {
-          console.error(`заявка не ушла в группу ${leadsChat} — ${error}`);
+          console.error(`заявка не ушла в группу ${chat} — ${error}`);
         }
       }),
     );

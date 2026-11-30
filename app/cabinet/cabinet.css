@@ -672,3 +672,10 @@ a.tbl-sub:hover { color: var(--accent); }
   .toast-tray { bottom: 16px; right: 16px; left: 16px; }
   .toast { max-width: 100%; }
 }
+
+/* Строка с необратимым действием: отделена от ряда обычных действий,
+   чтобы «Удалить» не читалось их продолжением. Подпись рядом, а не под
+   кнопкой — иначе её прочтут уже после нажатия. */
+.danger-row { margin-top: 18px; padding-top: 14px;
+  border-top: 1px solid var(--line); align-items: baseline; }
+.danger-row .key { flex: 1 1 260px; }
