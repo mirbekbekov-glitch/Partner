@@ -108,7 +108,7 @@ type Dict = {
   reqDeal: string; reqBuy: string; reqRent: string;
   reqType: string; reqRooms: string; reqDistrict: string; reqDistrictAny: string;
   reqBudget: string; reqWishes: string; reqWishesHint: string;
-  reqConsent: string; reqConsentHint: string;
+  reqConsent: string; reqConsentHint: string; reqWhatsapp: string;
   reqSend: string; reqSending: string; reqSent: string; reqSentNote: string;
   reqErrPhone: string; reqErrInput: string; reqErrMany: string; reqErrGeneric: string;
   /** Бюджет ниже рынка: порог и на скольки объявлениях он стоит. */
@@ -246,6 +246,7 @@ const ru: Dict = {
   reqType: 'Тип жилья', reqRooms: 'Комнат', reqDistrict: 'Район',
   reqDistrictAny: 'Любой район', reqBudget: 'Бюджет до',
   reqWishes: 'Что важно', reqWishesHint: 'Первый этаж не предлагать, нужен лифт и парковка',
+  reqWhatsapp: 'Есть WhatsApp на этом номере',
   reqConsent: 'Разрешаю показать мой телефон агенту, который возьмёт заявку',
   reqConsentHint: 'Без этого агент увидит только параметры поиска и не сможет вам позвонить.',
   reqSend: 'Отправить заявку', reqSending: 'Отправляем…',
@@ -407,6 +408,7 @@ const ky: Dict = {
   reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqDistrict: 'Район',
   reqDistrictAny: 'Бардык райондор', reqBudget: 'Бюджет',
   reqWishes: 'Эмне маанилүү', reqWishesHint: 'Биринчи кабат керек эмес, лифт жана унаа токтотуучу жай керек',
+  reqWhatsapp: 'Бул номерде WhatsApp бар',
   reqConsent: 'Арызды алган агентке телефонумду көрсөтүүгө уруксат берем',
   reqConsentHint: 'Болбосо агент издөө шарттарын гана көрөт жана чала албайт.',
   reqSend: 'Арыз жөнөтүү', reqSending: 'Жөнөтүлүүдө…',
@@ -567,6 +569,7 @@ const en: Dict = {
   reqType: 'Property type', reqRooms: 'Rooms', reqDistrict: 'District',
   reqDistrictAny: 'Any district', reqBudget: 'Budget up to',
   reqWishes: 'What matters', reqWishesHint: 'Not the ground floor; a lift and parking are a must',
+  reqWhatsapp: 'WhatsApp is available on this number',
   reqConsent: 'I allow my phone number to be shown to the agent who takes this request',
   reqConsentHint: 'Without it the agent sees only the search parameters and cannot call you.',
   reqSend: 'Send request', reqSending: 'Sending…',
@@ -727,6 +730,7 @@ const zh: Dict = {
   reqType: '房屋类型', reqRooms: '房间数', reqDistrict: '区域',
   reqDistrictAny: '不限区域', reqBudget: '预算上限',
   reqWishes: '您的要求', reqWishesHint: '不要一楼，需要电梯和车位',
+  reqWhatsapp: '此号码有 WhatsApp',
   reqConsent: '同意将我的电话提供给承接此需求的经纪人',
   reqConsentHint: '不同意时，经纪人只能看到搜索条件，无法与您联系。',
   reqSend: '提交需求', reqSending: '提交中…',

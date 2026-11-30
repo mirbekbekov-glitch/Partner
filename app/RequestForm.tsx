@@ -244,6 +244,11 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
       </div>
 
       <label className="consent">
+        <input type="checkbox" name="whatsapp" />
+        <span>{d.reqWhatsapp}</span>
+      </label>
+
+      <label className="consent">
         <input type="checkbox" name="consent" defaultChecked />
         <span>
           {d.reqConsent}

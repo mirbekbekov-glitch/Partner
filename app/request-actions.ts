@@ -73,6 +73,7 @@ export async function submitRequest(
       budget_currency: str('budget_currency') ?? 'USD',
       wishes: str('wishes'),
       consent: formData.get('consent') === 'on',
+      whatsapp_on_phone: formData.get('whatsapp') === 'on',
       source: str('source'),
       // Приманка для ботов: поле скрыто от человека, но живо в разметке.
       // Заполнено — значит заполнял не человек. Слой доступа ответит как
