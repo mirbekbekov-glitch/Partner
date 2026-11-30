@@ -308,13 +308,31 @@ export default async function Catalog({
     if (!list.includes(city)) list.push(city);
   }
 
-  const shown = f.city ?? (cities.length === 1 ? cities[0] : null);
+  // Районы — для КАЖДОГО города, у которого есть раскладка, а не только
+  // для «показанного». Раньше словарь заполнялся одним городом (тем, что
+  // сервер угадал, когда он в каталоге один), и стоило в каталоге
+  // появиться второму городу, как «показанного» не оставалось — а значит
+  // у Бишкека район пропадал, и поле не появлялось, даже когда Бишкек
+  // выбирали в списке. Раскладка города от выдачи не зависит: её и кладём
+  // заранее, целиком.
   const geoZones: Record<string, string[]> = {};
+  for (const region of GEO) {
+    for (const c of region.cities) {
+      const layout = zonesOf(c.name);
+      if (layout.length) geoZones[c.name] = [...layout];
+    }
+  }
+
+  // К показанному городу подмешиваем районы из самих объявлений (агент мог
+  // написать посёлок, которого в раскладке нет) и выбранный район, если
+  // его в раскладке не оказалось. Числа объектов по районам тоже про
+  // показанный город — других мы не считали.
+  const shown = f.city ?? (cities.length === 1 ? cities[0] : null);
   if (shown) {
-    const order = zonesOf(shown);
-    const extra = zoneCounts.map((z) => z.zone).filter((z) => !order.includes(z));
-    if (f.zone && !order.includes(f.zone) && !extra.includes(f.zone)) extra.push(f.zone);
-    geoZones[shown] = [...order, ...extra.sort((a, b) => a.localeCompare(b, 'ru'))];
+    const base = geoZones[shown] ?? [];
+    const extra = zoneCounts.map((z) => z.zone).filter((z) => !base.includes(z));
+    if (f.zone && !base.includes(f.zone) && !extra.includes(f.zone)) extra.push(f.zone);
+    geoZones[shown] = [...base, ...extra.sort((a, b) => a.localeCompare(b, 'ru'))];
   }
 
   const geo = {
