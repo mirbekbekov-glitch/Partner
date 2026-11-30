@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
-import { headers } from 'next/headers';
-import { LANGS, DEFAULT_LANG, type Lang } from '@/lib/i18n';
+import { cookies, headers } from 'next/headers';
+import { LANGS, DEFAULT_LANG, LANG_COOKIE, isLang, type Lang } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,9 +10,11 @@ export const dynamic = 'force-dynamic';
  * Своей страницы у «/» нет намеренно: иначе у каталога было бы пять
  * адресов вместо четырёх, и поисковик не знал бы, какой из них главный.
  *
- * Язык выбирается по заголовку браузера — гость из Урумчи попадает на
- * китайскую версию, не нажимая глобус. Дальше выбор за ним: переключатель
- * меняет адрес, и ссылка уже везёт язык с собой.
+ * Выбор языка запоминается. Один раз переключившись на русский, человек
+ * при следующем заходе на «/» попадает на русский, а не на язык браузера:
+ * middleware пишет cookie по участку пути, и корень читает её первой.
+ * Пока выбора нет — язык берётся из заголовка браузера, и гость из Урумчи
+ * попадает на китайскую версию, не нажимая глобус.
  */
 function preferred(header: string | null): Lang {
   if (!header) return DEFAULT_LANG;
@@ -35,5 +37,7 @@ function preferred(header: string | null): Lang {
 }
 
 export default async function Root() {
+  const saved = (await cookies()).get(LANG_COOKIE)?.value;
+  if (saved && isLang(saved)) redirect(`/${saved}`);
   redirect(`/${preferred((await headers()).get('accept-language'))}`);
 }

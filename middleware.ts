@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { DEFAULT_LANG, isLang } from '@/lib/i18n';
+import { DEFAULT_LANG, LANG_COOKIE, isLang } from '@/lib/i18n';
 import { SESSION_COOKIE } from '@/lib/db/session';
 
 /**
@@ -44,7 +44,19 @@ export async function middleware(request: NextRequest) {
   const first = pathname.split('/')[1];
   const headers = new Headers(request.headers);
   headers.set('x-lang', isLang(first) ? first : DEFAULT_LANG);
-  return NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers } });
+
+  // Запоминаем язык, на котором человек сейчас на сайте: при следующем
+  // заходе на «/» корень уважит этот выбор, а не язык браузера. Пишем
+  // только когда в адресе настоящий язык, — на самой «/» писать нечего,
+  // её корень всё равно уводит дальше, и там язык уже есть. Год и Lax:
+  // выбор живёт долго, а на чужие переходы не влияет.
+  if (isLang(first)) {
+    response.cookies.set(LANG_COOKIE, first, {
+      path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax',
+    });
+  }
+  return response;
 }
 
 export const config = {
