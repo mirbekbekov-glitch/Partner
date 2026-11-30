@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { catalogCities, districts as loadDistricts } from '@/lib/db/catalog';
+import { GEO } from '@/lib/geo';
 import { t, isLang, LANGS, type Lang, placeName } from '@/lib/i18n';
 import { CatalogHeader } from '../../CatalogHeader';
 import { CatalogFooter } from '../../CatalogFooter';
@@ -50,11 +51,26 @@ export default async function RequestPage({
   const side = sideOf((await searchParams).side);
   const own = side === 'own';
 
-  // Районы из справочника. Свободное поле на прежнем сайте дало 271
-  // написание на 280 заявок — фильтровать по такому полю нельзя.
-  // Справочник публичен по составу: те же названия стоят в адресах
-  // объявлений.
-  const districts = (await loadDistricts()).map((r) => r.name);
+  // Районы из справочника, разложенные по городам. Свободное поле на
+  // прежнем сайте дало 271 написание на 280 заявок — фильтровать по
+  // такому полю нельзя. Справочник публичен по составу: те же названия
+  // стоят в адресах объявлений.
+  //
+  // По городам, а не одним списком: у города без районов поле выбора
+  // района не появится вовсе, а бишкекские районы не покажутся тому,
+  // кто выбрал Ош.
+  const byCity: Record<string, string[]> = {};
+  for (const r of await loadDistricts()) {
+    (byCity[r.city] ??= []).push(r.name);
+  }
+
+  // Города — из словаря географии, сгруппированные по областям. Там же
+  // сказано, почему словарь ведётся в коде, а не в базе: это список
+  // названий, а не данные площадки.
+  const cities = GEO.map((r) => ({
+    region: r.name,
+    cities: r.cities.map((c) => c.name),
+  }));
 
   // Город в шапке — тот же, что в подвале: по каталогу, а не руками.
   const place = placeName(await catalogCities(), d);
@@ -80,7 +96,7 @@ export default async function RequestPage({
 
       <div className="wrap">
         <div className="console reqconsole">
-          <RequestForm lang={lang} districts={districts} side={side} />
+          <RequestForm lang={lang} cities={cities} districtsByCity={byCity} side={side} />
         </div>
       </div>
 

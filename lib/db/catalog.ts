@@ -462,10 +462,16 @@ export async function publishedIds(): Promise<Array<{ id: string; actual_at: str
   );
 }
 
-/** Районы для фильтра. Справочник публичен: он и так виден в адресах. */
-export async function districts(): Promise<Array<{ id: string; name: string }>> {
+/**
+ * Районы для фильтра. Справочник публичен: он и так виден в адресах.
+ *
+ * С городом, а не одним списком имён: справочник уникален по паре
+ * (город, имя), и «Центр» есть и в Бишкеке, и в Оше. Плоский список
+ * показал бы бишкекские районы тому, кто выбрал другой город.
+ */
+export async function districts(): Promise<Array<{ id: string; name: string; city: string }>> {
   return all(
-    `select id, name from districts where active = 1 order by sort, name`,
+    `select id, name, city from districts where active = 1 order by sort, name`,
   );
 }
 
