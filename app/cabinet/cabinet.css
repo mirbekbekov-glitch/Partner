@@ -619,3 +619,31 @@ a.tbl-sub:hover { color: var(--accent); }
    Это одно действие с выбором, а не поле формы и отдельная кнопка. */
 .finish-object { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 .finish-object select { padding: 6px 8px; }
+
+/* --- П.7 Полоса этапов сделки ------------------------------------------- */
+/* Этапы из канбана (Board.tsx): аванс → документы → подписание → расчёт.
+   Полоса покоится на scaleX(var(--p)), а keyframe тянет её от нуля —
+   получается заполнение 0→цель за 400мс при загрузке. scaleX не вызывает
+   reflow. Гаснет при «меньше движения» и на медленной сети. */
+.deal-progress { margin: 14px 0 22px; }
+.dp-track { position: relative; height: 6px; border-radius: var(--r-full);
+  background: var(--sunk); overflow: hidden; }
+.dp-fill { height: 100%; border-radius: inherit; background: var(--accent);
+  transform-origin: left; transform: scaleX(var(--p, 0));
+  animation: dp-fill var(--dur-max) var(--ease-out); }
+@keyframes dp-fill { from { transform: scaleX(0); } }
+.dp-steps { list-style: none; display: flex; justify-content: space-between;
+  gap: 8px; margin: 8px 0 0; padding: 0; }
+.dp-steps li { flex: 1; min-width: 0; text-align: center; font-size: 0.75rem;
+  color: var(--muted); }
+.dp-steps li:first-child { text-align: left; }
+.dp-steps li:last-child { text-align: right; }
+.dp-steps li.is-done { color: var(--fg); font-weight: 600; }
+.dp-steps li[aria-current='step'] { color: var(--accent); font-weight: 700; }
+/* Сорвана — прогресс ввёл бы в заблуждение: полоса приглушена, без разбега. */
+.deal-progress.is-failed .dp-fill { background: var(--line); transform: scaleX(1);
+  animation: none; }
+.deal-progress.is-failed .dp-steps li { color: var(--muted); font-weight: 400; }
+.dp-note { margin: 6px 0 0; font-size: 0.8125rem; color: var(--error-fg); }
+:root[data-slow] .dp-fill { animation: none; }
+@media (prefers-reduced-motion: reduce) { .dp-fill { animation: none; } }

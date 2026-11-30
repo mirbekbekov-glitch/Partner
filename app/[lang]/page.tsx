@@ -188,9 +188,9 @@ function Search({ lang, f, deal, geo, currencies, money }: {
 
 /** Галочка подтверждения. */
 const Check = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true" className="check-draw">
     <path d="M2.5 7.5 L5.5 10.5 L11.5 3.5" stroke="currentColor" strokeWidth="2.2"
-          strokeLinecap="round" strokeLinejoin="round" />
+          strokeLinecap="round" strokeLinejoin="round" pathLength={1} />
   </svg>
 );
 
@@ -494,8 +494,12 @@ export default async function Catalog({
               const facade = <Facade o={o} alt={d.drawingAlt} />;
               const kind = spaceName(lang, o);
               return (
-                <Link className="item" key={o.id} href={`/${lang}/objects/${o.id}`}
-                      style={{ '--i': i } as React.CSSProperties}>
+                // Анимируются только карточки первого экрана (первые 8):
+                // им достаётся класс .appear и индекс --i для волны. Всё
+                // ниже сгиба и на следующих страницах появляется сразу.
+                <Link className={i < 8 ? 'item appear' : 'item'} key={o.id}
+                      href={`/${lang}/objects/${o.id}`}
+                      style={i < 8 ? ({ '--i': i } as React.CSSProperties) : undefined}>
                   <Stair />
                   <div className="pic">
                     {photo ? <Photo src={photo} fallback={facade} /> : facade}

@@ -19,16 +19,24 @@ import { useEffect, useRef, useState } from 'react';
 export function Photo({ src, fallback }: { src: string; fallback: React.ReactNode }) {
   const ref = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState(false);
+  // Появление из прозрачности после загрузки (п.6). Картинка из разметки
+  // может загрузиться ДО гидрации, и onLoad тогда не сработает: проверяем
+  // complete вручную, иначе фото осталось бы невидимым под opacity: 0.
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const img = ref.current;
-    if (img && img.complete && img.naturalWidth === 0) setFailed(true);
+    if (!img || !img.complete) return;
+    if (img.naturalWidth === 0) setFailed(true);
+    else setLoaded(true);
   }, [src]);
 
   if (failed) return <>{fallback}</>;
 
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img ref={ref} src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    <img ref={ref} src={src} alt="" loading="lazy"
+         className={loaded ? 'ph loaded' : 'ph'}
+         onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
   );
 }
