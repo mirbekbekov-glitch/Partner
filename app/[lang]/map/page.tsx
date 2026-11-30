@@ -51,7 +51,7 @@ export default async function MapPage({
   const { lang } = await params;
   const d = t(lang);
   const f = parseCatalogFilters(await searchParams);
-  const deal = f.deal ?? 'sale';
+  const deal = f.deal ?? null;
 
   // Первая выборка — без рамки: границ карты сервер ещё не знает, и
   // придумывать их нельзя. Карта сама подгонит масштаб под пришедшее.
@@ -79,7 +79,7 @@ export default async function MapPage({
   // Те же параметры уходят карте: она допишет к ним границы и позовёт
   // маршрут. Собираем здесь, чтобы карта не разбирала фильтры заново.
   const query = new URLSearchParams();
-  query.set('deal', deal);
+  if (deal) query.set('deal', deal);
   if (f.anyTerm && deal === 'rent') query.set('term', 'any');
   if (f.kind) query.set('kind', f.kind);
   if (f.region) query.set('region', f.region);
