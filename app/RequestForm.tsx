@@ -6,6 +6,7 @@ import { useToast } from './Toaster';
 import { t, type Lang } from '@/lib/i18n';
 import { SPACE_TYPES, TERM_PRESETS } from '@/lib/space-types';
 import { publicMoney } from '@/lib/catalog-params';
+import { ZonePick } from './ZonePick';
 
 /** Сторона заявки: человек ищет жильё или отдаёт своё. */
 export type RequestSide = 'find' | 'own';
@@ -40,6 +41,7 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
   const d = t(lang);
   const [side, setSide] = useState<RequestSide>(initial);
   const [space, setSpace] = useState('');
+  const [district, setDistrict] = useState('');
   const [term, setTerm] = useState<{ min: string; max: string }>({ min: '', max: '' });
   const [rent, setRent] = useState(false);
 
@@ -196,17 +198,25 @@ export function RequestForm({ lang, districts, side: initial = 'find' }: {
           </div>
         ) : null}
 
-        <div className="cell">
-          <label htmlFor="rq-district">{d.reqDistrict}</label>
-          {/* Список, а не свободный текст: на прежнем сайте свободное поле
-              дало 271 написание на 280 заявок. Свой вариант всё равно
-              можно вписать — база положит его отдельно, не портя список. */}
-          <input id="rq-district" name="district" list="districts" autoComplete="off"
-                 placeholder={d.reqDistrictAny} />
-          <datalist id="districts">
-            {districts.map((z) => <option key={z} value={z} />)}
-          </datalist>
-        </div>
+        {/* Выбор из справочника, а не свободный текст: на прежнем сайте
+            свободное поле дало 271 написание на 280 заявок, и отфильтровать
+            по такому полю нельзя. Тот же список и тот же способ выбора, что
+            в каталоге, — район из заявки совпадает с районом объявления.
+
+            Свой вариант остаётся: он набирается в поиске списка и уходит в
+            district_other, не засоряя справочник. Человек в новом доме, до
+            которого справочник не дошёл, не теряется. */}
+        <ZonePick
+          name="district"
+          label={d.reqDistrict}
+          value={district}
+          options={districts.map((z) => ({ zone: z, n: 0 }))}
+          onPick={setDistrict}
+          anyLabel={d.reqDistrictAny}
+          searchHint={d.zoneSearch}
+          emptyHint={d.zoneNone}
+          customLabel={d.reqDistrictOwn}
+        />
         <div className="cell">
           {/* Бюджет у ищущего — потолок, у собственника — цена, которую он
               хочет. Поле одно: это сумма, вокруг которой пойдёт разговор. */}
