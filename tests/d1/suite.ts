@@ -19,7 +19,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
-  confirmActual, createObject, getObject, publishObject,
+  confirmActual, createObject, deleteObject, getObject, publishObject,
   restoreObject, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
@@ -101,6 +101,7 @@ import { normalizePhone } from '@/lib/db/normalize';
 import { draftsFromCatalog, parseCsv } from '@/lib/catalog-csv';
 import { importCatalog, IMPORT_SOURCE } from '@/lib/db/catalog-import';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/errors';
+import { sendGroupMessage } from '@/lib/db/notify';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -5247,6 +5248,79 @@ export default {
     await throws('чужую заявку отслеживать нельзя',
       () => setRequirementTracked(trackedReq.id, false), Forbidden);
     await loginAs(db, anna);
+
+    // --- Архив вне рабочего списка --------------------------------------
+    // Рабочий список отвечает на «чем заниматься». Завершённый объект на
+    // этот вопрос не отвечает и только удлиняет список.
+    await loginAs(db, anna);
+    const liveObj = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'ул. Живая, 1',
+      city: 'Бишкек', price_minor: 50_000_00, currency: 'USD',
+    });
+    const doneObj = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'ул. Завершённая, 2',
+      city: 'Бишкек', price_minor: 60_000_00, currency: 'USD',
+    });
+    const pausedObj = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'ул. Отложенная, 3',
+      city: 'Бишкек', price_minor: 70_000_00, currency: 'USD',
+    });
+    await withdrawObject(doneObj.id, 'closed_by_us');
+    await withdrawObject(pausedObj.id, 'paused');
+
+    const working = (await objectList({ view: 'active' })).rows.map((r) => r.id);
+    check('завершённый объект ушёл из рабочего списка', !working.includes(doneObj.id));
+    check('отложенный тоже: он в архиве', !working.includes(pausedObj.id));
+    check('живой объект на месте', working.includes(liveObj.id));
+
+    const closedList = (await objectList({ view: 'closed' })).rows.map((r) => r.id);
+    check('завершённый — в завершённых', closedList.includes(doneObj.id));
+    // ГЛАВНОЕ. Пауза лежит в том же состоянии «withdrawn», что и
+    // завершение, и отличается только причиной. Попади она в завершённые —
+    // раздел врал бы: по паузе работа продолжится.
+    check('пауза в завершённые не попадает', !closedList.includes(pausedObj.id),
+      'пауза показана как завершённая сделка');
+    check('живой объект в завершённые не попадает', !closedList.includes(liveObj.id));
+
+    // Состояние, выбранное руками, главнее среза: иначе фильтр «в архиве»
+    // не показывал бы ничего.
+    const archived = (await objectList({ state: 'withdrawn', view: 'all' })).rows.map((r) => r.id);
+    check('фильтр «в архиве» показывает и паузу, и завершение',
+      archived.includes(pausedObj.id) && archived.includes(doneObj.id));
+
+    // --- Удаление объекта -------------------------------------------------
+    await loginAs(db, boris);
+    await throws('обычный агент объект не удаляет',
+      () => deleteObject(liveObj.id), Forbidden);
+
+    await loginAs(db, anna);
+    await throws('несуществующий объект удалить нельзя',
+      () => deleteObject('нет-такого'), NotFound);
+
+    await deleteObject(pausedObj.id);
+    check('удалённого объекта больше нет', (await getObject(pausedObj.id)) === null);
+    const afterDelete = (await objectList({ state: 'withdrawn', view: 'all' })).rows.map((r) => r.id);
+    check('и из списка он пропал', !afterDelete.includes(pausedObj.id));
+
+    // --- Сообщение в группу ---------------------------------------------
+    // Отправку видят сразу все, кто в группе, и отменить её нельзя. Поэтому
+    // право проверяется в слое доступа, а не страницей: страница лишь
+    // прячет ссылку, а адрес набирается руками.
+    await loginAs(db, boris);
+    await throws('обычный агент в группу не пишет',
+      () => sendGroupMessage('Пробую от имени агента'), Forbidden);
+
+    await loginAs(db, anna);
+    await throws('пустое сообщение не уходит',
+      () => sendGroupMessage('   '), Invalid);
+    await throws('слишком длинное сообщение не уходит',
+      () => sendGroupMessage('я'.repeat(2001)), Invalid);
+
+    // Токена в прогоне нет, и это проверяет главное: причина доходит до
+    // админа строкой, а не подменяется общей фразой. Сети здесь не будет —
+    // отправка сдаётся до запроса, увидев пустой токен.
+    await throws('без токена админ видит причину, а не общий отказ',
+      () => sendGroupMessage('Заявка от «ТЕСТ» — техническая проверка.'), Conflict);
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

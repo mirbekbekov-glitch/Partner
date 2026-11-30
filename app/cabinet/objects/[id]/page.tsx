@@ -6,6 +6,7 @@ import {
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { canEditObject } from '@/lib/db/access';
+import { currentAgent } from '@/lib/db/session';
 import { inFeed } from '@/lib/feed';
 import { estimate, marketLookalikes } from '@/lib/db/market';
 import { exportState } from '@/lib/db/feed-log';
@@ -21,7 +22,8 @@ import { PhotoEditor } from '../PhotoEditor';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
-import { SavedToast } from './SavedToast';
+import { FlashToast } from '../../FlashToast';
+import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
 
 const money = (v: number | null, c = 'USD') =>
@@ -42,6 +44,10 @@ const when = (v: string | null) =>
 
 export default async function ObjectCard({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  // Право на удаление — у админа. Кнопку прячем от остальных, но решает
+  // не это, а проверка в слое доступа.
+  const me = await currentAgent();
+  const isAdmin = me?.role === 'admin';
 
   const [object, matches, requirements, mandate, canEdit, colleagues, activities] =
     await Promise.all([
@@ -106,7 +112,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
   return (
     <>
-      <SavedToast />
+      <FlashToast />
       <h1>{object.address}</h1>
       <p className="sub">
         {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'} · {money(object.price, object.currency)}
@@ -251,6 +257,19 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         activeMandateId={mandate?.id ?? null}
         canEdit={canEdit === true}
       />
+
+      {/* Удаление — отдельной строкой под остальными действиями и только
+          админу. Внизу и в стороне намеренно: это не продолжение ряда
+          «Опубликовать — Завершить», а выход из него. */}
+      {isAdmin ? (
+        <div className="actions danger-row">
+          <DeleteObject objectId={object.id} address={object.address} />
+          <span className="key">
+            Удаляет объект насовсем. Ушедший с рынка объект лучше завершить —
+            он останется в завершённых.
+          </span>
+        </div>
+      ) : null}
 
       {canEdit === true ? (
         <>

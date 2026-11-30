@@ -1,5 +1,7 @@
 import { hookStatus } from '@/lib/db/telegram-webhook';
+import { leadsChat } from '@/lib/telegram-send';
 import { PointWebhook } from './PointWebhook';
+import { GroupMessageForm } from './GroupMessageForm';
 
 export const metadata = { title: 'Telegram' };
 export const dynamic = 'force-dynamic';
@@ -87,6 +89,24 @@ export default async function TelegramPage() {
           этом не мог работать в принципе: подпись ставит один бот, а
           проверяется она токеном другого.
         </p>
+      </div>
+
+      {/* Сообщение в группу — здесь же, а не отдельным пунктом меню: это
+          та же страница про бота, только с другой стороны. Выше — что с
+          ним, ниже — что ему сказать. */}
+      <h2>Сообщение в группу</h2>
+      <div className="card stack">
+        <p>
+          В эту же группу бот присылает заявки с сайта и объявления об
+          объектах. Ручное сообщение встаёт рядом с ними: пометить заявку
+          тестовой, предупредить о работах, позвать к объекту.
+        </p>
+        <p className="key">
+          Отправку нельзя отменить — сообщение сразу видят все, кто в
+          группе. Кто и что отправил, остаётся в журнале.
+        </p>
+
+        <GroupMessageForm chat={leadsChat()} />
       </div>
     </>
   );
