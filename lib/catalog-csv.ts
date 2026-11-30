@@ -189,7 +189,10 @@ export function draftsFromCatalog(rows: CatalogRow[]): {
       deal_type: deal,
       address,
       city,
-      zone: district || null,
+      // Район, равный городу, — это не район, а повтор: в выгрузке
+      // «Бишкек» попадал и в город, и в район, и карточка показывала
+      // «Бишкек · Бишкек». Такой район — пустой: хранить нечего.
+      zone: district && district !== city ? district : null,
       rooms: num(r.rooms ?? ''),
       area: num(r.area ?? ''),
       floor,
