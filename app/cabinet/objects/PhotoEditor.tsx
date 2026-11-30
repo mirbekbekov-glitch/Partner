@@ -32,6 +32,94 @@ type Photo = { url: string; edit?: PhotoEdit };
 /** Во сколько раз вырезать шире отмеченного: модели нужен контекст. */
 const CONTEXT = 1.8;
 
+
+/**
+ * Вставить обработанный кусок обратно.
+ *
+ * Два правила, без которых заплата видна за версту, — проверено на
+ * настоящем снимке квартиры.
+ *
+ * ПЕРВОЕ: возвращается только ОТМЕЧЕННОЕ, а не весь квадрат. Модель
+ * перерисовывает кусок целиком, и вместе с предметом у неё уезжают
+ * полки, плинтус и розетка вокруг него. Вставив квадрат, мы меняем то,
+ * чего агент не трогал. Поэтому берётся отметка плюс небольшой запас, а
+ * остальное остаётся из исходного снимка.
+ *
+ * ВТОРОЕ: края растушёваны, а тон подогнан. Модель отдаёт кусок чуть
+ * светлее и площе исходника — на стыке появляется прямоугольник.
+ * Растушёвка прячет границу, а подгонка тона по кольцу вокруг заплаты
+ * убирает саму разницу, а не маскирует её.
+ */
+function blend(
+  ctx: CanvasRenderingContext2D,
+  patch: HTMLImageElement,
+  crop: { x: number; y: number; side: number },
+  mark: { x1: number; y1: number; x2: number; y2: number },
+) {
+  const left = Math.min(mark.x1, mark.x2);
+  const top = Math.min(mark.y1, mark.y2);
+  const width = Math.abs(mark.x2 - mark.x1);
+  const height = Math.abs(mark.y2 - mark.y1);
+
+  // Запас вокруг отметки: предмет редко обводят впритык, а тень от него
+  // лежит рядом. Четверть размера — столько, чтобы захватить тень, и не
+  // столько, чтобы тронуть соседнюю полку.
+  const pad = Math.max(8, Math.min(width, height) * 0.25);
+  const area = {
+    x: left - pad, y: top - pad, w: width + pad * 2, h: height + pad * 2,
+  };
+
+  // Кусок в размере снимка — с него берём и заплату, и тон.
+  const sized = document.createElement('canvas');
+  sized.width = crop.side;
+  sized.height = crop.side;
+  const sctx = sized.getContext('2d');
+  if (!sctx) return;
+  sctx.drawImage(patch, 0, 0, patch.width, patch.height, 0, 0, crop.side, crop.side);
+
+  // Тон: средний цвет кольца вокруг заплаты у исходника и у модели.
+  // Разницу прибавляем ко всей заплате — так она садится в свет комнаты.
+  const ring = {
+    x: Math.max(0, area.x - crop.x - pad),
+    y: Math.max(0, area.y - crop.y - pad),
+    w: Math.min(crop.side, area.w + pad * 2),
+    h: Math.min(crop.side, area.h + pad * 2),
+  };
+  const mine = ctx.getImageData(crop.x + ring.x, crop.y + ring.y, ring.w, ring.h);
+  const theirs = sctx.getImageData(ring.x, ring.y, ring.w, ring.h);
+  const shift = [0, 1, 2].map((c) => {
+    let a = 0;
+    let b = 0;
+    for (let i = c; i < mine.data.length; i += 4) { a += mine.data[i]; b += theirs.data[i]; }
+    const n = mine.data.length / 4;
+    return n > 0 ? (a - b) / n : 0;
+  });
+
+  const body = sctx.getImageData(0, 0, crop.side, crop.side);
+  for (let i = 0; i < body.data.length; i += 4) {
+    body.data[i] += shift[0];
+    body.data[i + 1] += shift[1];
+    body.data[i + 2] += shift[2];
+  }
+  sctx.putImageData(body, 0, 0);
+
+  // Заплата с растушёванными краями: рисуем её, затем оставляем только
+  // то, что попало в мягкое пятно.
+  const soft = document.createElement('canvas');
+  soft.width = crop.side;
+  soft.height = crop.side;
+  const fctx = soft.getContext('2d');
+  if (!fctx) return;
+
+  fctx.drawImage(sized, 0, 0);
+  fctx.globalCompositeOperation = 'destination-in';
+  fctx.filter = `blur(${Math.max(3, pad / 2)}px)`;
+  fctx.fillStyle = '#000';
+  fctx.fillRect(area.x - crop.x, area.y - crop.y, area.w, area.h);
+
+  ctx.drawImage(soft, crop.x, crop.y);
+}
+
 export function PhotoEditor({
   objectId, photos,
 }: {
@@ -192,7 +280,7 @@ export function PhotoEditor({
       await out.decode();
 
       const ctx = full.getContext('2d');
-      ctx?.drawImage(out, 0, 0, out.width, out.height, x, y, side, side);
+      if (ctx) blend(ctx, out, { x, y, side }, m);
 
       mark.current = null;
       setDirty(true);
