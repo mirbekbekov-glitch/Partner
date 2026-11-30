@@ -7,6 +7,7 @@ import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { STATE_RU } from '@/lib/object-state';
 import { ZoneFilter } from '../ZoneFilter';
+import { Thumb } from '../Thumb';
 import { firstPhoto } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
 
@@ -164,14 +165,17 @@ export default async function ObjectsList({
                         ради картинок размером с ноготь. */}
                     {/* Снимок — ссылка, пустая рамка — нет: подчёркнутое
                         «нет фото» читалось как кнопка, которой оно не
-                        является. */}
+                        является. Не открывшийся снимок показывается так
+                        же, как его отсутствие: часть объявлений пришла с
+                        чужими ссылками, и чужой хостинг однажды
+                        перестаёт их отдавать. */}
                     {firstPhoto(o.photos) ? (
                       <Link href={`/cabinet/objects/${o.id}`} className="tbl-thumb"
                             aria-hidden="true" tabIndex={-1}>
-                        <img src={thumbOf(firstPhoto(o.photos) as string)} alt="" loading="lazy" />
+                        <Thumb src={thumbOf(firstPhoto(o.photos) as string)} />
                       </Link>
                     ) : (
-                      <span className="tbl-thumb"><span className="tbl-nopic">нет фото</span></span>
+                      <span className="tbl-thumb"><Thumb src={null} /></span>
                     )}
                   </td>
                   <td>
