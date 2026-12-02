@@ -70,10 +70,18 @@ export type HookStatus = {
   buttons: boolean;
 };
 
-/** Что сейчас с обработчиком. Только чтение. */
-export async function hookStatus(): Promise<HookStatus> {
-  await requireAdmin();
-
+/**
+ * Что сейчас с обработчиком. Только чтение, БЕЗ проверки прав.
+ *
+ * Отдельно от hookStatus потому, что спрашивают это двое: страница
+ * админа, у которой есть сессия, и расписание, у которого сессии нет
+ * вовсе. Второй вызов тот же самый, и копия его здесь означала бы, что
+ * однажды страница и тревога начнут говорить разное об одном и том же.
+ *
+ * Снаружи не вызывать: ворота стоят у hookStatus, а маршруты расписания
+ * закрыты своим секретом.
+ */
+export async function readHook(): Promise<HookStatus> {
   const me = await ask('getMe');
   const info = await ask('getWebhookInfo');
 
@@ -102,6 +110,12 @@ export async function hookStatus(): Promise<HookStatus> {
     buttons: !Array.isArray(r.allowed_updates)
       || r.allowed_updates.includes('callback_query'),
   };
+}
+
+/** То же, но для страницы админа: за воротами. */
+export async function hookStatus(): Promise<HookStatus> {
+  await requireAdmin();
+  return readHook();
 }
 
 /**

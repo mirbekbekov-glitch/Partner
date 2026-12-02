@@ -79,6 +79,8 @@ import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
   applicationGaps, decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
 } from '@/lib/db/moderation';
+import { siteHealth } from '@/lib/db/health';
+import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
   dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
@@ -5658,8 +5660,97 @@ export default {
     check('и получает ответ «не распознана»',
       pressed.some((c) => c.method === 'answerCallbackQuery'));
 
+
+    // -----------------------------------------------------------------
+    // Обход здоровья: что молча сломалось
+    // -----------------------------------------------------------------
+    // Писалось по следам 2 декабря 2026: старый бот месяцами шумел
+    // ошибками и держал токен, а узнали об этом по снимку экрана от
+    // владельца, не от надзора. Проверка ловит ровно такие тихие поломки
+    // — сайт отвечает исправно, а показывает или делает не то.
+    //
+    // Чего она НЕ умеет: поймать настоящее падение. Она выполняется
+    // внутри того же Worker, и упавший Worker её не выполнит. Это
+    // записано в самом модуле, чтобы её не принимали за то, чем она не
+    // является.
+    const hookAnswers = { url: siteUrl('/api/telegram/webhook'), updates: ['message', 'callback_query'] as string[] };
+    process.env.TELEGRAM_BOT_TOKEN = 'тест-токен';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org/')) {
+        if (url.endsWith('/getMe')) {
+          return new Response(JSON.stringify({ ok: true, result: { username: 'bot' } }));
+        }
+        if (url.endsWith('/getWebhookInfo')) {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              url: hookAnswers.url,
+              pending_update_count: 0,
+              allowed_updates: hookAnswers.updates,
+            },
+          }));
+        }
+        return new Response('{"ok":true}');
+      }
+      return beforeStub(input, init);
+    }) as typeof fetch;
+
+    // Курс свежий, объявление опубликовано, обработчик наш — жалоб нет.
+    await db.prepare(
+      `insert or replace into fx_rates (code, som_per_unit, as_of, fetched_at)
+       values ('USD', 87.45, ?, ?)`,
+    ).bind(iso().slice(0, 10), iso()).run();
+    const healthyObject = await addObjectRow(iso(), keeper);
+
+    const healthy = await siteHealth();
+    check('на здоровой площадке жалоб нет',
+      healthy.problems.length === 0, healthy.problems.join(' | '));
+    check('и отчёт называет, что именно проверено',
+      healthy.checked.join(', ') === 'обработчик бота, каталог, курс Нацбанка');
+
+    // Обработчик сняли — та самая поломка 2 декабря.
+    hookAnswers.url = '';
+    check('снятый обработчик замечен',
+      (await siteHealth()).problems.some((p) => p.includes('НЕ НАЗНАЧЕН')));
+
+    // Обработчик увели на чужой адрес.
+    hookAnswers.url = 'https://chuzhoy.example/api/telegram/webhook';
+    check('уведённый на чужой адрес обработчик замечен',
+      (await siteHealth()).problems.some((p) => p.includes('НЕ СЮДА')));
+
+    // Обработчик наш, но нажатия не доходят: тихий отказ, который можно
+    // обнаружить только нажав — или вот этой проверкой.
+    hookAnswers.url = siteUrl('/api/telegram/webhook');
+    hookAnswers.updates = ['message'];
+    check('молчащие кнопки замечены',
+      (await siteHealth()).problems.some((p) => p.includes('callback_query')));
+    hookAnswers.updates = ['message', 'callback_query'];
+
+    // Пустой каталог. Витрина при этом отвечает 200 и выглядит рабочей.
+    await db.prepare(
+      `update objects set publication_state = 'withdrawn' where publication_state = 'published'`,
+    ).run();
+    check('опустевший каталог замечен',
+      (await siteHealth()).problems.some((p) => p.includes('НЕТ опубликованных')));
+    await db.prepare(
+      `update objects set publication_state = 'published' where id = ?`,
+    ).bind(healthyObject).run();
+
+    // Протухший курс. Страницу он не ломает — он даёт неверные ответы в
+    // поиске, и это хуже поломки: поломку видно.
+    await db.prepare(`update fx_rates set as_of = ? where code = 'USD'`)
+      .bind(ago(10).slice(0, 10)).run();
+    check('протухший курс замечен',
+      (await siteHealth()).problems.some((p) => p.includes('не обновлялся')));
+
+    await db.prepare(`delete from fx_rates where code = 'USD'`).run();
+    check('отсутствие курса замечено',
+      (await siteHealth()).problems.some((p) => p.includes('Курса доллара нет')));
+
     globalThis.fetch = beforeStub;
     delete (process.env as Record<string, string | undefined>).TELEGRAM_BOT_TOKEN;
+
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

@@ -74,6 +74,11 @@ export default {
     await run('/api/cron/catalog-import', 'перенос каталога', secret, env, ctx);
     await run('/api/cron/fx', 'курс Нацбанка', secret, env, ctx);
     await run('/api/cron/market', 'обход площадки', secret, env, ctx);
+    // Проверка здоровья — ПОСЛЕДНЕЙ и намеренно: она спрашивает Telegram
+    // о состоянии обработчика и ходит в базу, но ничего не чинит. Встав
+    // раньше, она задерживала бы напоминания ради отчёта, который никого
+    // не спасает.
+    await run('/api/cron/health', 'обход здоровья', secret, env, ctx);
   },
 };
 
