@@ -46,27 +46,88 @@ export async function moderationAdmins(): Promise<number[]> {
     .filter((id) => Number.isFinite(id) && id !== 0);
 }
 
-/** Новички, о которых ещё не говорили. */
+/** Строка анкеты, по которой решают, можно ли показывать заявку админу. */
+export type Application = {
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  telegram_user: string | null;
+  instagram: string | null;
+};
+
+/**
+ * Чего не хватает в анкете. Пусто — заявку можно показывать админу.
+ *
+ * ОДНО место на весь проект, где записано это правило: его спрашивает и
+ * кабинет новичка («заявка ещё не ушла, нужно вот это»), и выборка
+ * извещений. Разъехавшись, они дали бы худшее из возможного — человек
+ * видит «всё заполнено», а заявка не уходит, и никто не понимает почему.
+ *
+ * Что обязательно: имя, телефон и ХОТЯ БЫ ОДНА сеть — Telegram или
+ * Instagram, на выбор. Требовать именно Telegram значило бы запереть
+ * часть настоящих агентов; не требовать ничего — одобрять незнакомого
+ * человека по одной почте, то есть вслепую. Обе сети заполнить можно, и
+ * это лучше: проверять удобнее.
+ *
+ * Имя считается незаполненным, пока оно совпадает с почтой. Так агент и
+ * заводится при первом входе — строка создаётся по адресу почты, и в
+ * поле имени стоит он же. Это не имя, и показывать такую заявку админу
+ * незачем: в ней нет ничего, чего он не видел бы в самом адресе.
+ */
+export function applicationGaps(agent: Application): string[] {
+  const gaps: string[] = [];
+
+  const name = (agent.full_name ?? '').trim().toLowerCase();
+  const mail = (agent.email ?? '').trim().toLowerCase();
+  if (!name || (mail && name === mail)) gaps.push('имя');
+
+  if (!(agent.phone ?? '').trim()) gaps.push('телефон');
+
+  if (!(agent.telegram_user ?? '').trim() && !(agent.instagram ?? '').trim()) {
+    gaps.push('Telegram или Instagram');
+  }
+
+  return gaps;
+}
+
+/**
+ * Новички, о которых ещё не говорили и чья анкета заполнена.
+ *
+ * Отбор по готовности делает applicationGaps, а не условие в запросе, и
+ * это намеренно: правило одно, место одно. Ожидающих единицы, читать их
+ * целиком ничего не стоит.
+ *
+ * Контакты уходят ССЫЛКАМИ. Смысл извещения в том, чтобы до решения
+ * можно было посмотреть, кто это: ник, который надо переписывать руками
+ * в другое приложение, этой задачи не решает — его не откроют, и
+ * одобрять будут всё так же вслепую.
+ */
 export async function pendingAgents(): Promise<PendingNotice[]> {
   const rows = await all<{
     id: string; full_name: string; email: string | null; phone: string | null;
-    created_at: string;
+    telegram_user: string | null; instagram: string | null; created_at: string;
   }>(
-    `select id, full_name, email, phone, created_at
+    `select id, full_name, email, phone, telegram_user, instagram, created_at
        from agents
       where status = 'pending' and pending_notified_at is null
       order by created_at`,
   );
 
-  return rows.map((row) => ({
-    agent_id: row.id,
-    body: [
-      'Новый агент ждёт одобрения',
-      `Имя: ${row.full_name}`,
-      `Почта: ${row.email ?? 'не указана'}`,
-      `Телефон: ${row.phone ?? 'не указан'}`,
-    ].join('\n'),
-  }));
+  return rows
+    .filter((row) => applicationGaps(row).length === 0)
+    .map((row) => ({
+      agent_id: row.id,
+      body: [
+        'Новый агент ждёт одобрения',
+        `Имя: ${row.full_name}`,
+        `Телефон: ${row.phone}`,
+        row.telegram_user ? `Telegram: https://t.me/${row.telegram_user}` : null,
+        row.instagram ? `Instagram: https://instagram.com/${row.instagram}` : null,
+        `Почта: ${row.email ?? 'не указана'}`,
+        '',
+        'Посмотрите профили, прежде чем решать.',
+      ].filter(Boolean).join('\n'),
+    }));
 }
 
 /** Отметка об извещении. Ставится ПОСЛЕ удачной отправки хотя бы одному. */

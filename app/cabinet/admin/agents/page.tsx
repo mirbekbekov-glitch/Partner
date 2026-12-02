@@ -102,10 +102,34 @@ function AgentCard({ a }: { a: Row }) {
         <span>{a.email ?? '—'}</span>
         <span className="key">телефон</span>
         <span>{a.phone ?? '—'}</span>
-        {a.telegram_id ? (
+        {/* Ссылками, а не текстом: админ решает, пускать ли незнакомого
+            человека, и смотрит на его профиль. Ник, который надо
+            переписывать руками в другое приложение, этой задачи не решает
+            — его не откроют, и одобрять будут вслепую. */}
+        {a.telegram_user ? (
           <>
             <span className="key">telegram</span>
-            <span>{a.telegram_id}</span>
+            <a href={`https://t.me/${a.telegram_user}`} target="_blank" rel="noreferrer">
+              @{a.telegram_user}
+            </a>
+          </>
+        ) : null}
+        {a.instagram ? (
+          <>
+            <span className="key">instagram</span>
+            <a
+              href={`https://instagram.com/${a.instagram}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              @{a.instagram}
+            </a>
+          </>
+        ) : null}
+        {a.telegram_id ? (
+          <>
+            <span className="key">бот</span>
+            <span>привязан</span>
           </>
         ) : null}
         <span className="key">заведён</span>

@@ -174,7 +174,7 @@ export async function updateProfile(
   patch: {
     full_name?: string; phone?: string | null; focus?: 'sale' | 'rent' | 'both';
     works_since?: number | null; certificate_no?: string | null;
-    whatsapp?: boolean; telegram_user?: string | null;
+    whatsapp?: boolean; telegram_user?: string | null; instagram?: string | null;
   },
 ): Promise<AgentRow> {
   const agent = await requireSelf();
@@ -206,6 +206,28 @@ export async function updateProfile(
     }
     next.telegram_user = nick || null;
   }
+  // Instagram разбирается так же, как ник Telegram, и по той же причине:
+  // в поле вписывают что угодно, а сравнивать потом надо одно и то же.
+  // Набор знаков у Instagram свой — точки разрешены, подчёркивания тоже,
+  // длина до 30.
+  if (patch.instagram !== undefined) {
+    const nick = (patch.instagram ?? '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/^(www\.)?instagram\.com\//i, '')
+      .replace(/^@/, '')
+      // Хвост адреса отрезается ПЕРВЫМ, и только потом косая черта:
+      // «instagram.com/mirbek.kg/?hl=ru» иначе оставляет «mirbek.kg/» —
+      // косая оказывается не в конце строки, и правило её не видит.
+      .split(/[?#]/)[0]
+      .replace(/\/+$/, '')
+      .trim();
+    if (nick && !/^[A-Za-z0-9_.]{1,30}$/.test(nick)) {
+      throw new Invalid('Ник в Instagram — латиница, цифры, точка и подчёркивание');
+    }
+    next.instagram = nick || null;
+  }
+
   if (patch.focus !== undefined) next.focus = patch.focus;
 
   if (patch.works_since !== undefined) {

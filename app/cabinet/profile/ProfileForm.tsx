@@ -17,6 +17,7 @@ export function ProfileForm({
   phone,
   whatsapp,
   telegramUser,
+  instagram,
   email,
   organization,
   orgConfirmed,
@@ -30,6 +31,7 @@ export function ProfileForm({
   phone: string | null;
   whatsapp: boolean;
   telegramUser: string | null;
+  instagram: string | null;
   email: string | null;
   organization: string | null;
   orgConfirmed: boolean;
@@ -113,6 +115,22 @@ export function ProfileForm({
         <p className="key">
           Ник, а не номер: ссылка по номеру работает только у тех, кто
           разрешил искать себя по телефону. Пусто — кнопки Telegram не будет.
+        </p>
+      </div>
+
+      <div className="field">
+        <label className="key" htmlFor="instagram">Ник в Instagram</label>
+        <input
+          id="instagram"
+          name="instagram"
+          type="text"
+          defaultValue={instagram ?? ''}
+          placeholder="@mirbek"
+          autoComplete="off"
+        />
+        <p className="key">
+          Нужен администратору, чтобы увидеть, что за агент подаёт заявку.
+          Можно вписать и ник, и ссылку целиком — разберём сами.
         </p>
       </div>
 

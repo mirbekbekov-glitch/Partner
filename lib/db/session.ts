@@ -41,6 +41,8 @@ export type Agent = {
   whatsapp: number;
   /** Ник в Telegram, без «@». Ссылка собирается из него при показе. */
   telegram_user: string | null;
+  /** Ник в Instagram, без «@». Нужен админу, чтобы проверить новичка. */
+  instagram: string | null;
   role: 'agent' | 'admin';
   status: 'pending' | 'approved' | 'blocked';
   focus: 'sale' | 'rent' | 'both';

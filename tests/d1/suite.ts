@@ -77,7 +77,7 @@ import { supportAdminIds } from '@/lib/db/support';
 import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
 import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
-  decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
+  applicationGaps, decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
 } from '@/lib/db/moderation';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
@@ -1610,6 +1610,23 @@ export default {
     await updateProfile({ telegram_user: '' });
     check('пустой ник снимает кнопку Telegram',
       (await getAgent(newcomer.id))?.telegram_user === null);
+
+    // Instagram разбирается так же: в поле вписывают ссылку целиком, ник
+    // с собакой или адрес с хвостом — в базе должен лежать один ник.
+    await updateProfile({ instagram: 'https://www.instagram.com/mirbek.kg/?hl=ru' });
+    check('из ссылки на Instagram остаётся один ник',
+      (await getAgent(newcomer.id))?.instagram === 'mirbek.kg');
+
+    await updateProfile({ instagram: '@mirbek_kg' });
+    check('собака в нике Instagram не сохраняется',
+      (await getAgent(newcomer.id))?.instagram === 'mirbek_kg');
+
+    await throws('кириллица в нике Instagram не проходит',
+      () => updateProfile({ instagram: 'Мирбек' }), Invalid);
+
+    await updateProfile({ instagram: '' });
+    check('пустой Instagram стирает ник, а не пишет пустую строку',
+      (await getAgent(newcomer.id))?.instagram === null);
 
     await setMyOrganization('Этажи');
     check('ожидающий заявляет агентство',
@@ -5440,16 +5457,73 @@ export default {
     check('модератор — админ с привязанным Telegram',
       (await moderationAdmins()).includes(MOD_TG));
 
+
+    // --- Анкета: без неё заявка админу не уходит ----------------------
+    // Раньше извещение улетало сразу после входа по почте, и в нём стояло
+    // «Имя: ящик@почта, Телефон: не указан» — одобрять было нечего.
+    // Теперь обязательны имя, телефон и хотя бы одна сеть: админ должен
+    // успеть посмотреть, кто подаёт заявку.
+    check('у новичка сразу после входа анкета пуста',
+      applicationGaps({
+        full_name: 'kto@example.kg', email: 'kto@example.kg',
+        phone: null, telegram_user: null, instagram: null,
+      }).join(', ') === 'имя, телефон, Telegram или Instagram');
+
+    check('имя, совпадающее с почтой, именем не считается',
+      applicationGaps({
+        full_name: 'Kto@Example.kg', email: 'kto@example.kg',
+        phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+      }).includes('имя'));
+
+    check('Telegram без Instagram — достаточно',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+      }).length === 0);
+
+    check('Instagram без Telegram — тоже достаточно',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: null, instagram: 'mirbek',
+      }).length === 0);
+
+    check('без единой сети заявка не готова',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: null, instagram: null,
+      }).join('') === 'Telegram или Instagram');
+
+    check('без телефона — тоже',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '   ', telegram_user: 'mirbek', instagram: null,
+      }).join('') === 'телефон');
+
     const rookie = await seedAgent(db, 'rookie');
     await db.prepare("update agents set status = 'pending' where id = ?")
       .bind(rookie).run();
 
+    check('с незаполненной анкетой в извещения не попадает',
+      !(await pendingAgents()).map((row) => row.agent_id).includes(rookie));
+
+    // Заполняем анкету за новичка: телефон и обе сети.
+    await db.prepare(
+      'update agents set phone = ?, telegram_user = ?, instagram = ? where id = ?',
+    ).bind('0555 11 22 33', 'rookie_kg', 'rookie.kg', rookie).run();
+
     const inQueue = await pendingAgents();
-    check('новичок попал в очередь на одобрение',
+    check('с заполненной анкетой новичок попал в очередь',
       inQueue.some((row) => row.agent_id === rookie));
     check('в извещении названо имя, а не один лишь идентификатор',
       Boolean(inQueue.find((row) => row.agent_id === rookie
         && row.body.includes('rookie'))));
+    check('контакты уходят ссылками, а не никами для переписывания руками',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('https://t.me/rookie_kg')
+        && row.body.includes('https://instagram.com/rookie.kg'))));
+    check('и телефон в извещении есть',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('0555 11 22 33'))));
 
     await markAgentNoticed(rookie);
     check('второй раз о том же новичке не извещают',
