@@ -152,6 +152,7 @@ export function CabinetSidebar({
               {link('/cabinet/admin/agents', 'Агенты', UserCog)}
               {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon)}
               {link('/cabinet/admin/telegram', 'Telegram', Send)}
+              {link('/cabinet/admin/health', 'Состояние', Activity)}
             </>
           ) : null}
         </nav>
