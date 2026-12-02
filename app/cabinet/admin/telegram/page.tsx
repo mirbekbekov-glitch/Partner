@@ -62,6 +62,15 @@ export default async function TelegramPage() {
           </p>
         )}
 
+        {status.here && !status.buttons ? (
+          <p className="error">
+            Нажатия на кнопки Telegram сюда не присылает. Сообщения доходят, а
+            решения админа по новичкам приходят именно нажатием — значит,
+            кнопки под извещением будут молчать. Лечится здесь же: нажмите
+            «Назначить заново».
+          </p>
+        ) : null}
+
         {status.secretSet ? null : (
           <p className="error">
             TELEGRAM_WEBHOOK_SECRET не задан на Worker. Без него обработчик

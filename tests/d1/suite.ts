@@ -77,6 +77,9 @@ import { supportAdminIds } from '@/lib/db/support';
 import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
 import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
+  decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
+} from '@/lib/db/moderation';
+import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
   dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
 } from '@/lib/db/cabinet';
@@ -5420,6 +5423,142 @@ export default {
       !(await staleObjects()).map((row) => row.object_id).includes(unreachable));
     check('и объявление такого агента само не снимается',
       !(await hideUnconfirmed()).map((row) => row.object_id).includes(unreachable));
+
+    // -----------------------------------------------------------------
+    // Модерация новичков из чата
+    // -----------------------------------------------------------------
+    // Пока админ не одобрит, новичок работать не может. Кабинет открывают
+    // раз в день, чат читают постоянно — решение в один тап сокращает
+    // ожидание с суток до минут. Ради этого и затевалось.
+    //
+    // Главное ниже — ГРАНИЦА ПРАВ. У обработчика бота сессии нет, значит
+    // проверка здесь своя, и она обязана быть не слабее requireAdmin.
+    const moderator = await seedAgent(db, 'moderator', 'admin');
+    const MOD_TG = 555000333;
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(MOD_TG, moderator).run();
+    check('модератор — админ с привязанным Telegram',
+      (await moderationAdmins()).includes(MOD_TG));
+
+    const rookie = await seedAgent(db, 'rookie');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(rookie).run();
+
+    const inQueue = await pendingAgents();
+    check('новичок попал в очередь на одобрение',
+      inQueue.some((row) => row.agent_id === rookie));
+    check('в извещении названо имя, а не один лишь идентификатор',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('rookie'))));
+
+    await markAgentNoticed(rookie);
+    check('второй раз о том же новичке не извещают',
+      !(await pendingAgents()).map((row) => row.agent_id).includes(rookie));
+
+    // Решать может только админ. Обычный агент с привязанным Telegram —
+    // не может, и это та самая граница.
+    const outsider = await seedAgent(db, 'outsider');
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(555000444, outsider).run();
+    await throws('обычный агент решение не принимает',
+      () => decideAgent(rookie, 555000444, 'approve'), Forbidden);
+    await throws('и незнакомый Telegram тоже',
+      () => decideAgent(rookie, 999999999, 'approve'), Forbidden);
+    check('после отказов новичок всё ещё ждёт',
+      (await getAgent(rookie))?.status === 'pending');
+
+    const decided = await decideAgent(rookie, MOD_TG, 'approve');
+    check('админ одобряет новичка кнопкой', (await getAgent(rookie))?.status === 'approved');
+    check('итог называет и новичка, и решившего',
+      decided.name === 'rookie' && decided.by === 'moderator');
+
+    // Повтор. Второй админ нажмёт по тем же кнопкам, не зная, что вопрос
+    // закрыт: решение не должно переигрываться.
+    await throws('закрытый вопрос кнопкой не переигрывается',
+      () => decideAgent(rookie, MOD_TG, 'reject'), NotFound);
+    check('и состояние осталось прежним',
+      (await getAgent(rookie))?.status === 'approved');
+
+    // Из чата нельзя тронуть НИКОГО, кроме новичка в очереди: ни
+    // работающего агента, ни админа. Полная админка — в кабинете.
+    await throws('работающего агента из чата не заблокировать',
+      () => decideAgent(boris, MOD_TG, 'reject'), NotFound);
+    await throws('и админа тоже',
+      () => decideAgent(anna, MOD_TG, 'reject'), NotFound);
+    check('оба на месте',
+      (await getAgent(boris))?.status === 'approved'
+      && (await getAgent(anna))?.status === 'approved');
+
+    // Отказ — это блокировка, а не удаление: иначе человек придёт снова, и
+    // админ будет решать тот же вопрос, не помня первого раза.
+    const turnedDown = await seedAgent(db, 'refused');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(turnedDown).run();
+    await decideAgent(turnedDown, MOD_TG, 'reject');
+    check('отклонённый заблокирован, а не стёрт',
+      (await getAgent(turnedDown))?.status === 'blocked');
+
+    // --- Нажатие, пришедшее обработчиком бота -------------------------
+    const pressed: { method: string; body: Record<string, unknown> }[] = [];
+    const beforeStub = globalThis.fetch;
+    process.env.TELEGRAM_BOT_TOKEN = 'тест-токен';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org')) {
+        pressed.push({
+          method: url.split('/').pop() ?? '',
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        });
+        return new Response('{"ok":true}', { status: 200 });
+      }
+      return beforeStub(input, init);
+    }) as typeof fetch;
+
+    const waiting = await seedAgent(db, 'waiting');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(waiting).run();
+
+    const press = (data: string, fromId: number) => JSON.stringify({
+      callback_query: {
+        id: 'cb-1', data, from: { id: fromId },
+        message: { message_id: 500, chat: { id: fromId } },
+      },
+    });
+
+    await hit(press(`agent:approve:${waiting}`, MOD_TG), 'настоящий-секрет');
+    check('нажатие админа одобряет новичка',
+      (await getAgent(waiting))?.status === 'approved');
+    check('Telegram получил ответ на нажатие — иначе у админа крутятся часики',
+      pressed.some((c) => c.method === 'answerCallbackQuery'));
+    check('кнопки заменены итогом решения',
+      pressed.some((c) => c.method === 'editMessageText'
+        && String(c.body.text).includes('одобрен')));
+
+    // Чужое нажатие. Обработчик открыт в интернет, и идентификатор в
+    // callback_query приходит от Telegram — подделать его нельзя, но
+    // нажать кнопку в пересланном сообщении может кто угодно.
+    const stranger = await seedAgent(db, 'stranger');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(stranger).run();
+    pressed.length = 0;
+    await hit(press(`agent:approve:${stranger}`, 555000444), 'настоящий-секрет');
+    check('нажатие постороннего ничего не решает',
+      (await getAgent(stranger))?.status === 'pending');
+    check('но ответ на нажатие всё равно уходит, с причиной',
+      pressed.some((c) => c.method === 'answerCallbackQuery'
+        && String(c.body.text).length > 0));
+    check('и сообщение не переписывается',
+      !pressed.some((c) => c.method === 'editMessageText'));
+
+    // Мусор в кнопке не роняет обработчик: Telegram повторил бы обновление.
+    pressed.length = 0;
+    const junk = await hit(press('agent:approve:не-идентификатор', MOD_TG), 'настоящий-секрет');
+    check('кнопка с мусором отвечает 200 и не падает', junk.status === 200);
+    check('и получает ответ «не распознана»',
+      pressed.some((c) => c.method === 'answerCallbackQuery'));
+
+    globalThis.fetch = beforeStub;
+    delete (process.env as Record<string, string | undefined>).TELEGRAM_BOT_TOKEN;
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

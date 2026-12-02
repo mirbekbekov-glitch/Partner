@@ -1,7 +1,10 @@
 import { completeTelegramLink } from '@/lib/db/telegram';
 import { supportAdminIds } from '@/lib/db/support';
 import { explain } from '@/lib/db/report';
-import { copyTelegramMessage, sendTelegram } from '@/lib/telegram-send';
+import { decideAgent } from '@/lib/db/moderation';
+import {
+  answerTelegramCallback, copyTelegramMessage, editTelegramText, sendTelegram,
+} from '@/lib/telegram-send';
 
 /**
  * Обработчик бота: сюда Telegram шлёт сообщения.
@@ -20,9 +23,10 @@ import { copyTelegramMessage, sendTelegram } from '@/lib/telegram-send';
  * код повторяет обновление, и ошибка в разборе превратилась бы в
  * бесконечный поток одного и того же сообщения.
  *
- * Бот делает две вещи: привязывает Telegram к кабинету по одноразовому
- * коду и передаёт обращения в поддержку. Больше ничего: он служебный, а
- * не собеседник.
+ * Бот делает три вещи: привязывает Telegram к кабинету по одноразовому
+ * коду, передаёт обращения в поддержку и принимает решения админа по
+ * новичкам — кнопкой под извещением. Больше ничего: он служебный, а не
+ * собеседник.
  */
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +49,24 @@ type Message = {
   reply_to_message?: { text?: string; caption?: string };
 };
 
-type Update = { message?: Message };
+/**
+ * Нажатие на кнопку.
+ *
+ * Приходит, только если 'callback_query' перечислен в allowed_updates при
+ * установке обработчика. Забыть про это — значит нарисовать кнопки,
+ * которые молчат.
+ */
+type Callback = {
+  id?: string;
+  data?: string;
+  from?: Sender;
+  message?: { message_id?: number; chat?: { id?: number } };
+};
+
+type Update = { message?: Message; callback_query?: Callback };
+
+/** Что закодировано в кнопке: решение и о ком. */
+const DECISION = /^agent:(approve|reject):([0-9a-f-]{36})$/;
 
 /**
  * Метка, по которой ответ администратора находит адресата.
@@ -141,6 +162,53 @@ async function askSupport(message: Message, from: number, chat: number): Promise
   );
 }
 
+/**
+ * Решение админа по новичку.
+ *
+ * Отвечаем Telegram ВСЕГДА — и при удаче, и при отказе: пока ответа нет,
+ * у нажавшего крутятся часики, а потом показывается ошибка, даже если
+ * решение прошло.
+ *
+ * Текст под сообщением переписывается на итог, а кнопки убираются. Иначе
+ * второй админ нажмёт по ним снова, не зная, что вопрос закрыт.
+ */
+async function handleCallback(callback: Callback): Promise<void> {
+  const id = callback.id;
+  const from = callback.from?.id;
+  const chat = callback.message?.chat?.id;
+  const messageId = callback.message?.message_id;
+  const found = DECISION.exec(String(callback.data ?? ''));
+
+  if (!id) return;
+
+  if (!found || typeof from !== 'number') {
+    await answerTelegramCallback(id, 'Кнопка не распознана');
+    return;
+  }
+
+  const [, decision, agentId] = found;
+
+  try {
+    const done = await decideAgent(
+      agentId, from, decision === 'approve' ? 'approve' : 'reject',
+    );
+    await answerTelegramCallback(id, done.decision === 'approve' ? 'Одобрен' : 'Отклонён');
+
+    if (typeof chat === 'number' && typeof messageId === 'number') {
+      await editTelegramText(chat, messageId, [
+        done.decision === 'approve'
+          ? `✅ ${done.name} — одобрен.`
+          : `🚫 ${done.name} — отклонён.`,
+        `Решил: ${done.by}`,
+      ].join('\n'));
+    }
+  } catch (e) {
+    // Причина нужна нажавшему: «вопрос уже закрыт» и «вы не админ»
+    // означают разное, и общая фраза об этом молчит.
+    await answerTelegramCallback(id, explain(e));
+  }
+}
+
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (!secret) {
@@ -159,6 +227,11 @@ export async function POST(request: Request) {
   try {
     update = await request.json() as Update;
   } catch {
+    return Response.json({ ok: true });
+  }
+
+  if (update.callback_query) {
+    await handleCallback(update.callback_query);
     return Response.json({ ok: true });
   }
 

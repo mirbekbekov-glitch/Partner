@@ -59,6 +59,15 @@ export type HookStatus = {
   lastError: string | null;
   /** Задан ли секрет: без него маршрут отвечает 503 и тела не читает. */
   secretSet: boolean;
+  /**
+   * Доходят ли до нас нажатия на кнопки.
+   *
+   * Отдельным полем, потому что отказ здесь тихий: обработчик нацелен
+   * сюда, сообщения идут, а нажатия Telegram просто не присылает — и
+   * понять это можно, только нажав. Решения админа по новичкам приходят
+   * именно нажатием, так что без этого кнопки под извещением немые.
+   */
+  buttons: boolean;
 };
 
 /** Что сейчас с обработчиком. Только чтение. */
@@ -74,7 +83,10 @@ export async function hookStatus(): Promise<HookStatus> {
 
   const r = (info.ok && info.result && typeof info.result === 'object'
     ? info.result
-    : {}) as { url?: string; pending_update_count?: number; last_error_message?: string };
+    : {}) as {
+      url?: string; pending_update_count?: number; last_error_message?: string;
+      allowed_updates?: string[];
+    };
 
   const url = r.url || null;
 
@@ -85,6 +97,10 @@ export async function hookStatus(): Promise<HookStatus> {
     pending: typeof r.pending_update_count === 'number' ? r.pending_update_count : null,
     lastError: r.last_error_message || null,
     secretSet: Boolean(process.env.TELEGRAM_WEBHOOK_SECRET),
+    // Поля нет — значит, у Telegram набор по умолчанию, а в него нажатия
+    // входят. Пустого списка Telegram не возвращает вовсе.
+    buttons: !Array.isArray(r.allowed_updates)
+      || r.allowed_updates.includes('callback_query'),
   };
 }
 
@@ -112,7 +128,11 @@ export async function pointHookHere(): Promise<HookStatus> {
     // Прежняя очередь принадлежит прежнему боту: его обновления этому
     // обработчику не нужны и разбирать их нечем.
     drop_pending_updates: true,
-    allowed_updates: ['message'],
+    // Сообщения и нажатия на кнопки. Второе — не про удобство: решение
+    // админа по новичку приходит именно нажатием, и без этой строки
+    // кнопки под извещением нарисуются, но будут молчать. Отказ тихий:
+    // Telegram просто не присылает обновление, в журнале пусто.
+    allowed_updates: ['message', 'callback_query'],
   });
 
   if (!done.ok) {
