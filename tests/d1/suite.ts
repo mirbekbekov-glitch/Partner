@@ -1823,6 +1823,30 @@ export default {
     check('имя записано сразу, а не почта вместо имени',
       invite.full_name === 'Нурлан Орозов', invite.full_name);
 
+    // Приглашение И ЕСТЬ одобрение. Админ сам вписал почту и имя — решение
+    // он принял; требовать после этого второго нажатия значит просить его
+    // согласиться с самим собой, а человек всё это время сидит перед
+    // запертым кабинетом.
+    check('приглашённый одобрен сразу, а не ждёт второго нажатия',
+      (await db.prepare('select status from agents where email = ?')
+        .bind('nurlan@example.kg').first<{ status: string }>())?.status === 'approved');
+    check('и выдача говорит об этом админу', invite.approved_now === true);
+
+    // В журнале видно, каким путём открыт доступ: по приглашению или
+    // кнопкой из чата. Пути разные, и различать их потом важно.
+    const inviteApproval = await db.prepare(
+      `select diff from audit_log where entity_type = 'agents' and action = 'update'
+        order by id desc limit 1`,
+    ).first<{ diff: string }>();
+    check('в журнале помечено, что одобрено приглашением',
+      String(inviteApproval?.diff ?? '').includes('"via"')
+      && String(inviteApproval?.diff ?? '').includes('invite'));
+
+    // Пришедший САМ со страницы входа одобряется только админом: дверь
+    // открыта любому, и это единственный фильтр.
+    const selfMade = await ensureAgentByEmail('sam@example.kg');
+    check('пришедший сам остаётся ожидающим', selfMade.status === 'pending');
+
     // Письма тут нет и не должно быть: весь смысл в том, что доставку
     // берёт на себя админ. Если письмо вдруг уйдёт — значит кто-то вернул
     // отправку, и приглашение станет бессмысленным.
@@ -1848,12 +1872,13 @@ export default {
     check('выдача записана в журнал с именем выдавшего',
       inviteAudit?.actor_agent_id === anna);
 
-    // Приглашённый уже числится агентом, со статусом «ожидает»: админ
-    // видит его в списке и может одобрить ДО того, как тот войдёт.
+    // Приглашённый числится агентом ещё ДО того, как войдёт, — и доступ у
+    // него уже открыт. Раньше он тут ждал одобрения, и это требовало от
+    // админа второго нажатия по человеку, которого он сам же позвал.
     const invited = await db.prepare('select id, status from agents where email = ?')
       .bind('nurlan@example.kg').first<{ id: string; status: string }>();
     check('учётная запись заведена сразу', Boolean(invited));
-    check('и она ждёт одобрения', invited?.status === 'pending');
+    check('и доступ открыт тем же действием', invited?.status === 'approved');
 
     // Срок суточный, а не как у обычного входа: ссылку пересылают.
     const inviteTtl = await db
@@ -1880,6 +1905,8 @@ export default {
       email: 'nurlan@example.kg', origin: 'https://liberterra.kg',
     });
     check('повторная выдача видит, что человек уже есть', reinvite.existed === true);
+    check('повторная выдача уже одобренному ничего не меняет',
+      reinvite.approved_now === false);
     check('и имя не затирается пустым',
       (await db.prepare('select full_name from agents where email = ?')
         .bind('nurlan@example.kg').first<{ full_name: string }>())?.full_name

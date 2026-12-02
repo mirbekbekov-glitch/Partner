@@ -52,6 +52,8 @@ export type Invite = {
   full_name: string;
   /** Агент уже числился — значит это повторная выдача, а не новый человек. */
   existed: boolean;
+  /** Доступ открыт этой же выдачей: приглашение и есть одобрение. */
+  approved_now: boolean;
   expires_at: string;
 };
 
@@ -101,7 +103,37 @@ export async function inviteAgent(input: InviteInput): Promise<Invite> {
   const at = now();
   const expires = from_now(INVITE_TTL_MS);
 
+  // Приглашение И ЕСТЬ одобрение.
+  //
+  // Агент рождается ожидающим — так и должно быть для того, кто пришёл
+  // сам со страницы входа: единственное, что отделяет случайного
+  // человека от CRM, это решение админа. Но приглашённого админ не
+  // проверяет, а ЗОВЁТ: он сам вписал почту и имя, то есть решение уже
+  // принял. Требовать после этого второго подтверждения — просить его
+  // согласиться с самим собой, и всё время между входом агента и этим
+  // вторым нажатием человек сидит перед запертым кабинетом без всякой
+  // причины.
+  //
+  // Одобрение идёт В ТОМ ЖЕ батче, что и выдача ссылки: батч D1 —
+  // транзакция, и ссылка, открывающая кабинет, который не открыт, в базе
+  // не сохранится в принципе.
+  //
+  // Заблокированного это не касается: отказ ему стоит выше, до
+  // ensureAgentByEmail. Снятие блокировки — отдельное осознанное
+  // действие, и приглашением его не подменить.
+  const approving = agent.status === 'pending' ? [
+    stmt(`update agents set status = 'approved', updated_at = ?
+           where id = ? and status = 'pending'`, at, agent.id),
+    auditStmt('agents', agent.id, 'update', admin.id, {
+      status: { from: 'pending', to: 'approved' },
+      // Канал в журнале: одобрение по приглашению и одобрение кнопкой
+      // проходят разные пути, и различать их потом важно.
+      via: { from: null, to: 'invite' },
+    }),
+  ] : [];
+
   await batch([
+    ...approving,
     stmt(
       `insert into login_tokens
          (token_hash, email, created_at, expires_at, redirect_to, issued_by_agent_id)
@@ -122,6 +154,7 @@ export async function inviteAgent(input: InviteInput): Promise<Invite> {
     email,
     full_name: agent.full_name,
     existed: Boolean(before),
+    approved_now: agent.status === 'pending',
     expires_at: expires,
   };
 }
