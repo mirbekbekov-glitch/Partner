@@ -134,8 +134,8 @@ import { agentMonths } from '@/lib/db/stats';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
-  SECTIONS, TOWNS, bumpedAt, dealerUrl, kindOf, listingVerdict, parseListingPage,
-  parsePrices, parseSearchPage, searchUrl, sellerOf, specsOf,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, foundCount, kindOf, listingVerdict,
+  parseListingPage, parsePrices, parseSearchPage, searchUrl, sellerOf, specsOf,
 } from '@/lib/market/house-kg';
 import {
   confirmGone, estimate, markGone, marketLookalikes, marketSize, observedRate,
@@ -145,9 +145,10 @@ import {
 import { crawlSection } from '@/lib/market/crawl';
 import { STALE_DAYS } from '@/lib/market/gone';
 import {
-  FIRST_DEEP_PAGE, allSections, crawlDeep, pickDue, type Section,
+  FIRST_DEEP_PAGE, allSections, crawlDeep, depthLeft, pagesOf, pickDue,
+  type Section,
 } from '@/lib/market/deep';
-import { cursors, saveCursor } from '@/lib/db/market';
+import { NEVER_READ, cursors, saveCursor } from '@/lib/db/market';
 import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
 import {
   exportState, lastPull, markExported, recordPull, takeNewPullers,
@@ -4926,35 +4927,77 @@ export default {
     const sec = (deal: 'sale' | 'rent', kind: string, city: string): Section =>
       ({ deal, kind: kind as Section['kind'], city, path: 'p', town: 1 });
     const three = [sec('sale', 'flat', 'А'), sec('sale', 'flat', 'Б'), sec('sale', 'flat', 'В')];
-    const cur = (city: string, readAt: string, sweptAt: string | null) => ({
+    const cur = (
+      city: string, readAt: string, sweptAt: string | null,
+      found: number | null = 10_000, nextPage = 6,
+    ) => ({
       deal: 'sale' as const, kind: 'flat' as const, city,
-      nextPage: 6, lastIds: '', sweptAt, readAt,
+      nextPage, lastIds: '', sweptAt, readAt, found,
     });
+
+    check('страниц в разделе — по двадцать объявлений, остаток с хвостом',
+      pagesOf(13_635) === 682 && pagesOf(22) === 2 && pagesOf(20) === 1,
+      `${pagesOf(13_635)}, ${pagesOf(22)}, ${pagesOf(20)}`);
+
+    check('непрочитанных страниц: до конца раздела от закладки',
+      depthLeft(cur('А', NEVER_READ, null, 13_635, 16)) === 667
+      && depthLeft(cur('А', NEVER_READ, null, 22, 6)) === -3,
+      `${depthLeft(cur('А', NEVER_READ, null, 13_635, 16))}`);
+
+    check('раздел без размера смотрим первым: неизвестность не ноль',
+      depthLeft(cur('А', NEVER_READ, null, null, 6)) === Number.MAX_SAFE_INTEGER,
+      'null — это «надо посмотреть», а не «нечего читать»');
 
     check('никогда не читанный раздел идёт первым',
       pickDue(three, [cur('А', '2026-12-03T00:00:00Z', null)], '2026-12-02T00:00:00Z')
-        ?.city === 'Б', 'Б ни разу не читали');
+        ?.city === 'Б', 'у Б нет даже размера');
 
-    check('из читанных берётся тот, кого дольше всех не читали',
+    // ГЛАВНОЕ ПРАВИЛО. Короткий раздел не берёт порцию, даже если его
+    // не читали дольше всех: глубокой части у него нет вовсе. Именно это
+    // и случилось на живой площадке — две порции ушли на комнаты с 22 и
+    // 33 объявлениями, пока квартиры с 13 600 ждали очереди.
+    check('порцию берёт раздел с бо́льшим непрочитанным остатком',
       pickDue(three, [
-        cur('А', '2026-12-03T00:00:00Z', null),
-        cur('Б', '2026-12-01T00:00:00Z', null),
-        cur('В', '2026-12-02T00:00:00Z', null),
+        cur('А', '2026-12-03T00:00:00Z', null, 13_635, 16),
+        cur('Б', '2026-01-01T00:00:00Z', null, 22, 6),
+        cur('В', '2026-12-02T00:00:00Z', null, 2_000, 6),
+      ], '2026-11-30T00:00:00Z')?.city === 'А',
+      'у А 667 непрочитанных страниц, у В 95, у Б ни одной');
+
+    check('короткий раздел не читается вовсе, сколько бы ни ждал',
+      pickDue([three[1]], [cur('Б', '2026-01-01T00:00:00Z', null, 22, 6)],
+        '2026-11-30T00:00:00Z') === null,
+      'раздел короче окна ночного обхода — глубины в нём нет');
+
+    check('на равных остатках вперёд идёт тот, кого дольше не читали',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null, 2_000, 6),
+        cur('Б', '2026-12-01T00:00:00Z', null, 2_000, 6),
+        cur('В', '2026-12-02T00:00:00Z', null, 2_000, 6),
       ], '2026-11-30T00:00:00Z')?.city === 'Б', 'у Б самая старая дата чтения');
 
-    // Дочитанное до конца село ждёт сутки. Без этого очередь крутилась бы
-    // по коротким разделам и до Бишкека не доходила бы никогда.
+    // Дочитанное до конца ждёт сутки — на случай, когда размер наврал или
+    // объявления добавились между порциями.
     check('недавно дочитанный раздел пропускается',
       pickDue(three, [
-        cur('А', '2026-12-03T00:00:00Z', null),
-        cur('Б', '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z'),
-        cur('В', '2026-12-02T00:00:00Z', null),
-      ], '2026-12-02T00:00:00Z')?.city === 'В',
-      'Б дочитан час назад, следующий — В');
+        cur('А', '2026-12-03T00:00:00Z', null, 5_000, 6),
+        cur('Б', '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z', 9_000, 6),
+        cur('В', '2026-12-02T00:00:00Z', null, 2_000, 6),
+      ], '2026-12-02T00:00:00Z')?.city === 'А',
+      'у Б остаток больше всех, но он дочитан час назад; из прочих А больше');
 
     check('когда все дочитаны недавно, читать нечего',
       pickDue(three, three.map((x) => cur(x.city, '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z')),
         '2026-12-02T00:00:00Z') === null, 'ждём сутки, а не читаем по кругу');
+
+    check('число объявлений берётся со страницы, неразрывный пробел не мешает',
+      foundCount('<span>Найдено 13 635 объявлений</span>') === 13_635
+      && foundCount('Найдено 22 объявления') === 22,
+      String(foundCount('<span>Найдено 13 635 объявлений</span>')));
+
+    check('заготовка перевода за ответ не принимается',
+      foundCount('\\"found\\":\\"Найдено {count} объявлений\\"') === null,
+      'нужна цифра, а не {count}');
 
     // Живой проход по подменённой площадке: раздел из двух глубоких
     // страниц, за которыми она отдаёт последнюю снова.

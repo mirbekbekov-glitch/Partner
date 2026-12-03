@@ -59,6 +59,8 @@ export type SectionReport = {
    * нескольких сотен ничего не доказывают.
    */
   exhausted: boolean;
+  /** Объявлений в разделе по словам площадки. null — не увидели. */
+  found: number | null;
   /** Отброшено разбором, с причинами. */
   skipped: Record<string, number>;
 };
@@ -321,22 +323,60 @@ export type Cursor = {
   sweptAt: string | null;
   /** Когда разделу последний раз уделяли внимание. */
   readAt: string;
+  /** Объявлений в разделе по словам площадки. null — не спрашивали. */
+  found: number | null;
 };
+
+/**
+ * Дата «глубокой порции не было ни разу».
+ *
+ * Строкой, а не null, нарочно: поле участвует в сортировке очереди, и
+ * пустая дата сортировалась бы по-разному в разных местах. Эта
+ * сортируется раньше любой настоящей, и читается как то, чем является.
+ */
+export const NEVER_READ = '1970-01-01T00:00:00.000Z';
 
 /** Все закладки: какой раздел читать следующим, решает lib/market/deep.ts. */
 export async function cursors(): Promise<Cursor[]> {
   const rows = await all<{
     deal_type: DealType; kind: Kind; city: string; next_page: number;
     last_ids: string; swept_at: string | null; read_at: string;
+    found: number | null;
   }>(
-    `select deal_type, kind, city, next_page, last_ids, swept_at, read_at
+    `select deal_type, kind, city, next_page, last_ids, swept_at, read_at, found
        from market_cursors where source = ?`,
     HOUSE_KG,
   );
   return rows.map((r) => ({
     deal: r.deal_type, kind: r.kind, city: r.city, nextPage: r.next_page,
     lastIds: r.last_ids, sweptAt: r.swept_at, readAt: r.read_at,
+    found: r.found,
   }));
+}
+
+/**
+ * Записать размер раздела, не трогая закладку.
+ *
+ * Зовётся из ночного обхода: он читает первую страницу каждого раздела и
+ * всё равно видит «Найдено N объявлений». Значит размеры держатся
+ * свежими без единого лишнего запроса, и выросший раздел снова получает
+ * глубину.
+ *
+ * Новая строка заводится с датой NEVER_READ: размер известен, а глубокой
+ * порции не было — в очереди такой раздел должен идти впереди читанных.
+ */
+export async function saveFound(
+  key: { deal: DealType; kind: Kind; city: string },
+  found: number,
+): Promise<void> {
+  await run(
+    `insert into market_cursors
+       (source, deal_type, kind, city, next_page, last_ids, swept_at, read_at, found)
+     values (?, ?, ?, ?, ?, '', null, ?, ?)
+     on conflict (source, deal_type, kind, city) do update
+        set found = excluded.found`,
+    HOUSE_KG, key.deal, key.kind, key.city, 6, NEVER_READ, found,
+  );
 }
 
 /**
@@ -348,20 +388,25 @@ export async function cursors(): Promise<Cursor[]> {
  */
 export async function saveCursor(
   key: { deal: DealType; kind: Kind; city: string },
-  next: { nextPage: number; lastIds: string; sweptAt: string | null },
+  next: {
+    nextPage: number; lastIds: string; sweptAt: string | null;
+    /** Размер раздела, если порция его видела. null — оставить прежний. */
+    found?: number | null;
+  },
 ): Promise<void> {
   const at = now();
   await run(
     `insert into market_cursors
-       (source, deal_type, kind, city, next_page, last_ids, swept_at, read_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?)
+       (source, deal_type, kind, city, next_page, last_ids, swept_at, read_at, found)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?)
      on conflict (source, deal_type, kind, city) do update
         set next_page = excluded.next_page,
             last_ids  = excluded.last_ids,
             swept_at  = coalesce(excluded.swept_at, market_cursors.swept_at),
-            read_at   = excluded.read_at`,
+            read_at   = excluded.read_at,
+            found     = coalesce(excluded.found, market_cursors.found)`,
     HOUSE_KG, key.deal, key.kind, key.city,
-    next.nextPage, next.lastIds, next.sweptAt, at,
+    next.nextPage, next.lastIds, next.sweptAt, at, next.found ?? null,
   );
 }
 
