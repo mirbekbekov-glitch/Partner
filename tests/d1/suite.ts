@@ -79,7 +79,9 @@ import {
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
-import { authorizeUrl, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE } from '@/lib/threads/api';
+import {
+  authorizeUrl, postIdFromCode, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE,
+} from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
@@ -6836,6 +6838,14 @@ export default {
       check('числовая ссылка даёт готовый id',
         readPostLink('https://www.threads.com/@someone/post/778899').id === '778899');
       check('голое число — тоже id', readPostLink('778899').id === '778899');
+      // Короткий код — то же число, записанное по шесть бит на знак.
+      check('код из ссылки переводится в числовой id',
+        postIdFromCode('DgfZb4aCCaw') === '4044062857556928176', String(postIdFromCode('DgfZb4aCCaw')));
+      check('слишком короткий код не переводится', postIdFromCode('abc') === null);
+      check('чужой знак в коде — отказ, а не случайное число',
+        postIdFromCode('DgfZb4aCC!w') === null);
+      check('пустого кода нет', postIdFromCode(null) === null);
+
       check('короткая ссылка «Поделиться» сама по себе поста не называет',
         readPostLink('https://www.threads.com/share/E0fzSl').id === null
         && readPostLink('https://www.threads.com/share/E0fzSl').code === null);
