@@ -149,6 +149,9 @@ import { freshness } from '@/lib/market/freshness';
 import {
   applyMode, modeKinds, modeOf, wrongMode, MODE_LIST,
 } from '@/lib/match/mode';
+import {
+  clearHistory, forgetAsk, historyOf, recordAsk, surfaceOf,
+} from '@/lib/db/assistant-history';
 import { answerAsk } from '@/lib/db/ask';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
@@ -5997,6 +6000,123 @@ export default {
 
     await loginAs(db, anna);
 
+
+    // -----------------------------------------------------------------
+    // История обращений к ассистентам
+    // -----------------------------------------------------------------
+    //
+    // Хранится вопрос, а не ответ, и своя история — только своя. Второе
+    // проверяется отдельно и под админом: это инвариант, а не вежливость.
+
+    await loginAs(db, anna);
+
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Покупка', href: '/cabinet/pick?mode=buy&q=1',
+    });
+    const histOne = await historyOf('pick');
+    check('заданный вопрос попадает в историю',
+      histOne.length === 1 && histOne[0].phrase === 'двушка до 60 тысяч в Асанбае',
+      JSON.stringify(histOne.map((h) => h.phrase)));
+
+    // Запись идёт при отрисовке ответа, поэтому обновление страницы и
+    // возврат «назад» не должны плодить строки — иначе список сбоку
+    // через минуту работы состоял бы из одного запроса двадцать раз.
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Покупка', href: '/cabinet/pick?mode=buy&q=1',
+    });
+    const histAgain = await historyOf('pick');
+    check('повторный тот же вопрос не плодит строки, а считается',
+      histAgain.length === 1 && histAgain[0].asked === 2,
+      JSON.stringify({ n: histAgain.length, asked: histAgain[0]?.asked }));
+
+    // Тот же текст в другом режиме — другой вопрос: выдача будет другая.
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Аренда', href: '/cabinet/pick?mode=rent&q=1',
+    });
+    check('та же фраза в другом режиме — отдельный вопрос',
+      (await historyOf('pick')).length === 2);
+
+    // Ассистенты не смешиваются.
+    await recordAsk({
+      surface: 'ask', phrase: 'что у меня есть', href: '/cabinet/ask?q=2',
+    });
+    check('история одного ассистента не попадает к другому',
+      (await historyOf('ask')).length === 1 && (await historyOf('pick')).length === 2);
+
+    check('пустая фраза в историю не идёт',
+      (await recordAsk({ surface: 'ask', phrase: '   ', href: '/x' }),
+        (await historyOf('ask')).length) === 1);
+
+    // Список обрезается: список сбоку, который надо прокручивать,
+    // перестаёт быть списком последних.
+    for (let i = 0; i < 25; i++) {
+      await recordAsk({
+        surface: 'value', phrase: `оценка ${i}`, href: `/cabinet/assistant?a=${i}`,
+      });
+    }
+    const trimmed = await historyOf('value');
+    check('история не растёт без предела',
+      trimmed.length === 20, String(trimmed.length));
+    check('и обрезается с конца, а не с начала',
+      trimmed[0].phrase === 'оценка 24' && !trimmed.some((h) => h.phrase === 'оценка 0'),
+      JSON.stringify(trimmed.slice(0, 2).map((h) => h.phrase)));
+
+    // --- своя история только своя ------------------------------------
+    //
+    // ИНВАРИАНТ. По истории поиска видно, кого агент ищет, сколько раз
+    // возвращался и чего не нашёл. Админу чужая не видна тоже.
+    await loginAs(db, boris);
+    await db.prepare(`update agents set status = 'approved' where id = ?`).bind(boris).run();
+    await loginAs(db, boris);
+    check('чужую историю не видно',
+      (await historyOf('pick')).length === 0,
+      JSON.stringify(await historyOf('pick')));
+
+    await recordAsk({
+      surface: 'pick', phrase: 'дом в Орто-Сае', href: '/cabinet/pick?q=3',
+    });
+    const borisOwn = await historyOf('pick');
+    check('своя история при этом ведётся',
+      borisOwn.length === 1 && borisOwn[0].phrase === 'дом в Орто-Сае');
+
+    // Чужую строку не удалить, даже зная её идентификатор: условие по
+    // агенту сидит в самом delete, а не в проверке перед ним.
+    await loginAs(db, anna);
+    const annaHistRow = (await historyOf('pick'))[0];
+    check('строка Анны для проверки на месте', annaHistRow !== undefined);
+    if (!annaHistRow) throw new Error('история Анны пуста — проверять нечего');
+    await loginAs(db, boris);
+    await forgetAsk(annaHistRow.id);
+    await loginAs(db, anna);
+    check('чужую строку истории удалить нельзя',
+      (await historyOf('pick')).some((h) => h.id === annaHistRow.id),
+      JSON.stringify((await historyOf('pick')).map((h) => h.phrase)));
+
+    // А свою — можно, и это не удобство: журнал своей работы, который
+    // нельзя стереть, это слежка.
+    await forgetAsk(annaHistRow.id);
+    check('свою строку истории удалить можно',
+      !(await historyOf('pick')).some((h) => h.id === annaHistRow.id));
+
+    await clearHistory('pick');
+    check('и всю историю у ассистента — тоже',
+      (await historyOf('pick')).length === 0);
+
+    const valueLeft = (await historyOf('value')).length;
+    check('а у другого ассистента она осталась',
+      valueLeft === 20, String(valueLeft));
+
+    // История Бориса при этом нетронута: чистилось только своё.
+    await loginAs(db, boris);
+    check('чужая история чисткой не затронута',
+      (await historyOf('pick')).length === 1);
+    await loginAs(db, anna);
+
+    check('чужой ассистент из адреса не принимается',
+      surfaceOf('подбор') === null && surfaceOf('pick') === 'pick');
 
     // -----------------------------------------------------------------
     // Отслеживание заявки: новый подходящий объект становится задачей

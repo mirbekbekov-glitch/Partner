@@ -4,6 +4,8 @@ import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
 import { parseQuery } from '@/lib/ai/parse-query';
 import { classify, type QuerySpec } from '@/lib/match/query';
 import { pickChips } from '@/lib/ask/chips';
+import HistoryAside from '../HistoryAside';
+import { recordAsk } from '@/lib/db/assistant-history';
 import {
   applyMode, modeDef, modeKinds, modeOf, wrongMode,
   MODE_LIST, type Mode,
@@ -62,8 +64,25 @@ export default async function PickPage({
   const parsed = phrase.trim() ? await parseQuery(phrase) : null;
   const spec = parsed?.spec ? applyMode(parsed.spec, mode) : null;
 
+  // В историю попадает только разобранный вопрос: непонятая фраза — не
+  // вопрос, к которому стоит возвращаться. Ошибка записи не роняет
+  // ответ: агент пришёл за подбором, а не за историей.
+  if (spec) {
+    try {
+      await recordAsk({
+        surface: 'pick',
+        phrase,
+        extra: def.label,
+        href: `/cabinet/pick?mode=${mode}&q=${encodeURIComponent(phrase)}`,
+      });
+    } catch (e) {
+      console.error('recordAsk pick:', e);
+    }
+  }
+
   return (
-    <>
+    <div className="with-hist">
+      <div>
       <h1>Подбор под заявку</h1>
       <p className="tbl-note">
         Опишите запрос клиента словами — Бакыт разберёт его в фильтры и
@@ -111,7 +130,10 @@ export default async function PickPage({
       ) : null}
 
       {spec ? <Results phrase={phrase} spec={spec} mode={mode} /> : null}
-    </>
+      </div>
+
+      <HistoryAside surface="pick" title="Прошлые подборы" />
+    </div>
   );
 }
 

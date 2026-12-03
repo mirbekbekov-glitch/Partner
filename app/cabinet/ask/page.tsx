@@ -3,6 +3,8 @@ import { requireAgent } from '@/lib/db/session';
 import { parseAsk } from '@/lib/ai/ask';
 import { answerAsk } from '@/lib/db/ask';
 import { askChips } from '@/lib/ask/chips';
+import HistoryAside from '../HistoryAside';
+import { recordAsk } from '@/lib/db/assistant-history';
 import type { AskSpec } from '@/lib/ask/intent';
 
 export const metadata = { title: 'Вопрос по базе' };
@@ -62,8 +64,21 @@ export default async function AskPage({
   const phrase = typeof sp.q === 'string' ? sp.q : '';
   const parsed = phrase.trim() ? await parseAsk(phrase) : null;
 
+  if (parsed?.spec) {
+    try {
+      await recordAsk({
+        surface: 'ask',
+        phrase,
+        href: `/cabinet/ask?q=${encodeURIComponent(phrase)}`,
+      });
+    } catch (e) {
+      console.error('recordAsk ask:', e);
+    }
+  }
+
   return (
-    <>
+    <div className="with-hist">
+      <div>
       <h1>Вопрос по базе</h1>
       <p className="tbl-note">
         Спросите словами — Бакыт поймёт, о чём вопрос, и посчитает ответ
@@ -104,7 +119,10 @@ export default async function AskPage({
       ) : null}
 
       {parsed?.spec ? <Answer phrase={phrase} spec={parsed.spec} /> : null}
-    </>
+      </div>
+
+      <HistoryAside surface="ask" title="Прошлые вопросы" />
+    </div>
   );
 }
 
