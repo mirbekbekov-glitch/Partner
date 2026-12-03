@@ -24,7 +24,7 @@ export default async function EditObjectPage({
   const me = await currentAgent();
 
   return (
-    <>
+    <div className="crm-form-page">
       <h1>Редактирование объекта</h1>
       <p className="sub">{object.address}</p>
       <div className="card">
@@ -37,6 +37,6 @@ export default async function EditObjectPage({
         <ObjectForm action={updateObject} draft={object} mode="edit"
                     agentPhone={me?.phone ?? null} />
       </div>
-    </>
+    </div>
   );
 }
