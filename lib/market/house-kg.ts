@@ -17,13 +17,12 @@
  * (tests/fixtures/house-kg-search.html) без сети и без базы.
  */
 
-import { AGENCY_NAME, AGENCY_PHONES } from '@/lib/agency';
 
 /** Сделка, как она называется во всей базе. */
 export type DealType = 'rent' | 'sale';
 
 /** Тип объекта, как он называется во всей базе. */
-export type Kind = 'flat' | 'room' | 'house' | 'land' | 'commercial';
+export type Kind = 'flat' | 'room' | 'house' | 'land' | 'commercial' | 'garage';
 
 /**
  * Разделы площадки. ТОЛЬКО ПРОВЕРЕННЫЕ ЖИВЫМИ ЗАПРОСАМИ.
@@ -109,6 +108,14 @@ export type MarketCard = {
   bumpedText: string | null;
   /** Собственная метка площадки: «Выше рынка на 74.27%». Чужая оценка. */
   marketNote: string | null;
+  /**
+   * Вид объекта по заголовку карточки, см. kindOf().
+   *
+   * В разделах он известен заранее из адреса раздела, и там это поле
+   * только подтверждает его. Нужно оно в выдаче одного продавца: там в
+   * одном списке лежат квартира, участок и паркинг.
+   */
+  kind: Kind | null;
 };
 
 /** Разбор страницы: что получилось и что отброшено, с причинами. */
@@ -156,6 +163,68 @@ function countSkip(skipped: Record<string, number>, reason: string): void {
 export function searchUrl(path: string, town: number, page = 1): string {
   const base = `https://www.house.kg/${path}?town=${town}`;
   return page > 1 ? `${base}&page=${page}` : base;
+}
+
+/**
+ * Выдача одного продавца: всё, что он выложил, одним списком.
+ *
+ * Города здесь НЕ задаются намеренно. Разделы с town= пришлось бы
+ * перечислять, и перечисление ровно это и проваливало: 3 декабря 2026
+ * обход по нашим четырём городам нашёл 60 объявлений из 66, а шесть
+ * оставшихся оказались в с. Кош-Кол, которого в TOWNS нет, и в разделе
+ * «паркинг», которого нет в SECTIONS. Сводная выдача отдаёт их все, и
+ * новый город в ней появится сам — без правки списка.
+ *
+ * Вид объекта берётся из карточки (kindOf), а не из адреса раздела: в
+ * этой выдаче рядом стоят квартира, участок и паркинг.
+ */
+export function dealerUrl(deal: DealType, dealer: number, page = 1): string {
+  const base = `https://www.house.kg/${deal === 'sale' ? 'kupit' : 'snyat'}?dealer=${dealer}`;
+  return page > 1 ? `${base}&page=${page}` : base;
+}
+
+/**
+ * Вид объекта по заголовку карточки.
+ *
+ * Заголовок площадки устроен однообразно: «2-комн. кв., 92,6 м², 2 этаж
+ * из 9», «Участок, 4,4 сотки», «Коммерческая недвижимость, 280 м²»,
+ * «Дом, 6 и более комнат», «Паркинг». Проверено на живой выдаче
+ * 3 декабря 2026.
+ *
+ * Паркинг ложится в 'garage': так он и назван в ограничении таблицы
+ * market_listings, заведённом ещё при её создании.
+ *
+ * Не распознали — null. Обход тогда возьмёт вид раздела, а в выдаче
+ * продавца пропустит карточку: записать «квартиру» наугад хуже, чем не
+ * записать, потому что по виду считается медиана рынка.
+ */
+export function kindOf(cardHtml: string): Kind | null {
+  const flat = text(cardHtml);
+  if (/Коммерческая недвижимость/i.test(flat)) return 'commercial';
+  if (word(flat, 'Паркинг|Гараж')) return 'garage';
+  if (/\d+-комн\.\s*кв\./i.test(flat) || word(flat, 'Квартира')) return 'flat';
+  if (word(flat, 'Участок')) return 'land';
+  if (word(flat, 'Комната')) return 'room';
+  if (word(flat, 'Дом|Таунхаус')) return 'house';
+  return null;
+}
+
+/**
+ * Целое слово из перечисления — с кириллицей, а не через `\b`.
+ *
+ * `\b` в JavaScript считает словесными только латиницу, цифры и
+ * подчёркивание, поэтому `/\bУчасток\b/` не находит «Участок, 4,4 сотки»
+ * вообще: перед «У» граница по этому счёту не стоит. Проверка на это есть
+ * в наборе тестов — она же его и выловила.
+ *
+ * Граница нужна, чтобы «Дом» не срабатывал на «Домофон», а «Комната» —
+ * на «Комнаты».
+ */
+function word(haystack: string, alternatives: string): boolean {
+  return new RegExp(
+    `(?<![А-Яа-яЁёA-Za-z])(?:${alternatives})(?![А-Яа-яЁёA-Za-z])`,
+    'i',
+  ).test(haystack);
 }
 
 /** Текст без разметки: теги в пробелы, сущности — на место. */
@@ -367,29 +436,28 @@ export function parsePrices(
  * Поэтому 'owner' ставится, только когда бейдж есть, а подписи «От …»
  * нет. Есть подпись — это 'agency' с именем. Нет ни того ни другого —
  * 'unknown', и это честный ответ, а не заглушка.
+ *
+ * ПО ТЕЛЕФОНУ ЗДЕСЬ НЕ УГАДЫВАЮТ, и это стоило отдельной проверки. Было
+ * так: в карточке телефон обрезан до «+996 505 …», и если видимый
+ * префикс совпадал с нашим, объявление записывалось нашим. Префиксы
+ * 500/505/705 — массовые операторские, и обрезок «+996 500 » попадается
+ * в разметке у кого угодно. Из одиннадцати объявлений, помеченных так
+ * 3 декабря 2026, нашими оказались ТРИ; остальные восемь — чужие, среди
+ * них собственник с телефоном +996 706 726 023. Цена ошибки не
+ * косметическая: метка уходит в resembleAll(), и оценка сравнивает нашу
+ * цену с чужими объявлениями, считая их своими.
+ *
+ * Свои объявления ищутся не угадыванием, а проходом по дилеру —
+ * crawlDealer() в lib/market/crawl.ts.
  */
 export function sellerOf(cardHtml: string): {
   kind: 'owner' | 'agency' | 'unknown';
   name: string | null;
 } {
   const signature = cardHtml.match(/>[^<]*От\s+([^<]{2,60}?)\s*</);
-  const badge = /Собственник/.test(cardHtml);
+  if (signature) return { kind: 'agency', name: text(signature[1]) };
 
-  if (signature) {
-    const name = text(signature[1]);
-    // Галочка «✓ От Liberterra» — убираем возможный мусор перед именем
-    return { kind: 'agency', name };
-  }
-  if (badge) return { kind: 'owner', name: null };
-
-  // Телефон агентства виден в карточке в усечённом виде: «+996 505 …»
-  // Если один из наших номеров начинается с видимого префикса — это наш объект.
-  const phoneMatch = cardHtml.match(/\+996\s+(\d{3})/);
-  if (phoneMatch) {
-    const visible = `+996 ${phoneMatch[1]}`;
-    const isOurs = AGENCY_PHONES.some((p) => p.display.startsWith(visible));
-    if (isOurs) return { kind: 'agency', name: AGENCY_NAME };
-  }
+  if (/Собственник/.test(cardHtml)) return { kind: 'owner', name: null };
 
   return { kind: 'unknown', name: null };
 }
@@ -518,6 +586,7 @@ export function parseSearchPage(html: string, deal: DealType): ParseResult {
       bumped: /aria-label="Поднято"/.test(whole),
       bumpedText: ago ? ago[1] : null,
       marketNote: note ? note[1] : null,
+      kind: kindOf(whole),
     });
   }
 

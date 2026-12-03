@@ -1,8 +1,9 @@
 import 'server-only';
 import {
-  SECTIONS, TOWNS, bumpedAt, fetchSearchPage, parseListingPage, parseSearchPage,
-  searchUrl, type MarketCard,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, fetchSearchPage, parseListingPage,
+  parseSearchPage, searchUrl, type DealType, type MarketCard,
 } from './house-kg';
+import { AGENCY_HOUSE_KG_DEALER } from '@/lib/agency';
 import {
   markGone, marketSize, ownersWithoutDate, saveCards, setListingPage,
   type SectionReport,
@@ -50,6 +51,15 @@ const PAGES_PER_SECTION = 5;
 /** Пауза между запросами к площадке. */
 const PAUSE_MS = 1000;
 
+/**
+ * Предел страниц в сводной выдаче продавца.
+ *
+ * Не порция, а защита от зацикливания: наших объявлений шестьдесят шесть
+ * на две сделки, по двадцать на страницу — то есть четыре-пять страниц.
+ * Двадцать хватит и на четырёхкратный рост.
+ */
+const DEALER_PAGE_LIMIT = 20;
+
 /** Итог всего прогона. */
 export type CrawlReport = {
   startedAt: string;
@@ -62,9 +72,95 @@ export type CrawlReport = {
   goneTotal: number;
   /** Сколько объявлений собственников получили дату публикации. */
   dated: number;
+  /** Проход по нашим собственным объявлениям, см. crawlDealer(). */
+  dealer: DealerReport;
   /** Площадка не ответила ни на один запрос — обход ничего не сделал. */
   unreachable: boolean;
 };
+
+/** Итог прохода по нашим объявлениям. */
+export type DealerReport = {
+  /** Страниц прочитано по обеим сделкам. */
+  pages: number;
+  /** Карточек разобрано. */
+  cards: number;
+  added: number;
+  updated: number;
+  priceChanged: number;
+  /** Карточек, у которых вид объекта не разобрался: они НЕ записаны. */
+  unknownKind: number;
+  /** Отброшено разбором, с причинами. */
+  skipped: Record<string, number>;
+};
+
+/**
+ * Наши собственные объявления: проход по сводной выдаче продавца.
+ *
+ * ЗАЧЕМ ОТДЕЛЬНО ОТ ОБХОДА РЫНКА. Обход читает по пять страниц раздела —
+ * это свежайшее на рынке, и наши объявления лежат в нём россыпью среди
+ * чужих. Третьего декабря 2026 обход нашёл у нас одиннадцать объявлений,
+ * тогда как площадка показывала шестьдесят шесть, и восемь из тех
+ * одиннадцати вообще были чужими: вид продавца тогда угадывался по
+ * префиксу телефона. Свои объявления нужны целиком и наверняка: по ним
+ * считается, что у агентства в работе, и с ними сравнивается цена.
+ *
+ * ПОЧЕМУ БЕЗ markGone(). Пометка исчезнувших устроена по разделу: «в
+ * разделе X города Y больше нет объявления Z». Сводная выдача ни разделом,
+ * ни городом не ограничена, и позвать её отсюда значило бы объявить
+ * мёртвым весь рынок всюду, где наше объявление не попалось. Исчезновение
+ * наших объявлений заметит обход рынка — там, где они и лежат.
+ *
+ * ПОЧЕМУ БЕЗ ПРЕДЕЛА СТРАНИЦ. Их всего шестьдесят шесть на две сделки,
+ * то есть четыре-пять страниц; читаем, пока выдача отдаёт карточки.
+ * Предел всё же есть, но как защита от зацикливания, а не как порция.
+ */
+async function crawlDealer(): Promise<DealerReport> {
+  const report: DealerReport = {
+    pages: 0, cards: 0, added: 0, updated: 0, priceChanged: 0,
+    unknownKind: 0, skipped: {},
+  };
+
+  const deals: DealType[] = ['sale', 'rent'];
+
+  for (const deal of deals) {
+    const seen = new Set<string>();
+
+    for (let page = 1; page <= DEALER_PAGE_LIMIT; page++) {
+      await pause(PAUSE_MS);
+
+      const html = await fetchSearchPage(
+        dealerUrl(deal, AGENCY_HOUSE_KG_DEALER, page),
+      );
+      if (html === null) break;
+
+      report.pages++;
+      const { cards, skipped } = parseSearchPage(html, deal);
+      for (const [reason, n] of Object.entries(skipped)) {
+        report.skipped[reason] = (report.skipped[reason] ?? 0) + n;
+      }
+      if (cards.length === 0) break;
+
+      // Страница за последней отдаёт последнюю снова, а не пустоту:
+      // без этой проверки проход крутился бы до предела страниц,
+      // переписывая одни и те же строки.
+      const fresh = cards.filter((card) => !seen.has(card.sourceId));
+      for (const card of cards) seen.add(card.sourceId);
+      if (fresh.length === 0) break;
+
+      report.cards += fresh.length;
+      // Город и вид объекта — из самой карточки: сводная выдача не знает
+      // ни того, ни другого, и именно поэтому находит то, что обход по
+      // списку городов и разделов пропускал.
+      const saved = await saveCards(deal, null, '', fresh, bumpedOf);
+      report.added += saved.added;
+      report.updated += saved.updated;
+      report.priceChanged += saved.priceChanged;
+      report.unknownKind += saved.unknownKind;
+    }
+  }
+
+  return report;
+}
 
 /**
  * Дата публикации для собственников: отдельный проход по страницам
@@ -167,6 +263,10 @@ export async function crawlMarket(): Promise<CrawlReport> {
   const anyPages = sections.some((s) => s.pages > 0);
   const dated = anyPages ? await datePublications(LISTINGS_PER_RUN) : 0;
 
+  // Свои объявления — после рынка: порядок важен только тем, что
+  // площадку не стоит звать двумя проходами одновременно.
+  const dealer = await crawlDealer();
+
   const size = await marketSize();
   return {
     startedAt,
@@ -177,9 +277,10 @@ export async function crawlMarket(): Promise<CrawlReport> {
     live: size.live,
     goneTotal: size.gone,
     dated,
+    dealer,
     // Ни одна страница не прочиталась — значит площадка закрылась или
     // сменила адреса. Это отдельный ответ, а не «прогон прошёл, нашли 0»:
     // ноль по недоступности и ноль по пустому рынку лечатся по-разному.
-    unreachable: sections.every((s) => s.pages === 0),
+    unreachable: sections.every((s) => s.pages === 0) && dealer.pages === 0,
   };
 }

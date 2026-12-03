@@ -123,8 +123,8 @@ import { agentMonths } from '@/lib/db/stats';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
-  SECTIONS, TOWNS, bumpedAt, parseListingPage, parsePrices, parseSearchPage,
-  searchUrl, sellerOf, specsOf,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, kindOf, parseListingPage, parsePrices,
+  parseSearchPage, searchUrl, sellerOf, specsOf,
 } from '@/lib/market/house-kg';
 import {
   estimate, markGone, marketLookalikes, marketSize, observedRate, ownerLeads,
@@ -4489,6 +4489,52 @@ export default {
       sellerOf('<div>От Этажи</div>').kind === 'agency');
     check('ни бейджа, ни подписи — честное «неизвестно»',
       sellerOf('<div>просто текст</div>').kind === 'unknown');
+
+    // Телефон продавца НЕ делает объявление нашим. Префиксы 500/505/705
+    // массовые, и обрезок «+996 500 …» попадается в карточке у кого
+    // угодно. Когда вид продавца угадывался по нему, из одиннадцати
+    // помеченных нашими объявлений нашими оказались три, а метка уходила
+    // в сравнение цен. Проверка стоит здесь, чтобы догадка не вернулась.
+    check('телефон с нашим префиксом сам по себе не делает объявление нашим',
+      sellerOf('<div>+996 500 804 402</div>').kind === 'unknown'
+      && sellerOf('<div>Собственник +996 505 123 456</div>').kind === 'owner');
+
+    // --- сводная выдача продавца ---------------------------------------
+    //
+    // Проход по ней находит наши объявления целиком: по списку городов и
+    // разделов шесть из шестидесяти шести терялись — четыре квартиры в
+    // с. Кош-Кол, которого в TOWNS нет, участок и паркинг, раздела под
+    // который в SECTIONS нет вовсе. Вид объекта в такой выдаче известен
+    // только из заголовка карточки.
+
+    check('выдача продавца: сделка из адреса, первая страница без номера',
+      dealerUrl('sale', 40) === 'https://www.house.kg/kupit?dealer=40'
+      && dealerUrl('rent', 40) === 'https://www.house.kg/snyat?dealer=40'
+      && dealerUrl('rent', 40, 3) === 'https://www.house.kg/snyat?dealer=40&page=3');
+
+    check('вид объекта читается из заголовка карточки',
+      kindOf('<div>2-комн. кв., 92,6 м², 2 этаж из 9</div>') === 'flat'
+      && kindOf('<div>Участок, 4,4 сотки</div>') === 'land'
+      && kindOf('<div>Дом, 6 и более комнат</div>') === 'house'
+      && kindOf('<div>Комната, 18 м²</div>') === 'room'
+      && kindOf('<div>Паркинг</div>') === 'garage',
+      [
+        kindOf('<div>2-комн. кв., 92,6 м², 2 этаж из 9</div>'),
+        kindOf('<div>Участок, 4,4 сотки</div>'),
+        kindOf('<div>Дом, 6 и более комнат</div>'),
+        kindOf('<div>Комната, 18 м²</div>'),
+        kindOf('<div>Паркинг</div>'),
+      ].join(' '));
+
+    // «Коммерческая недвижимость, 280 м², 1 этаж» содержит и слово
+    // «Коммерческая», и ничего похожего на квартиру, но проверяется
+    // первой намеренно: в её описании попадаются и «дом», и «участок».
+    check('коммерческая недвижимость не путается с домом и участком',
+      kindOf('<div>Коммерческая недвижимость, 280 м², участок 5 соток</div>')
+        === 'commercial');
+
+    check('неразобранный заголовок — честный null, а не «квартира»',
+      kindOf('<div>нечто небывалое</div>') === null);
 
 
     // --- аренда: одна валюта, обязательный срок, две вёрстки -----------

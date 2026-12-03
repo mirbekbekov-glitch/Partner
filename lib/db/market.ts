@@ -77,12 +77,14 @@ function minorOf(value: number | null): number | null {
  */
 export async function saveCards(
   deal: DealType,
-  kind: Kind,
+  kind: Kind | null,
   city: string,
   cards: MarketCard[],
   bumpedAtOf: (card: MarketCard) => string | null,
-): Promise<{ added: number; updated: number; priceChanged: number }> {
-  if (cards.length === 0) return { added: 0, updated: 0, priceChanged: 0 };
+): Promise<{ added: number; updated: number; priceChanged: number; unknownKind: number }> {
+  if (cards.length === 0) {
+    return { added: 0, updated: 0, priceChanged: 0, unknownKind: 0 };
+  }
 
   const ids = cards.map((c) => c.sourceId);
   const known = new Map<string, Existing>();
@@ -105,8 +107,20 @@ export async function saveCards(
   let added = 0;
   let updated = 0;
   let priceChanged = 0;
+  let unknownKind = 0;
 
   for (const card of cards) {
+    // Вид раздела важнее разобранного заголовка: в разделе он известен из
+    // адреса и ошибиться не может. Сводная выдача одного продавца раздела
+    // не имеет и передаёт null — тогда вид берётся из карточки, а
+    // неразобранная карточка пропускается: записать «квартиру» наугад
+    // хуже, чем не записать, потому что по виду считается медиана рынка.
+    const cardKind = kind ?? card.kind;
+    if (!cardKind) {
+      unknownKind++;
+      continue;
+    }
+
     const usdMinor = minorOf(card.priceUsd);
     const kgsMinor = minorOf(card.priceKgs);
     const was = known.get(card.sourceId);
@@ -160,7 +174,7 @@ export async function saveCards(
           bumped, bumped_text, bumped_at, market_note, search_text,
           first_seen_at, last_seen_at)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, HOUSE_KG, card.sourceId, card.url, deal, kind,
+      id, HOUSE_KG, card.sourceId, card.url, deal, cardKind,
       card.city ?? city, card.address,
       card.rooms, card.area, card.floor, card.floorsTotal,
       usdMinor, kgsMinor, card.period,
@@ -187,7 +201,7 @@ export async function saveCards(
     await batch(statements.slice(i, i + 100));
   }
 
-  return { added, updated, priceChanged };
+  return { added, updated, priceChanged, unknownKind };
 }
 
 /**
