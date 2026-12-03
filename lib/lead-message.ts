@@ -1,5 +1,5 @@
 import { AGENCY_NAME } from './agency';
-import { floorLabel } from './request-labels';
+import { SPACE_LABEL, floorLabel } from './request-labels';
 
 /**
  * Карточка заявки для группы.
@@ -76,6 +76,29 @@ function money(lead: Lead): string {
   return `${digits}${NBSP}${unit}${rent ? '/мес' : ''}`;
 }
 
+/**
+ * Тип помещения по-русски.
+ *
+ * В заявке лежит КЛЮЧ, каким его прислала форма: flat, office, warehouse.
+ * В карточку он попадал как есть, и в группе стояло «Тип: flat» —
+ * внутреннее слово на экране у людей, которые про наши ключи ничего не
+ * знают и знать не должны.
+ *
+ * Словарь берём кабинетный, а не публичный: группа русская, а публичный
+ * знает четыре языка и потребовал бы выбирать, на каком писать в чат.
+ *
+ * Первая буква заглавная: строка стоит после подписи «Тип:», и
+ * «квартира» там читается обрывком, а не началом фразы. Незнакомый ключ
+ * показываем как есть — это лучше пустоты: агент хотя бы поймёт, что
+ * пришло, и скажет нам.
+ */
+function spaceWord(key: string | null): string {
+  if (!key) return 'Не указан';
+
+  const word = SPACE_LABEL[key] ?? key;
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
 /** Куда: город и район одной строкой, как в адресе. */
 function where(lead: Lead): string {
   const parts = [lead.district, lead.city].filter(Boolean);
@@ -87,7 +110,7 @@ export function buildLeadMessage(lead: Lead, bot?: string | null): string {
 
   return [
     heading(lead),
-    `🏠 Тип: ${lead.spaceType || 'Не указан'}`,
+    `🏠 Тип: ${spaceWord(lead.spaceType)}`,
     `📍 Район: ${where(lead)}`,
     `🛏 Комнат: ${lead.rooms ? String(lead.rooms) : 'Не указано'}`,
     `🏢 Этаж: ${floorLabel(lead.floorPref)}`,
