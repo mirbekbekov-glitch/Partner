@@ -75,7 +75,7 @@ import {
   requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
   threadsStatus,
 } from '@/lib/db/threads';
-import { publishOne, publishQueued, scanThreads } from '@/lib/threads/run';
+import { probeThreads, publishOne, publishQueued, scanThreads } from '@/lib/threads/run';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -6137,6 +6137,29 @@ export default {
       const want = classifyPost({ body: 'Сниму квартиру в аренду на длительный срок, район Асанбай, до 30000 сом' });
       check('«сниму в аренду» — это не «сдаю»', want.deal === 'rent_want', want.deal);
 
+      // Запросы поиска и разбор обязаны сходиться: по чему ищем, то и
+      // должны узнавать. Эти три поста находятся кыргызскими запросами, и
+      // раньше разбор отправлял их мимо — слова «жер» и «кыймылсыз мүлк»
+      // он не знал.
+      const land = classifyPost({ body: 'Бишкектин четинен жер сатылат, 8 сотых, суу, свет бар' });
+      check('«жер сатылат» — продажа участка',
+        land.relevant && land.kind === 'land' && land.deal === 'sale',
+        `${land.kind} ${land.deal}`);
+
+      const shop = classifyPost({ body: 'Дүкөн арендага берилет, Ошто, 40 кв.м, айына 30000 сом' });
+      check('«дүкөн арендага берилет» — коммерческое в аренду',
+        shop.relevant && shop.kind === 'commercial' && shop.deal === 'rent_out',
+        `${shop.kind} ${shop.deal}`);
+
+      const generic = classifyPost({ body: 'Кыймылсыз мүлк сатып алгым келет, Бишкектен, кеңеш керек' });
+      check('общий объект тоже берётся, но без вида',
+        generic.relevant && generic.kind === null, `${generic.relevant} ${generic.kind}`);
+      check('и весит меньше названного объекта', generic.score < land.score,
+        `${generic.score} < ${land.score}`);
+
+      const ground = classifyPost({ body: 'Балдар жерде ойноп жатышат, абасы жакшы, баары сонун болот' });
+      check('«жерде» из разговора в кандидаты не попадает', !ground.relevant, String(ground.reason));
+
       const car = classifyPost({ body: 'Продаю Камри 2015 года в идеальном состоянии, торг у капота, 14000 $' });
       check('объявление о машине не наше', !car.relevant && car.reason !== null, String(car.reason));
 
@@ -6282,6 +6305,30 @@ export default {
       const held = await publishQueued();
       check('с выключенным переключателем расписание никому не пишет',
         held.replied === 0 && held.held !== null, String(held.held));
+
+      // Проверка поиска: отличает «право не одобрено» от «никто не писал».
+      const probeMine = await probeThreads('квартира');
+      check('проверка поиска видит, что нашлись только свои посты',
+        probeMine.count === 1 && probeMine.mineOnly === false, JSON.stringify(probeMine));
+
+      // Тот же вопрос, но площадка отдаёт только наш собственный пост —
+      // именно так выглядит неодобренное право на поиск по чужим постам.
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('keyword_search')) {
+          return new Response(JSON.stringify({ data: [{
+            id: 'th-own', text: 'Продаю квартиру в Бишкеке от агентства, 3 комнаты',
+            username: 'liberterra_kg', permalink: null, timestamp: iso(),
+          }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return realFetch(input, init);
+      }) as typeof fetch;
+
+      const probeOwn = await probeThreads('квартира');
+      check('и отличает выдачу, где все посты наши собственные',
+        probeOwn.count === 1 && probeOwn.mineOnly === true, JSON.stringify(probeOwn));
+      globalThis.fetch = realFetch;
 
       const scan = await scanThreads();
       // Поиск шлёт по запросу на каждое ключевое слово, и подмена отдаёт
