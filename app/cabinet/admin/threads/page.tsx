@@ -8,6 +8,7 @@ import { Probe } from './Probe';
 import { Rights } from './Rights';
 import { OauthStart } from './OauthStart';
 import { siteUrl } from '@/lib/site';
+import { CALLBACK_PATH } from '@/lib/threads/oauth';
 
 export const metadata = { title: 'Threads' };
 export const dynamic = 'force-dynamic';
@@ -134,7 +135,7 @@ export default async function ThreadsPage({ searchParams }: {
           авторизации: оно просит все права списком, и забыть что-то в нём
           нечем.
         </p>
-        <OauthStart redirectUri={siteUrl('/api/threads/callback')} />
+        <OauthStart redirectUri={siteUrl(CALLBACK_PATH)} />
       </div>
 
       <div className="card stack">

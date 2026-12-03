@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { connectThreads } from '@/lib/db/threads';
 import { exchangeCode, exchangeToken } from '@/lib/threads/api';
 import { siteUrl } from '@/lib/site';
-import { OAUTH_COOKIE, readOauthCookie } from '@/lib/threads/oauth';
+import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie } from '@/lib/threads/oauth';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     return back('Подключение не завершено: метка запроса не совпала.');
   }
 
-  const redirectUri = siteUrl('/api/threads/callback');
+  const redirectUri = siteUrl(CALLBACK_PATH);
 
   const short = await exchangeCode({
     appId: saved.appId, appSecret: saved.appSecret, code, redirectUri,
