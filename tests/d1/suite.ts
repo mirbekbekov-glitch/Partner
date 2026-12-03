@@ -6537,6 +6537,30 @@ export default {
         replyFor({ id: 'post-2', lang: 'ru', deal: 'sale' })
         !== replyFor({ id: 'post-2', lang: 'ru', deal: 'rent_want' }));
 
+      // Вид объекта. Человеку, который ищет офис, нельзя предлагать «жильё»:
+      // под таким постом это читается как рассылка не глядя.
+      const office = replyFor({ id: 'post-3', lang: 'ru', deal: 'rent_want', kind: 'commercial' });
+      check('помещению не предлагаем жильё и квартиру',
+        !/жил[ьё]|квартир/i.test(office), office);
+      check('а говорим про помещение', /помещен|аянт|площад/i.test(office), office);
+      check('ссылки в ответе про помещение на месте',
+        office.includes('/ru/request') && office.includes('t.me/NedvizhimostKGZ'), office);
+      check('ответ про помещение не длиннее предела', office.length <= MAX_REPLY, String(office.length));
+      check('жилью и помещению пишем разное',
+        office !== replyFor({ id: 'post-3', lang: 'ru', deal: 'rent_want' }));
+
+      const officeKy = replyFor({ id: 'post-3', lang: 'ky', deal: 'rent_want', kind: 'commercial' });
+      check('кыргызскому посту про помещение — кыргызский текст',
+        officeKy.includes('/ky/request')
+        && ['беребиз', 'жазыңыз', 'Арыз', 'Салам'].some((w) => officeKy.includes(w)), officeKy);
+      check('во всех заготовках про помещение есть обе ссылки',
+        (['sale', 'buy', 'rent_out', 'rent_want', 'unknown'] as const).every((deal) =>
+          (['ru', 'ky'] as const).every((lang) =>
+            ['a', 'bb', 'ccc', 'dddd', 'eeeee', 'ffffff', 'ggggggg'].every((id) => {
+              const t = replyFor({ id, lang, deal, kind: 'commercial' });
+              return t.includes('/request') && t.includes('t.me/') && t.length <= MAX_REPLY;
+            }))));
+
       // Очередь.
       const found = {
         id: 'th-1', body: 'Продаю квартиру в Бишкеке, 2 комнаты, мкр Джал, 68000 $',
@@ -6948,6 +6972,9 @@ export default {
         check('и ложится в очередь как поиск помещения, с готовым ответом',
           row?.state === 'queued' && row.deal === 'rent_want' && row.kind === 'commercial'
           && Boolean(row.reply_text), JSON.stringify(row));
+        check('и ответ в очереди — про помещение, а не про жильё',
+          Boolean(row?.reply_text) && !/жил[ьё]|квартир/i.test(row!.reply_text)
+          && /помещен|площад/i.test(row!.reply_text), String(row?.reply_text));
       }
 
       // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
