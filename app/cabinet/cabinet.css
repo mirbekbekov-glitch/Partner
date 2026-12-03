@@ -797,3 +797,13 @@ a.tbl-sub:hover { color: var(--accent); }
   border-color: var(--accent);
   color: var(--accent);
 }
+
+/* Выбранный режим подбора. Не только цветом: цвет один из способов, а
+   не единственный — рядом стоит aria-current, и обводка видна тем, кто
+   цвет различает плохо. */
+.chip-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}

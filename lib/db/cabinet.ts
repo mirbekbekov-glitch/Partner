@@ -1618,7 +1618,14 @@ export type PickItem = {
  */
 export async function pickCandidates(
   deal: 'rent' | 'sale' | null,
-  kind: string | null,
+  /**
+   * Виды, по которым искать. Один — названный агентом; несколько — те,
+   * что разрешает режим подбора (lib/match/mode.ts); пусто или null —
+   * любой. Список, а не одно значение, потому что режим «Коммерция»
+   * это помещения И паркинги, а «Загородная» — дома, таунхаусы и
+   * участки: выбирать из них один за агента было бы угадыванием.
+   */
+  kind: string | string[] | null,
 ): Promise<PickItem[]> {
   await asker();
 
@@ -1628,7 +1635,11 @@ export async function pickCandidates(
   const next = () => `?${++n}`;
 
   if (deal) { where.push(`o.deal_type = ${next()}`); params.push(deal); }
-  if (kind) { where.push(`o.kind = ${next()}`); params.push(kind); }
+  const kinds = kind === null ? [] : typeof kind === 'string' ? [kind] : kind;
+  if (kinds.length > 0) {
+    where.push(`o.kind in (${kinds.map(() => next()).join(', ')})`);
+    params.push(...kinds);
+  }
 
   const responsible = `coalesce(
     (select m.listing_agent_id from mandates m

@@ -146,6 +146,9 @@ import { HOUSE_SOURCE, importOwnListings } from '@/lib/db/house-import';
 import { specOf, validateAsk } from '@/lib/ask/intent';
 import { askChips, phraseOf, pickChips } from '@/lib/ask/chips';
 import { freshness } from '@/lib/market/freshness';
+import {
+  applyMode, modeKinds, modeOf, wrongMode, MODE_LIST,
+} from '@/lib/match/mode';
 import { answerAsk } from '@/lib/db/ask';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
@@ -5495,6 +5498,11 @@ export default {
     await seedObject('pick-flat-2', 'flat', 'sale', 'published', 3, 70000_00, 'Джал');
     await seedObject('pick-draft', 'flat', 'sale', 'draft', 2, 50000_00, 'Асанбай');
     await seedObject('pick-house', 'house', 'sale', 'published', 4, 120000_00, 'Асанбай');
+    // Виды для проверки режимов: без них «в коммерции квартир не бывает»
+    // проходило бы на пустом списке и ничего не значило.
+    await seedObject('pick-shop', 'commercial', 'sale', 'published', null, 300000_00, 'Центр');
+    await seedObject('pick-land', 'land', 'sale', 'published', null, 90000_00, 'Орто-Сай');
+    await seedObject('pick-garage', 'garage', 'sale', 'published', null, 12000_00, 'Джал');
 
     // Мандат на первый объект — чтобы считалась комиссия и доля партнёра.
     await db.prepare(
@@ -5721,6 +5729,111 @@ export default {
       for (const id of ids) {
         await db.prepare('delete from market_listings where id = ?').bind(id).run();
       }
+    }
+
+    // --- режимы подбора: четыре вертикали ----------------------------
+    //
+    // Режим — настройка поиска, а не персонаж. Проверяется ровно то, что
+    // он делает: доставляет незаполненное, ограничивает виды, и НЕ
+    // переписывает сказанное агентом.
+
+    const EMPTY = {
+      deal: null, kind: null, rooms: [], budgetMin: null, budgetMax: null,
+      currency: null, zone: null,
+    } as QuerySpec;
+
+    check('режим аренды подставляет сделку и сомы',
+      JSON.stringify(applyMode(EMPTY, 'rent')) === JSON.stringify({
+        ...EMPTY, deal: 'rent', currency: 'KGS',
+      }),
+      JSON.stringify(applyMode(EMPTY, 'rent')));
+
+    check('режим покупки подставляет продажу и доллары',
+      applyMode(EMPTY, 'buy').deal === 'sale'
+        && applyMode(EMPTY, 'buy').currency === 'USD');
+
+    // Главное правило: сказанное агентом сильнее кнопки.
+    check('названная сделка сильнее режима',
+      applyMode({ ...EMPTY, deal: 'sale' }, 'rent').deal === 'sale');
+
+    check('названная валюта сильнее режима',
+      applyMode({ ...EMPTY, currency: 'USD' }, 'rent').currency === 'USD');
+
+    // Загородная и коммерция держат обе сделки: дом и продают, и сдают.
+    check('загородная сделку не навязывает',
+      applyMode(EMPTY, 'country').deal === null);
+
+    check('коммерция сделку не навязывает',
+      applyMode(EMPTY, 'commercial').deal === null);
+
+    // Ограничение видов — главное действие режима в выдаче.
+    check('без названного вида берутся виды режима',
+      JSON.stringify(modeKinds(EMPTY, 'commercial')) === '["commercial","garage"]',
+      JSON.stringify(modeKinds(EMPTY, 'commercial')));
+
+    check('названный вид сужает до него одного',
+      JSON.stringify(modeKinds({ ...EMPTY, kind: 'house' }, 'country')) === '["house"]');
+
+    // Противоречие названо, а не подменено молча.
+    check('квартира в коммерции — противоречие, и назван верный режим',
+      wrongMode({ ...EMPTY, kind: 'flat' }, 'commercial') === 'buy',
+      String(wrongMode({ ...EMPTY, kind: 'flat' }, 'commercial')));
+
+    check('участок в покупке отправляет в загородную',
+      wrongMode({ ...EMPTY, kind: 'land' }, 'buy') === 'country');
+
+    check('дом уместен и в покупке, и в загородной',
+      wrongMode({ ...EMPTY, kind: 'house' }, 'buy') === null
+        && wrongMode({ ...EMPTY, kind: 'house' }, 'country') === null);
+
+    check('без названного вида противоречия нет',
+      wrongMode(EMPTY, 'commercial') === null);
+
+    check('чужой режим из адреса не принимается',
+      modeOf('почти-коммерция') === null && modeOf(undefined) === null);
+
+    check('а свой принимается',
+      modeOf('country') === 'country');
+
+    // Каждый вид должен быть хоть в одном режиме, иначе объект стал бы
+    // недоступен подбору вовсе — и заметили бы это не здесь, а в работе.
+    {
+      const covered = new Set(MODE_LIST.flatMap((m) => m.kinds));
+      const all = ['flat', 'room', 'house', 'townhouse', 'land', 'commercial', 'garage'];
+      check('все виды объектов покрыты режимами',
+        all.every((k) => covered.has(k as never)),
+        all.filter((k) => !covered.has(k as never)).join(', '));
+    }
+
+    // --- режим в выдаче по настоящей базе ----------------------------
+    {
+      const commercialKinds = await pickCandidates('sale', modeKinds(EMPTY, 'commercial'));
+      check('в коммерции квартир не бывает',
+        commercialKinds.every((c) => c.kind === 'commercial' || c.kind === 'garage'),
+        [...new Set(commercialKinds.map((c) => c.kind))].join(', '));
+
+      // Проверка не должна быть пустой: если в базе прогона нет ни
+      // одного объекта других видов, «в коммерции квартир не бывает»
+      // проходит само собой и ничего не значит.
+      const allKinds = [...new Set((await pickCandidates(null, [])).map((c) => c.kind))];
+      check('в базе прогона есть виды, которые режим обязан отсечь',
+        allKinds.some((k) => ['flat', 'room'].includes(k))
+          && allKinds.some((k) => ['land', 'commercial', 'garage'].includes(k)),
+        allKinds.join(', '));
+
+      const housing = await pickCandidates('sale', modeKinds(EMPTY, 'buy'));
+      check('в покупке нет ни участков, ни коммерции',
+        housing.every((c) => !['land', 'commercial', 'garage'].includes(c.kind)),
+        [...new Set(housing.map((c) => c.kind))].join(', '));
+
+      // Один вид по-прежнему работает строкой: старый вызов не сломан.
+      const onlyFlats = await pickCandidates('sale', 'flat');
+      check('вид одной строкой по-прежнему принимается',
+        onlyFlats.every((c) => c.kind === 'flat'),
+        [...new Set(onlyFlats.map((c) => c.kind))].join(', '));
+
+      check('пустой список видов ничего не ограничивает',
+        (await pickCandidates('sale', [])).length >= onlyFlats.length);
     }
 
     // --- чипы-подсказки ----------------------------------------------
