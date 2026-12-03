@@ -4,6 +4,12 @@ import { AUTHOR_COOLDOWN_DAYS } from '@/lib/db/threads';
 import { ConnectForm } from './ConnectForm';
 import { Controls } from './Controls';
 import { PostRow } from './PostRow';
+import { Probe } from './Probe';
+import { ByHand } from './ByHand';
+import { Rights } from './Rights';
+import { OauthStart } from './OauthStart';
+import { siteUrl } from '@/lib/site';
+import { CALLBACK_PATH } from '@/lib/threads/oauth';
 
 export const metadata = { title: 'Threads' };
 export const dynamic = 'force-dynamic';
@@ -18,7 +24,14 @@ export const dynamic = 'force-dynamic';
  * обычный агент не увидел кнопку, которая ему откажет; отказ перехватывается
  * и показывается строкой, как на соседних админских страницах.
  */
-export default async function ThreadsPage() {
+export default async function ThreadsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  // Возврат из окна авторизации приходит сюда строкой в адресе: сам
+  // обработчик возврата страницы не рисует, он только записывает и ведёт
+  // обратно.
+  const said = (await searchParams).threads;
+  const notice = typeof said === 'string' ? said : null;
   let status;
   let counts;
   let queue;
@@ -42,6 +55,10 @@ export default async function ThreadsPage() {
     <>
       <h1>Threads</h1>
       <p className="sub">Посты о недвижимости и наши ответы под ними</p>
+
+      {notice
+        ? <p className={notice.startsWith('Подключено') ? 'key' : 'error'}>{notice}</p>
+        : null}
 
       <div className="card stack">
         <p className="row">
@@ -85,8 +102,66 @@ export default async function ThreadsPage() {
         )}
       </div>
 
+      {status.connected ? (
+        <div className="card stack">
+          <p className="key">Права токена</p>
+          <p>
+            Три права, и каждое отвечает за своё: читать профиль, писать
+            ответы, искать чужие посты. Выдаются они разом при выдаче
+            токена, поэтому проверяются тоже разом — забытое право молчит
+            до того дня, когда в него упрётся работа.
+          </p>
+          <Rights />
+        </div>
+      ) : null}
+
+      {status.connected ? (
+        <div className="card stack">
+          <p className="key">Проверка поиска</p>
+          <p>
+            Пустая выдача и неодобренное право на поиск выглядят одинаково:
+            ноль постов и ни одной ошибки. Поищите слово из своего
+            собственного поста — если найдётся только оно, значит по чужим
+            постам поиск ещё не ищет.
+          </p>
+          <Probe />
+        </div>
+      ) : null}
+
+      {status.connected ? (
+        <div className="card stack">
+          <p className="key">Добавить пост руками</p>
+          <p>
+            Пока поиск по чужим постам не одобрен, находить их приходится
+            глазами. Вставьте ссылку на пост и его текст — он ляжет в очередь
+            с готовым ответом. Отправить такой ответ через площадку нельзя:
+            она не даёт id чужого поста, а без него отказывает. Поэтому
+            ответ вы ставите сами — кабинет готовит текст, вы открываете пост
+            и отправляете. Когда поиск одобрят, очередь начнёт наполняться
+            сама и отправка пойдёт без вас.
+          </p>
+          <ByHand />
+        </div>
+      ) : null}
+
       <div className="card stack">
         <p className="key">Доступ</p>
+        <p>
+          Права в Threads выдаются вместе с токеном, и добавить их потом
+          нельзя — нужен новый токен. Поэтому подключаться лучше через окно
+          авторизации: оно просит все права списком, и забыть что-то в нём
+          нечем.
+        </p>
+        <OauthStart redirectUri={siteUrl(CALLBACK_PATH)} />
+      </div>
+
+      <div className="card stack">
+        <p className="key">Доступ токеном, вручную</p>
+        <p className="key">
+          Запасной путь — если токен уже выдан где-то ещё. Права у такого
+          токена те, что были отмечены при его выдаче, и проверить их можно
+          только списком выше.
+        </p>
         <ConnectForm connected={status.connected} />
       </div>
 

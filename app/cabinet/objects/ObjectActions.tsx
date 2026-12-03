@@ -48,6 +48,11 @@ function Act({
         </button>
       </form>
       {state.error ? <span className="error inline-error">{state.error}</span> : null}
+      {/* Предупреждение, а не отказ: объявление опубликовано, но на
+          house.kg не уйдёт, пока не заполнены поля площадки. Стоит рядом
+          с кнопкой, потому что смотрят на кнопку, а не на строку
+          «Выгрузка» выше. */}
+      {state.notice ? <span className="warn inline-error">{state.notice}</span> : null}
     </>
   );
 }

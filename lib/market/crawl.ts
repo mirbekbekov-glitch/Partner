@@ -1,8 +1,9 @@
 import 'server-only';
 import {
-  SECTIONS, TOWNS, bumpedAt, fetchSearchPage, parseListingPage, parseSearchPage,
-  searchUrl, type MarketCard,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, fetchSearchPage, parseListingPage,
+  parseSearchPage, searchUrl, type DealType, type MarketCard,
 } from './house-kg';
+import { AGENCY_HOUSE_KG_DEALER } from '@/lib/agency';
 import {
   markGone, marketSize, ownersWithoutDate, saveCards, setListingPage,
   type SectionReport,
@@ -28,6 +29,34 @@ import { now } from '@/lib/db/sql';
  * ПАУЗА МЕЖДУ СТРАНИЦАМИ обязательна. Сорок быстрых запросов подряд с
  * одного адреса — это поведение, от которого площадки и закрываются. Нам
  * спешить некуда: прогон ночной, и секунда на страницу ничего не стоит.
+ *
+ * ПОЧЕМУ «ИСЧЕЗЛО» ТЕПЕРЬ СЧИТАЕТСЯ ИНАЧЕ. До 3 декабря 2026 каждый
+ * раздел после пяти прочитанных страниц объявлял исчезнувшим всё, что в
+ * них не попалось. Но пять страниц — это сто объявлений из нескольких
+ * тысяч: в разделе «продажа квартир в Бишкеке» площадка показывает около
+ * 13 800. Всё, что сползло на шестую страницу, каждую ночь помечалось
+ * мёртвым — и живых объявлений в индексе не могло стать больше ста на
+ * раздел.
+ *
+ * Это видно по базе: 29 ноября помечено 57 исчезнувших, 30-го — 85,
+ * 1 декабря — 195, 2-го — 224, 3-го — 211, и каждое из них было живым в
+ * предыдущую ночь. Из двадцати четырёх проверенных вручную страниц
+ * «исчезнувших» живыми оказались двадцать четыре.
+ *
+ * Чем это плохо не для отчёта, а для работы: медиана сегмента считается
+ * по живым, то есть по сотне самых свежих объявлений вместо всего, что мы
+ * собрали. Самые свежие — это в основном поднятые и перевыставленные, то
+ * есть не рынок, а его витрина. Агент получал оценку по витрине и шёл с
+ * ней к собственнику.
+ *
+ * Теперь оснований для пометки два, и оба — доказательства:
+ *   1. раздел прочитан ДО КОНЦА и объявления в нём нет (маленькие села);
+ *   2. мы спросили страницу объявления поимённо, и площадки её больше
+ *      нет (всё остальное; этим занимается lib/market/gone.ts на частом
+ *      расписании — ночной прогон и без того ходит в чужую сеть шесть
+ *      раз подряд, а двести медленных запросов подряд упёрлись бы в
+ *      предел времени на один вызов расписания).
+ * Недочитанный раздел не доказывает ничего и не помечает ничего.
  */
 
 /**
@@ -50,11 +79,20 @@ const PAGES_PER_SECTION = 5;
 /** Пауза между запросами к площадке. */
 const PAUSE_MS = 1000;
 
+/**
+ * Предел страниц в сводной выдаче продавца.
+ *
+ * Не порция, а защита от зацикливания: наших объявлений шестьдесят шесть
+ * на две сделки, по двадцать на страницу — то есть четыре-пять страниц.
+ * Двадцать хватит и на четырёхкратный рост.
+ */
+const DEALER_PAGE_LIMIT = 20;
+
 /** Итог всего прогона. */
 export type CrawlReport = {
   startedAt: string;
   sections: SectionReport[];
-  /** Сколько объявлений перестало попадаться в выдаче в этом прогоне. */
+  /** Сколько объявлений помечено исчезнувшими в этом прогоне. */
   gone: number;
   /** Сколько живых объявлений в индексе после прогона. */
   live: number;
@@ -62,9 +100,95 @@ export type CrawlReport = {
   goneTotal: number;
   /** Сколько объявлений собственников получили дату публикации. */
   dated: number;
+  /** Проход по нашим собственным объявлениям, см. crawlDealer(). */
+  dealer: DealerReport;
   /** Площадка не ответила ни на один запрос — обход ничего не сделал. */
   unreachable: boolean;
 };
+
+/** Итог прохода по нашим объявлениям. */
+export type DealerReport = {
+  /** Страниц прочитано по обеим сделкам. */
+  pages: number;
+  /** Карточек разобрано. */
+  cards: number;
+  added: number;
+  updated: number;
+  priceChanged: number;
+  /** Карточек, у которых вид объекта не разобрался: они НЕ записаны. */
+  unknownKind: number;
+  /** Отброшено разбором, с причинами. */
+  skipped: Record<string, number>;
+};
+
+/**
+ * Наши собственные объявления: проход по сводной выдаче продавца.
+ *
+ * ЗАЧЕМ ОТДЕЛЬНО ОТ ОБХОДА РЫНКА. Обход читает по пять страниц раздела —
+ * это свежайшее на рынке, и наши объявления лежат в нём россыпью среди
+ * чужих. Третьего декабря 2026 обход нашёл у нас одиннадцать объявлений,
+ * тогда как площадка показывала шестьдесят шесть, и восемь из тех
+ * одиннадцати вообще были чужими: вид продавца тогда угадывался по
+ * префиксу телефона. Свои объявления нужны целиком и наверняка: по ним
+ * считается, что у агентства в работе, и с ними сравнивается цена.
+ *
+ * ПОЧЕМУ БЕЗ markGone(). Пометка исчезнувших устроена по разделу: «в
+ * разделе X города Y больше нет объявления Z». Сводная выдача ни разделом,
+ * ни городом не ограничена, и позвать её отсюда значило бы объявить
+ * мёртвым весь рынок всюду, где наше объявление не попалось. Исчезновение
+ * наших объявлений заметит обход рынка — там, где они и лежат.
+ *
+ * ПОЧЕМУ БЕЗ ПРЕДЕЛА СТРАНИЦ. Их всего шестьдесят шесть на две сделки,
+ * то есть четыре-пять страниц; читаем, пока выдача отдаёт карточки.
+ * Предел всё же есть, но как защита от зацикливания, а не как порция.
+ */
+async function crawlDealer(): Promise<DealerReport> {
+  const report: DealerReport = {
+    pages: 0, cards: 0, added: 0, updated: 0, priceChanged: 0,
+    unknownKind: 0, skipped: {},
+  };
+
+  const deals: DealType[] = ['sale', 'rent'];
+
+  for (const deal of deals) {
+    const seen = new Set<string>();
+
+    for (let page = 1; page <= DEALER_PAGE_LIMIT; page++) {
+      await pause(PAUSE_MS);
+
+      const html = await fetchSearchPage(
+        dealerUrl(deal, AGENCY_HOUSE_KG_DEALER, page),
+      );
+      if (html === null) break;
+
+      report.pages++;
+      const { cards, skipped } = parseSearchPage(html, deal);
+      for (const [reason, n] of Object.entries(skipped)) {
+        report.skipped[reason] = (report.skipped[reason] ?? 0) + n;
+      }
+      if (cards.length === 0) break;
+
+      // Страница за последней отдаёт последнюю снова, а не пустоту:
+      // без этой проверки проход крутился бы до предела страниц,
+      // переписывая одни и те же строки.
+      const fresh = cards.filter((card) => !seen.has(card.sourceId));
+      for (const card of cards) seen.add(card.sourceId);
+      if (fresh.length === 0) break;
+
+      report.cards += fresh.length;
+      // Город и вид объекта — из самой карточки: сводная выдача не знает
+      // ни того, ни другого, и именно поэтому находит то, что обход по
+      // списку городов и разделов пропускал.
+      const saved = await saveCards(deal, null, '', fresh, bumpedOf);
+      report.added += saved.added;
+      report.updated += saved.updated;
+      report.priceChanged += saved.priceChanged;
+      report.unknownKind += saved.unknownKind;
+    }
+  }
+
+  return report;
+}
 
 /**
  * Дата публикации для собственников: отдельный проход по страницам
@@ -99,8 +223,20 @@ function pause(ms: number): Promise<void> {
  *
  * Пустая страница останавливает раздел: дальше у площадки ничего нет, и
  * оставшиеся запросы были бы потрачены впустую.
+ *
+ * ПРОЧИТАН ЛИ РАЗДЕЛ ДО КОНЦА — отдельный вопрос, и от него зависит
+ * право помечать исчезнувших. Признак один: страница не дала ни одной
+ * новой карточки. Пустой её ждать нельзя — площадка на странице за
+ * последней отдаёт последнюю снова, это уже проверено на сводной выдаче
+ * продавца. Без проверки по sourceId раздел из трёх страниц выглядел бы
+ * недочитанным и терял бы право на пометку, а раздел из тридцати —
+ * прочитанным, если бы вдруг отдал пустоту.
+ *
+ * Вынесено наружу ради тестов: именно здесь принимается решение помечать
+ * ли исчезнувших, и проверять его надо на разделе из тридцати страниц, а
+ * не на разделе из одной.
  */
-async function crawlSection(
+export async function crawlSection(
   deal: SectionReport['deal'],
   kind: SectionReport['kind'],
   path: string,
@@ -110,8 +246,12 @@ async function crawlSection(
 ): Promise<SectionReport> {
   const report: SectionReport = {
     deal, kind, city, pages: 0, cards: 0,
-    added: 0, updated: 0, priceChanged: 0, gone: 0, skipped: {},
+    added: 0, updated: 0, priceChanged: 0, gone: 0,
+    exhausted: false, skipped: {},
   };
+
+  const seen = new Set<string>();
+  let exhausted = false;
 
   for (let page = 1; page <= PAGES_PER_SECTION; page++) {
     if (page > 1) await pause(PAUSE_MS);
@@ -124,19 +264,33 @@ async function crawlSection(
     for (const [reason, n] of Object.entries(skipped)) {
       report.skipped[reason] = (report.skipped[reason] ?? 0) + n;
     }
-    if (cards.length === 0) break;
+    if (cards.length === 0) {
+      exhausted = true;
+      break;
+    }
 
-    report.cards += cards.length;
-    const saved = await saveCards(deal, kind, city, cards, bumpedOf);
+    const fresh = cards.filter((card) => !seen.has(card.sourceId));
+    for (const card of cards) seen.add(card.sourceId);
+    if (fresh.length === 0) {
+      exhausted = true;
+      break;
+    }
+
+    report.cards += fresh.length;
+    const saved = await saveCards(deal, kind, city, fresh, bumpedOf);
     report.added += saved.added;
     report.updated += saved.updated;
     report.priceChanged += saved.priceChanged;
   }
 
-  // Исчезнувшие помечаются ТОЛЬКО если раздел действительно прочитан.
-  // Иначе первая же недоступность площадки объявила бы мёртвым весь
-  // рынок разом — и оценка на следующий день считалась бы по пустому.
-  if (report.pages > 0) {
+  // Исчезнувшие помечаются ТОЛЬКО по прочитанному до конца разделу. Было
+  // достаточно `report.pages > 0` — и этого хватало, чтобы каждую ночь
+  // объявлять мёртвыми две сотни живых объявлений: в большом разделе
+  // прочитанные пять страниц ничего не говорят про шестую. Теперь в
+  // больших разделах пометки не бывает вовсе, а отвечает за неё
+  // поимённая проверка, см. verifyGone().
+  report.exhausted = exhausted;
+  if (exhausted) {
     report.gone = await markGone(deal, kind, city, startedAt);
   }
 
@@ -167,19 +321,25 @@ export async function crawlMarket(): Promise<CrawlReport> {
   const anyPages = sections.some((s) => s.pages > 0);
   const dated = anyPages ? await datePublications(LISTINGS_PER_RUN) : 0;
 
+  // Свои объявления — после рынка: порядок важен только тем, что
+  // площадку не стоит звать двумя проходами одновременно.
+  const dealer = await crawlDealer();
+
   const size = await marketSize();
   return {
     startedAt,
     sections,
-    // Пометку исчезнувших делает каждый раздел сам; здесь их сумма за
-    // этот прогон — её и читает человек в журнале.
+    // Пометку исчезнувших здесь ставят только прочитанные до конца
+    // разделы. Второе основание — поимённая проверка — живёт на частом
+    // расписании, см. lib/market/gone.ts.
     gone: sections.reduce((n, s) => n + s.gone, 0),
     live: size.live,
     goneTotal: size.gone,
     dated,
+    dealer,
     // Ни одна страница не прочиталась — значит площадка закрылась или
     // сменила адреса. Это отдельный ответ, а не «прогон прошёл, нашли 0»:
     // ноль по недоступности и ноль по пустому рынку лечатся по-разному.
-    unreachable: sections.every((s) => s.pages === 0),
+    unreachable: sections.every((s) => s.pages === 0) && dealer.pages === 0,
   };
 }

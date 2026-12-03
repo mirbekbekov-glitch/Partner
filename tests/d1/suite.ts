@@ -71,11 +71,20 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  connectThreads, markFailed, markReplied, queuedPosts, repliedLastDay,
-  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
+  addPostByHand, connectThreads, editReply, markFailed, markReplied, markRepliedByHand, markUnclear,
+  queuedPosts, repliedLastDay,
+  resolveUnclear,
+  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts, threadsQueue,
   threadsStatus,
 } from '@/lib/db/threads';
-import { publishOne, publishQueued, scanThreads } from '@/lib/threads/run';
+import {
+  checkRights, probeThreads, publishOne, publishQueued, scanThreads,
+} from '@/lib/threads/run';
+import {
+  authorizeUrl, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE,
+} from '@/lib/threads/api';
+import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
+import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -93,8 +102,8 @@ import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
-  dealList, duplicatesOf, myActivities, objectCard, objectList, requirementCard,
-  requirementList,
+  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
+  requirementCard, requirementList,
 } from '@/lib/db/cabinet';
 import {
   approveAgent, blockAgent, clearMyOrganization, confirmAgentOrganization,
@@ -124,15 +133,36 @@ import { agentMonths } from '@/lib/db/stats';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
-  SECTIONS, TOWNS, bumpedAt, parseListingPage, parsePrices, parseSearchPage,
-  searchUrl, sellerOf, specsOf,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, kindOf, listingVerdict, parseListingPage,
+  parsePrices, parseSearchPage, searchUrl, sellerOf, specsOf,
 } from '@/lib/market/house-kg';
 import {
-  estimate, markGone, marketLookalikes, marketSize, observedRate, ownerLeads,
-  ownersWithoutDate, saveCards, setListingPage,
+  confirmGone, estimate, markGone, marketLookalikes, marketSize, observedRate,
+  ownerLeads, ownersWithoutDate, saveCards, setListingPage, staleListings,
+  touchSeen,
 } from '@/lib/db/market';
+import { crawlSection } from '@/lib/market/crawl';
+import { STALE_DAYS } from '@/lib/market/gone';
+import {
+  FIRST_DEEP_PAGE, allSections, crawlDeep, pickDue, type Section,
+} from '@/lib/market/deep';
+import { cursors, saveCursor } from '@/lib/db/market';
 import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
-import { exportState, lastPull, markExported, recordPull } from '@/lib/db/feed-log';
+import {
+  exportState, lastPull, markExported, recordPull, takeNewPullers,
+} from '@/lib/db/feed-log';
+import { HOUSE_SOURCE, importOwnListings } from '@/lib/db/house-import';
+import { specOf, validateAsk } from '@/lib/ask/intent';
+import { askChips, phraseOf, pickChips } from '@/lib/ask/chips';
+import { freshness } from '@/lib/market/freshness';
+import {
+  applyMode, modeKinds, modeOf, wrongMode, MODE_LIST,
+} from '@/lib/match/mode';
+import {
+  clearHistory, forgetAsk, historyOf, recordAsk, surfaceOf,
+} from '@/lib/db/assistant-history';
+import { checkContract, ruleCount, tooShort } from '@/lib/contract/check';
+import { answerAsk } from '@/lib/db/ask';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
@@ -2676,7 +2706,23 @@ export default {
     check('аренда без срока в фид MHouse не идёт',
       !(await mhouseXml('https://liberterra.kg')).includes(rentNoTerm.id));
 
+    // ТО ЖЕ САМОЕ в списке объектов. Карточка и фид про пробел знали, а
+    // список молчал: объявление стояло опубликованным, и ничто не
+    // говорило, что на площадку оно не поехало. Отметку в строке считает
+    // тот же missingFields, и сходиться она обязана с фидом.
+    const gapsOf = async (id: string) =>
+      (await objectList({ state: 'published' })).rows
+        .find((r) => r.id === id)?.feed_gaps ?? null;
+
+    check('список говорит, чего объявлению не хватает для площадки',
+      (await gapsOf(rentNoTerm.id))?.includes('срок аренды') === true,
+      JSON.stringify(await gapsOf(rentNoTerm.id)));
+
     await updateObject(rentNoTerm.id, { rental_term: 'на долгий срок' });
+    check('а когда хватает — не говорит ничего',
+      (await gapsOf(rentNoTerm.id))?.length === 0,
+      JSON.stringify(await gapsOf(rentNoTerm.id)));
+
     const withTerm = await mhouseXml('https://liberterra.kg');
     check('со сроком аренда уходит в фид',
       withTerm.includes(rentNoTerm.id)
@@ -4491,6 +4537,52 @@ export default {
     check('ни бейджа, ни подписи — честное «неизвестно»',
       sellerOf('<div>просто текст</div>').kind === 'unknown');
 
+    // Телефон продавца НЕ делает объявление нашим. Префиксы 500/505/705
+    // массовые, и обрезок «+996 500 …» попадается в карточке у кого
+    // угодно. Когда вид продавца угадывался по нему, из одиннадцати
+    // помеченных нашими объявлений нашими оказались три, а метка уходила
+    // в сравнение цен. Проверка стоит здесь, чтобы догадка не вернулась.
+    check('телефон с нашим префиксом сам по себе не делает объявление нашим',
+      sellerOf('<div>+996 500 804 402</div>').kind === 'unknown'
+      && sellerOf('<div>Собственник +996 505 123 456</div>').kind === 'owner');
+
+    // --- сводная выдача продавца ---------------------------------------
+    //
+    // Проход по ней находит наши объявления целиком: по списку городов и
+    // разделов шесть из шестидесяти шести терялись — четыре квартиры в
+    // с. Кош-Кол, которого в TOWNS нет, участок и паркинг, раздела под
+    // который в SECTIONS нет вовсе. Вид объекта в такой выдаче известен
+    // только из заголовка карточки.
+
+    check('выдача продавца: сделка из адреса, первая страница без номера',
+      dealerUrl('sale', 40) === 'https://www.house.kg/kupit?dealer=40'
+      && dealerUrl('rent', 40) === 'https://www.house.kg/snyat?dealer=40'
+      && dealerUrl('rent', 40, 3) === 'https://www.house.kg/snyat?dealer=40&page=3');
+
+    check('вид объекта читается из заголовка карточки',
+      kindOf('<div>2-комн. кв., 92,6 м², 2 этаж из 9</div>') === 'flat'
+      && kindOf('<div>Участок, 4,4 сотки</div>') === 'land'
+      && kindOf('<div>Дом, 6 и более комнат</div>') === 'house'
+      && kindOf('<div>Комната, 18 м²</div>') === 'room'
+      && kindOf('<div>Паркинг</div>') === 'garage',
+      [
+        kindOf('<div>2-комн. кв., 92,6 м², 2 этаж из 9</div>'),
+        kindOf('<div>Участок, 4,4 сотки</div>'),
+        kindOf('<div>Дом, 6 и более комнат</div>'),
+        kindOf('<div>Комната, 18 м²</div>'),
+        kindOf('<div>Паркинг</div>'),
+      ].join(' '));
+
+    // «Коммерческая недвижимость, 280 м², 1 этаж» содержит и слово
+    // «Коммерческая», и ничего похожего на квартиру, но проверяется
+    // первой намеренно: в её описании попадаются и «дом», и «участок».
+    check('коммерческая недвижимость не путается с домом и участком',
+      kindOf('<div>Коммерческая недвижимость, 280 м², участок 5 соток</div>')
+        === 'commercial');
+
+    check('неразобранный заголовок — честный null, а не «квартира»',
+      kindOf('<div>нечто небывалое</div>') === null);
+
 
     // --- аренда: одна валюта, обязательный срок, две вёрстки -----------
     //
@@ -4617,6 +4709,322 @@ export default {
     const sizeBack = await marketSize();
     check('вернувшееся объявление снова живое',
       sizeBack.live === 3 && sizeBack.gone === 0, JSON.stringify(sizeBack));
+    // -----------------------------------------------------------------
+    // Исчезнувшие: по каким основаниям ставится пометка
+    //
+    // ГЛАВНАЯ ПРОВЕРКА ВСЕГО ЭТОГО БЛОКА — первая. До 3 декабря 2026
+    // раздел помечал мёртвым всё, что не попало в пять прочитанных
+    // страниц, и в Бишкеке это было около двухсот живых объявлений
+    // каждую ночь. Ошибка не в обходе: оценка считает медиану по живым,
+    // то есть считалась по сотне самых свежих объявлений вместо всего
+    // собранного индекса.
+    //
+    // ГОРОД У ВСЕХ ЭТИХ СТРАНИЦ СВОЙ, выдуманный. Город берётся из
+    // адреса в карточке, а не из аргумента обхода, и без подмены
+    // проверочные объявления легли бы в бишкекский сегмент и испортили
+    // бы медиану в проверках оценки ниже.
+    // -----------------------------------------------------------------
+
+    const GONE_CITY = 'Тест-Исчезание';
+
+    // Страница раздела на любой номер: карточки свои на каждой странице,
+    // пустой страницы не бывает — то есть раздел больше, чем мы читаем.
+    const sectionPage = (page: number) =>
+      houseKgPage
+        .replace(/\/details\/([^"?#]+)/g, `/details/p${page}-$1`)
+        .replaceAll('Бишкек', GONE_CITY);
+
+    const crawlFetch = globalThis.fetch;
+    const servePages = (pageOf: (page: number) => string | null) => {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const page = Number(url.match(/[?&]page=(\d+)/)?.[1] ?? '1');
+        const html = pageOf(page);
+        if (html === null) return new Response('', { status: 404 });
+        return new Response(html, { status: 200 });
+      }) as typeof fetch;
+    };
+
+    const goneCity = async () => {
+      const row = await db.prepare(
+        `select
+           sum(case when gone_at is null then 1 else 0 end) as live,
+           sum(case when gone_at is null then 0 else 1 end) as gone
+         from market_listings where city = ?`,
+      ).bind(GONE_CITY).first<{ live: number; gone: number }>();
+      return { live: row?.live ?? 0, gone: row?.gone ?? 0 };
+    };
+
+    // Большой раздел: пять страниц прочитано, конца не видно.
+    servePages((page) => sectionPage(page));
+    const deepSection = await crawlSection(
+      'sale', 'garage', 'test-deep', GONE_CITY, 1, new Date().toISOString(),
+    );
+    check('большой раздел не считается прочитанным до конца',
+      deepSection.pages === 5 && deepSection.exhausted === false,
+      `страниц ${deepSection.pages}, до конца ${deepSection.exhausted}`);
+    check('пять страниц большого раздела завели объявления',
+      deepSection.added === 15 && (await goneCity()).live === 15,
+      `заведено ${deepSection.added}, живых ${JSON.stringify(await goneCity())}`);
+
+    // Та же пятёрка страниц ещё раз, но со сдвигом: прошлые объявления
+    // «сползли» ниже и в выдачу не попали. Живыми они обязаны остаться.
+    // ЭТО И ЕСТЬ ТА САМАЯ ОШИБКА: прежний обход пометил бы здесь все
+    // пятнадцать — то есть всё, что собрал вчера.
+    servePages((page) => sectionPage(page + 5));
+    const deepAgain = await crawlSection(
+      'sale', 'garage', 'test-deep', GONE_CITY, 1, new Date().toISOString(),
+    );
+    const afterSlide = await goneCity();
+    check('сползшее ниже пятой страницы остаётся живым',
+      deepAgain.gone === 0 && afterSlide.gone === 0 && afterSlide.live === 30,
+      `помечено ${deepAgain.gone}, в городе ${JSON.stringify(afterSlide)}`);
+
+    // Маленький раздел: вторая страница повторяет первую — так площадка
+    // отвечает на страницу за последней. Это и есть конец раздела, и
+    // только здесь отсутствие объявления что-то доказывает.
+    servePages(() => sectionPage(101));
+    const smallSection = await crawlSection(
+      'sale', 'garage', 'test-small', GONE_CITY, 1, new Date().toISOString(),
+    );
+    check('повтор последней страницы читается как конец раздела',
+      smallSection.exhausted === true && smallSection.pages === 2
+      && smallSection.cards === 3,
+      `до конца ${smallSection.exhausted}, страниц ${smallSection.pages}`
+      + `, карточек ${smallSection.cards}`);
+    check('прочитанный до конца раздел помечает исчезнувших',
+      smallSection.gone === 30 && (await goneCity()).gone === 30,
+      `помечено ${smallSection.gone}, в городе ${JSON.stringify(await goneCity())}`);
+
+    // Площадка недоступна: ни одной страницы, ни одной пометки. Иначе
+    // сутки чужих неполадок вычистили бы раздел целиком.
+    servePages(() => null);
+    const deadSection = await crawlSection(
+      'sale', 'garage', 'test-dead', GONE_CITY, 1, new Date().toISOString(),
+    );
+    check('недоступная площадка никого не помечает',
+      deadSection.pages === 0 && deadSection.exhausted === false
+      && deadSection.gone === 0 && (await goneCity()).gone === 30,
+      `страниц ${deadSection.pages}, помечено ${deadSection.gone}`);
+
+    globalThis.fetch = crawlFetch;
+
+    // -----------------------------------------------------------------
+    // Поимённая проверка: ответ площадки и очередь
+    // -----------------------------------------------------------------
+
+    check('снятое объявление: страница поиска вместо объявления',
+      listingVerdict(200, '<html>Найдено 13 829 объявлений</html>') === 'gone',
+      'двести и подменённая страница — это снятое объявление');
+    check('живое объявление: разметка на месте',
+      listingVerdict(200, '<script type="application/ld+json">{"@type":'
+        + '"RealEstateListing"}</script>') === 'live', 'разметка есть');
+    check('несуществующий адрес — снято', listingVerdict(404, '') === 'gone', '404');
+    check('чужая неполадка не ответ про объявление',
+      listingVerdict(500, '') === 'unknown' && listingVerdict(403, '') === 'unknown',
+      'пятисотый и 403 — неизвестность, а не удаление');
+
+    // Очередь: кого дольше всех не видели, того первым. Свежих в ней
+    // быть не должно — они просто сползли ниже пятой страницы вчера.
+    const staleRows = await db.prepare(
+      `select id from market_listings
+        where city = ? and gone_at is null order by id limit 3`,
+    ).bind(GONE_CITY).all<{ id: string }>();
+    const [oldRow, midRow, freshRow] = staleRows.results;
+    if (!oldRow || !midRow || !freshRow) throw new Error('нет строк для очереди');
+
+    const daysAgo = (n: number) =>
+      new Date(Date.now() - n * 86_400_000).toISOString();
+    // Сроки считаются от самой настройки, а не вписаны числами: если
+    // STALE_DAYS изменят, проверка обязана проверять новое окно.
+    for (const [row, days] of [
+      [oldRow, STALE_DAYS * 10], [midRow, STALE_DAYS + 2], [freshRow, 1],
+    ] as const) {
+      await db.prepare('update market_listings set last_seen_at = ? where id = ?')
+        .bind(daysAgo(days), row.id).run();
+    }
+
+    const goneQueue = await staleListings(500, daysAgo(STALE_DAYS));
+    const queueIds = goneQueue.map((q) => q.id);
+    check('в очередь попадают только давно не виденные',
+      queueIds.includes(oldRow.id) && queueIds.includes(midRow.id)
+      && !queueIds.includes(freshRow.id),
+      `в очереди ${goneQueue.length}`);
+    check('первым в очереди — кого дольше всех не видели',
+      queueIds.indexOf(oldRow.id) < queueIds.indexOf(midRow.id),
+      `${queueIds.indexOf(oldRow.id)} против ${queueIds.indexOf(midRow.id)}`);
+
+    // Живое объявление уходит из очереди, не меняя пометки: иначе одни и
+    // те же двести строк стояли бы в её начале каждую ночь.
+    await touchSeen(oldRow.id);
+    const afterTouch = await staleListings(500, daysAgo(STALE_DAYS));
+    const touched = await db.prepare(
+      'select gone_at from market_listings where id = ?',
+    ).bind(oldRow.id).first<{ gone_at: string | null }>();
+    check('подтверждённое живым уходит из очереди и остаётся живым',
+      !afterTouch.map((q) => q.id).includes(oldRow.id) && touched?.gone_at === null,
+      `в очереди ${afterTouch.length}, пометка ${touched?.gone_at}`);
+
+    await confirmGone(midRow.id);
+    const goneConfirmed = await db.prepare(
+      'select gone_at from market_listings where id = ?',
+    ).bind(midRow.id).first<{ gone_at: string | null }>();
+    const afterConfirm = await staleListings(500, daysAgo(STALE_DAYS));
+    check('подтверждённое снятым помечается и уходит из очереди',
+      goneConfirmed?.gone_at !== null
+      && !afterConfirm.map((q) => q.id).includes(midRow.id),
+      `пометка ${goneConfirmed?.gone_at}, в очереди ${afterConfirm.length}`);
+
+    // Выдуманный город убирается: ниже считается медиана рынка, и
+    // тридцать проверочных гаражей в ней не нужны.
+    await db.prepare('delete from market_listings where city = ?')
+      .bind(GONE_CITY).run();
+
+    // -----------------------------------------------------------------
+    // Глубокое чтение разделов: закладка, очередь, конец раздела
+    //
+    // Ночной обход берёт пять страниц из примерно 690 в бишкекских
+    // квартирах. Глубина набирается порциями, и всё решение — это две
+    // вещи: какой раздел читать следующим и где кончается раздел.
+    // -----------------------------------------------------------------
+
+    check('разделов столько же, сколько видов на города',
+      allSections().length === 36
+      && allSections().every((x) => x.path !== '' && x.town > 0),
+      `разделов ${allSections().length}`);
+
+    const sec = (deal: 'sale' | 'rent', kind: string, city: string): Section =>
+      ({ deal, kind: kind as Section['kind'], city, path: 'p', town: 1 });
+    const three = [sec('sale', 'flat', 'А'), sec('sale', 'flat', 'Б'), sec('sale', 'flat', 'В')];
+    const cur = (city: string, readAt: string, sweptAt: string | null) => ({
+      deal: 'sale' as const, kind: 'flat' as const, city,
+      nextPage: 6, lastIds: '', sweptAt, readAt,
+    });
+
+    check('никогда не читанный раздел идёт первым',
+      pickDue(three, [cur('А', '2026-12-03T00:00:00Z', null)], '2026-12-02T00:00:00Z')
+        ?.city === 'Б', 'Б ни разу не читали');
+
+    check('из читанных берётся тот, кого дольше всех не читали',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null),
+        cur('Б', '2026-12-01T00:00:00Z', null),
+        cur('В', '2026-12-02T00:00:00Z', null),
+      ], '2026-11-30T00:00:00Z')?.city === 'Б', 'у Б самая старая дата чтения');
+
+    // Дочитанное до конца село ждёт сутки. Без этого очередь крутилась бы
+    // по коротким разделам и до Бишкека не доходила бы никогда.
+    check('недавно дочитанный раздел пропускается',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null),
+        cur('Б', '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z'),
+        cur('В', '2026-12-02T00:00:00Z', null),
+      ], '2026-12-02T00:00:00Z')?.city === 'В',
+      'Б дочитан час назад, следующий — В');
+
+    check('когда все дочитаны недавно, читать нечего',
+      pickDue(three, three.map((x) => cur(x.city, '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z')),
+        '2026-12-02T00:00:00Z') === null, 'ждём сутки, а не читаем по кругу');
+
+    // Живой проход по подменённой площадке: раздел из двух глубоких
+    // страниц, за которыми она отдаёт последнюю снова.
+    const DEEP_CITY = 'Тест-Глубина';
+    const deepFetch = globalThis.fetch;
+    const deepAsked: number[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const page = Number(url.match(/[?&]page=(\d+)/)?.[1] ?? '1');
+      deepAsked.push(page);
+      // Шестая и седьмая — свои, дальше площадка повторяет седьмую.
+      const shown = Math.min(page, 7);
+      return new Response(
+        houseKgPage
+          .replace(/\/details\/([^"?#]+)/g, `/details/d${shown}-$1`)
+          .replaceAll('Бишкек', DEEP_CITY),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    // Закладки ставим всем разделам, кроме одного: он и будет выбран.
+    const pickMe = allSections()[0];
+    for (const section of allSections().slice(1)) {
+      await saveCursor(section, { nextPage: 6, lastIds: '', sweptAt: null });
+    }
+
+    const deepFirst = await crawlDeep(10);
+    check('порция читает с шестой страницы, а не с первой',
+      deepFirst.fromPage === FIRST_DEEP_PAGE && deepAsked[0] === FIRST_DEEP_PAGE,
+      `с ${deepFirst.fromPage}, спросили ${deepAsked[0]}`);
+    check('выбран раздел без закладки',
+      deepFirst.section?.deal === pickMe.deal
+      && deepFirst.section?.kind === pickMe.kind
+      && deepFirst.section?.city === pickMe.city,
+      JSON.stringify(deepFirst.section));
+    check('повтор последней страницы кончает раздел, а не читается вечно',
+      deepFirst.swept === true && deepFirst.pages === 3 && deepFirst.cards === 6,
+      `до конца ${deepFirst.swept}, страниц ${deepFirst.pages}`
+      + `, карточек ${deepFirst.cards}`);
+    check('глубокие объявления попали в индекс',
+      deepFirst.added === 6, `заведено ${deepFirst.added}`);
+
+    const sweptRow = (await cursors()).find((c) => c.deal === pickMe.deal
+      && c.kind === pickMe.kind && c.city === pickMe.city);
+    check('дочитанный раздел начинается заново с шестой, отпечаток стёрт',
+      sweptRow?.nextPage === FIRST_DEEP_PAGE && sweptRow?.lastIds === ''
+      && sweptRow?.sweptAt !== null,
+      JSON.stringify(sweptRow));
+
+    // Тот же конец раздела, но на границе порций — ЭТО И ЕСТЬ ТО, ЗАЧЕМ
+    // ОТПЕЧАТОК ЗАВЕДЁН. Прошлая порция кончилась на седьмой странице;
+    // новая начинается с восьмой, и площадка отдаёт ей седьмую снова.
+    // Внутри порции сравнивать не с чем — только с отпечатком.
+    const page7 = parseSearchPage(
+      houseKgPage.replace(/\/details\/([^"?#]+)/g, '/details/d7-$1')
+        .replaceAll('Бишкек', DEEP_CITY),
+      pickMe.deal,
+    ).cards.map((c) => c.sourceId).join(',');
+    // Состояние ставим запросом, а не saveCursor(): тот нарочно НЕ
+    // забывает прошлую дату «дочитан до конца», а здесь нужен раздел в
+    // середине обхода, которого ждать сутки не надо.
+    await db.prepare(
+      `update market_cursors set next_page = 8, last_ids = ?, swept_at = null
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(page7, pickMe.deal, pickMe.kind, pickMe.city).run();
+    await db.prepare(
+      `update market_cursors set swept_at = ?
+        where not (deal_type = ? and kind = ? and city = ?)`,
+    ).bind(new Date().toISOString(), pickMe.deal, pickMe.kind, pickMe.city).run();
+    const deepBorder = await crawlDeep(10);
+    check('повтор на границе порций кончает раздел по отпечатку',
+      deepBorder.section?.city === pickMe.city && deepBorder.fromPage === 8
+      && deepBorder.swept === true && deepBorder.pages === 1
+      && deepBorder.cards === 0,
+      `с ${deepBorder.fromPage}, страниц ${deepBorder.pages}`
+      + `, карточек ${deepBorder.cards}, до конца ${deepBorder.swept}`);
+
+    // Молчание площадки: закладка обязана остаться на месте, а не
+    // объявить раздел дочитанным.
+    await db.prepare(
+      `update market_cursors set next_page = 40, last_ids = 'x', swept_at = null,
+              read_at = '2026-01-01T00:00:00Z'
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(pickMe.deal, pickMe.kind, pickMe.city).run();
+    globalThis.fetch = (async () => new Response('', { status: 503 })) as typeof fetch;
+    const deepSilent = await crawlDeep(10);
+    const silentRow = (await cursors()).find((c) => c.deal === deepSilent.section?.deal
+      && c.kind === deepSilent.section?.kind && c.city === deepSilent.section?.city);
+    check('молчание площадки не двигает закладку и не кончает раздел',
+      deepSilent.pages === 0 && deepSilent.swept === false
+      && silentRow?.nextPage === deepSilent.fromPage,
+      `страниц ${deepSilent.pages}, закладка ${silentRow?.nextPage}`
+      + ` против ${deepSilent.fromPage}`);
+    check('но внимание разделу зачтено — очередь идёт дальше',
+      silentRow !== undefined && silentRow.readAt > '2026-12-03',
+      `дата чтения ${silentRow?.readAt}`);
+
+    globalThis.fetch = deepFetch;
+    await db.prepare('delete from market_listings where city = ?').bind(DEEP_CITY).run();
+    await db.prepare('delete from market_cursors').run();
 
 
     // -----------------------------------------------------------------
@@ -4626,6 +5034,7 @@ export default {
     const comp = (priceMinor: number, area: number, rooms = 2): Comparable => ({
       id: crypto.randomUUID(), url: 'https://www.house.kg/details/x',
       priceMinor, area, rooms, address: null, sellerKind: 'unknown', bumpedAt: null,
+      postedAt: null, firstSeenAt: null, dropPercent: 0, risePercent: 0,
     });
 
     check('медиана берёт середину, а не среднее',
@@ -5054,11 +5463,216 @@ export default {
       check('объект отмечен ушедшим в выгрузку',
         state.exportedAt !== null && state.status === 'exported',
         JSON.stringify(state));
-      check('рядом с отметкой видно, когда площадка забирала фид',
+      check('рядом с отметкой видно, когда фид забирали',
         state.lastPullAt !== null, JSON.stringify(state));
     } else {
       check('в фиде нечего отмечать — проверка пропущена', true, 'фид пуст');
     }
+
+    // Имя забравшего обязано дойти до карточки. Пока доходила одна дата,
+    // карточка говорила «площадка забирала фид» про что угодно: 3 декабря
+    // 2026 ссылку на фид отправили в WhatsApp, мессенджер пошёл строить
+    // превью — и кабинет объявил приход площадки, которая не приходила ни
+    // разу. Спрашивается у произвольного объекта: про заход за фидом
+    // exportState отвечает одно и то же, объект тут ни при чём, и
+    // проверка не должна зависеть от того, пуст ли фид.
+    const pulled = await exportState('любой-идентификатор');
+    check('карточка узнаёт, чем забравший назвался',
+      pulled.lastPullAgent === 'MHouseBot/1.0', JSON.stringify(pulled));
+
+    // --- о новом забравшем сообщают один раз ---------------------------
+    //
+    // Ждут прихода ПЛОЩАДКИ, и пока она не придёт, ни одно объявление на
+    // неё не попадёт. Но ходят по открытому адресу все: тот же робот
+    // превью в мессенджере — всякий раз, когда ссылку кому-то переслали.
+    // Поэтому сообщается смена ИМЕНИ, а не каждый заход.
+
+    const firstTold = await takeNewPullers();
+    check('о первом заходе сообщают',
+      firstTold.length === 1 && firstTold[0].agent === 'MHouseBot/1.0',
+      JSON.stringify(firstTold));
+
+    check('о том же заходе второй раз не сообщают',
+      (await takeNewPullers()).length === 0);
+
+    // Тот же забравший, пришедший снова, — не новость: по дате сообщение
+    // уходило бы каждые сутки, пока ссылку пересылают.
+    await db.prepare(
+      `update feed_pulls set last_at = ?, pulls = pulls + 1 where channel = 'house_kg'`,
+    ).bind(new Date(Date.now() + 86_400_000).toISOString()).run();
+    check('тот же забравший снова — не новость',
+      (await takeNewPullers()).length === 0);
+
+    // А вот сменившееся имя — новость: именно так и будет выглядеть
+    // приход площадки после робота превью.
+    await db.prepare(
+      `update feed_pulls set last_agent = 'WhatsApp/2.2646.103 W'
+        where channel = 'house_kg'`,
+    ).run();
+    const renamed = await takeNewPullers();
+    check('о новом имени сообщают',
+      renamed.length === 1 && renamed[0].agent === 'WhatsApp/2.2646.103 W',
+      JSON.stringify(renamed));
+
+    // Приход без имени — тоже приход, и молчать о нём нельзя: площадка
+    // вправе не называться вовсе.
+    await db.prepare(
+      `update feed_pulls set last_agent = null where channel = 'house_kg'`,
+    ).run();
+    const nameless = await takeNewPullers();
+    check('о приходе без имени тоже сообщают',
+      nameless.length === 1 && nameless[0].agent === null,
+      JSON.stringify(nameless));
+
+    // -----------------------------------------------------------------
+    // Перенос своих объявлений с house.kg в кабинет
+    // -----------------------------------------------------------------
+    //
+    // На площадке под аккаунтом агентства висело 66 объявлений, а в
+    // кабинете лежало 5. Шестьдесят одно существовало только на чужом
+    // сайте: подбор их не находил, оценка по ним не считала, в выгрузку
+    // они не попадали.
+
+    await saveCards('sale', 'flat', 'Бишкек', [{
+      sourceId: 'своё-1', url: 'https://www.house.kg/details/своё-1',
+      rooms: 2, area: 58, floor: 3, floorsTotal: 9,
+      priceUsd: 72_000, priceKgs: null, period: null,
+      address: 'Медерова 44/2', city: 'Бишкек',
+      sellerKind: 'agency', sellerName: 'Liberterra',
+      views: 10, favorites: 1, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat',
+    }], () => null);
+
+    // Чужое объявление рядом: перенос обязан взять ТОЛЬКО своё. Возьми он
+    // чужое — агентство завело бы в свой каталог объект, которого не
+    // продаёт, и предложило бы его клиенту.
+    await saveCards('sale', 'flat', 'Бишкек', [{
+      sourceId: 'чужое-1', url: 'https://www.house.kg/details/чужое-1',
+      rooms: 1, area: 40, floor: 2, floorsTotal: 5,
+      priceUsd: 40_000, priceKgs: null, period: null,
+      address: 'Чужая 1', city: 'Бишкек',
+      sellerKind: 'agency', sellerName: 'Этажи',
+      views: 3, favorites: 0, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat',
+    }], () => null);
+
+    // Описание, снимки и координаты в выдаче поиска не показаны — за ними
+    // перенос идёт на страницу объявления. Подменяем её ответ: проверять
+    // надо разбор и запись, а не доступность чужого сайта.
+    const listingPage = (id: string) => `<html><head>
+      <script type="application/ld+json">${JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'RealEstateListing',
+        name: '2-комн. кв., 58 м²',
+        description: 'Светлая двушка.\r\nРядом парк.',
+        url: `https://www.house.kg/details/${id}`,
+        image: [
+          'https://cdn.house.kg/house/images/a/b/c/one_1200x900.jpg',
+          'https://cdn.house.kg/house/images/d/e/f/two_1200x900.jpg',
+          'javascript:alert(1)',
+        ],
+        datePosted: '2026-10-01 12:00:00',
+        about: { geo: { latitude: 42.87, longitude: 74.6 } },
+      })}</script></head><body></body></html>`;
+
+    const beforeImport = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('house.kg/details/')) {
+        asked.push(url);
+        return new Response(listingPage(url.split('/').pop() ?? ''), { status: 200 });
+      }
+      return beforeImport(input, init);
+    }) as typeof fetch;
+
+    const houseMoved = await importOwnListings();
+
+    check('перенесено только своё объявление',
+      houseMoved.own === 1 && houseMoved.imported === 1 && asked.length === 1,
+      JSON.stringify({ ...houseMoved, asked }));
+
+    const movedRow = await db.prepare(
+      `select id, kind, deal_type, address, city, rooms, area, floor, floors_total,
+              price_minor, currency, description, photos, latitude, longitude,
+              region, source, publication_state, published_at
+         from objects where source = ?`,
+    ).bind(HOUSE_SOURCE).first<Record<string, unknown>>();
+
+    check('карточка заведена ЧЕРНОВИКОМ, а не публикацией',
+      movedRow?.publication_state === 'draft' && movedRow?.published_at === null,
+      JSON.stringify(movedRow));
+
+    // Цена в копейках в обеих таблицах, поэтому переносится как есть:
+    // 72 000 $ — это 7 200 000. Перевод туда-обратно был бы лишним
+    // местом, где теряются центы.
+    check('цена, площадь и этаж приехали из выдачи',
+      movedRow?.price_minor === 7_200_000 && movedRow?.currency === 'USD'
+      && movedRow?.area === 58 && movedRow?.floor === 3
+      && movedRow?.floors_total === 9 && movedRow?.rooms === 2,
+      JSON.stringify(movedRow));
+
+    check('описание и координаты — со страницы объявления',
+      movedRow?.description === 'Светлая двушка.\nРядом парк.'
+      && movedRow?.latitude === 42.87 && movedRow?.longitude === 74.6,
+      JSON.stringify(movedRow));
+
+    // Разметку страницы заполняет чужая сторона, и подставлять в <img>
+    // что попало оттуда нельзя: «javascript:» адресом снимка не бывает.
+    check('адресом снимка берётся только адрес снимка',
+      JSON.parse(String(movedRow?.photos ?? '[]')).length === 2,
+      String(movedRow?.photos));
+
+    // Регион выводится из города — тем же правилом, которым его читает
+    // выгрузка. Без него объявление в фид не идёт.
+    check('регион выведен из города',
+      movedRow?.region === 'Чуйская область / Бишкек', String(movedRow?.region));
+
+    // ПОВТОРНЫЙ ПРОГОН НЕ ПРАВИТ ПЕРЕНЕСЁННОЕ. Карточка принадлежит
+    // агентству: агент уточнит адрес и перезалил снимки, и ночное
+    // переписывание тем, что лежит на площадке, стёрло бы эту работу
+    // молча. Поэтому агент правит, а перенос обязан пройти мимо.
+    await db.prepare(
+      `update objects set address = ?, description = ? where id = ?`,
+    ).bind('Медерова 44/2, кв. 15', 'Уточнено агентом.', 'hk-своё-1').run();
+
+    const houseAgain = await importOwnListings();
+    check('второй прогон ничего не заводит заново',
+      houseAgain.imported === 0 && houseAgain.already === 1, JSON.stringify(houseAgain));
+
+    const agentEdit = await db.prepare(
+      'select address, description from objects where id = ?',
+    ).bind('hk-своё-1').first<{ address: string; description: string }>();
+    check('и не переписывает правку агента',
+      agentEdit?.address === 'Медерова 44/2, кв. 15'
+      && agentEdit?.description === 'Уточнено агентом.',
+      JSON.stringify(agentEdit));
+
+    // Площадка не ответила — это НЕ пропуск: объявление должно остаться в
+    // очереди и приехать следующим прогоном. Иначе одна неудачная ночь
+    // навсегда оставила бы объявление вне каталога.
+    await saveCards('sale', 'flat', 'Бишкек', [{
+      sourceId: 'своё-2', url: 'https://www.house.kg/details/своё-2',
+      rooms: 3, area: 80, floor: 5, floorsTotal: 12,
+      priceUsd: 95_000, priceKgs: null, period: null,
+      address: 'Боконбаева 100', city: 'Бишкек',
+      sellerKind: 'agency', sellerName: 'Liberterra',
+      views: 1, favorites: 0, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat',
+    }], () => null);
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('house.kg/details/')) return new Response('', { status: 503 });
+      return beforeImport(input, init);
+    }) as typeof fetch;
+
+    const quiet = await importOwnListings();
+    check('молчание площадки оставляет объявление в очереди, а не теряет',
+      quiet.unreachable === 1 && quiet.imported === 0 && quiet.skipped === 0,
+      JSON.stringify(quiet));
+
+    globalThis.fetch = beforeImport;
 
     // Повторная отметка не плодит вторую связь: у пары «объект + канал»
     // стоит ограничение уникальности, и вторая вставка упала бы.
@@ -5213,6 +5827,11 @@ export default {
     await seedObject('pick-flat-2', 'flat', 'sale', 'published', 3, 70000_00, 'Джал');
     await seedObject('pick-draft', 'flat', 'sale', 'draft', 2, 50000_00, 'Асанбай');
     await seedObject('pick-house', 'house', 'sale', 'published', 4, 120000_00, 'Асанбай');
+    // Виды для проверки режимов: без них «в коммерции квартир не бывает»
+    // проходило бы на пустом списке и ничего не значило.
+    await seedObject('pick-shop', 'commercial', 'sale', 'published', null, 300000_00, 'Центр');
+    await seedObject('pick-land', 'land', 'sale', 'published', null, 90000_00, 'Орто-Сай');
+    await seedObject('pick-garage', 'garage', 'sale', 'published', null, 12000_00, 'Джал');
 
     // Мандат на первый объект — чтобы считалась комиссия и доля партнёра.
     await db.prepare(
@@ -5263,6 +5882,743 @@ export default {
       picked.exact.length === 1 && picked.exact[0].object.id === 'pick-flat-1',
       JSON.stringify(picked.exact.map((x) => x.object.id)));
 
+    // -----------------------------------------------------------------
+    // Свежесть и чипы-подсказки
+    // -----------------------------------------------------------------
+    //
+    // Признаки свежести — то, с чем агент идёт к собственнику, поэтому
+    // проверяется не «похоже на правду», а каждое слово: по дате
+    // публикации или по своему обходу, и что именно сказано.
+
+    const DAY = 24 * 3600_000;
+    const freshNow = Date.parse('2026-12-03T12:00:00.000Z');
+    const at = (days: number) => new Date(freshNow - days * DAY).toISOString();
+    const marksOf = (over: Partial<Parameters<typeof freshness>[0]>) => freshness({
+      postedAt: null, firstSeenAt: null, bumpedAt: null,
+      dropPercent: 0, risePercent: 0, ...over,
+    }, freshNow).map((m) => m.text);
+
+    check('свежеподанное зовётся новым',
+      marksOf({ postedAt: at(1) }).includes('новое объявление'),
+      JSON.stringify(marksOf({ postedAt: at(1) })));
+
+    check('месяц на площадке — уже «висит»',
+      marksOf({ postedAt: at(40) }).includes('висит 40 дн.'),
+      JSON.stringify(marksOf({ postedAt: at(40) })));
+
+    // Главная честность модуля: наш обход начался недавно, и объявление,
+    // впервые увиденное вчера, может висеть год. Назвать его новым —
+    // соврать агенту ровно в том, что он понесёт собственнику.
+    check('по своему обходу новым НЕ зовётся',
+      !marksOf({ firstSeenAt: at(1) }).includes('новое объявление'),
+      JSON.stringify(marksOf({ firstSeenAt: at(1) })));
+
+    check('и сказано ровно то, что известно',
+      marksOf({ firstSeenAt: at(1) }).includes('впервые увидели вчера'),
+      JSON.stringify(marksOf({ firstSeenAt: at(1) })));
+
+    check('дата публикации важнее своего обхода',
+      marksOf({ postedAt: at(2), firstSeenAt: at(100) }).includes('новое объявление'),
+      JSON.stringify(marksOf({ postedAt: at(2), firstSeenAt: at(100) })));
+
+    check('снижение цены названо первым',
+      marksOf({ dropPercent: 6, postedAt: at(50) })[0] === 'цена снижалась на 6%',
+      JSON.stringify(marksOf({ dropPercent: 6, postedAt: at(50) })));
+
+    check('поднятие цены тоже названо',
+      marksOf({ risePercent: 4 }).includes('цена поднималась на 4%'));
+
+    // --- резкая перемена цены: исправление, а не уступка -------------
+    //
+    // Оба случая найдены на живой базе: участок «подешевел» с 504 до 270
+    // тысяч, дом в аренду — с 3,5 млн сом до 40 тысяч. Назвать это
+    // скидкой значило бы вручить агенту довод, который рассыплется в
+    // первую минуту разговора с собственником.
+    check('резкое падение не называется скидкой с процентом',
+      marksOf({ dropPercent: 98 })[0] === 'цена менялась резко — похоже на исправление',
+      JSON.stringify(marksOf({ dropPercent: 98 })));
+
+    check('резкий рост — тоже исправление',
+      marksOf({ risePercent: 70 })[0] === 'цена менялась резко — похоже на исправление');
+
+    check('а уступка в пределах нормы названа процентом',
+      marksOf({ dropPercent: 39 })[0] === 'цена снижалась на 39%',
+      JSON.stringify(marksOf({ dropPercent: 39 })));
+
+    check('без истории цены о цене молчит',
+      marksOf({ postedAt: at(5) }).every((t) => !t.includes('цена')),
+      JSON.stringify(marksOf({ postedAt: at(5) })));
+
+    check('нет данных об обновлении — так и сказано',
+      marksOf({ postedAt: at(5) }).includes('об обновлении данных нет'));
+
+    check('снятое с площадки названо и предупреждением',
+      freshness({
+        postedAt: at(5), firstSeenAt: at(5), bumpedAt: at(1),
+        dropPercent: 0, risePercent: 0, goneAt: at(1),
+      }, freshNow)[0].tone === 'warn');
+
+    // Свежая правка важнее: «обновлено сегодня» это повод звонить сейчас.
+    check('обновлённое сегодня — сильный признак',
+      freshness({
+        postedAt: at(40), firstSeenAt: at(40), bumpedAt: at(0),
+        dropPercent: 0, risePercent: 0,
+      }, freshNow).some((m) => m.text === 'обновлено сегодня' && m.tone === 'good'));
+
+    // --- история цены по настоящей базе -------------------------------
+    //
+    // Проверяется через estimate, а не через внутреннюю функцию: важно
+    // именно то, что признак доезжает до таблицы, которую видит агент.
+    {
+      const seg = {
+        source: 'house.kg', deal: 'sale' as const, kind: 'flat' as const,
+        city: 'Бишкек',
+      };
+      const mkListing = async (n: number, usdMinor: number) => {
+        const id = `marksOf-${n}`;
+        await db.prepare(
+          `insert into market_listings (
+             id, source, source_id, url, deal_type, kind, city, address,
+             rooms, area, price_usd_minor, seller_kind, search_text,
+             first_seen_at, last_seen_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, 2, 50, ?, 'unknown', ?, ?, ?)`,
+        ).bind(
+          id, seg.source, id, `https://www.house.kg/details/${id}`,
+          seg.deal, seg.kind, seg.city, 'Свежая 1', usdMinor,
+          'свежая 1', at(10), at(0),
+        ).run();
+        return id;
+      };
+
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) ids.push(await mkListing(i, 6_000_000 + i * 10_000));
+
+      // У одного цена была выше: это и должно стать признаком.
+      await db.prepare(
+        `insert into market_prices (id, listing_id, price_usd_minor, seen_at)
+         values (?, ?, ?, ?), (?, ?, ?, ?)`,
+      ).bind(
+        crypto.randomUUID(), ids[0], 7_000_000, at(10),
+        crypto.randomUUID(), ids[0], 6_000_000, at(1),
+      ).run();
+
+      const est = await estimate({
+        deal: 'sale', kind: 'flat', city: 'Бишкек', zone: null,
+        rooms: 2, area: 50, currency: 'USD', period: null,
+      });
+      const dropped = est.valuation?.used.find((c) => c.id === ids[0]);
+      check('снижение цены доезжает до таблицы аналогов',
+        dropped?.dropPercent === 14,
+        JSON.stringify({ drop: dropped?.dropPercent, used: est.valuation?.used.length }));
+
+      // Валюта на концах истории разная — сравнивать нечего, и признак
+      // ОБЯЗАН молчать: иначе сомы сравнятся с долларами и выйдет
+      // «падение на 98%» там, где цена не менялась.
+      await db.prepare(
+        `insert into market_prices (id, listing_id, price_usd_minor, price_kgs_minor, seen_at)
+         values (?, ?, null, ?, ?), (?, ?, ?, null, ?)`,
+      ).bind(
+        crypto.randomUUID(), ids[2], 525_000_000, at(10),
+        crypto.randomUUID(), ids[2], 6_000_000, at(1),
+      ).run();
+
+      // Срок аренды сменился — тоже несравнимо.
+      await db.prepare(
+        `insert into market_prices
+           (id, listing_id, price_usd_minor, rent_period, seen_at)
+         values (?, ?, ?, 'month', ?), (?, ?, ?, 'day', ?)`,
+      ).bind(
+        crypto.randomUUID(), ids[3], 6_300_000, at(10),
+        crypto.randomUUID(), ids[3], 220_000, at(1),
+      ).run();
+
+      const steady = est.valuation?.used.find((c) => c.id === ids[1]);
+      check('у аналога без истории цена считается неизменной',
+        steady?.dropPercent === 0 && steady?.risePercent === 0);
+
+      // Пересчёт ПОСЛЕ вставки этих двух историй: проверяем сами
+      // ограждения, а не то, что их не было при первом счёте.
+      const again2 = await estimate({
+        deal: 'sale', kind: 'flat', city: 'Бишкек', zone: null,
+        rooms: 2, area: 50, currency: 'USD', period: null,
+      });
+      const switched = again2.valuation?.used.find((c) => c.id === ids[2]);
+      check('смена валюты в истории изменением цены не считается',
+        switched?.dropPercent === 0 && switched?.risePercent === 0,
+        JSON.stringify({ drop: switched?.dropPercent, rise: switched?.risePercent }));
+
+      const periodSwitched = again2.valuation?.used.find((c) => c.id === ids[3]);
+      check('смена срока аренды изменением цены не считается',
+        periodSwitched?.dropPercent === 0 && periodSwitched?.risePercent === 0,
+        JSON.stringify({ drop: periodSwitched?.dropPercent }));
+
+      check('дата нашего обхода доезжает тоже',
+        typeof dropped?.firstSeenAt === 'string', String(dropped?.firstSeenAt));
+
+      for (const id of ids) {
+        await db.prepare('delete from market_listings where id = ?').bind(id).run();
+      }
+    }
+
+    // --- режимы подбора: четыре вертикали ----------------------------
+    //
+    // Режим — настройка поиска, а не персонаж. Проверяется ровно то, что
+    // он делает: доставляет незаполненное, ограничивает виды, и НЕ
+    // переписывает сказанное агентом.
+
+    const EMPTY = {
+      deal: null, kind: null, rooms: [], budgetMin: null, budgetMax: null,
+      currency: null, zone: null,
+    } as QuerySpec;
+
+    check('режим аренды подставляет сделку и сомы',
+      JSON.stringify(applyMode(EMPTY, 'rent')) === JSON.stringify({
+        ...EMPTY, deal: 'rent', currency: 'KGS',
+      }),
+      JSON.stringify(applyMode(EMPTY, 'rent')));
+
+    check('режим покупки подставляет продажу и доллары',
+      applyMode(EMPTY, 'buy').deal === 'sale'
+        && applyMode(EMPTY, 'buy').currency === 'USD');
+
+    // Главное правило: сказанное агентом сильнее кнопки.
+    check('названная сделка сильнее режима',
+      applyMode({ ...EMPTY, deal: 'sale' }, 'rent').deal === 'sale');
+
+    check('названная валюта сильнее режима',
+      applyMode({ ...EMPTY, currency: 'USD' }, 'rent').currency === 'USD');
+
+    // Загородная и коммерция держат обе сделки: дом и продают, и сдают.
+    check('загородная сделку не навязывает',
+      applyMode(EMPTY, 'country').deal === null);
+
+    check('коммерция сделку не навязывает',
+      applyMode(EMPTY, 'commercial').deal === null);
+
+    // Ограничение видов — главное действие режима в выдаче.
+    check('без названного вида берутся виды режима',
+      JSON.stringify(modeKinds(EMPTY, 'commercial')) === '["commercial","garage"]',
+      JSON.stringify(modeKinds(EMPTY, 'commercial')));
+
+    check('названный вид сужает до него одного',
+      JSON.stringify(modeKinds({ ...EMPTY, kind: 'house' }, 'country')) === '["house"]');
+
+    // Противоречие названо, а не подменено молча.
+    check('квартира в коммерции — противоречие, и назван верный режим',
+      wrongMode({ ...EMPTY, kind: 'flat' }, 'commercial') === 'buy',
+      String(wrongMode({ ...EMPTY, kind: 'flat' }, 'commercial')));
+
+    check('участок в покупке отправляет в загородную',
+      wrongMode({ ...EMPTY, kind: 'land' }, 'buy') === 'country');
+
+    check('дом уместен и в покупке, и в загородной',
+      wrongMode({ ...EMPTY, kind: 'house' }, 'buy') === null
+        && wrongMode({ ...EMPTY, kind: 'house' }, 'country') === null);
+
+    check('без названного вида противоречия нет',
+      wrongMode(EMPTY, 'commercial') === null);
+
+    check('чужой режим из адреса не принимается',
+      modeOf('почти-коммерция') === null && modeOf(undefined) === null);
+
+    check('а свой принимается',
+      modeOf('country') === 'country');
+
+    // Каждый вид должен быть хоть в одном режиме, иначе объект стал бы
+    // недоступен подбору вовсе — и заметили бы это не здесь, а в работе.
+    {
+      const covered = new Set(MODE_LIST.flatMap((m) => m.kinds));
+      const all = ['flat', 'room', 'house', 'townhouse', 'land', 'commercial', 'garage'];
+      check('все виды объектов покрыты режимами',
+        all.every((k) => covered.has(k as never)),
+        all.filter((k) => !covered.has(k as never)).join(', '));
+    }
+
+    // --- режим в выдаче по настоящей базе ----------------------------
+    {
+      const commercialKinds = await pickCandidates('sale', modeKinds(EMPTY, 'commercial'));
+      check('в коммерции квартир не бывает',
+        commercialKinds.every((c) => c.kind === 'commercial' || c.kind === 'garage'),
+        [...new Set(commercialKinds.map((c) => c.kind))].join(', '));
+
+      // Проверка не должна быть пустой: если в базе прогона нет ни
+      // одного объекта других видов, «в коммерции квартир не бывает»
+      // проходит само собой и ничего не значит.
+      const allKinds = [...new Set((await pickCandidates(null, [])).map((c) => c.kind))];
+      check('в базе прогона есть виды, которые режим обязан отсечь',
+        allKinds.some((k) => ['flat', 'room'].includes(k))
+          && allKinds.some((k) => ['land', 'commercial', 'garage'].includes(k)),
+        allKinds.join(', '));
+
+      const housing = await pickCandidates('sale', modeKinds(EMPTY, 'buy'));
+      check('в покупке нет ни участков, ни коммерции',
+        housing.every((c) => !['land', 'commercial', 'garage'].includes(c.kind)),
+        [...new Set(housing.map((c) => c.kind))].join(', '));
+
+      // Один вид по-прежнему работает строкой: старый вызов не сломан.
+      const onlyFlats = await pickCandidates('sale', 'flat');
+      check('вид одной строкой по-прежнему принимается',
+        onlyFlats.every((c) => c.kind === 'flat'),
+        [...new Set(onlyFlats.map((c) => c.kind))].join(', '));
+
+      check('пустой список видов ничего не ограничивает',
+        (await pickCandidates('sale', [])).length >= onlyFlats.length);
+    }
+
+    // --- чипы-подсказки ----------------------------------------------
+    //
+    // Чип обязан быть НАСТОЯЩИМ вопросом: он уходит на ту же страницу и
+    // проходит тот же разбор. Поэтому проверяется не текст кнопки, а то,
+    // что её вопрос вообще разбирается.
+
+    const objChips = askChips(specOf('objects'), 'какие у меня объекты');
+    check('чипы под ответом есть и их не больше четырёх',
+      objChips.length > 0 && objChips.length <= 4, String(objChips.length));
+
+    check('чип не повторяет уже заданный вопрос',
+      !askChips(specOf('summary'), 'что у меня есть')
+        .some((c) => c.q === 'что у меня есть'),
+      JSON.stringify(askChips(specOf('summary'), 'что у меня есть').map((c) => c.q)));
+
+    check('у ответа про аренду чипа «только аренда» нет',
+      !askChips({ ...specOf('objects'), deal: 'rent' }, '')
+        .some((c) => c.label === 'только аренда'));
+
+    check('спросившему про выгрузку её не предлагают снова',
+      !askChips({ ...specOf('objects'), feedGapsOnly: true }, '')
+        .some((c) => c.label.includes('house.kg')));
+
+    // --- чипы подбора: одно условие ослаблено ------------------------
+    const pickSpec = {
+      deal: 'sale' as const, kind: 'flat' as const, rooms: [2],
+      budgetMin: null, budgetMax: 60000, currency: 'USD' as const, zone: 'Асанбай',
+    };
+    const pc = pickChips(pickSpec, '');
+    const label = (l: string) => pc.find((c) => c.label === l)?.q ?? '';
+
+    check('чип «без района» убирает только район',
+      label('без района') === '2-комнатная квартира на продажу до 60 000 долларов',
+      label('без района'));
+
+    check('чип бюджета поднимает его на 20% и сохраняет район',
+      label('бюджет выше на 20%')
+        === '2-комнатная квартира на продажу до 72 000 долларов в Асанбай',
+      label('бюджет выше на 20%'));
+
+    check('чип «±1 комната» расширяет комнатность',
+      label('±1 комната').startsWith('1-3 комнаты квартира'),
+      label('±1 комната'));
+
+    // Вид и сделку чипы не трогают нарочно: участок на продажу вместо
+    // квартиры в аренду — это другой запрос, а не расширение этого.
+    check('вид объекта чипы не снимают',
+      pc.every((c) => c.q.includes('квартира')),
+      JSON.stringify(pc.map((c) => c.q)));
+
+    check('сделку чипы не снимают',
+      pc.every((c) => c.q.includes('на продажу')));
+
+    // Обратный разбор: фраза чипа должна читаться теми же правилами, по
+    // которым её собрали. Проверяем через validateQuery на разборе,
+    // который дала бы модель на такой фразе.
+    check('фраза чипа собрана в том же виде, что понимает разбор',
+      phraseOf({ ...pickSpec, rooms: [] })
+        === 'квартира на продажу до 60 000 долларов в Асанбай',
+      phraseOf({ ...pickSpec, rooms: [] }));
+
+    // -----------------------------------------------------------------
+    // Вопрос по базе: разбор темы и подсчёт ответа
+    // -----------------------------------------------------------------
+    //
+    // Тему вопроса выбирает модель, но граница доверия — validateAsk:
+    // сюда приходит сырой JSON, отсюда выходит только AskSpec. Числа
+    // модель не называет, их считает answerAsk по теме.
+
+    check('тема из списка принимается',
+      validateAsk({ topic: 'objects' })?.topic === 'objects');
+
+    check('выдуманная тема отбрасывается целиком',
+      validateAsk({ topic: 'комиссии-за-вторник' }) === null);
+
+    // Это и есть главное: тема по умолчанию ответила бы НЕ на тот вопрос
+    // правильным числом, и его унесли бы клиенту.
+    check('без темы ответа нет, а не тема по умолчанию',
+      validateAsk({ deal: 'rent', feedGapsOnly: true }) === null);
+
+    check('условия разбираются',
+      JSON.stringify(validateAsk({
+        topic: 'objects', deal: 'rent', state: 'draft',
+        zone: 'Асанбай', text: 'Киевская', feedGapsOnly: true,
+      })) === JSON.stringify({
+        topic: 'objects', deal: 'rent', state: 'draft',
+        zone: 'Асанбай', text: 'Киевская', feedGapsOnly: true,
+      }),
+      JSON.stringify(validateAsk({
+        topic: 'objects', deal: 'rent', state: 'draft',
+        zone: 'Асанбай', text: 'Киевская', feedGapsOnly: true,
+      })));
+
+    check('выдуманное состояние отбрасывается, тема остаётся',
+      validateAsk({ topic: 'objects', state: 'почти-продан' })?.state === null);
+
+    check('выдуманная сделка отбрасывается',
+      validateAsk({ topic: 'objects', deal: 'обмен' })?.deal === null);
+
+    check('длинный район обрезается, а не отбрасывает весь разбор',
+      validateAsk({ topic: 'objects', zone: 'я'.repeat(200) })?.zone?.length === 60);
+
+    check('не объект — разбора нет',
+      validateAsk('objects') === null && validateAsk(null) === null);
+
+    check('признак выгрузки только строгим true',
+      validateAsk({ topic: 'objects', feedGapsOnly: 'да' })?.feedGapsOnly === false);
+
+    // --- ответ считает база, а не модель -----------------------------
+    await loginAs(db, anna);
+
+    const askObjects = await answerAsk(specOf('objects'));
+    // Тем же запросом и с той же страницей: страница по умолчанию
+    // отдаёт 20 строк, а помощник — до 200, и сравнивать надо сравнимое.
+    const annaCount = (await objectList({ view: 'active', perPage: 200 })).rows.length;
+    check('ответ об объектах совпадает со списком объектов',
+      askObjects.facts.find((f) => f.label === 'Найдено')?.value
+        === new Intl.NumberFormat('ru-RU').format(annaCount),
+      JSON.stringify({ ответ: askObjects.facts, список: annaCount }));
+
+    const askSummary = await answerAsk(specOf('summary'));
+    const annaCounters = await cabinetCounters();
+    check('сводка совпадает со счётчиками главной',
+      askSummary.facts.find((f) => f.label === 'Объектов')?.value
+        === new Intl.NumberFormat('ru-RU').format(annaCounters?.objects ?? 0),
+      JSON.stringify({ ответ: askSummary.facts[0], счётчик: annaCounters?.objects }));
+
+    const askDeals = await answerAsk(specOf('deals'));
+    const askDealCounts = await dealCounts();
+    check('сделки совпадают с их счётчиком',
+      askDeals.facts.find((f) => f.label === 'В работе')?.value
+        === new Intl.NumberFormat('ru-RU').format(askDealCounts.open));
+
+    // Спрошенное состояние открывает архив: иначе «сколько снятых»
+    // честно отвечало бы нулём, потому что рабочий срез архив прячет.
+    const withdrawnSpec = { ...specOf('objects'), state: 'withdrawn' as const };
+    const askWithdrawn = await answerAsk(withdrawnSpec);
+    const withdrawnRows = (await objectList({ state: 'withdrawn', view: 'all' })).rows.length;
+    check('вопрос о снятых смотрит в архив',
+      askWithdrawn.facts.find((f) => f.label === 'Найдено')?.value
+        === new Intl.NumberFormat('ru-RU').format(withdrawnRows),
+      JSON.stringify({ ответ: askWithdrawn.facts, архив: withdrawnRows }));
+
+    // Вопрос про выгрузку отбирает только опубликованные с пробелами.
+    const askGaps = await answerAsk({ ...specOf('objects'), feedGapsOnly: true });
+    check('про house.kg показываются только опубликованные с пробелами',
+      askGaps.objects.every((o) =>
+        o.publication_state === 'published' && o.feed_gaps.length > 0),
+      JSON.stringify(askGaps.objects.map((o) => [o.publication_state, o.feed_gaps])));
+
+    // Итоги по агентам — только админу, и это отказ, а не пустая сводка.
+    await loginAs(db, vera);
+    await db.prepare(`update agents set status = 'approved' where id = ?`).bind(vera).run();
+    await loginAs(db, vera);
+    const askMonths = await answerAsk(specOf('months'));
+    check('итоги по агентам обычному агенту не считаются',
+      askMonths.facts.length === 0 && (askMonths.note ?? '').includes('админ'),
+      JSON.stringify(askMonths));
+
+    await loginAs(db, anna);
+
+
+    // -----------------------------------------------------------------
+    // Проверка договора
+    // -----------------------------------------------------------------
+    //
+    // Проверяется на связном тексте, а не на словах по одному: правило,
+    // которое срабатывает на слове «срок» в любом контексте, бесполезно,
+    // и увидеть это можно только на договоре целиком.
+
+    const RENT_OK = [
+      'ДОГОВОР НАЙМА ЖИЛОГО ПОМЕЩЕНИЯ',
+      'г. Бишкек, 15 января 2026 г.',
+      'Орозов Нурлан Бакытович, паспорт AN1234567, выдан МКК,',
+      'именуемый Наймодатель, и Иванова Мария Петровна, паспорт AN7654321,',
+      'именуемая Наниматель, заключили договор о следующем.',
+      '1. Наймодатель передаёт квартиру № 45, расположенную по адресу:',
+      'ул. Киевская 120, площадью 62 кв. м.',
+      '2. Плата составляет 45 000 сом в месяц. Оплата не позднее 5 числа',
+      'каждого месяца. Залог 45 000 сом возвращается при выезде за вычетом',
+      'задолженности. Коммунальные платежи и электроэнергия — за счёт Нанимателя.',
+      '3. Срок договора: с 15.01.2026 по 15.01.2027.',
+      '4. Расторжение возможно по соглашению сторон, с предупреждением за 30 дней.',
+      '5. Квартира передаётся по акту приёма-передачи.',
+      'Подписи сторон: ___________ / ___________',
+    ].join('\n');
+
+    const rentReport = checkContract(RENT_OK, 'rent');
+    const miss = (r: typeof rentReport) =>
+      r.items.filter((i) => !i.found).map((i) => i.id);
+
+    check('в полном договоре аренды ничего обязательного не теряется',
+      rentReport.missingMust === 0, miss(rentReport).join(', '));
+
+    check('и желательного тоже',
+      rentReport.missingShould === 0, miss(rentReport).join(', '));
+
+    // У каждого найденного пункта должен быть кусок текста: без него
+    // проверке придётся верить на слово, а это ровно то, чего мы избегаем.
+    check('у каждого найденного пункта показан кусок договора',
+      rentReport.items.filter((i) => i.found).every((i) => (i.quote ?? '').length > 0),
+      JSON.stringify(rentReport.items.filter((i) => i.found && !i.quote).map((i) => i.id)));
+
+    // --- чего нет, то и названо ---------------------------------------
+    const contractNoTerm = checkContract(RENT_OK.replace(
+      '3. Срок договора: с 15.01.2026 по 15.01.2027.', '',
+    ), 'rent');
+    check('выброшенный срок замечен',
+      miss(contractNoTerm).includes('term'), miss(contractNoTerm).join(', '));
+
+    const noAct = checkContract(RENT_OK.replace(
+      '5. Квартира передаётся по акту приёма-передачи.', '',
+    ), 'rent');
+    check('выброшенный акт приёма-передачи замечен',
+      miss(noAct).includes('handover'), miss(noAct).join(', '));
+
+    const noPay = checkContract(RENT_OK.replace(
+      'Оплата не позднее 5 числа', 'Оплата когда получится',
+    ).replace('каждого месяца. ', ''), 'rent');
+    check('пропавший порядок оплаты замечен',
+      miss(noPay).includes('pay_order'), miss(noPay).join(', '));
+
+    // --- опасные формулировки -----------------------------------------
+    const warned = checkContract(
+      `${RENT_OK}\n6. Наймодатель вправе расторгнуть договор в одностороннем`
+      + ' порядке. Залог не возвращается. Договор автоматически продлевается.'
+      + ' За просрочку начисляется пеня 1% в день.',
+      'rent',
+    );
+    const warnIds = warned.warnings.map((w) => w.id);
+    check('односторонний выход назван',
+      warnIds.includes('unilateral'), warnIds.join(', '));
+    check('невозвратный залог назван',
+      warnIds.includes('deposit_kept'), warnIds.join(', '));
+    check('автопродление названо',
+      warnIds.includes('auto_renew'), warnIds.join(', '));
+    check('пеня названа',
+      warnIds.includes('penalty'), warnIds.join(', '));
+
+    check('у каждой формулировки показан кусок договора',
+      warned.warnings.every((w) => w.quote.length > 0));
+
+    // Нормальный договор не должен обрастать замечаниями на пустом месте:
+    // проверка, которая кричит на всё, перестаёт работать как сигнал.
+    check('в обычном договоре лишних замечаний нет',
+      warned.warnings.length - rentReport.warnings.length === 4,
+      JSON.stringify({ norm: rentReport.warnings.map((w) => w.id), warnIds }));
+
+    // --- договор, написанный другими словами --------------------------
+    //
+    // У каждого пункта несколько выражений, и первый договор проверил
+    // лишь те, что в нём встретились. Правило, где работает одно
+    // выражение из трёх, проходит проверку и тихо врёт на живом
+    // договоре, написанном иначе. Поэтому второй текст — нарочно в
+    // другой манере: так договоры пишут сами собственники.
+    const RENT_PLAIN = [
+      'Договор аренды',
+      'Бишкек, 02.02.2026',
+      'Я, Асанов Талант, удостоверение личности ID2345678, сдаю,',
+      'а Петров Сергей, ИНН 20101199000123, снимает жильё.',
+      'Объект: г. Бишкек, улица Токтогула 55, кв. № 12, 48 м2.',
+      'Стоимость: сом 38000 ежемесячно, предоплата за первый месяц.',
+      'Обеспечительный платёж 38000 сом.',
+      'Счётчики за свет и отопление оплачивает арендатор.',
+      'Договор на 11 месяцев.',
+      'Прекращение договора — по письменному уведомлению за 14 дней.',
+      'Передаточный акт прилагается.',
+      'Ф.И.О. и подписи сторон ниже.',
+    ].join('\n');
+
+    const plainRent = checkContract(RENT_PLAIN, 'rent');
+    check('договор, написанный другими словами, разбирается так же',
+      plainRent.missingMust === 0 && plainRent.missingShould === 0,
+      plainRent.items.filter((i) => !i.found).map((i) => i.id).join(', '));
+
+    // --- купля-продажа: свои пункты -----------------------------------
+    const SALE = [
+      'ДОГОВОР КУПЛИ-ПРОДАЖИ КВАРТИРЫ',
+      'г. Бишкек, 20 января 2026 г.',
+      'Продавец: Орозов Н.Б., паспорт AN1234567. Покупатель: Иванов И.И.,',
+      'паспорт AN2222222.',
+      'Предмет: квартира № 45 по адресу ул. Киевская 120, площадью 62 кв. м.',
+      'Цена: 95 000 долларов США.',
+      'Продавец заявляет, что квартира не заложена, не состоит в споре и под',
+      'арестом не находится, обременений не имеет.',
+      'Продавец обязуется снять с регистрационного учёта всех прописанных лиц.',
+      'Договор подлежит нотариальному удостоверению и регистрации в',
+      'Госрегистре.',
+      'Расторжение — по соглашению сторон.',
+      'Квартира передаётся по акту приёма-передачи.',
+      'Подписи: ___________ / ___________',
+    ].join('\n');
+
+    const saleReport = checkContract(SALE, 'sale');
+    check('в договоре купли-продажи ничего обязательного не теряется',
+      saleReport.missingMust === 0, miss(saleReport).join(', '));
+
+    // Срок и залог — пункты аренды, и в купле-продаже их спрашивать нельзя:
+    // проверка, требующая лишнего, учит агента не читать её ответы.
+    check('пункты аренды в купле-продаже не спрашиваются',
+      !saleReport.items.some((i) => ['term', 'deposit', 'notice', 'pay_order'].includes(i.id)),
+      saleReport.items.map((i) => i.id).join(', '));
+
+    check('а пункты купли-продажи не спрашиваются в аренде',
+      !rentReport.items.some((i) => ['notary', 'encumbrance', 'registered'].includes(i.id)),
+      rentReport.items.map((i) => i.id).join(', '));
+
+    const noNotary = checkContract(SALE.replace(
+      'Договор подлежит нотариальному удостоверению и регистрации в', '',
+    ).replace('Госрегистре.', ''), 'sale');
+    check('отсутствие нотариуса и регистрации замечено',
+      miss(noNotary).includes('notary'), miss(noNotary).join(', '));
+
+    const byProxy = checkContract(
+      `${SALE}\nПродавец действует на основании доверенности.`, 'sale',
+    );
+    check('подпись по доверенности названа отдельно',
+      byProxy.warnings.some((w) => w.id === 'proxy'));
+
+    // --- границы -------------------------------------------------------
+    check('два абзаца договором не считаются',
+      tooShort('Договор аренды. Сдаю квартиру за 40 тысяч.'));
+
+    check('а полный договор считается',
+      !tooShort(RENT_OK));
+
+    // Кириллица и границы слова: ровно та ловушка, на которой уже
+    // спотыкался разбор house.kg — \b в JavaScript работает с латиницей.
+    check('границы слова работают с кириллицей',
+      checkContract(
+        `${'я'.repeat(300)} срок договора: с 01.01.2026 по 01.01.2027`, 'rent',
+      ).items.find((i) => i.id === 'term')?.found === true);
+
+    check('число проверяемых пунктов называется и оно разное у сделок',
+      ruleCount('rent') > 0 && ruleCount('sale') > 0
+        && ruleCount('rent') !== ruleCount('sale'),
+      `${ruleCount('rent')} / ${ruleCount('sale')}`);
+
+    // -----------------------------------------------------------------
+    // История обращений к ассистентам
+    // -----------------------------------------------------------------
+    //
+    // Хранится вопрос, а не ответ, и своя история — только своя. Второе
+    // проверяется отдельно и под админом: это инвариант, а не вежливость.
+
+    await loginAs(db, anna);
+
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Покупка', href: '/cabinet/pick?mode=buy&q=1',
+    });
+    const histOne = await historyOf('pick');
+    check('заданный вопрос попадает в историю',
+      histOne.length === 1 && histOne[0].phrase === 'двушка до 60 тысяч в Асанбае',
+      JSON.stringify(histOne.map((h) => h.phrase)));
+
+    // Запись идёт при отрисовке ответа, поэтому обновление страницы и
+    // возврат «назад» не должны плодить строки — иначе список сбоку
+    // через минуту работы состоял бы из одного запроса двадцать раз.
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Покупка', href: '/cabinet/pick?mode=buy&q=1',
+    });
+    const histAgain = await historyOf('pick');
+    check('повторный тот же вопрос не плодит строки, а считается',
+      histAgain.length === 1 && histAgain[0].asked === 2,
+      JSON.stringify({ n: histAgain.length, asked: histAgain[0]?.asked }));
+
+    // Тот же текст в другом режиме — другой вопрос: выдача будет другая.
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Аренда', href: '/cabinet/pick?mode=rent&q=1',
+    });
+    check('та же фраза в другом режиме — отдельный вопрос',
+      (await historyOf('pick')).length === 2);
+
+    // Ассистенты не смешиваются.
+    await recordAsk({
+      surface: 'ask', phrase: 'что у меня есть', href: '/cabinet/ask?q=2',
+    });
+    check('история одного ассистента не попадает к другому',
+      (await historyOf('ask')).length === 1 && (await historyOf('pick')).length === 2);
+
+    check('пустая фраза в историю не идёт',
+      (await recordAsk({ surface: 'ask', phrase: '   ', href: '/x' }),
+        (await historyOf('ask')).length) === 1);
+
+    // Список обрезается: список сбоку, который надо прокручивать,
+    // перестаёт быть списком последних.
+    for (let i = 0; i < 25; i++) {
+      await recordAsk({
+        surface: 'value', phrase: `оценка ${i}`, href: `/cabinet/assistant?a=${i}`,
+      });
+    }
+    const trimmed = await historyOf('value');
+    check('история не растёт без предела',
+      trimmed.length === 20, String(trimmed.length));
+    check('и обрезается с конца, а не с начала',
+      trimmed[0].phrase === 'оценка 24' && !trimmed.some((h) => h.phrase === 'оценка 0'),
+      JSON.stringify(trimmed.slice(0, 2).map((h) => h.phrase)));
+
+    // --- своя история только своя ------------------------------------
+    //
+    // ИНВАРИАНТ. По истории поиска видно, кого агент ищет, сколько раз
+    // возвращался и чего не нашёл. Админу чужая не видна тоже.
+    await loginAs(db, boris);
+    await db.prepare(`update agents set status = 'approved' where id = ?`).bind(boris).run();
+    await loginAs(db, boris);
+    check('чужую историю не видно',
+      (await historyOf('pick')).length === 0,
+      JSON.stringify(await historyOf('pick')));
+
+    await recordAsk({
+      surface: 'pick', phrase: 'дом в Орто-Сае', href: '/cabinet/pick?q=3',
+    });
+    const borisOwn = await historyOf('pick');
+    check('своя история при этом ведётся',
+      borisOwn.length === 1 && borisOwn[0].phrase === 'дом в Орто-Сае');
+
+    // Чужую строку не удалить, даже зная её идентификатор: условие по
+    // агенту сидит в самом delete, а не в проверке перед ним.
+    await loginAs(db, anna);
+    const annaHistRow = (await historyOf('pick'))[0];
+    check('строка Анны для проверки на месте', annaHistRow !== undefined);
+    if (!annaHistRow) throw new Error('история Анны пуста — проверять нечего');
+    await loginAs(db, boris);
+    await forgetAsk(annaHistRow.id);
+    await loginAs(db, anna);
+    check('чужую строку истории удалить нельзя',
+      (await historyOf('pick')).some((h) => h.id === annaHistRow.id),
+      JSON.stringify((await historyOf('pick')).map((h) => h.phrase)));
+
+    // А свою — можно, и это не удобство: журнал своей работы, который
+    // нельзя стереть, это слежка.
+    await forgetAsk(annaHistRow.id);
+    check('свою строку истории удалить можно',
+      !(await historyOf('pick')).some((h) => h.id === annaHistRow.id));
+
+    await clearHistory('pick');
+    check('и всю историю у ассистента — тоже',
+      (await historyOf('pick')).length === 0);
+
+    const valueLeft = (await historyOf('value')).length;
+    check('а у другого ассистента она осталась',
+      valueLeft === 20, String(valueLeft));
+
+    // История Бориса при этом нетронута: чистилось только своё.
+    await loginAs(db, boris);
+    check('чужая история чисткой не затронута',
+      (await historyOf('pick')).length === 1);
+    await loginAs(db, anna);
+
+    check('чужой ассистент из адреса не принимается',
+      surfaceOf('подбор') === null && surfaceOf('pick') === 'pick');
 
     // -----------------------------------------------------------------
     // Отслеживание заявки: новый подходящий объект становится задачей
@@ -6012,7 +7368,41 @@ export default {
     check('на здоровой площадке жалоб нет',
       healthy.problems.length === 0, healthy.problems.join(' | '));
     check('и отчёт называет, что именно проверено',
-      healthy.checked.join(', ') === 'обработчик бота, каталог, курс Нацбанка');
+      healthy.checked.join(', ')
+        === 'обработчик бота, каталог, курс Нацбанка, заявки на месте');
+
+    // Пропажа принятых заявок. 3 декабря 2026 из шестнадцати принятых в
+    // таблице нашлись три: тринадцать строк исчезли мимо приложения —
+    // такого места в коде нет вовсе. Предотвратить это отсюда нельзя, у
+    // кого ключи Cloudflare, у того и прямой доступ; заметить — можно.
+    const lostId = crypto.randomUUID();
+    await db.prepare(
+      `insert into audit_log (entity_type, entity_id, action, actor_agent_id, diff, at)
+       values ('requests', ?, 'insert', null, '{}', ?)`,
+    ).bind(lostId, iso()).run();
+
+    const afterLoss = await siteHealth();
+    check('пропавшая заявка замечена',
+      afterLoss.problems.some((p) => p.includes('ПРОПАЛИ ПРИНЯТЫЕ ЗАЯВКИ')));
+    check('и тревога называет, сколько именно',
+      afterLoss.problems.some((p) => p.includes('1 шт.')));
+
+    // Старая пропажа не шумит вечно: она уже случилась, и повторять о ней
+    // каждое утро — то же, что ежедневное «всё хорошо».
+    await db.prepare(`update audit_log set at = ? where entity_id = ?`)
+      .bind(ago(30), lostId).run();
+    check('пропажа старше недели в тревогу не идёт',
+      !(await siteHealth()).problems.some((p) => p.includes('ПРОПАЛИ')));
+
+    // Заявка, которая на месте, тревоги не поднимает.
+    await db.prepare(`update audit_log set at = ? where entity_id = ?`)
+      .bind(iso(), lostId).run();
+    await db.prepare(
+      `insert into requests (id, phone, phone_normalized, status, created_at, updated_at)
+       values (?, '0555 00 00 09', '555000009', 'new', ?, ?)`,
+    ).bind(lostId, iso(), iso()).run();
+    check('вернувшаяся на место заявка тревогу снимает',
+      !(await siteHealth()).problems.some((p) => p.includes('ПРОПАЛИ')));
 
     // Обработчик сняли — та самая поломка 2 декабря.
     hookAnswers.url = '';
@@ -6092,6 +7482,29 @@ export default {
       const want = classifyPost({ body: 'Сниму квартиру в аренду на длительный срок, район Асанбай, до 30000 сом' });
       check('«сниму в аренду» — это не «сдаю»', want.deal === 'rent_want', want.deal);
 
+      // Запросы поиска и разбор обязаны сходиться: по чему ищем, то и
+      // должны узнавать. Эти три поста находятся кыргызскими запросами, и
+      // раньше разбор отправлял их мимо — слова «жер» и «кыймылсыз мүлк»
+      // он не знал.
+      const land = classifyPost({ body: 'Бишкектин четинен жер сатылат, 8 сотых, суу, свет бар' });
+      check('«жер сатылат» — продажа участка',
+        land.relevant && land.kind === 'land' && land.deal === 'sale',
+        `${land.kind} ${land.deal}`);
+
+      const shop = classifyPost({ body: 'Дүкөн арендага берилет, Ошто, 40 кв.м, айына 30000 сом' });
+      check('«дүкөн арендага берилет» — коммерческое в аренду',
+        shop.relevant && shop.kind === 'commercial' && shop.deal === 'rent_out',
+        `${shop.kind} ${shop.deal}`);
+
+      const generic = classifyPost({ body: 'Кыймылсыз мүлк сатып алгым келет, Бишкектен, кеңеш керек' });
+      check('общий объект тоже берётся, но без вида',
+        generic.relevant && generic.kind === null, `${generic.relevant} ${generic.kind}`);
+      check('и весит меньше названного объекта', generic.score < land.score,
+        `${generic.score} < ${land.score}`);
+
+      const ground = classifyPost({ body: 'Балдар жерде ойноп жатышат, абасы жакшы, баары сонун болот' });
+      check('«жерде» из разговора в кандидаты не попадает', !ground.relevant, String(ground.reason));
+
       const car = classifyPost({ body: 'Продаю Камри 2015 года в идеальном состоянии, торг у капота, 14000 $' });
       check('объявление о машине не наше', !car.relevant && car.reason !== null, String(car.reason));
 
@@ -6134,6 +7547,30 @@ export default {
       check('продавцу и арендатору пишем разное',
         replyFor({ id: 'post-2', lang: 'ru', deal: 'sale' })
         !== replyFor({ id: 'post-2', lang: 'ru', deal: 'rent_want' }));
+
+      // Вид объекта. Человеку, который ищет офис, нельзя предлагать «жильё»:
+      // под таким постом это читается как рассылка не глядя.
+      const office = replyFor({ id: 'post-3', lang: 'ru', deal: 'rent_want', kind: 'commercial' });
+      check('помещению не предлагаем жильё и квартиру',
+        !/жил[ьё]|квартир/i.test(office), office);
+      check('а говорим про помещение', /помещен|аянт|площад/i.test(office), office);
+      check('ссылки в ответе про помещение на месте',
+        office.includes('/ru/request') && office.includes('t.me/NedvizhimostKGZ'), office);
+      check('ответ про помещение не длиннее предела', office.length <= MAX_REPLY, String(office.length));
+      check('жилью и помещению пишем разное',
+        office !== replyFor({ id: 'post-3', lang: 'ru', deal: 'rent_want' }));
+
+      const officeKy = replyFor({ id: 'post-3', lang: 'ky', deal: 'rent_want', kind: 'commercial' });
+      check('кыргызскому посту про помещение — кыргызский текст',
+        officeKy.includes('/ky/request')
+        && ['беребиз', 'жазыңыз', 'Арыз', 'Салам'].some((w) => officeKy.includes(w)), officeKy);
+      check('во всех заготовках про помещение есть обе ссылки',
+        (['sale', 'buy', 'rent_out', 'rent_want', 'unknown'] as const).every((deal) =>
+          (['ru', 'ky'] as const).every((lang) =>
+            ['a', 'bb', 'ccc', 'dddd', 'eeeee', 'ffffff', 'ggggggg'].every((id) => {
+              const t = replyFor({ id, lang, deal, kind: 'commercial' });
+              return t.includes('/request') && t.includes('t.me/') && t.length <= MAX_REPLY;
+            }))));
 
       // Очередь.
       const found = {
@@ -6187,6 +7624,29 @@ export default {
       check('сорвавшееся возвращается в очередь руками',
         (await queuedPosts(10)).some((p) => p.id === 'th-3'));
 
+      // Правка текста руками: заготовка знает про пост только вид сделки
+      // и вид объекта, а под постом читают ответ целиком.
+      {
+        const own = 'Здравствуйте! Видел, что вы ищете офис под съёмку — напишите метраж.';
+        await editReply('th-3', `  ${own}  `);
+        const edited = await db.prepare(`select state, reply_text from threads_posts where id = 'th-3'`)
+          .first<{ state: string; reply_text: string }>();
+        check('поправленный текст сохраняется и остаётся в очереди',
+          edited?.state === 'queued' && edited.reply_text === own, JSON.stringify(edited));
+
+        await throws('пустой ответ не сохраняется',
+          () => editReply('th-3', '   '), Conflict);
+        await throws('и слишком длинный тоже',
+          () => editReply('th-3', 'я'.repeat(MAX_REPLY + 1)), Conflict);
+
+        const kept = await db.prepare(`select reply_text from threads_posts where id = 'th-3'`)
+          .first<{ reply_text: string }>();
+        check('после отказа в базе остаётся прежний текст', kept?.reply_text === own, JSON.stringify(kept));
+
+        await throws('у отправленного ответа текст не переписывается',
+          () => editReply('th-1', 'поздняя правка'), Conflict);
+      }
+
       await skipPost('th-3');
       check('снятое руками в очередь не возвращается само',
         !(await queuedPosts(10)).some((p) => p.id === 'th-3'));
@@ -6237,6 +7697,59 @@ export default {
       const held = await publishQueued();
       check('с выключенным переключателем расписание никому не пишет',
         held.replied === 0 && held.held !== null, String(held.held));
+
+      // Права токена: три запроса разом. Забытое право молчит до того дня,
+      // когда в него упрётся работа, — список спрашивает обо всех сразу.
+      const allRights = await checkRights();
+      check('права проверяются списком из трёх',
+        allRights.length === 3 && allRights.every((r) => r.ok),
+        JSON.stringify(allRights));
+
+      // Та же проверка, когда площадка отказывает в поиске: остальные два
+      // права при этом обязаны остаться зелёными, иначе список не помогает
+      // понять, что именно забыли.
+      const okFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('keyword_search')) {
+          return new Response(
+            JSON.stringify({ error: { message: 'Application does not have permission for this action' } }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return okFetch(input, init);
+      }) as typeof fetch;
+
+      const partial = await checkRights();
+      check('отказ в поиске не красит остальные права',
+        partial[0].ok && partial[1].ok && !partial[2].ok, JSON.stringify(partial));
+      check('и отказ площадки показан её же словами',
+        partial[2].detail.includes('does not have permission'), partial[2].detail);
+      globalThis.fetch = okFetch;
+
+      // Проверка поиска: отличает «право не одобрено» от «никто не писал».
+      const probeMine = await probeThreads('квартира');
+      check('проверка поиска видит, что нашлись только свои посты',
+        probeMine.count === 1 && probeMine.mineOnly === false, JSON.stringify(probeMine));
+
+      // Тот же вопрос, но площадка отдаёт только наш собственный пост —
+      // именно так выглядит неодобренное право на поиск по чужим постам.
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('keyword_search')) {
+          return new Response(JSON.stringify({ data: [{
+            id: 'th-own', text: 'Продаю квартиру в Бишкеке от агентства, 3 комнаты',
+            username: 'liberterra_kg', permalink: null, timestamp: iso(),
+          }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        return realFetch(input, init);
+      }) as typeof fetch;
+
+      const probeOwn = await probeThreads('квартира');
+      check('и отличает выдачу, где все посты наши собственные',
+        probeOwn.count === 1 && probeOwn.mineOnly === true, JSON.stringify(probeOwn));
+      globalThis.fetch = realFetch;
 
       const scan = await scanThreads();
       // Поиск шлёт по запросу на каждое ключевое слово, и подмена отдаёт
@@ -6299,8 +7812,367 @@ export default {
         check('в очереди остался пост для проверки отказа', false, 'очередь пуста');
       }
 
+      // --- Подключение через окно авторизации -------------------------
+      //
+      // Проверяется то, из-за чего всё и затевалось: права просятся
+      // списком, а не по одному, и чужой возврат аккаунт не подменяет.
+      const link = authorizeUrl({
+        appId: '123', redirectUri: `https://liberterra.kg${CALLBACK_PATH}`,
+        state: 'abc', withSearch: true,
+      });
+      check('окно авторизации просит все права разом',
+        link.includes('threads_content_publish') && link.includes('threads_manage_replies')
+        && link.includes(SEARCH_SCOPE) && link.includes('response_type=code'), link);
+      check('и без права на поиск, когда галочка снята',
+        !authorizeUrl({
+          appId: '123', redirectUri: 'https://x/y', state: 'abc', withSearch: false,
+        }).includes(SEARCH_SCOPE));
+
+      const jarValue = writeOauthCookie({ appId: '123', appSecret: 'shh', state: 'st-1' });
+      check('память между формой и возвратом читается обратно',
+        readOauthCookie(jarValue)?.state === 'st-1');
+      check('испорченная память — не исключение, а отказ',
+        readOauthCookie('не-base64') === null && readOauthCookie(null) === null);
+
+      // Возврат с чужой меткой ничего не записывает.
+      setCookie(OAUTH_COOKIE, jarValue);
+      const foreign = await threadsCallback(
+        new Request('https://liberterra.kg/api/threads/callback?code=c1&state=ДРУГАЯ'),
+      );
+      check('возврат с чужой меткой отвергается',
+        foreign.status === 303 && (foreign.headers.get('location') ?? '').includes('%D0%BC%D0%B5%D1%82%D0%BA%D0%B0'),
+        `${foreign.status} ${foreign.headers.get('location')}`);
+
+      // Удачный возврат: код → короткий токен → долгий → запись.
+      const steps: string[] = [];
+      let sentRedirect = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        steps.push(url.split('?')[0]);
+        if (url.includes('/oauth/access_token') && init?.body instanceof FormData) {
+          sentRedirect = String(init.body.get('redirect_uri') ?? '');
+        }
+        const json = (d: unknown) => new Response(JSON.stringify(d), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+        if (url.includes('/oauth/access_token')) return json({ access_token: 'short-1', user_id: 999 });
+        if (url.includes('/access_token')) return json({ access_token: 'long-1', expires_in: 5183944 });
+        return json({ id: '999', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      setCookie(OAUTH_COOKIE, jarValue);
+      const good = await threadsCallback(
+        new Request('https://liberterra.kg/api/threads/callback?code=c1&state=st-1'),
+      );
+      check('удачный возврат ведёт обратно в кабинет', good.status === 303);
+      // В кабинете адрес сохранён с чертой — иначе форма не сохраняется, —
+      // а площадка сверяет его посимвольно. Отдаём ровно записанный вид.
+      check('адрес возврата с косой чертой на конце', CALLBACK_PATH.endsWith('/'), CALLBACK_PATH);
+      check('и обмен кода отдаёт площадке тот же адрес',
+        sentRedirect.endsWith(CALLBACK_PATH), sentRedirect);
+      // Профиль спрашивается через `/me`: id из выдачи токена площадка
+      // у себя не всегда находит, а «тот, чей токен» — находит всегда.
+      check('и проходит три шага: код, долгий токен, профиль через /me',
+        steps.some((u) => u.endsWith('/oauth/access_token'))
+        && steps.some((u) => u.endsWith('/access_token') && !u.includes('oauth'))
+        && steps.some((u) => u.endsWith('/me')), steps.join(' ;; '));
+
+      const stored = await db.prepare('select user_id, username from threads_account where singleton = 1')
+        .first<{ user_id: string; username: string }>();
+      check('доступ записан тем аккаунтом, который назвала площадка',
+        stored?.user_id === '999' && stored.username === 'liberterra_kg', JSON.stringify(stored));
+
       globalThis.fetch = before;
       await setThreadsAutopost(false);
+
+      // --- Пост, добавленный руками -----------------------------------
+      //
+      // Обход поиска, пока право на чужие посты не одобрено. Проверяется
+      // то, ради чего он сделан: пост ложится в очередь с готовым
+      // ответом, а отказ площадки не теряет вписанный человеком текст.
+      check('ссылка разбирается на автора и код',
+        readPostLink('https://www.threads.com/@someone/post/AbC123').code === 'AbC123'
+        && readPostLink('https://www.threads.com/@someone/post/AbC123').author === 'someone');
+      check('числовая ссылка даёт готовый id',
+        readPostLink('https://www.threads.com/@someone/post/778899').id === '778899');
+      check('голое число — тоже id', readPostLink('778899').id === '778899');
+      // Намерение — по тому слову, что в тексте раньше.
+      {
+        const office = classifyPost({
+          body: 'Ищу офис для нашей команды. Хотелось бы найти уютное место, где можно '
+            + 'спокойно работать, проводить встречи и снимать контент. Может, здесь есть '
+            + 'владельцы офисов или коворкингов?',
+          author: 'baya.main',
+        }, 'liberterra_kg');
+        check('«ищу офис» — это объявление, и это поиск помещения',
+          office.relevant && office.deal === 'rent_want' && office.kind === 'commercial',
+          JSON.stringify(office));
+
+        const sale = classifyPost({
+          body: 'Продаю 2-комнатную квартиру в Бишкеке, 55000$. Ищу серьёзного покупателя.',
+          author: 'seller',
+        }, 'liberterra_kg');
+        check('«продаю… ищу покупателя» остаётся продажей',
+          sale.relevant && sale.deal === 'sale', JSON.stringify(sale));
+
+        const buy = classifyPost({
+          body: 'Ищу купить дом в Бишкеке, рассмотрю варианты', author: 'buyer',
+        }, 'liberterra_kg');
+        check('«ищу купить» — покупка, а не поиск аренды',
+          buy.deal === 'buy', JSON.stringify(buy));
+
+        const job = classifyPost({
+          body: 'Ищу работу, рассмотрю предложения', author: 'someone',
+        }, 'liberterra_kg');
+        check('«ищу работу» объявлением о недвижимости не становится', !job.relevant);
+      }
+
+      check('короткая ссылка «Поделиться» сама по себе поста не называет',
+        readPostLink('https://www.threads.com/share/E0fzSl').id === null
+        && readPostLink('https://www.threads.com/share/E0fzSl').code === null);
+      check('из бессмысленной строки ничего не берётся',
+        readPostLink('просто текст').id === null && readPostLink('просто текст').code === null);
+
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        id: '555', text: 'Продаю 2-комнатную квартиру в Бишкеке, 55000$',
+        username: 'seller_kg', permalink: 'https://www.threads.com/@seller_kg/post/zz', timestamp: '2026-12-03T10:00:00+0000',
+      }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+      const byHand = await addPostByHand({ ref: 'https://www.threads.com/@seller_kg/post/555' });
+      check('пост по ссылке ложится в очередь', byHand.state === 'added' && byHand.note === null, JSON.stringify(byHand));
+
+      const handRow = await db.prepare('select state, reply_text, author from threads_posts where id = ?')
+        .bind('555').first<{ state: string; reply_text: string; author: string }>();
+      check('и с готовым текстом ответа от нужного автора',
+        handRow?.state === 'queued' && Boolean(handRow.reply_text) && handRow.author === 'seller_kg',
+        JSON.stringify(handRow));
+
+      check('повторная ссылка ничего не переписывает',
+        (await addPostByHand({ ref: '555' })).state === 'known');
+
+      // Короткая ссылка разворачивается переходом: площадка отвечает
+      // настоящим адресом поста, и дальше всё как с обычной ссылкой.
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('/share/')) {
+          return new Response('<html></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          });
+        }
+        return new Response(JSON.stringify({
+          id: '661', text: 'Сдаю офис в центре Бишкека, 40 кв.м',
+          username: 'office_kg', permalink: 'https://www.threads.com/@office_kg/post/qq',
+          timestamp: '2026-12-03T09:00:00+0000',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+
+      let shareFailed = '';
+      try {
+        await addPostByHand({ ref: 'https://www.threads.com/share/E0fzSl' });
+      } catch (e) {
+        shareFailed = e instanceof Error ? e.message : String(e);
+      }
+      check('короткая ссылка, которая никуда не ведёт, даёт понятный отказ',
+        shareFailed.includes('скопируйте адрес'), shareFailed);
+
+
+      // Пропущенный пост разбирается заново: разбор меняется, и вчерашнее
+      // «не объявление» не должно оставаться мёртвой строкой навсегда.
+      {
+        globalThis.fetch = (async () => new Response(JSON.stringify({
+          error: { message: 'Object with ID does not exist' },
+        }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+        const link = 'https://www.threads.com/@teamlead/post/DgfZb4aCCaw';
+        const first = await addPostByHand({ ref: link, body: 'Просто мысли о жизни' });
+        check('пост не об объявлении в очередь не идёт', first.state === 'skipped', JSON.stringify(first));
+
+        const second = await addPostByHand({ ref: link, body: 'Ищу офис для команды в Бишкеке' });
+        check('и разбирается заново, когда текст уточнили',
+          second.state === 'added', JSON.stringify(second));
+
+        const row = await db.prepare(
+          'select state, deal, kind, by_hand, reply_text from threads_posts where id = ?',
+        )
+          .bind('DgfZb4aCCaw')
+          .first<{ state: string; deal: string; kind: string; by_hand: number; reply_text: string }>();
+        check('и ложится в очередь как поиск помещения, с готовым ответом',
+          row?.state === 'queued' && row.deal === 'rent_want' && row.kind === 'commercial'
+          && Boolean(row.reply_text), JSON.stringify(row));
+        // Площадка такой пост своим id не называла, значит отвечать под
+        // ним придётся руками — и отправка не должна его брать.
+        check('и помечен как «ответ руками»', row?.by_hand === 1, JSON.stringify(row?.by_hand));
+        check('отправка такой пост в прогон не берёт',
+          !(await queuedPosts(50)).some((p) => p.id === 'DgfZb4aCCaw'));
+        check('а в кабинете он виден', (await threadsQueue(50)).some((p) => p.id === 'DgfZb4aCCaw'));
+
+        const byHandRefusal = await publishOne('DgfZb4aCCaw');
+        check('нажатие «Ответить» объясняет, почему ответ ставится руками',
+          typeof byHandRefusal === 'string' && byHandRefusal.includes('ссылкой')
+          && byHandRefusal.includes('отправьте ответ сами'), String(byHandRefusal));
+
+        await markRepliedByHand('DgfZb4aCCaw');
+        const byHandDone = await db.prepare('select state, reason, replied_at from threads_posts where id = ?')
+          .bind('DgfZb4aCCaw').first<{ state: string; reason: string; replied_at: string }>();
+        check('отметка «я ответил» закрывает пост',
+          byHandDone?.state === 'replied' && Boolean(byHandDone.replied_at)
+          && byHandDone.reason === 'отвечено руками', JSON.stringify(byHandDone));
+        check('и ответ в очереди — про помещение, а не про жильё',
+          Boolean(row?.reply_text) && !/жил[ьё]|квартир/i.test(row!.reply_text)
+          && /помещен|площад|метраж|офис/i.test(row!.reply_text), String(row?.reply_text));
+      }
+
+      // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        error: { message: 'Object with ID does not exist' },
+      }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+      const typed = await addPostByHand({
+        ref: 'https://www.threads.com/@other/post/777',
+        body: 'Батир арендага берилет, Бишкек, 2 бөлмө',
+      });
+      check('отказ площадки не мешает, когда текст вписан',
+        typed.state === 'added' && Boolean(typed.note), JSON.stringify(typed));
+
+      const kyRow = await db.prepare('select lang, reply_text from threads_posts where id = ?')
+        .bind('777').first<{ lang: string; reply_text: string }>();
+      check('и ответ на вписанный кыргызский текст — по-кыргызски',
+        kyRow?.lang === 'ky' && Boolean(kyRow.reply_text), JSON.stringify(kyRow));
+
+      let refused = '';
+      try {
+        await addPostByHand({ ref: 'https://www.threads.com/@other/post/888' });
+      } catch (e) {
+        refused = e instanceof Error ? e.message : String(e);
+      }
+      check('без текста и без ответа площадки — отказ, а не пустая строка в очереди',
+        refused.includes('Object with ID'), refused);
+
+      // --- Неясный исход отправки -------------------------------------
+      //
+      // Площадка приняла заготовку ответа и замолчала. Ответ мог
+      // появиться под постом, а мог и нет: повтор поставил бы второй,
+      // поэтому из этого состояния дороги в очередь нет, пока человек не
+      // посмотрит пост глазами.
+      await saveFoundPost({
+        id: 'th-unclear', body: 'Продаю 3-комнатную квартиру в Бишкеке, 70000$',
+        author: 'seller_x', permalink: null, publishedAt: null,
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), {
+          status, headers: { 'content-type': 'application/json' },
+        });
+        // Заготовка создаётся, а подтверждение не приходит.
+        if (url.includes('/threads_publish')) return json({}, 200);
+        if (url.endsWith('/threads')) return json({ id: 'draft-1' });
+        return json({ id: '999', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      const murky = await publishOne('th-unclear');
+      check('неясный исход не считается отправкой', typeof murky === 'string', JSON.stringify(murky));
+
+      // Отказ «неверный reply_to_id» объясняется, а не пересказывается:
+      // человек видел живую ссылку на пост и без объяснения решит, что
+      // сломались мы.
+      {
+        await saveFoundPost({
+          id: '4044062857556928176', body: 'Ищу офис для команды в Бишкеке, 60 кв м',
+          author: 'baya', permalink: 'https://threads.com/@baya/post/DgfZb4aCCaw',
+          publishedAt: null,
+        }, 'liberterra_kg');
+
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+          const url = String(input instanceof Request ? input.url : input);
+          const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), {
+            status, headers: { 'content-type': 'application/json' },
+          });
+          if (url.endsWith('/threads')) {
+            return json({ error: { message: 'Param reply_to_id is not a valid threads_media ID' } }, 400);
+          }
+          return json({ id: '999', username: 'liberterra_kg' });
+        }) as typeof fetch;
+
+        const refusal = await publishOne('4044062857556928176');
+        check('отказ по id объясняет, откуда взялся id',
+          typeof refusal === 'string'
+          && refusal.includes('4044062857556928176')
+          && refusal.includes('короткого кода ссылки'), JSON.stringify(refusal));
+      }
+
+      const murkyRow = await db.prepare('select state from threads_posts where id = ?')
+        .bind('th-unclear').first<{ state: string }>();
+      check('и ложится в своё состояние, а не в failed',
+        murkyRow?.state === 'unclear', JSON.stringify(murkyRow));
+
+      let backRefused = '';
+      try {
+        await requeuePost('th-unclear');
+      } catch (e) {
+        backRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('вернуть такой пост в очередь нельзя', backRefused.length > 0, backRefused);
+
+      await resolveUnclear('th-unclear', false);
+      check('а после «ответа нет» — можно, и он снова в очереди',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-unclear').first<{ state: string }>())?.state === 'queued');
+
+      await markUnclear('th-unclear', 'снова неясно');
+      await resolveUnclear('th-unclear', true);
+      check('а после «ответ стоит» — считается отправленным',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-unclear').first<{ state: string }>())?.state === 'replied');
+
+      // --- Чужой аккаунт останавливает отправку ------------------------
+      //
+      // Токен живёт в базе и может оказаться выданным другому аккаунту.
+      // Ответ уходит неотменяемо и от чьего-то имени, поэтому перед
+      // отправкой спрашиваем площадку, кому принадлежит токен.
+      await saveFoundPost({
+        id: 'th-other', body: 'Сдаю квартиру в Бишкеке, 30000 сом',
+        author: 'landlord_x', permalink: null, publishedAt: null,
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async () => new Response(
+        JSON.stringify({ id: '999', username: 'кто-то-другой' }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof fetch;
+
+      const stopped = await publishOne('th-other');
+      check('отправка от чужого имени не состоится',
+        typeof stopped === 'string' && stopped.includes('кто-то-другой'), JSON.stringify(stopped));
+      check('и пост остаётся в очереди нетронутым',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-other').first<{ state: string }>())?.state === 'queued');
+
+      // --- Токен в заголовке, а не в адресе ---------------------------
+      let seenUrl = '';
+      let seenAuth = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        seenUrl = String(input instanceof Request ? input.url : input);
+        const h = new Headers(init?.headers);
+        seenAuth = h.get('authorization') ?? '';
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      await searchThreads('секрет-токен', 'квартира');
+      check('токен уходит заголовком', seenAuth === 'Bearer секрет-токен', seenAuth);
+      check('и его нет в адресе запроса', !seenUrl.includes('секрет-токен'), seenUrl);
+
+      // --- Один пост по разным ссылкам --------------------------------
+      check('threads.net и threads.com дают один ключ',
+        samePostKey('https://www.threads.net/@kto/post/AbC/') === samePostKey('https://threads.com/@kto/post/abc'),
+        samePostKey('https://www.threads.net/@kto/post/AbC/'));
+      check('метки перехода в ключ не попадают',
+        samePostKey('https://threads.com/@kto/post/abc?utm_source=x') === 'https://threads.com/@kto/post/abc');
+      check('не ссылка — пустой ключ', samePostKey('просто текст') === '');
+
+      globalThis.fetch = before;
     }
 
 

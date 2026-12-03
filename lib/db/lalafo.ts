@@ -186,11 +186,13 @@ export async function lalafoRows(
   id: string; url: string;
   price_usd_minor: number | null; price_kgs_minor: number | null;
   area: number; rooms: number | null; address: string | null;
-  seller_kind: 'owner' | 'agency' | 'unknown'; bumped_at: null; search_text: string;
+  seller_kind: 'owner' | 'agency' | 'unknown'; bumped_at: null;
+  posted_at: null; first_seen_at: string; search_text: string;
 }>> {
   return all(
     `select id, url, price_usd_minor, price_kgs_minor, area, rooms, address,
-            seller_kind, null as bumped_at, search_text
+            seller_kind, null as bumped_at, null as posted_at, first_seen_at,
+            search_text
        from lalafo_listings
       where deal_type = ? and kind = ? and city = ?
         and gone_at is null and area is not null and last_seen_at >= ?

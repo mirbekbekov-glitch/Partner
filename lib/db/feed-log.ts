@@ -13,13 +13,27 @@ import { all, newId, now, one, run } from './sql';
  * ЧТО ЗДЕСЬ ДОКАЗЫВАЕТСЯ, А ЧТО НЕТ. Три разных утверждения:
  *
  *   «объект попал в выгрузку» — наш факт, знаем точно;
- *   «площадка забрала фид»    — тоже наш факт: запрос пришёл к нам;
+ *   «фид кто-то забрал»       — тоже наш факт: запрос пришёл к нам;
+ *   «фид забрала ПЛОЩАДКА»    — НЕ наш факт: мы знаем только то, чем
+ *                               забравший назвался, а назваться можно
+ *                               как угодно;
  *   «объявление опубликовано» — НЕ НАШ факт, и мы его не утверждаем.
  *
  * Последнее знает только площадка. Пока она не сообщает нам ничего — ни
  * идентификатора объявления, ни отказа, — написать «опубликовано» значило
- * бы дать обещание за чужой счёт. Карточка объекта говорит первое и
- * второе.
+ * бы дать обещание за чужой счёт.
+ *
+ * ТРЕТЬЕ УТВЕРЖДЕНИЕ СТОИЛО ОТДЕЛЬНОГО УРОКА. Карточка говорила
+ * «площадка забирала фид» по одной дате из этой таблицы, не глядя, кто
+ * же забирал. Третьего декабря 2026 владелец отправил ссылку на фид в
+ * WhatsApp, мессенджер пошёл по ней строить превью — и кабинет объявил,
+ * что фид забрала площадка. Площадка к тому моменту не приходила ни
+ * разу. Поэтому наружу теперь идёт и имя забравшего, а карточка его
+ * показывает вместо того, чтобы угадывать.
+ *
+ * Угадывать по имени нельзя и впредь: чем назовётся house.kg, когда
+ * придёт, мы не знаем, а список «роботов превью» пришлось бы угадывать
+ * заново на каждый новый мессенджер. Показать имя — честно всегда.
  */
 
 export type FeedChannel = 'house_kg' | 'yandex';
@@ -67,6 +81,57 @@ export async function lastPull(channel: FeedChannel): Promise<
   return one<{ last_at: string; last_agent: string | null; pulls: number }>(
     'select last_at, last_agent, pulls from feed_pulls where channel = ?', channel,
   );
+}
+
+/** Заход, о котором ещё не сообщали. */
+export type NewPuller = {
+  channel: FeedChannel;
+  at: string;
+  /** Чем назвался. Пусто — пришёл без имени, и это тоже стоит сказать. */
+  agent: string | null;
+  pulls: number;
+};
+
+/**
+ * Заходы, о которых ещё не сообщали, — и отметка, что теперь сообщили.
+ *
+ * ПОЧЕМУ ОДНОЙ ФУНКЦИЕЙ, А НЕ «УЗНАТЬ» И ПОТОМ «ОТМЕТИТЬ». Между двумя
+ * вызовами прогон мог бы оборваться — Worker вправе это сделать, — и
+ * тогда об одном заходе сообщалось бы каждые сутки, пока не сменится
+ * забравший. Отметка ставится здесь же, сразу: лучше потерять одно
+ * сообщение при обрыве, чем повторять его бессрочно.
+ *
+ * Отметка ставится ПО ИМЕНИ, а не по дате: тот же WhatsApp ходит по
+ * ссылке всякий раз, когда её кому-то переслали, и по дате сообщение
+ * уходило бы каждые сутки. Новым считается новое ИМЯ.
+ *
+ * Приход без имени — тоже приход: сравнение идёт через coalesce, и
+ * безымянный заход после названного считается новым. Назваться пустотой
+ * тоже способ назваться. А первый приход о себе говорит по notified_at:
+ * одного имени мало, потому что безымянный заход неотличим от «ещё не
+ * сообщали», и первая же площадка без User-Agent прошла бы молча.
+ */
+export async function takeNewPullers(): Promise<NewPuller[]> {
+  const rows = await all<{
+    channel: FeedChannel; last_at: string; last_agent: string | null; pulls: number;
+  }>(
+    `select channel, last_at, last_agent, pulls from feed_pulls
+      where notified_at is null
+         or coalesce(last_agent, '') <> coalesce(notified_agent, '')`,
+  );
+
+  const at = now();
+  for (const row of rows) {
+    await run(
+      `update feed_pulls set notified_agent = last_agent, notified_at = ?
+        where channel = ?`,
+      at, row.channel,
+    );
+  }
+
+  return rows.map((r) => ({
+    channel: r.channel, at: r.last_at, agent: r.last_agent, pulls: r.pulls,
+  }));
 }
 
 /**
@@ -128,6 +193,8 @@ export async function exportState(objectId: string): Promise<{
   exportedAt: string | null;
   status: string | null;
   lastPullAt: string | null;
+  /** Чем назвался тот, кто забирал фид. Площадка это или нет — не знаем. */
+  lastPullAgent: string | null;
 }> {
   const row = await one<{ last_sync_at: string | null; status: string }>(
     `select last_sync_at, status from publication_channels
@@ -140,5 +207,6 @@ export async function exportState(objectId: string): Promise<{
     exportedAt: row?.last_sync_at ?? null,
     status: row?.status ?? null,
     lastPullAt: pull?.last_at ?? null,
+    lastPullAgent: pull?.last_agent ?? null,
   };
 }
