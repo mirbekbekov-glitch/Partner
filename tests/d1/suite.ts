@@ -2759,6 +2759,41 @@ export default {
       (await catalogPage({})).items.some((i) => i.city === 'Ош')
       && (await catalogPage({})).items.some((i) => i.city === 'Бишкек'));
 
+    // Подселение: вкладка каталога стоит на этом счётчике и появляется,
+    // только когда за ней что-то есть. Пустая вкладка обманет человека
+    // так же, как район без объектов.
+    {
+      check('пока комнат нет — вкладки подселения нет',
+        (await catalogCount({ deal: 'rent', kind: 'room' })) === 0);
+
+      const shared = await createObject({
+        kind: 'room', deal_type: 'rent', address: 'Асанбай, комната',
+        zone: 'Асанбай', price_minor: 12_000_00, currency: 'KGS',
+      });
+      await createMandate({ object_id: shared.id, kind: 'non_exclusive' });
+
+      check('черновик вкладки не поднимает — она обещала бы пустое',
+        (await catalogCount({ deal: 'rent', kind: 'room' })) === 0);
+
+      await publishObject(shared.id);
+      check('опубликованная комната вкладку поднимает',
+        (await catalogCount({ deal: 'rent', kind: 'room' })) === 1);
+
+      // Счётчик считается БЕЗ прочих фильтров: иначе вкладка пропадала бы
+      // при сужении поиска, и человек решил бы, что раздел убрали.
+      check('и не зависит от того, что выбрано в фильтрах',
+        (await catalogCount({ deal: 'rent', kind: 'room' })) === 1);
+
+      check('продажа комнату в подселение не считает',
+        (await catalogCount({ deal: 'sale', kind: 'room' })) === 0);
+      check('и выдача вкладки отдаёт именно её',
+        (await catalogPage({ deal: 'rent', kind: 'room' }))
+          .items.every((i) => i.id === shared.id));
+
+      await db.prepare('delete from mandates where object_id = ?').bind(shared.id).run();
+      await db.prepare('delete from objects where id = ?').bind(shared.id).run();
+    }
+
     // Разбор адреса страницы. Без этого фильтр мог бы работать в базе и
     // при этом теряться по дороге от ссылки до запроса — ровно так и
     // прошла молча мутация «город теряется при разборе».

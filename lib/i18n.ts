@@ -154,6 +154,9 @@ type Dict = {
   kinds: Record<string, string>;
   /** Третий режим наверху и его подписи. */
   tabDaily: string; forDaily: string; perDay: string;
+  /** Подселение — отдельный поход человека, а не оттенок аренды:
+      комнату в чужой квартире ищут иначе, чем квартиру целиком. */
+  tabShared: string; forShared: string;
   alsoShort: string; alsoShortHint: string;
   /* Карта витрины. */
   mapNav: string; mapTitle: string; mapLead: string; mapMove: string;
@@ -331,7 +334,8 @@ const ru: Dict = {
   pitchStep2: 'Заявку видят агенты', pitchStep2Note: 'Отвечаем в течение часа — это норматив, а не обещание',
   pitchStep3: 'Вам приносят варианты', pitchStep3Note: 'Появится позже — позвоним, заявка остаётся в работе',
   themeSwitch: 'Светлая или тёмная тема',
-  tabDaily: 'Посуточно',
+  tabDaily: 'Посуточно', tabShared: 'Подселение',
+  forShared: 'Комнаты с подселением',
   mapNav: 'Карта',
   mapTitle: 'Каталог на карте',
   mapLead: 'Объекты Liberterra на карте Бишкека: цена прямо на булавке.',
@@ -503,7 +507,8 @@ const ky: Dict = {
   pitchStep2: 'Арызды агенттер көрөт', pitchStep2Note: 'Бир сааттын ичинде жооп беребиз — бул норматив',
   pitchStep3: 'Сизге варианттар келет', pitchStep3Note: 'Кийин пайда болсо — чалабыз, арыз иште калат',
   themeSwitch: 'Жарык же караңгы тема',
-  tabDaily: 'Суткасына',
+  tabDaily: 'Суткасына', tabShared: 'Подселение',
+  forShared: 'Подселение менен бөлмөлөр',
   mapNav: 'Карта',
   mapTitle: 'Картадагы каталог',
   mapLead: 'Liberterra объекттери Бишкектин картасында: баасы түздөн-түз белгиде.',
@@ -675,7 +680,8 @@ const en: Dict = {
   pitchStep2: 'Agents see the request', pitchStep2Note: 'We answer within the hour — a standard, not a promise',
   pitchStep3: 'They bring you options', pitchStep3Note: 'If it appears later, we call: the request stays open',
   themeSwitch: 'Light or dark theme',
-  tabDaily: 'Daily',
+  tabDaily: 'Daily', tabShared: 'Shared',
+  forShared: 'Rooms in shared flats',
   mapNav: 'Map',
   mapTitle: 'Catalogue on the map',
   mapLead: 'Liberterra listings on the map of Bishkek, price right on the pin.',
@@ -846,7 +852,8 @@ const zh: Dict = {
   pitchStep2: '经纪人看到需求', pitchStep2Note: '一小时内回复 — 这是标准，不是口号',
   pitchStep3: '他们为您带来房源', pitchStep3Note: '日后出现也会致电：需求一直有效',
   themeSwitch: '浅色或深色主题',
-  tabDaily: '日租',
+  tabDaily: '日租', tabShared: '合租',
+  forShared: '合租房间',
   mapNav: '地图',
   mapTitle: '地图找房',
   mapLead: 'Liberterra 房源在比什凯克地图上，价格直接标在图钉上。',
