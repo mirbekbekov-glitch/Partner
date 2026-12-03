@@ -5,7 +5,7 @@ import { requireAdmin } from './session';
 import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
 import { replyFor } from '@/lib/threads/reply';
-import { exchangeToken, whoAmI } from '@/lib/threads/api';
+import { exchangeToken, fetchPost, readPostLink, whoAmI } from '@/lib/threads/api';
 
 /**
  * Threads: хранение найденных постов, очереди ответов и доступа.
@@ -237,6 +237,56 @@ export async function saveFoundPost(
 
   if (changed === 0) return 'known';
   return verdict.relevant ? 'added' : 'skipped';
+}
+
+/**
+ * Положить пост в очередь руками, по ссылке или id.
+ *
+ * Пока поиск по ЧУЖИМ постам не одобрен, находить их приходится глазами.
+ * Эта дорога даёт тот же итог, что и поиск: пост ложится в очередь с
+ * готовым текстом ответа, и дальше всё как обычно — человек читает и
+ * решает, отправлять ли.
+ *
+ * Текст поста берём у площадки, а если она откажет в чужом посте —
+ * принимаем вписанный руками. Без текста разбирать нечего: язык и вид
+ * сделки определяются по нему, от них зависит сам ответ.
+ */
+export async function addPostByHand(input: {
+  ref: string;
+  body?: string | null;
+}): Promise<{ state: 'added' | 'known' | 'skipped'; id: string; note: string | null }> {
+  await requireAdmin();
+
+  const account = await threadsAccount();
+  if (!account) throw new Invalid('Сначала подключите аккаунт Threads.');
+
+  const ref = input.ref.trim();
+  if (!ref) throw new Invalid('Впишите ссылку на пост или его id.');
+
+  const link = readPostLink(ref);
+  const id = link.id ?? link.code;
+  if (!id) throw new Invalid('Из этой ссылки не видно, какой это пост. Нужна ссылка вида threads.com/@автор/post/… или числовой id.');
+
+  const typed = (input.body ?? '').trim();
+  const got = await fetchPost(account.access_token, id);
+
+  // Площадка отказала: чужой пост по id она открывает не всегда. Если
+  // текст вписан руками — работаем с ним, иначе сказать нечего.
+  if (!got.ok && !typed) {
+    throw new Conflict(`Пост не прочитан. ${got.error} Впишите текст поста руками — тогда ответ составится по нему.`);
+  }
+
+  const post = got.ok
+    ? { ...got.data, body: got.data.body || typed }
+    : { id, body: typed, author: link.author, permalink: ref, publishedAt: null };
+
+  const state = await saveFoundPost(post, account.username);
+
+  // Честно говорим, если id остался непроверенным: ответ под таким постом
+  // площадка может и не принять, и узнаем мы это только при отправке.
+  const note = got.ok ? null : `Текст взят из вашей записи: площадка пост не отдала (${got.error})`;
+
+  return { state, id: post.id, note };
 }
 
 /**
