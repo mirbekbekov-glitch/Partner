@@ -3,6 +3,7 @@ import { requireAgent } from '@/lib/db/session';
 import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
 import { parseQuery } from '@/lib/ai/parse-query';
 import { classify, type QuerySpec } from '@/lib/match/query';
+import { pickChips } from '@/lib/ask/chips';
 
 export const metadata = { title: 'Подбор' };
 export const dynamic = 'force-dynamic';
@@ -109,6 +110,11 @@ async function Results({ phrase, spec }: { phrase: string; spec: QuerySpec }) {
         {excluded ? ` · не подошли: ${excluded}` : ''}.
       </p>
 
+      {/* Чипы стоят ДО пустого ответа, а не после: ноль в выдаче — место,
+          где агент уходит со страницы, и следующий шаг должен попасться
+          ему раньше, чем мысль «тут ничего нет». */}
+      <Chips chips={pickChips(spec, phrase)} />
+
       {exact.length === 0 && maybe.length === 0 ? (
         <div className="card">
           <p><strong>Под эти условия в каталоге ничего нет.</strong></p>
@@ -175,5 +181,25 @@ function Card({
         </Link>
       </p>
     </div>
+  );
+}
+
+/**
+ * Чипы-подсказки: тот же поиск, одно условие ослаблено.
+ *
+ * Текст чипа собран из уже разобранного запроса (lib/ask/chips.ts) и
+ * проходит тот же разбор заново. Значит, понятый не так чип виден в эхе
+ * — как и любой запрос, набранный руками.
+ */
+function Chips({ chips }: { chips: { label: string; q: string }[] }) {
+  if (chips.length === 0) return null;
+  return (
+    <p className="chips">
+      {chips.map((c) => (
+        <Link key={c.q} className="chip" href={`/cabinet/pick?q=${encodeURIComponent(c.q)}`}>
+          {c.label}
+        </Link>
+      ))}
+    </p>
   );
 }

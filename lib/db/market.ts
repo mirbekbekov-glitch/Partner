@@ -301,6 +301,8 @@ type Row = {
   address: string | null;
   seller_kind: 'owner' | 'agency' | 'unknown';
   bumped_at: string | null;
+  posted_at: string | null;
+  first_seen_at: string | null;
   search_text: string;
 };
 
@@ -338,6 +340,61 @@ function priceIn(row: Row, currency: 'USD' | 'KGS', rate: number | null): number
 }
 
 /**
+ * История цены для показанных аналогов.
+ *
+ * Только для них: выборка бывает в полтысячи строк, а в таблице стоит
+ * десяток, и остальным история цены не нужна ни для медианы, ни для
+ * вывода. Один запрос на пачку, а не запрос на строку.
+ *
+ * Сравнивается ПЕРВАЯ известная цена с последней, а не соседние шаги:
+ * агенту важно, на сколько продавец уже уступил от своей начальной
+ * цены, — это и есть довод в разговоре. Промежуточные колебания сюда не
+ * попадают нарочно: «снижалась на 7%» проверяемо, «снижалась трижды» без
+ * сумм ничего не говорит.
+ *
+ * Строки лалафо история не получает: у неё своя таблица цен, и пока
+ * признак свежести по ней просто молчит о цене, а не врёт о ней.
+ */
+async function withPriceTrend(used: Comparable[]): Promise<Comparable[]> {
+  if (used.length === 0) return used;
+
+  const first = new Map<string, number>();
+  const last = new Map<string, number>();
+  const ids = used.map((c) => c.id);
+
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const rows = await all<{ listing_id: string; usd: number | null; kgs: number | null }>(
+      `select listing_id, price_usd_minor as usd, price_kgs_minor as kgs
+         from market_prices
+        where listing_id in (${chunk.map(() => '?').join(', ')})
+        order by seen_at`,
+      ...chunk,
+    );
+    for (const r of rows) {
+      const value = r.usd ?? r.kgs;
+      if (value === null || value <= 0) continue;
+      if (!first.has(r.listing_id)) first.set(r.listing_id, value);
+      last.set(r.listing_id, value);
+    }
+  }
+
+  return used.map((c) => {
+    const was = first.get(c.id);
+    const now = last.get(c.id);
+    if (was === undefined || now === undefined || was <= 0 || was === now) return c;
+    const percent = Math.round((Math.abs(now - was) / was) * 100);
+    // Меньше процента — это округление площадки или скачок курса, а не
+    // решение продавца: называть такое изменением цены значило бы дать
+    // агенту довод, который рассыплется при первой проверке.
+    if (percent < 1) return c;
+    return now < was
+      ? { ...c, dropPercent: percent }
+      : { ...c, risePercent: percent };
+  });
+}
+
+/**
  * Оценка объекта по сопоставимым.
  *
  * Выборка сужается ЛЕСТНИЦЕЙ: сперва тот же район и та же комнатность,
@@ -356,7 +413,7 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
 
   const houseRows = await all<Row>(
     `select id, url, price_usd_minor, price_kgs_minor, area, rooms, address,
-            seller_kind, bumped_at, search_text
+            seller_kind, bumped_at, posted_at, first_seen_at, search_text
        from market_listings
       where source = ? and deal_type = ? and kind = ? and city = ?
         and gone_at is null and area is not null and last_seen_at >= ?
@@ -384,6 +441,13 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
       address: row.address,
       sellerKind: row.seller_kind,
       bumpedAt: row.bumped_at,
+      // «—» означает «на страницу ходили, даты там нет»: такую дату
+      // считать публикацией нельзя, иначе объявление окажется поданным
+      // в начале эпохи.
+      postedAt: row.posted_at === '—' ? null : row.posted_at,
+      firstSeenAt: row.first_seen_at,
+      dropPercent: 0,
+      risePercent: 0,
     });
   }
 
@@ -412,7 +476,10 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
   for (const step of ladder) {
     const picked = pool.filter(step.pick);
     const valuation = valuate(picked, spec.area, step.widening);
-    if (valuation) return { valuation, reason: null, rate, pool: pool.length };
+    if (valuation) {
+      valuation.used = await withPriceTrend(valuation.used);
+      return { valuation, reason: null, rate, pool: pool.length };
+    }
   }
 
   return { valuation: null, reason: 'мало похожих', rate, pool: pool.length };

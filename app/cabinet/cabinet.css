@@ -770,3 +770,30 @@ a.tbl-sub:hover { color: var(--accent); }
 @media (max-width: 620px) {
   .ag-seg { margin-left: 0; width: 100%; overflow-x: auto; }
 }
+
+/* --- Чипы-подсказки ----------------------------------------------------- */
+/* Следующий шаг кнопкой, а не угадыванием: приём взят у LeoHubs. Это
+   обычные ссылки с вопросом в адресе, поэтому работают без скриптов и
+   открываются в новой вкладке, как любая ссылка. Выглядят кнопками, но
+   кнопками не являются нарочно: чип ничего не меняет в базе, он только
+   задаёт вопрос, и ссылка про это честнее. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.chip {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--sunk);
+  color: var(--fg);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}

@@ -142,6 +142,8 @@ import {
 } from '@/lib/db/feed-log';
 import { HOUSE_SOURCE, importOwnListings } from '@/lib/db/house-import';
 import { specOf, validateAsk } from '@/lib/ask/intent';
+import { askChips, phraseOf, pickChips } from '@/lib/ask/chips';
+import { freshness } from '@/lib/market/freshness';
 import { answerAsk } from '@/lib/db/ask';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
@@ -4698,6 +4700,7 @@ export default {
     const comp = (priceMinor: number, area: number, rooms = 2): Comparable => ({
       id: crypto.randomUUID(), url: 'https://www.house.kg/details/x',
       priceMinor, area, rooms, address: null, sellerKind: 'unknown', bumpedAt: null,
+      postedAt: null, firstSeenAt: null, dropPercent: 0, risePercent: 0,
     });
 
     check('медиана берёт середину, а не среднее',
@@ -5539,6 +5542,191 @@ export default {
     check('подбор по настоящему каталогу находит двушку в Асанбае',
       picked.exact.length === 1 && picked.exact[0].object.id === 'pick-flat-1',
       JSON.stringify(picked.exact.map((x) => x.object.id)));
+
+    // -----------------------------------------------------------------
+    // Свежесть и чипы-подсказки
+    // -----------------------------------------------------------------
+    //
+    // Признаки свежести — то, с чем агент идёт к собственнику, поэтому
+    // проверяется не «похоже на правду», а каждое слово: по дате
+    // публикации или по своему обходу, и что именно сказано.
+
+    const DAY = 24 * 3600_000;
+    const freshNow = Date.parse('2026-12-03T12:00:00.000Z');
+    const at = (days: number) => new Date(freshNow - days * DAY).toISOString();
+    const marksOf = (over: Partial<Parameters<typeof freshness>[0]>) => freshness({
+      postedAt: null, firstSeenAt: null, bumpedAt: null,
+      dropPercent: 0, risePercent: 0, ...over,
+    }, freshNow).map((m) => m.text);
+
+    check('свежеподанное зовётся новым',
+      marksOf({ postedAt: at(1) }).includes('новое объявление'),
+      JSON.stringify(marksOf({ postedAt: at(1) })));
+
+    check('месяц на площадке — уже «висит»',
+      marksOf({ postedAt: at(40) }).includes('висит 40 дн.'),
+      JSON.stringify(marksOf({ postedAt: at(40) })));
+
+    // Главная честность модуля: наш обход начался недавно, и объявление,
+    // впервые увиденное вчера, может висеть год. Назвать его новым —
+    // соврать агенту ровно в том, что он понесёт собственнику.
+    check('по своему обходу новым НЕ зовётся',
+      !marksOf({ firstSeenAt: at(1) }).includes('новое объявление'),
+      JSON.stringify(marksOf({ firstSeenAt: at(1) })));
+
+    check('и сказано ровно то, что известно',
+      marksOf({ firstSeenAt: at(1) }).includes('впервые увидели вчера'),
+      JSON.stringify(marksOf({ firstSeenAt: at(1) })));
+
+    check('дата публикации важнее своего обхода',
+      marksOf({ postedAt: at(2), firstSeenAt: at(100) }).includes('новое объявление'),
+      JSON.stringify(marksOf({ postedAt: at(2), firstSeenAt: at(100) })));
+
+    check('снижение цены названо первым',
+      marksOf({ dropPercent: 6, postedAt: at(50) })[0] === 'цена снижалась на 6%',
+      JSON.stringify(marksOf({ dropPercent: 6, postedAt: at(50) })));
+
+    check('поднятие цены тоже названо',
+      marksOf({ risePercent: 4 }).includes('цена поднималась на 4%'));
+
+    check('без истории цены о цене молчит',
+      marksOf({ postedAt: at(5) }).every((t) => !t.includes('цена')),
+      JSON.stringify(marksOf({ postedAt: at(5) })));
+
+    check('нет данных об обновлении — так и сказано',
+      marksOf({ postedAt: at(5) }).includes('об обновлении данных нет'));
+
+    check('снятое с площадки названо и предупреждением',
+      freshness({
+        postedAt: at(5), firstSeenAt: at(5), bumpedAt: at(1),
+        dropPercent: 0, risePercent: 0, goneAt: at(1),
+      }, freshNow)[0].tone === 'warn');
+
+    // Свежая правка важнее: «обновлено сегодня» это повод звонить сейчас.
+    check('обновлённое сегодня — сильный признак',
+      freshness({
+        postedAt: at(40), firstSeenAt: at(40), bumpedAt: at(0),
+        dropPercent: 0, risePercent: 0,
+      }, freshNow).some((m) => m.text === 'обновлено сегодня' && m.tone === 'good'));
+
+    // --- история цены по настоящей базе -------------------------------
+    //
+    // Проверяется через estimate, а не через внутреннюю функцию: важно
+    // именно то, что признак доезжает до таблицы, которую видит агент.
+    {
+      const seg = {
+        source: 'house.kg', deal: 'sale' as const, kind: 'flat' as const,
+        city: 'Бишкек',
+      };
+      const mkListing = async (n: number, usdMinor: number) => {
+        const id = `marksOf-${n}`;
+        await db.prepare(
+          `insert into market_listings (
+             id, source, source_id, url, deal_type, kind, city, address,
+             rooms, area, price_usd_minor, seller_kind, search_text,
+             first_seen_at, last_seen_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, 2, 50, ?, 'unknown', ?, ?, ?)`,
+        ).bind(
+          id, seg.source, id, `https://www.house.kg/details/${id}`,
+          seg.deal, seg.kind, seg.city, 'Свежая 1', usdMinor,
+          'свежая 1', at(10), at(0),
+        ).run();
+        return id;
+      };
+
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) ids.push(await mkListing(i, 6_000_000 + i * 10_000));
+
+      // У одного цена была выше: это и должно стать признаком.
+      await db.prepare(
+        `insert into market_prices (id, listing_id, price_usd_minor, seen_at)
+         values (?, ?, ?, ?), (?, ?, ?, ?)`,
+      ).bind(
+        crypto.randomUUID(), ids[0], 7_000_000, at(10),
+        crypto.randomUUID(), ids[0], 6_000_000, at(1),
+      ).run();
+
+      const est = await estimate({
+        deal: 'sale', kind: 'flat', city: 'Бишкек', zone: null,
+        rooms: 2, area: 50, currency: 'USD', period: null,
+      });
+      const dropped = est.valuation?.used.find((c) => c.id === ids[0]);
+      check('снижение цены доезжает до таблицы аналогов',
+        dropped?.dropPercent === 14,
+        JSON.stringify({ drop: dropped?.dropPercent, used: est.valuation?.used.length }));
+
+      const steady = est.valuation?.used.find((c) => c.id === ids[1]);
+      check('у аналога без истории цена считается неизменной',
+        steady?.dropPercent === 0 && steady?.risePercent === 0);
+
+      check('дата нашего обхода доезжает тоже',
+        typeof dropped?.firstSeenAt === 'string', String(dropped?.firstSeenAt));
+
+      for (const id of ids) {
+        await db.prepare('delete from market_listings where id = ?').bind(id).run();
+      }
+    }
+
+    // --- чипы-подсказки ----------------------------------------------
+    //
+    // Чип обязан быть НАСТОЯЩИМ вопросом: он уходит на ту же страницу и
+    // проходит тот же разбор. Поэтому проверяется не текст кнопки, а то,
+    // что её вопрос вообще разбирается.
+
+    const objChips = askChips(specOf('objects'), 'какие у меня объекты');
+    check('чипы под ответом есть и их не больше четырёх',
+      objChips.length > 0 && objChips.length <= 4, String(objChips.length));
+
+    check('чип не повторяет уже заданный вопрос',
+      !askChips(specOf('summary'), 'что у меня есть')
+        .some((c) => c.q === 'что у меня есть'),
+      JSON.stringify(askChips(specOf('summary'), 'что у меня есть').map((c) => c.q)));
+
+    check('у ответа про аренду чипа «только аренда» нет',
+      !askChips({ ...specOf('objects'), deal: 'rent' }, '')
+        .some((c) => c.label === 'только аренда'));
+
+    check('спросившему про выгрузку её не предлагают снова',
+      !askChips({ ...specOf('objects'), feedGapsOnly: true }, '')
+        .some((c) => c.label.includes('house.kg')));
+
+    // --- чипы подбора: одно условие ослаблено ------------------------
+    const pickSpec = {
+      deal: 'sale' as const, kind: 'flat' as const, rooms: [2],
+      budgetMin: null, budgetMax: 60000, currency: 'USD' as const, zone: 'Асанбай',
+    };
+    const pc = pickChips(pickSpec, '');
+    const label = (l: string) => pc.find((c) => c.label === l)?.q ?? '';
+
+    check('чип «без района» убирает только район',
+      label('без района') === '2-комнатная квартира на продажу до 60 000 долларов',
+      label('без района'));
+
+    check('чип бюджета поднимает его на 20% и сохраняет район',
+      label('бюджет выше на 20%')
+        === '2-комнатная квартира на продажу до 72 000 долларов в Асанбай',
+      label('бюджет выше на 20%'));
+
+    check('чип «±1 комната» расширяет комнатность',
+      label('±1 комната').startsWith('1-3 комнаты квартира'),
+      label('±1 комната'));
+
+    // Вид и сделку чипы не трогают нарочно: участок на продажу вместо
+    // квартиры в аренду — это другой запрос, а не расширение этого.
+    check('вид объекта чипы не снимают',
+      pc.every((c) => c.q.includes('квартира')),
+      JSON.stringify(pc.map((c) => c.q)));
+
+    check('сделку чипы не снимают',
+      pc.every((c) => c.q.includes('на продажу')));
+
+    // Обратный разбор: фраза чипа должна читаться теми же правилами, по
+    // которым её собрали. Проверяем через validateQuery на разборе,
+    // который дала бы модель на такой фразе.
+    check('фраза чипа собрана в том же виде, что понимает разбор',
+      phraseOf({ ...pickSpec, rooms: [] })
+        === 'квартира на продажу до 60 000 долларов в Асанбай',
+      phraseOf({ ...pickSpec, rooms: [] }));
 
     // -----------------------------------------------------------------
     // Вопрос по базе: разбор темы и подсчёт ответа

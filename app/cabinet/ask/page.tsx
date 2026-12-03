@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireAgent } from '@/lib/db/session';
 import { parseAsk } from '@/lib/ai/ask';
 import { answerAsk } from '@/lib/db/ask';
+import { askChips } from '@/lib/ask/chips';
 import type { AskSpec } from '@/lib/ask/intent';
 
 export const metadata = { title: 'Вопрос по базе' };
@@ -141,6 +142,8 @@ async function Answer({ phrase, spec }: { phrase: string; spec: AskSpec }) {
         ) : null}
       </div>
 
+      <Chips chips={askChips(spec, phrase)} />
+
       {a.objects.map((o) => (
         <div className="card" key={o.id}>
           <p>
@@ -164,5 +167,25 @@ async function Answer({ phrase, spec }: { phrase: string; spec: AskSpec }) {
         </div>
       ))}
     </>
+  );
+}
+
+/**
+ * Чипы-подсказки под ответом.
+ *
+ * Каждый — обычная ссылка с вопросом в адресе: тот же разбор, тот же
+ * подсчёт, никакой отдельной логики. Поэтому чип не может ответить
+ * иначе, чем тот же вопрос, набранный руками.
+ */
+function Chips({ chips }: { chips: { label: string; q: string }[] }) {
+  if (chips.length === 0) return null;
+  return (
+    <p className="chips">
+      {chips.map((c) => (
+        <Link key={c.q} className="chip" href={`/cabinet/ask?q=${encodeURIComponent(c.q)}`}>
+          {c.label}
+        </Link>
+      ))}
+    </p>
   );
 }
