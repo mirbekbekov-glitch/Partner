@@ -61,12 +61,14 @@ type Row = {
   actual_at: string;
 };
 
-function Search({ lang, f, deal, geo, currencies, money }: {
+function Search({ lang, f, deal, geo, currencies, money, sharedCount }: {
   lang: Lang; f: CatalogFilters; deal: CatalogDeal; geo: GeoData;
   /** Валюты каталога: одна — подписываем ею поле цены, несколько — нечем. */
   currencies: string[];
   /** Выбранная валюта показа, если курс известен. */
   money: Money | null;
+  /** Сколько комнат с подселением в каталоге: нет ни одной — нет вкладки. */
+  sharedCount: number;
 }) {
   const d = t(lang);
   const up = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
@@ -76,7 +78,24 @@ function Search({ lang, f, deal, geo, currencies, money }: {
   // нужны хостелы и рабочие места в коворкинге. Это третий поход, а не
   // оттенок второго. «Всё сразу» четвёртой вкладкой по-прежнему нет:
   // это ответ на вопрос, которого никто не задаёт.
+  // Подселение — четвёртый поход, по тем же причинам, что и посуточно.
+  // Комнату в чужой квартире ищут иначе, чем квартиру целиком: там важны
+  // соседи, а не планировка, и человеку, ищущему жильё семье, эти
+  // объявления только мешают.
+  //
+  // Не своё значение сделки, а пара «аренда + комната»: вид жилья для
+  // этого уже есть, и заводить рядом второй признак того же — верный
+  // способ однажды их развести.
+  const shared = f.deal === 'rent' && f.kind === 'room';
   const active: CatalogDeal = f.deal ?? 'sale';
+
+  // Уход с подселения снимает и вид жилья: иначе «снять» после него
+  // осталось бы показывать одни комнаты, и человек решил бы, что в
+  // аренде больше ничего нет. Свой выбор вида — например, дом — при
+  // переходе между обычными вкладками сохраняется.
+  const leave = (v: CatalogFilters['deal']) =>
+    catalogHref(lang, { ...f, deal: v, kind: shared ? null : f.kind }, 1);
+
   const tabs: [CatalogFilters['deal'], CatalogDeal, string][] = [
     [null, 'sale', d.tabBuy], ['rent', 'rent', d.tabRent],
     ['daily', 'daily', d.tabDaily],
@@ -89,11 +108,22 @@ function Search({ lang, f, deal, geo, currencies, money }: {
           на «аренду в Асанбае» можно было поделиться. */}
       <div className="tabs">
         {tabs.map(([v, key, label]) => (
-          <Link key={label} href={catalogHref(lang, { ...f, deal: v }, 1)}
-                className="tab" aria-current={active === key ? 'true' : undefined}>
+          <Link key={label} href={leave(v)}
+                className="tab"
+                aria-current={!shared && active === key ? 'true' : undefined}>
             {label}
           </Link>
         ))}
+        {/* Вкладка стоит, только когда за ней что-то есть. Пустая обманет
+            человека ровно так же, как район без объектов, — о чём в
+            счётчике районов сказано отдельно. Появится сама, как только
+            заведут первую комнату. */}
+        {sharedCount > 0 ? (
+          <Link href={catalogHref(lang, { ...f, deal: 'rent', kind: 'room' }, 1)}
+                className="tab" aria-current={shared ? 'true' : undefined}>
+            {d.tabShared}
+          </Link>
+        ) : null}
       </div>
 
       <form method="get">
@@ -280,6 +310,15 @@ export default async function Catalog({
     priceMin: f.priceMin, priceMax: f.priceMax, money, rate,
   }).catch(() => 0);
 
+  // Есть ли вообще подселение — от этого зависит, показывать ли вкладку.
+  // Считается БЕЗ прочих фильтров: вкладка говорит, есть ли такая полка в
+  // каталоге, а не сколько на ней осталось после отбора по цене. Иначе
+  // она пропадала бы при сужении поиска, и человек решил бы, что раздел
+  // убрали. Сбой — ноль: пропавшая вкладка хуже лишней только тогда,
+  // когда за ней что-то есть, а при сбое мы этого не знаем.
+  const sharedCount = await catalogCount({ deal: 'rent', kind: 'room' })
+    .catch(() => 0);
+
   // Валюта для подписи поля «цена до». Одна на весь каталог — подписываем
   // ею; несколько — подписывать нечем, и выбирать за человека нельзя.
   const currencies = failed ? [] : await catalogCurrencies();
@@ -417,7 +456,7 @@ export default async function Catalog({
 
       <div className="wrap">
         <Search lang={lang} f={f} deal={deal} geo={geo} currencies={currencies}
-                money={money} />
+                money={money} sharedCount={sharedCount} />
 
         {/* Районы строкой: самый частый первый шаг — «покажите, что есть
             в Асанбае». Это ссылки, а не украшение. */}
@@ -439,8 +478,13 @@ export default async function Catalog({
         ) : null}
 
         <div className="strip">
+          {/* Подселение названо своим именем, а не «арендой»: вкладка
+              отдельная, и заголовок, говорящий об аренде вообще, спорил
+              бы с ней. Сделка под ним та же — аренда. */}
           <h2>
-            {deal === 'daily' ? d.forDaily : deal === 'rent' ? d.forRent : d.forSale}
+            {f.deal === 'rent' && f.kind === 'room' ? d.forShared
+              : deal === 'daily' ? d.forDaily
+              : deal === 'rent' ? d.forRent : d.forSale}
           </h2>
           <span className="found">{failed ? d.catalogDown : d.objectsCount(total)}</span>
           <div className="sorts">
