@@ -62,12 +62,13 @@ export async function trackRequirements(): Promise<TrackReport> {
   const reqs = await all<{
     id: string; agent_id: string; deal_type: 'rent' | 'sale';
     budget_min_minor: number | null; budget_max_minor: number | null;
+    budget_currency: string;
     zones: string; rooms: string; kinds: string;
     area_min: number | null; area_max: number | null;
     tracked_checked_at: string | null; created_at: string;
   }>(
     `select id, agent_id, deal_type, budget_min_minor, budget_max_minor,
-            zones, rooms, kinds, area_min, area_max,
+            zones, rooms, kinds, area_min, area_max, budget_currency,
             tracked_checked_at, created_at
        from requirements
       where tracked = 1 and status not in ('closed', 'lost', 'in_deal')`,
@@ -99,8 +100,9 @@ export async function trackRequirements(): Promise<TrackReport> {
 
     const req: Requirement = {
       deal_type: r.deal_type,
-      budgetMinUsd: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
-      budgetMaxUsd: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+      budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
+      budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+      budgetCurrency: r.budget_currency,
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
       // Новые условия трек тоже обязан учитывать: иначе клиенту,

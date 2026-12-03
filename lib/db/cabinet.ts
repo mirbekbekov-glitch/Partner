@@ -851,6 +851,7 @@ export type RequirementListItem = {
   deal_type: 'rent' | 'sale';
   budget_min: number | null;
   budget_max: number | null;
+  budget_currency: string;
   zones: string[];
   rooms: number[];
   kinds: string[];
@@ -911,7 +912,7 @@ export async function requirementList(query: {
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.area_min, r.area_max, r.purpose,
             r.deadline, r.status, r.created_at, r.updated_at,
             r.requirements_text,
@@ -962,7 +963,7 @@ export async function requirementCard(id: string) {
 
   const row = await one<{
     id: string; contact_id: string; deal_type: 'rent' | 'sale';
-    budget_min: number | null; budget_max: number | null;
+    budget_min: number | null; budget_max: number | null; budget_currency: string;
     zones: string; rooms: string; kinds: string; deadline: string | null;
     area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
@@ -972,7 +973,7 @@ export async function requirementCard(id: string) {
   }>(
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.deadline,
             r.area_min, r.area_max, r.purpose,
             r.requirements_text, r.agent_id,
@@ -1141,10 +1142,11 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
   const r = await one<{
     deal_type: 'rent' | 'sale';
     budget_min_minor: number | null; budget_max_minor: number | null;
+    budget_currency: string;
     zones: string; rooms: string; kinds: string;
     area_min: number | null; area_max: number | null;
   }>(
-    `select deal_type, budget_min_minor, budget_max_minor,
+    `select deal_type, budget_min_minor, budget_max_minor, budget_currency,
             zones, rooms, kinds, area_min, area_max
        from requirements where id = ?`,
     requirementId,
@@ -1153,8 +1155,9 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
 
   const req: MatchRequirement = {
     deal_type: r.deal_type,
-    budgetMinUsd: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
-    budgetMaxUsd: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+    budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
+    budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+    budgetCurrency: r.budget_currency,
     zones: jsonArray<string>(r.zones),
     rooms: jsonArray<number>(r.rooms),
     kinds: jsonArray<string>(r.kinds),
@@ -1163,7 +1166,7 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
   };
 
   const criteria =
-    (req.budgetMinUsd !== null || req.budgetMaxUsd !== null ? 1 : 0)
+    (req.budgetMin !== null || req.budgetMax !== null ? 1 : 0)
     + (req.zones.length ? 1 : 0)
     + (req.rooms.length ? 1 : 0)
     + (req.kinds.length ? 1 : 0)

@@ -6630,7 +6630,7 @@ export default {
     // -----------------------------------------------------------------
     {
       const req: MatchReq = {
-        deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: 100000,
+        deal_type: 'sale', budgetMin: null, budgetMax: 100000, budgetCurrency: 'USD',
         zones: ['Асанбай'], rooms: [3], kinds: ['flat'],
         areaMin: 80, areaMax: 120,
       };
@@ -6685,9 +6685,36 @@ export default {
       check('и трек о нём молчит',
         objectMatchesRequirement(req, obj({ area: null }), 87) === false);
 
+      // Бюджет в сомах. Хранится как названо, а сравнивается в долларах
+      // — иначе «6 000 000 сом» читалось бы как шесть миллионов долларов
+      // и под потребность подошло бы всё, что есть в базе.
+      const som: MatchReq = { ...req, budgetMax: 8_700_000, budgetCurrency: 'KGS' };
+      check('сомовый бюджет сравнивается с долларовой ценой через курс',
+        judge(som, obj({ price: 95000 }), 87).fits.includes('budget'),
+        JSON.stringify(judge(som, obj({ price: 95000 }), 87)));
+      check('и дороже него — промах, а не совпадение',
+        judge(som, obj({ price: 120000 }), 87).misses.includes('budget'));
+
+      // Курса нет — сравнивать нечем. «Неизвестно», а не «подходит»:
+      // выдать непроверенное за совпадение значило бы соврать ровно там,
+      // ради чего подбор затеян.
+      const noRate = judge(som, obj({ price: 95000 }), null);
+      check('сомовый бюджет без курса: неизвестно, а не совпадение',
+        noRate.unknown.includes('budget') && !noRate.fits.includes('budget'),
+        JSON.stringify(noRate));
+      check('и трек о таком молчит',
+        objectMatchesRequirement(som, obj({ price: 95000 }), null) === false);
+      check('а долларовый бюджет без курса сравнивается как обычно',
+        judge(req, obj({ price: 95000 }), null).fits.includes('budget'));
+
+      // Непереводима может быть и вторая сторона — цена объекта.
+      check('сомовая цена без курса — тоже неизвестно',
+        judge(req, obj({ price: 8_700_000, currency: 'KGS' }), null)
+          .unknown.includes('budget'));
+
       // Незаданное условие не сравнивается вовсе.
       const loose: MatchReq = {
-        deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: null,
+        deal_type: 'sale', budgetMin: null, budgetMax: null, budgetCurrency: 'USD',
         zones: [], rooms: [], kinds: ['flat'], areaMin: null, areaMax: null,
       };
       const one = judge(loose, obj({ area: null, rooms: null }), null);
@@ -6779,7 +6806,7 @@ export default {
     // совпадает, потому что ложное совпадение это спам-задача, от которой
     // отслеживание выключат, а пропуск — тихая мелочь.
     const needReq: MatchReq = {
-      deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: 60000,
+      deal_type: 'sale', budgetMin: null, budgetMax: 60000, budgetCurrency: 'USD',
       zones: ['Асанбай'], rooms: [2],
       kinds: [], areaMin: null, areaMax: null,
     };
@@ -8419,6 +8446,19 @@ export default {
       const cleared = await updateRequirement(need.id, { kinds: [] });
       check('пустой список типов записывается, а не игнорируется',
         cleared.kinds.length === 0, JSON.stringify(cleared.kinds));
+
+      // Валюта бюджета. По умолчанию доллар — так назначено большинство
+      // цен на этом рынке, — но сом должен записываться как сом.
+      check('по умолчанию бюджет в долларах',
+        need.budget_currency === 'USD', need.budget_currency);
+      const inSom = await updateRequirement(need.id, { budget_currency: 'KGS' });
+      check('сом записывается',
+        inSom.budget_currency === 'KGS', inSom.budget_currency);
+      // Третья валюта в базу не попадает: сравнивать её всё равно нечем,
+      // и молча принять её значило бы хранить непроверяемый бюджет.
+      const otherCur = await updateRequirement(need.id, { budget_currency: 'EUR' });
+      check('неизвестная валюта сводится к доллару, а не ложится в базу',
+        otherCur.budget_currency === 'USD', otherCur.budget_currency);
     }
 
     // -----------------------------------------------------------------
@@ -8457,6 +8497,26 @@ export default {
       check('кыргызская буква в пожеланиях тоже сведена',
         (await requirementList({ q: 'чуй' })).rows
           .some((r) => r.id === row?.requirement_id));
+
+      // Валюта заявки доезжает до потребности. Раньше сомовый бюджет
+      // становился долларовым, и потребность на 90 000 сом выглядела
+      // запросом на 90 000 долларов — тихая ошибка в сто раз.
+      const somRequestId = await submitRequest({
+        phone: '0555 93 94 97', name: 'Сомов Клиент',
+        deal: 'buy', housing_type: 'flat', rooms: 2,
+        budget_minor: 8_700_000_00, budget_currency: 'KGS',
+        wishes: 'бюджет в сомах',
+      });
+      await takeRequest(somRequestId);
+      await convertRequest(somRequestId);
+      const somRow = await db.prepare(
+        'select requirement_id from requests where id = ?',
+      ).bind(somRequestId).first<{ requirement_id: string }>();
+      const somNeed = somRow?.requirement_id
+        ? await requirementCard(somRow.requirement_id) : null;
+      check('сомовая заявка становится сомовой потребностью',
+        somNeed?.budget_currency === 'KGS' && somNeed?.budget_max === 8_700_000,
+        `${somNeed?.budget_max} ${somNeed?.budget_currency}`);
     }
 
 

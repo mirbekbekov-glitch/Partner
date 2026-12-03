@@ -10,6 +10,7 @@ export type RequirementDraft = {
   deal_type: string;
   budget_min: number | null;
   budget_max: number | null;
+  budget_currency: string;
   zones: string[] | null;
   rooms: number[] | null;
   kinds: string[] | null;
@@ -123,6 +124,17 @@ export function RequirementForm({
           <label className="key" htmlFor="budget_max">Бюджет до</label>
           <input id="budget_max" name="budget_max" type="text" inputMode="decimal"
                  defaultValue={draft?.budget_max ?? ''} />
+        </div>
+        {/* Валюта рядом с бюджетом, а не в общих настройках: она
+            относится к этим двум числам и ни к чему больше. Цена
+            объекта живёт со своей валютой, подбор сводит обе курсом. */}
+        <div className="field s1">
+          <label className="key" htmlFor="budget_currency">Валюта</label>
+          <select id="budget_currency" name="budget_currency"
+                  defaultValue={draft?.budget_currency ?? 'USD'}>
+            <option value="USD">доллары</option>
+            <option value="KGS">сомы</option>
+          </select>
         </div>
         <div className="field">
           <label className="key" htmlFor="zones">Зоны</label>

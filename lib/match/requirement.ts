@@ -15,10 +15,15 @@
  * толкуется ПРОТИВ совпадения: незаполненная комнатность — это
  * «неизвестно», а неизвестное для уведомления хуже явного несовпадения.
  *
- * Бюджет потребности — в долларах: так он и вводится, и показывается в
- * кабинете (money по умолчанию USD). Цену объекта приводим к доллару
- * курсом; нет курса и валюта чужая — бюджет непроверяем, и это
- * «неизвестно», а не «подходит».
+ * Бюджет и цена сравниваются в ДОЛЛАРАХ, к которым приводится и та, и
+ * другая сторона. Доллар взят опорой не из любви к нему, а потому что
+ * в нём назначена большая часть цен на этом рынке: приводя к сому, мы
+ * гоняли бы через курс чаще и накапливали бы округление там, где его
+ * можно не накапливать.
+ *
+ * Нет курса, а хоть одна сторона в сомах — сравнивать нечем, и это
+ * «неизвестно», а не «подходит». Выдать непроверенное за совпадение
+ * значило бы соврать ровно в том месте, ради которого подбор и затеян.
  */
 
 /** Условие, по которому сравниваем. Незаданное условие не сравнивается. */
@@ -34,9 +39,10 @@ export const CRITERION_LABEL: Record<Criterion, string> = {
 
 export type Requirement = {
   deal_type: 'rent' | 'sale';
-  /** Бюджет в долларах. */
-  budgetMinUsd: number | null;
-  budgetMaxUsd: number | null;
+  /** Бюджет в валюте budgetCurrency, а не всегда в долларах. */
+  budgetMin: number | null;
+  budgetMax: number | null;
+  budgetCurrency: string;
   zones: string[];
   rooms: number[];
   kinds: string[];
@@ -90,14 +96,37 @@ function norm(value: string | null | undefined): string {
     .trim();
 }
 
-/** Цена объекта в долларах; нет курса для чужой валюты — null. */
-function priceUsd(o: MatchObject, somPerUsd: number | null): number | null {
-  if (o.currency === 'USD') return o.price;
-  if (o.currency === 'KGS') {
+/**
+ * Сумма в долларах; нет курса для чужой валюты — null.
+ *
+ * Одна функция на обе стороны: и на цену объекта, и на бюджет
+ * потребности. Будь их две, однажды они разошлись бы в округлении, и
+ * объект ценой ровно в бюджет оказывался бы то внутри, то снаружи.
+ */
+function usd(value: number, currency: string, somPerUsd: number | null): number | null {
+  if (currency === 'USD') return value;
+  if (currency === 'KGS') {
     if (!somPerUsd || somPerUsd <= 0) return null;
-    return o.price / somPerUsd;
+    return value / somPerUsd;
   }
   return null;
+}
+
+/**
+ * Границы бюджета в долларах. Пусто — валюта непереводима без курса,
+ * и судить о бюджете нечем.
+ */
+function budgetUsd(
+  req: Requirement,
+  somPerUsd: number | null,
+): { min: number | null; max: number | null } | null {
+  const min = req.budgetMin === null
+    ? null : usd(req.budgetMin, req.budgetCurrency, somPerUsd);
+  const max = req.budgetMax === null
+    ? null : usd(req.budgetMax, req.budgetCurrency, somPerUsd);
+  if (req.budgetMin !== null && min === null) return null;
+  if (req.budgetMax !== null && max === null) return null;
+  return { min, max };
 }
 
 /** Попадает ли число в границы; null-граница не ограничивает. */
@@ -136,11 +165,14 @@ export function judge(
     if (isNear) near.push(c);
   };
 
-  if (req.budgetMinUsd !== null || req.budgetMaxUsd !== null) {
-    const usd = priceUsd(o, somPerUsd);
-    if (usd === null) unknown.push('budget');
-    else if (inRange(usd, req.budgetMinUsd, req.budgetMaxUsd)) fits.push('budget');
-    else miss('budget', nearRange(usd, req.budgetMinUsd, req.budgetMaxUsd));
+  if (req.budgetMin !== null || req.budgetMax !== null) {
+    const b = budgetUsd(req, somPerUsd);
+    const price = usd(o.price, o.currency, somPerUsd);
+    // Непереводимой может оказаться любая из двух сторон: сомовый
+    // бюджет без курса так же непроверяем, как сомовая цена.
+    if (price === null || b === null) unknown.push('budget');
+    else if (inRange(price, b.min, b.max)) fits.push('budget');
+    else miss('budget', nearRange(price, b.min, b.max));
   }
 
   if (req.rooms.length > 0) {
@@ -209,14 +241,11 @@ export function nearNote(
   c: Criterion,
 ): string {
   if (c === 'budget') {
-    const usd = priceUsd(o, somPerUsd);
-    if (usd === null) return '';
-    if (req.budgetMaxUsd !== null && usd > req.budgetMaxUsd) {
-      return `дороже на ${pct(usd, req.budgetMaxUsd)}`;
-    }
-    if (req.budgetMinUsd !== null && usd < req.budgetMinUsd) {
-      return `дешевле на ${pct(req.budgetMinUsd, usd)}`;
-    }
+    const price = usd(o.price, o.currency, somPerUsd);
+    const b = budgetUsd(req, somPerUsd);
+    if (price === null || b === null) return '';
+    if (b.max !== null && price > b.max) return `дороже на ${pct(price, b.max)}`;
+    if (b.min !== null && price < b.min) return `дешевле на ${pct(b.min, price)}`;
     return '';
   }
 

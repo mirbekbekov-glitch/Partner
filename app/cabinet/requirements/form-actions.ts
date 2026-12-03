@@ -61,6 +61,7 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
       client_phone: str(formData.get('client_phone')),
       budget_min_minor: money(formData.get('budget_min')),
       budget_max_minor: money(formData.get('budget_max')),
+      budget_currency: str(formData.get('budget_currency')),
       zones: list(formData.get('zones')),
       rooms: numbers(formData.get('rooms')),
       kinds: checks(formData, 'kinds'),
@@ -86,6 +87,7 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
   const error = await attempt(() => editRequirement(id, {
     budget_min_minor: money(formData.get('budget_min')),
     budget_max_minor: money(formData.get('budget_max')),
+    budget_currency: str(formData.get('budget_currency')),
     zones: list(formData.get('zones')),
     rooms: numbers(formData.get('rooms')),
     kinds: checks(formData, 'kinds'),

@@ -71,7 +71,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           клиент: сколько денег, где, что именно, какого размера. */}
       <p className="sub">
         {[
-          `${money(requirement.budget_min)} – ${money(requirement.budget_max)}`,
+          `${money(requirement.budget_min, requirement.budget_currency)}`
+            + ` – ${money(requirement.budget_max, requirement.budget_currency)}`,
           requirement.zones?.length ? requirement.zones.join(', ') : '',
           requirement.kinds?.length
             ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ')
