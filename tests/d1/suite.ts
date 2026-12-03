@@ -19,7 +19,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
-  confirmActual, createObject, getObject, publishObject,
+  confirmActual, createObject, deleteObject, getObject, publishObject,
   restoreObject, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
@@ -73,6 +73,16 @@ import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
 } from '@/lib/db/telegram';
 import { POST as telegramWebhook } from '@/app/api/telegram/webhook/route';
+import { supportAdminIds } from '@/lib/db/support';
+import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
+import {
+  applicationGaps, decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
+  sweepAbandonedApplications,
+} from '@/lib/db/moderation';
+import { siteHealth } from '@/lib/db/health';
+import { buildLeadMessage } from '@/lib/lead-message';
+import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
   dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
@@ -100,6 +110,7 @@ import { normalizePhone } from '@/lib/db/normalize';
 import { draftsFromCatalog, parseCsv } from '@/lib/catalog-csv';
 import { importCatalog, IMPORT_SOURCE } from '@/lib/db/catalog-import';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/errors';
+import { sendGroupMessage } from '@/lib/db/notify';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -1117,6 +1128,34 @@ export default {
     const weird = await submitRequest({
       phone: '0555 20 20 04', deal: 'rent', space_type: 'нечто',
     });
+    // Этаж в заявке — пожелание, а не номер: человек ищет жильё, а не
+    // называет адрес. «Не важно» в базу не пишем: пусто и «не важно» —
+    // одно и то же, а две записи одного значения однажды разойдутся.
+    const floorWish = await submitRequest({
+      phone: '0555 20 20 05', deal: 'rent', space_type: 'flat',
+      floor_pref: 'not_first_last',
+    });
+    check('пожелание по этажу сохраняется',
+      (await db.prepare('select floor_pref from requests where id = ?')
+        .bind(floorWish).first<{ floor_pref: string | null }>())?.floor_pref
+        === 'not_first_last');
+
+    const floorAny = await submitRequest({
+      phone: '0555 20 20 06', deal: 'rent', space_type: 'flat',
+      floor_pref: 'any',
+    });
+    check('«не важно» в базу не пишется',
+      (await db.prepare('select floor_pref from requests where id = ?')
+        .bind(floorAny).first<{ floor_pref: string | null }>())?.floor_pref === null);
+
+    const floorJunk = await submitRequest({
+      phone: '0555 20 20 07', deal: 'rent', space_type: 'flat',
+      floor_pref: 'тринадцатый',
+    });
+    check('чужое значение не роняет заявку и не сохраняется',
+      (await db.prepare('select floor_pref from requests where id = ?')
+        .bind(floorJunk).first<{ floor_pref: string | null }>())?.floor_pref === null);
+
     check('выдуманный тип не сохраняется',
       (await db.prepare('select space_type from requests where id = ?')
         .bind(weird).first<{ space_type: string | null }>())?.space_type === null);
@@ -1136,7 +1175,18 @@ export default {
 
     // Нацбанк недоступен — прежний курс остаётся. Это главное свойство:
     // сайт показывает вчерашний курс с его датой, а не ноль и не падение.
+    // Недоступность Нацбанка здесь ПОДСТАВЛЕНА, а не взята из того, что
+    // в прогоне нет сети. Пока сети не было, проверка проходила сама
+    // собой — и однажды контейнер до nbkr.kg дозвонился: настоящий курс
+    // переписал подставленный, и набор упал на ровном месте. Проверка,
+    // которая держится на недоступности чужого сайта, проверяет не код, а
+    // погоду.
+    const online = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('Нацбанк недоступен'); }) as typeof fetch;
     const kept = await refreshRates();
+    globalThis.fetch = online;
+
+    check('недоступный Нацбанк ничего не записывает', kept === 0);
     check('неудачное подтягивание не трогает прежний курс',
       (await usdRate())?.som_per_unit === 87.45, `записано ${kept}`);
 
@@ -1593,6 +1643,23 @@ export default {
     check('пустой ник снимает кнопку Telegram',
       (await getAgent(newcomer.id))?.telegram_user === null);
 
+    // Instagram разбирается так же: в поле вписывают ссылку целиком, ник
+    // с собакой или адрес с хвостом — в базе должен лежать один ник.
+    await updateProfile({ instagram: 'https://www.instagram.com/mirbek.kg/?hl=ru' });
+    check('из ссылки на Instagram остаётся один ник',
+      (await getAgent(newcomer.id))?.instagram === 'mirbek.kg');
+
+    await updateProfile({ instagram: '@mirbek_kg' });
+    check('собака в нике Instagram не сохраняется',
+      (await getAgent(newcomer.id))?.instagram === 'mirbek_kg');
+
+    await throws('кириллица в нике Instagram не проходит',
+      () => updateProfile({ instagram: 'Мирбек' }), Invalid);
+
+    await updateProfile({ instagram: '' });
+    check('пустой Instagram стирает ник, а не пишет пустую строку',
+      (await getAgent(newcomer.id))?.instagram === null);
+
     await setMyOrganization('Этажи');
     check('ожидающий заявляет агентство',
       (await getAgent(newcomer.id))?.org_confirmed === 0);
@@ -1788,6 +1855,30 @@ export default {
     check('имя записано сразу, а не почта вместо имени',
       invite.full_name === 'Нурлан Орозов', invite.full_name);
 
+    // Приглашение И ЕСТЬ одобрение. Админ сам вписал почту и имя — решение
+    // он принял; требовать после этого второго нажатия значит просить его
+    // согласиться с самим собой, а человек всё это время сидит перед
+    // запертым кабинетом.
+    check('приглашённый одобрен сразу, а не ждёт второго нажатия',
+      (await db.prepare('select status from agents where email = ?')
+        .bind('nurlan@example.kg').first<{ status: string }>())?.status === 'approved');
+    check('и выдача говорит об этом админу', invite.approved_now === true);
+
+    // В журнале видно, каким путём открыт доступ: по приглашению или
+    // кнопкой из чата. Пути разные, и различать их потом важно.
+    const inviteApproval = await db.prepare(
+      `select diff from audit_log where entity_type = 'agents' and action = 'update'
+        order by id desc limit 1`,
+    ).first<{ diff: string }>();
+    check('в журнале помечено, что одобрено приглашением',
+      String(inviteApproval?.diff ?? '').includes('"via"')
+      && String(inviteApproval?.diff ?? '').includes('invite'));
+
+    // Пришедший САМ со страницы входа одобряется только админом: дверь
+    // открыта любому, и это единственный фильтр.
+    const selfMade = await ensureAgentByEmail('sam@example.kg');
+    check('пришедший сам остаётся ожидающим', selfMade.status === 'pending');
+
     // Письма тут нет и не должно быть: весь смысл в том, что доставку
     // берёт на себя админ. Если письмо вдруг уйдёт — значит кто-то вернул
     // отправку, и приглашение станет бессмысленным.
@@ -1813,12 +1904,13 @@ export default {
     check('выдача записана в журнал с именем выдавшего',
       inviteAudit?.actor_agent_id === anna);
 
-    // Приглашённый уже числится агентом, со статусом «ожидает»: админ
-    // видит его в списке и может одобрить ДО того, как тот войдёт.
+    // Приглашённый числится агентом ещё ДО того, как войдёт, — и доступ у
+    // него уже открыт. Раньше он тут ждал одобрения, и это требовало от
+    // админа второго нажатия по человеку, которого он сам же позвал.
     const invited = await db.prepare('select id, status from agents where email = ?')
       .bind('nurlan@example.kg').first<{ id: string; status: string }>();
     check('учётная запись заведена сразу', Boolean(invited));
-    check('и она ждёт одобрения', invited?.status === 'pending');
+    check('и доступ открыт тем же действием', invited?.status === 'approved');
 
     // Срок суточный, а не как у обычного входа: ссылку пересылают.
     const inviteTtl = await db
@@ -1845,6 +1937,8 @@ export default {
       email: 'nurlan@example.kg', origin: 'https://liberterra.kg',
     });
     check('повторная выдача видит, что человек уже есть', reinvite.existed === true);
+    check('повторная выдача уже одобренному ничего не меняет',
+      reinvite.approved_now === false);
     check('и имя не затирается пустым',
       (await db.prepare('select full_name from agents where email = ?')
         .bind('nurlan@example.kg').first<{ full_name: string }>())?.full_name
@@ -2915,6 +3009,136 @@ export default {
       (await hit(update('привет', 777111000), 'настоящий-секрет')).status === 200);
     check('мусор вместо тела тоже',
       (await hit('не json', 'настоящий-секрет')).status === 200);
+
+    // -----------------------------------------------------------------
+    // Поддержка через бота
+    // -----------------------------------------------------------------
+    // Человек пишет боту — сообщение получает администратор; админ
+    // отвечает на него — ответ возвращается человеку. Это единственное,
+    // что бот умеет сверх привязки, и единственный способ написать
+    // площадке, не заводя кабинет.
+    //
+    // Получатели берутся из базы по роли, а не из настройки с числом:
+    // админов может быть двое, и смена админа не должна требовать
+    // выкладки.
+    const supportAdmin = await seedAgent(db, 'support-admin', 'admin');
+    const ADMIN_TG = 555000111;
+    const GUEST_TG = 777222000;
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(ADMIN_TG, supportAdmin).run();
+
+    check('обращение получает админ с привязанным Telegram',
+      (await supportAdminIds()).includes(ADMIN_TG));
+
+    await db.prepare("update agents set status = 'blocked' where id = ?")
+      .bind(supportAdmin).run();
+    check('заблокированный админ обращений не получает',
+      !(await supportAdminIds()).includes(ADMIN_TG));
+    await db.prepare("update agents set status = 'approved' where id = ?")
+      .bind(supportAdmin).run();
+
+    await db.prepare('update agents set telegram_id = null where id = ?')
+      .bind(supportAdmin).run();
+    check('админ без привязки в получатели не попадает',
+      !(await supportAdminIds()).includes(ADMIN_TG));
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(ADMIN_TG, supportAdmin).run();
+
+    // Перехват обращений к Telegram: проверяем не «не упало», а что
+    // именно ушло и кому.
+    type Call = { method: string; body: Record<string, unknown> };
+    const toTelegram: Call[] = [];
+    const realFetch = globalThis.fetch;
+    process.env.TELEGRAM_BOT_TOKEN = 'тест-токен';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org')) {
+        toTelegram.push({
+          method: url.split('/').pop() ?? '',
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        });
+        return new Response('{"ok":true}', { status: 200 });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    const said = (text: string, fromId: number, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        message: {
+          message_id: 42, text, from: { id: fromId, first_name: 'Гость' },
+          chat: { id: fromId, type: 'private' }, ...extra,
+        },
+      });
+
+    await hit(said('не открывается объявление', GUEST_TG), 'настоящий-секрет');
+
+    const head = toTelegram.find((c) => c.method === 'sendMessage'
+      && c.body.chat_id === ADMIN_TG);
+    check('обращение ушло администратору', Boolean(head));
+    check('в шапке — кто пишет, а не само обращение: текст идёт копией',
+      String(head?.body.text).includes('Гость')
+      && !String(head?.body.text).includes('не открывается'));
+    check('в шапке стоит метка, по которой ответ найдёт человека',
+      String(head?.body.text).includes(`support_user_id:${GUEST_TG}`));
+    check('само сообщение ушло копией, со снимками и голосовыми',
+      toTelegram.some((c) => c.method === 'copyMessage'
+        && c.body.chat_id === ADMIN_TG && c.body.from_chat_id === GUEST_TG));
+    check('человеку подтвердили приём',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).startsWith('✅')));
+
+    // Ответ администратора. Узнаётся по метке в сообщении, на которое он
+    // отвечает: пересылка от человека со скрытым профилем приходит
+    // обезличенной, и отправителя в ней нет.
+    toTelegram.length = 0;
+    await hit(said('Уже чиним, извините', ADMIN_TG, {
+      reply_to_message: { text: `🆘 Обращение\nsupport_user_id:${GUEST_TG}` },
+    }), 'настоящий-секрет');
+
+    check('ответ админа вернулся человеку',
+      toTelegram.some((c) => c.method === 'copyMessage'
+        && c.body.chat_id === GUEST_TG && c.body.from_chat_id === ADMIN_TG));
+    check('ответ уходит копией, а не пересылкой из личного чата админа',
+      !toTelegram.some((c) => c.method === 'forwardMessage'));
+
+    // Ответ админа НЕ должен уйти в поддержку как новое обращение —
+    // иначе администратор переписывался бы сам с собой.
+    check('ответ админа обращением не становится',
+      !toTelegram.some((c) => c.method === 'sendMessage'
+        && String(c.body.text).includes('support_user_id:')));
+
+    // В группе бот молчит: поддержка — разговор один на один, и
+    // пересылать админу всё, что пишут в общем чате, нельзя.
+    toTelegram.length = 0;
+    await hit(JSON.stringify({
+      message: {
+        message_id: 7, text: 'всем привет', from: { id: GUEST_TG },
+        chat: { id: -1001236863486, type: 'supergroup' },
+      },
+    }), 'настоящий-секрет');
+    check('из группы в поддержку ничего не уходит', toTelegram.length === 0);
+
+    // Промах по кнопке — не обращение: «/start» без кода и чужие команды
+    // админа не беспокоят.
+    toTelegram.length = 0;
+    await hit(said('/start', GUEST_TG), 'настоящий-секрет');
+    check('команда администратору не пересылается',
+      !toTelegram.some((c) => c.body.chat_id === ADMIN_TG));
+    check('но человек получает подсказку',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG));
+
+    // Писать некому — честный отказ, а не молчаливое «принято».
+    await db.prepare('update agents set telegram_id = null where id = ?')
+      .bind(supportAdmin).run();
+    toTelegram.length = 0;
+    await hit(said('есть кто живой?', GUEST_TG), 'настоящий-секрет');
+    check('без админов с Telegram человеку говорят прямо',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).includes('недоступна')));
+
+    globalThis.fetch = realFetch;
+    delete (process.env as Record<string, string | undefined>).TELEGRAM_BOT_TOKEN;
+    await db.prepare('delete from agents where id = ?').bind(supportAdmin).run();
 
     await loginAs(db, vera);
     await unlinkTelegram();
@@ -5116,6 +5340,629 @@ export default {
     await throws('чужую заявку отслеживать нельзя',
       () => setRequirementTracked(trackedReq.id, false), Forbidden);
     await loginAs(db, anna);
+
+    // --- Архив вне рабочего списка --------------------------------------
+    // Рабочий список отвечает на «чем заниматься». Завершённый объект на
+    // этот вопрос не отвечает и только удлиняет список.
+    await loginAs(db, anna);
+    const liveObj = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'ул. Живая, 1',
+      city: 'Бишкек', price_minor: 50_000_00, currency: 'USD',
+    });
+    const doneObj = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'ул. Завершённая, 2',
+      city: 'Бишкек', price_minor: 60_000_00, currency: 'USD',
+    });
+    const pausedObj = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'ул. Отложенная, 3',
+      city: 'Бишкек', price_minor: 70_000_00, currency: 'USD',
+    });
+    await withdrawObject(doneObj.id, 'closed_by_us');
+    await withdrawObject(pausedObj.id, 'paused');
+
+    const working = (await objectList({ view: 'active' })).rows.map((r) => r.id);
+    check('завершённый объект ушёл из рабочего списка', !working.includes(doneObj.id));
+    check('отложенный тоже: он в архиве', !working.includes(pausedObj.id));
+    check('живой объект на месте', working.includes(liveObj.id));
+
+    const closedList = (await objectList({ view: 'closed' })).rows.map((r) => r.id);
+    check('завершённый — в завершённых', closedList.includes(doneObj.id));
+    // ГЛАВНОЕ. Пауза лежит в том же состоянии «withdrawn», что и
+    // завершение, и отличается только причиной. Попади она в завершённые —
+    // раздел врал бы: по паузе работа продолжится.
+    check('пауза в завершённые не попадает', !closedList.includes(pausedObj.id),
+      'пауза показана как завершённая сделка');
+    check('живой объект в завершённые не попадает', !closedList.includes(liveObj.id));
+
+    // Состояние, выбранное руками, главнее среза: иначе фильтр «в архиве»
+    // не показывал бы ничего.
+    const archived = (await objectList({ state: 'withdrawn', view: 'all' })).rows.map((r) => r.id);
+    check('фильтр «в архиве» показывает и паузу, и завершение',
+      archived.includes(pausedObj.id) && archived.includes(doneObj.id));
+
+    // --- Удаление объекта -------------------------------------------------
+    await loginAs(db, boris);
+    await throws('обычный агент объект не удаляет',
+      () => deleteObject(liveObj.id), Forbidden);
+
+    await loginAs(db, anna);
+    await throws('несуществующий объект удалить нельзя',
+      () => deleteObject('нет-такого'), NotFound);
+
+    await deleteObject(pausedObj.id);
+    check('удалённого объекта больше нет', (await getObject(pausedObj.id)) === null);
+    const afterDelete = (await objectList({ state: 'withdrawn', view: 'all' })).rows.map((r) => r.id);
+    check('и из списка он пропал', !afterDelete.includes(pausedObj.id));
+
+    // --- Сообщение в группу ---------------------------------------------
+    // Отправку видят сразу все, кто в группе, и отменить её нельзя. Поэтому
+    // право проверяется в слое доступа, а не страницей: страница лишь
+    // прячет ссылку, а адрес набирается руками.
+    await loginAs(db, boris);
+    await throws('обычный агент в группу не пишет',
+      () => sendGroupMessage('Пробую от имени агента'), Forbidden);
+
+    await loginAs(db, anna);
+    await throws('пустое сообщение не уходит',
+      () => sendGroupMessage('   '), Invalid);
+    await throws('слишком длинное сообщение не уходит',
+      () => sendGroupMessage('я'.repeat(2001)), Invalid);
+
+    // Токена в прогоне нет, и это проверяет главное: причина доходит до
+    // админа строкой, а не подменяется общей фразой. Сети здесь не будет —
+    // отправка сдаётся до запроса, увидев пустой токен.
+    await throws('без токена админ видит причину, а не общий отказ',
+      () => sendGroupMessage('Заявка от «ТЕСТ» — техническая проверка.'), Conflict);
+
+    // -----------------------------------------------------------------
+    // Актуальность объявлений: напоминание и снятие с витрины
+    // -----------------------------------------------------------------
+    // Объявление, которое месяц никто не трогал, в каталоге выглядит как
+    // вчерашнее — и этим обманывает посетителя. Подтверждение в площадке
+    // было и раньше (инвариант 5), не было повода его нажать.
+    //
+    // Главное, что проверяется ниже: снятие считается ОТ НАПОМИНАНИЯ, а
+    // не от даты актуальности. Иначе первый же прогон расписания снял бы
+    // весь каталог, никого не предупредив.
+    const ago = (d: number) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+
+    const keeper = await seedAgent(db, 'keeper');
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(555000222, keeper).run();
+
+    const addObjectRow = async (actualAt: string, agentId: string) => {
+      const id = crypto.randomUUID();
+      await db.prepare(
+        `insert into objects (id, kind, deal_type, address, price_minor, currency,
+                              publication_state, published_at, actual_at,
+                              created_by_agent_id, created_at, updated_at)
+         values (?, 'flat', 'sale', 'Проверочная 7', 1000000, 'USD',
+                 'published', ?, ?, ?, ?, ?)`,
+      ).bind(id, actualAt, actualAt, agentId, actualAt, actualAt).run();
+      return id;
+    };
+
+    const fresh = await addObjectRow(iso(), keeper);
+    const aged = await addObjectRow(ago(9), keeper);
+
+    const overdue = await staleObjects();
+    const staleIds = overdue.map((row) => row.object_id);
+    check('подтверждённое на днях напоминания не получает', !staleIds.includes(fresh));
+    check('пролежавшее больше недели — получает', staleIds.includes(aged));
+    check('в напоминании есть адрес и ссылка на карточку',
+      Boolean(overdue.find((row) => row.object_id === aged
+        && row.body.includes('Проверочная 7') && row.body.includes(aged))));
+
+    await markActualityNudged(aged);
+    check('второй раз за тот же период не напоминают',
+      !(await staleObjects()).map((row) => row.object_id).includes(aged));
+
+    // Снятие. Отметка свежая — ещё рано: неделя на ответ.
+    check('сразу после напоминания ничего не снимается',
+      (await hideUnconfirmed()).length === 0);
+
+    // Неделя прошла, подтверждения не было.
+    await db.prepare('update objects set actuality_nudged_at = ? where id = ?')
+      .bind(ago(8), aged).run();
+    const goneNow = await hideUnconfirmed();
+    check('через неделю после напоминания объявление снято',
+      goneNow.map((row) => row.object_id).includes(aged));
+
+    const afterHide = await db.prepare(
+      'select publication_state, withdrawn_reason from objects where id = ?',
+    ).bind(aged).first<{ publication_state: string; withdrawn_reason: string }>();
+    check('оно в архиве с причиной «не подтверждён»',
+      afterHide?.publication_state === 'withdrawn'
+      && afterHide?.withdrawn_reason === 'unconfirmed');
+    check('причина названа по-русски и не выдаёт себя за исход сделки',
+      reasonLabel('unconfirmed', 'sale') === 'не подтверждён');
+    check('в завершённые такой объект не попадает',
+      !CLOSE_OUTCOMES.includes('unconfirmed' as never));
+
+    // Подтверждение после напоминания спасает объявление: actual_at
+    // поднимается выше отметки, и условие снятия больше не выполняется.
+    const saved = await addObjectRow(ago(9), keeper);
+    await db.prepare('update objects set actuality_nudged_at = ? where id = ?')
+      .bind(ago(8), saved).run();
+    await db.prepare('update objects set actual_at = ? where id = ?')
+      .bind(iso(), saved).run();
+    check('подтверждённое после напоминания не снимают',
+      !(await hideUnconfirmed()).map((row) => row.object_id).includes(saved));
+    check('и напоминать ему заново пока не о чем',
+      !(await staleObjects()).map((row) => row.object_id).includes(saved));
+
+    // Агент без привязанного Telegram. Напомнить нечем — значит, и снимать
+    // нельзя: иначе объявление исчезло бы у того, кого не предупреждали.
+    const silent = await seedAgent(db, 'silent');
+    const unreachable = await addObjectRow(ago(30), silent);
+    check('без Telegram напоминание не ставится в очередь',
+      !(await staleObjects()).map((row) => row.object_id).includes(unreachable));
+    check('и объявление такого агента само не снимается',
+      !(await hideUnconfirmed()).map((row) => row.object_id).includes(unreachable));
+
+    // -----------------------------------------------------------------
+    // Модерация новичков из чата
+    // -----------------------------------------------------------------
+    // Пока админ не одобрит, новичок работать не может. Кабинет открывают
+    // раз в день, чат читают постоянно — решение в один тап сокращает
+    // ожидание с суток до минут. Ради этого и затевалось.
+    //
+    // Главное ниже — ГРАНИЦА ПРАВ. У обработчика бота сессии нет, значит
+    // проверка здесь своя, и она обязана быть не слабее requireAdmin.
+    const moderator = await seedAgent(db, 'moderator', 'admin');
+    const MOD_TG = 555000333;
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(MOD_TG, moderator).run();
+    check('модератор — админ с привязанным Telegram',
+      (await moderationAdmins()).includes(MOD_TG));
+
+
+    // --- Анкета: без неё заявка админу не уходит ----------------------
+    // Раньше извещение улетало сразу после входа по почте, и в нём стояло
+    // «Имя: ящик@почта, Телефон: не указан» — одобрять было нечего.
+    // Теперь обязательны имя, телефон и хотя бы одна сеть: админ должен
+    // успеть посмотреть, кто подаёт заявку.
+    check('у новичка сразу после входа анкета пуста',
+      applicationGaps({
+        full_name: 'kto@example.kg', email: 'kto@example.kg',
+        phone: null, telegram_user: null, instagram: null, avatar_key: null,
+      }).join(', ') === 'имя, телефон, снимок, Telegram или Instagram');
+
+    check('имя, совпадающее с почтой, именем не считается',
+      applicationGaps({
+        full_name: 'Kto@Example.kg', email: 'kto@example.kg',
+        phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+        avatar_key: 'a.jpg',
+      }).includes('имя'));
+
+    check('Telegram без Instagram — достаточно',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+        avatar_key: 'a.jpg',
+      }).length === 0);
+
+    check('Instagram без Telegram — тоже достаточно',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: null, instagram: 'mirbek',
+        avatar_key: 'a.jpg',
+      }).length === 0);
+
+    check('без единой сети заявка не готова',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: null, instagram: null,
+        avatar_key: 'a.jpg',
+      }).join('') === 'Telegram или Instagram');
+
+    check('без телефона — тоже',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '   ', telegram_user: 'mirbek', instagram: null,
+        avatar_key: 'a.jpg',
+      }).join('') === 'телефон');
+
+    // Снимок обязателен: агента видит клиент на карточке объекта, и он же
+    // — самая быстрая проверка при одобрении.
+    check('без снимка заявка не готова',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+        avatar_key: null,
+      }).join('') === 'снимок');
+
+    const rookie = await seedAgent(db, 'rookie');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(rookie).run();
+
+    check('с незаполненной анкетой в извещения не попадает',
+      !(await pendingAgents()).map((row) => row.agent_id).includes(rookie));
+
+    // Заполняем анкету за новичка: телефон и обе сети.
+    await db.prepare(
+      `update agents set phone = ?, telegram_user = ?, instagram = ?, avatar_key = ?
+        where id = ?`,
+    ).bind('0555 11 22 33', 'rookie_kg', 'rookie.kg', 'rookie.jpg', rookie).run();
+
+    const inQueue = await pendingAgents();
+    check('с заполненной анкетой новичок попал в очередь',
+      inQueue.some((row) => row.agent_id === rookie));
+    check('в извещении названо имя, а не один лишь идентификатор',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('rookie'))));
+    check('контакты уходят ссылками, а не никами для переписывания руками',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('https://t.me/rookie_kg')
+        && row.body.includes('https://instagram.com/rookie.kg'))));
+    check('и телефон в извещении есть',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('0555 11 22 33'))));
+    check('снимок тоже приходит ссылкой',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('/photos/rookie.jpg'))));
+
+    await markAgentNoticed(rookie);
+    check('второй раз о том же новичке не извещают',
+      !(await pendingAgents()).map((row) => row.agent_id).includes(rookie));
+
+    // Решать может только админ. Обычный агент с привязанным Telegram —
+    // не может, и это та самая граница.
+    const outsider = await seedAgent(db, 'outsider');
+    await db.prepare('update agents set telegram_id = ? where id = ?')
+      .bind(555000444, outsider).run();
+    await throws('обычный агент решение не принимает',
+      () => decideAgent(rookie, 555000444, 'approve'), Forbidden);
+    await throws('и незнакомый Telegram тоже',
+      () => decideAgent(rookie, 999999999, 'approve'), Forbidden);
+    check('после отказов новичок всё ещё ждёт',
+      (await getAgent(rookie))?.status === 'pending');
+
+    outbox.length = 0;
+    const decided = await decideAgent(rookie, MOD_TG, 'approve');
+    check('админ одобряет новичка кнопкой', (await getAgent(rookie))?.status === 'approved');
+    check('итог называет и новичка, и решившего',
+      decided.name === 'rookie' && decided.by === 'moderator');
+
+    // Одобрение без письма — тайна: на экране ожидающего написано лишь
+    // «обновите страницу», и человек может ждать сутками, не зная, что
+    // его пустили.
+    const welcome = outbox.find((letter) => letter.to === 'rookie@example.kg');
+    check('одобренному уходит письмо', Boolean(welcome));
+    check('в письме сказано, что доступ открыт, и куда идти',
+      String(welcome?.subject).includes('открыт')
+      && String(welcome?.text).includes('/login'));
+    check('ссылки со входом внутри нет: вход выдаётся только по запросу',
+      !String(welcome?.text).includes('token='));
+    check('неудача письма не отменяет одобрения',
+      decided.mail_failed === null && (await getAgent(rookie))?.status === 'approved');
+
+    // Повтор. Второй админ нажмёт по тем же кнопкам, не зная, что вопрос
+    // закрыт: решение не должно переигрываться.
+    await throws('закрытый вопрос кнопкой не переигрывается',
+      () => decideAgent(rookie, MOD_TG, 'reject'), NotFound);
+    check('и состояние осталось прежним',
+      (await getAgent(rookie))?.status === 'approved');
+
+    // Из чата нельзя тронуть НИКОГО, кроме новичка в очереди: ни
+    // работающего агента, ни админа. Полная админка — в кабинете.
+    await throws('работающего агента из чата не заблокировать',
+      () => decideAgent(boris, MOD_TG, 'reject'), NotFound);
+    await throws('и админа тоже',
+      () => decideAgent(anna, MOD_TG, 'reject'), NotFound);
+    check('оба на месте',
+      (await getAgent(boris))?.status === 'approved'
+      && (await getAgent(anna))?.status === 'approved');
+
+    // Отказ — это блокировка, а не удаление: иначе человек придёт снова, и
+    // админ будет решать тот же вопрос, не помня первого раза.
+    const turnedDown = await seedAgent(db, 'refused');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(turnedDown).run();
+    outbox.length = 0;
+    await decideAgent(turnedDown, MOD_TG, 'reject');
+    check('отклонённый заблокирован, а не стёрт',
+      (await getAgent(turnedDown))?.status === 'blocked');
+    check('отклонённому писем не шлют',
+      !outbox.some((letter) => letter.to === 'refused@example.kg'));
+
+    // --- Уборка брошенных заявок --------------------------------------
+    // Человек вошёл по почте, увидел анкету и не вернулся. Строка агента
+    // уже заведена — она создаётся при первом входе, — и лежит вечно.
+    // Админ её не видел ни разу: по незаполненной анкете извещение не
+    // уходит. Это мусор, а не очередь на рассмотрение.
+    const monthAgo = ago(40);
+
+    const quitter = await seedAgent(db, 'quitter');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(monthAgo, quitter).run();
+
+    // Заполнил анкету и ждёт решения админа — это НЕ брошенная заявка.
+    const waitingLong = await seedAgent(db, 'waiting-long');
+    await db.prepare(
+      `update agents set status = 'pending', created_at = ?, phone = ?,
+              telegram_user = ?, avatar_key = ? where id = ?`,
+    ).bind(monthAgo, '0555 00 00 01', 'waiting_kg', 'w.jpg', waitingLong).run();
+
+    // Анкета пуста, но админу о ней уже говорили: вопрос его, и
+    // расписание не вправе закрывать его молчанием.
+    const seenByAdmin = await seedAgent(db, 'seen-by-admin');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?,
+              pending_notified_at = ? where id = ?`,
+    ).bind(monthAgo, monthAgo, seenByAdmin).run();
+
+    // Бросил, но вчера: месяц ещё не прошёл.
+    const fresh2 = await seedAgent(db, 'fresh-quitter');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(ago(2), fresh2).run();
+
+    const swept = await sweepAbandonedApplications();
+    check('брошенная заявка убрана', (await getAgent(quitter)) === null);
+    check('убрана ровно одна', swept === 1, `убрано ${swept}`);
+    check('заполненная заявка ждёт админа, а не убирается',
+      (await getAgent(waitingLong))?.status === 'pending');
+    check('заявку, о которой админу сказали, расписание не закрывает',
+      (await getAgent(seenByAdmin))?.status === 'pending');
+    check('вчерашняя заявка не трогается',
+      (await getAgent(fresh2))?.status === 'pending');
+
+    // За кем записана работа — тот уже не брошенная заявка. Внешние ключи
+    // стоят на restrict, и такая строка не удалится; уборка остальных от
+    // этого ломаться не должна.
+    const withWork = await seedAgent(db, 'with-work');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(monthAgo, withWork).run();
+    await db.prepare(
+      `insert into objects (id, kind, deal_type, address, price_minor, currency,
+                            publication_state, actual_at,
+                            created_by_agent_id, created_at, updated_at)
+       values (?, 'flat', 'sale', 'Брошенная 1', 1000000, 'USD',
+               'draft', ?, ?, ?, ?)`,
+    ).bind(crypto.randomUUID(), monthAgo, withWork, monthAgo, monthAgo).run();
+
+    const another = await seedAgent(db, 'quitter-two');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(monthAgo, another).run();
+
+    const sweptAgain = await sweepAbandonedApplications();
+    check('строка с записанной работой не удаляется',
+      (await getAgent(withWork))?.status === 'pending');
+    check('и не мешает убрать остальные',
+      sweptAgain === 1 && (await getAgent(another)) === null);
+
+    await db.prepare('delete from agents where id in (?, ?, ?)')
+      .bind(waitingLong, seenByAdmin, fresh2).run();
+
+    // --- Нажатие, пришедшее обработчиком бота -------------------------
+    const pressed: { method: string; body: Record<string, unknown> }[] = [];
+    const beforeStub = globalThis.fetch;
+    process.env.TELEGRAM_BOT_TOKEN = 'тест-токен';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org')) {
+        pressed.push({
+          method: url.split('/').pop() ?? '',
+          body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+        });
+        return new Response('{"ok":true}', { status: 200 });
+      }
+      return beforeStub(input, init);
+    }) as typeof fetch;
+
+    const waiting = await seedAgent(db, 'waiting');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(waiting).run();
+
+    const press = (data: string, fromId: number) => JSON.stringify({
+      callback_query: {
+        id: 'cb-1', data, from: { id: fromId },
+        message: { message_id: 500, chat: { id: fromId } },
+      },
+    });
+
+    await hit(press(`agent:approve:${waiting}`, MOD_TG), 'настоящий-секрет');
+    check('нажатие админа одобряет новичка',
+      (await getAgent(waiting))?.status === 'approved');
+    check('Telegram получил ответ на нажатие — иначе у админа крутятся часики',
+      pressed.some((c) => c.method === 'answerCallbackQuery'));
+    check('кнопки заменены итогом решения',
+      pressed.some((c) => c.method === 'editMessageText'
+        && String(c.body.text).includes('одобрен')));
+
+    // Чужое нажатие. Обработчик открыт в интернет, и идентификатор в
+    // callback_query приходит от Telegram — подделать его нельзя, но
+    // нажать кнопку в пересланном сообщении может кто угодно.
+    const stranger = await seedAgent(db, 'stranger');
+    await db.prepare("update agents set status = 'pending' where id = ?")
+      .bind(stranger).run();
+    pressed.length = 0;
+    await hit(press(`agent:approve:${stranger}`, 555000444), 'настоящий-секрет');
+    check('нажатие постороннего ничего не решает',
+      (await getAgent(stranger))?.status === 'pending');
+    check('но ответ на нажатие всё равно уходит, с причиной',
+      pressed.some((c) => c.method === 'answerCallbackQuery'
+        && String(c.body.text).length > 0));
+    check('и сообщение не переписывается',
+      !pressed.some((c) => c.method === 'editMessageText'));
+
+    // Мусор в кнопке не роняет обработчик: Telegram повторил бы обновление.
+    pressed.length = 0;
+    const junk = await hit(press('agent:approve:не-идентификатор', MOD_TG), 'настоящий-секрет');
+    check('кнопка с мусором отвечает 200 и не падает', junk.status === 200);
+    check('и получает ответ «не распознана»',
+      pressed.some((c) => c.method === 'answerCallbackQuery'));
+
+
+    // -----------------------------------------------------------------
+    // Карточка заявки в группе
+    // -----------------------------------------------------------------
+    // Вид взят у прежнего бота по просьбе владельца: в ленте группы
+    // карточки идут подряд, и подписанные строки читаются с одного
+    // взгляда. Поэтому поле, которого нет, пишется словом, а не
+    // исчезает: пропавшая строка сдвигает остальные, и бюджет каждый раз
+    // приходится искать заново.
+    const lead = {
+      phone: '0509271203', name: 'Айзада', deal: 'rent', offerDeal: null,
+      spaceType: 'Квартира', rooms: 2, city: 'Бишкек', district: 'Кызыл-Аскер',
+      budget: '30000', currency: 'KGS', wishes: null, whatsapp: false,
+    };
+
+    const leadCard = buildLeadMessage(lead, '@Liberterra_kg_bot');
+    check('карточка открывается заголовком «ИЩУ ЖИЛЬЁ»',
+      leadCard.startsWith('🔍 ИЩУ ЖИЛЬЁ'), leadCard.split('\n')[0]);
+    check('строки подписаны и идут в известном порядке',
+      leadCard.includes('🏠 Тип: Квартира')
+      && leadCard.includes('📍 Район: Кызыл-Аскер, Бишкек')
+      && leadCard.includes('🛏 Комнат: 2'));
+    check('этаж без пожелания — «Не важно», а не пропуск строки',
+      leadCard.includes('🏢 Этаж: Не важно'));
+    check('выбранное пожелание по этажу попадает в карточку',
+      buildLeadMessage({ ...lead, floorPref: 'not_first_last' }, null)
+        .includes('🏢 Этаж: Не первый и не последний'));
+    // \u00A0 — неразрывный пробел, намеренно: Telegram не перенесёт по
+    // нему строку и не разорвёт число пополам. В исходнике он записан
+    // escape-последовательностью, потому что глазами его не отличить от
+    // обычного, и однажды кто-то «поправит» его обратно.
+    check('бюджет с неразрывными пробелами и с периодом у аренды',
+      leadCard.includes('💰 Бюджет: 30\u00A0000\u00A0сом/мес'),
+      leadCard.split('\n').find((l) => l.startsWith('💰')));
+    check('пустое поле пишется словом, а не исчезает',
+      leadCard.includes('📝 Пожелания: Не указано'));
+    check('подпись называет бота',
+      leadCard.trimEnd().endsWith('| @Liberterra_kg_bot'));
+
+    check('без имени бота подпись остаётся, но без адреса',
+      buildLeadMessage(lead, '').trimEnd().endsWith('Liberterra'));
+
+    // Сторона заявки задаёт заголовок: по нему карточку опознают в ленте.
+    check('покупка — свой заголовок',
+      buildLeadMessage({ ...lead, deal: 'buy' }, null)
+        .startsWith('🔍 КУПЛЮ НЕДВИЖИМОСТЬ'));
+    check('собственник, который сдаёт',
+      buildLeadMessage({ ...lead, deal: null, offerDeal: 'rent' }, null)
+        .startsWith('🏠 СДАЮ ЖИЛЬЁ'));
+    check('собственник, который продаёт',
+      buildLeadMessage({ ...lead, deal: null, offerDeal: 'sale' }, null)
+        .startsWith('🏠 ПРОДАЮ НЕДВИЖИМОСТЬ'));
+
+    // Период только у аренды: «в месяц» у покупки — бессмыслица.
+    check('у покупки бюджет без «в месяц»',
+      buildLeadMessage({ ...lead, deal: 'buy', budget: '55000', currency: 'USD' }, null)
+        .includes('💰 Бюджет: 55\u00A0000\u00A0$')
+      && !buildLeadMessage({ ...lead, deal: 'buy', budget: '55000', currency: 'USD' }, null)
+        .includes('/мес'));
+
+    check('WhatsApp отмечается у телефона',
+      buildLeadMessage({ ...lead, whatsapp: true }, null)
+        .includes('📞 Контакт: 0509271203 ✅ WhatsApp'));
+
+    check('без имени заявка всё равно подписана источником',
+      buildLeadMessage({ ...lead, name: null }, null)
+        .includes('👤 Оставил: Без имени · сайт liberterra.kg'));
+
+    check('пустой бюджет не превращается в ноль',
+      buildLeadMessage({ ...lead, budget: null }, null)
+        .includes('💰 Бюджет: Не указан'));
+
+    // -----------------------------------------------------------------
+    // Обход здоровья: что молча сломалось
+    // -----------------------------------------------------------------
+    // Писалось по следам 2 декабря 2026: старый бот месяцами шумел
+    // ошибками и держал токен, а узнали об этом по снимку экрана от
+    // владельца, не от надзора. Проверка ловит ровно такие тихие поломки
+    // — сайт отвечает исправно, а показывает или делает не то.
+    //
+    // Чего она НЕ умеет: поймать настоящее падение. Она выполняется
+    // внутри того же Worker, и упавший Worker её не выполнит. Это
+    // записано в самом модуле, чтобы её не принимали за то, чем она не
+    // является.
+    const hookAnswers = { url: siteUrl('/api/telegram/webhook'), updates: ['message', 'callback_query'] as string[] };
+    process.env.TELEGRAM_BOT_TOKEN = 'тест-токен';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('api.telegram.org/')) {
+        if (url.endsWith('/getMe')) {
+          return new Response(JSON.stringify({ ok: true, result: { username: 'bot' } }));
+        }
+        if (url.endsWith('/getWebhookInfo')) {
+          return new Response(JSON.stringify({
+            ok: true,
+            result: {
+              url: hookAnswers.url,
+              pending_update_count: 0,
+              allowed_updates: hookAnswers.updates,
+            },
+          }));
+        }
+        return new Response('{"ok":true}');
+      }
+      return beforeStub(input, init);
+    }) as typeof fetch;
+
+    // Курс свежий, объявление опубликовано, обработчик наш — жалоб нет.
+    await db.prepare(
+      `insert or replace into fx_rates (code, som_per_unit, as_of, fetched_at)
+       values ('USD', 87.45, ?, ?)`,
+    ).bind(iso().slice(0, 10), iso()).run();
+    const healthyObject = await addObjectRow(iso(), keeper);
+
+    const healthy = await siteHealth();
+    check('на здоровой площадке жалоб нет',
+      healthy.problems.length === 0, healthy.problems.join(' | '));
+    check('и отчёт называет, что именно проверено',
+      healthy.checked.join(', ') === 'обработчик бота, каталог, курс Нацбанка');
+
+    // Обработчик сняли — та самая поломка 2 декабря.
+    hookAnswers.url = '';
+    check('снятый обработчик замечен',
+      (await siteHealth()).problems.some((p) => p.includes('НЕ НАЗНАЧЕН')));
+
+    // Обработчик увели на чужой адрес.
+    hookAnswers.url = 'https://chuzhoy.example/api/telegram/webhook';
+    check('уведённый на чужой адрес обработчик замечен',
+      (await siteHealth()).problems.some((p) => p.includes('НЕ СЮДА')));
+
+    // Обработчик наш, но нажатия не доходят: тихий отказ, который можно
+    // обнаружить только нажав — или вот этой проверкой.
+    hookAnswers.url = siteUrl('/api/telegram/webhook');
+    hookAnswers.updates = ['message'];
+    check('молчащие кнопки замечены',
+      (await siteHealth()).problems.some((p) => p.includes('callback_query')));
+    hookAnswers.updates = ['message', 'callback_query'];
+
+    // Пустой каталог. Витрина при этом отвечает 200 и выглядит рабочей.
+    await db.prepare(
+      `update objects set publication_state = 'withdrawn' where publication_state = 'published'`,
+    ).run();
+    check('опустевший каталог замечен',
+      (await siteHealth()).problems.some((p) => p.includes('НЕТ опубликованных')));
+    await db.prepare(
+      `update objects set publication_state = 'published' where id = ?`,
+    ).bind(healthyObject).run();
+
+    // Протухший курс. Страницу он не ломает — он даёт неверные ответы в
+    // поиске, и это хуже поломки: поломку видно.
+    await db.prepare(`update fx_rates set as_of = ? where code = 'USD'`)
+      .bind(ago(10).slice(0, 10)).run();
+    check('протухший курс замечен',
+      (await siteHealth()).problems.some((p) => p.includes('не обновлялся')));
+
+    await db.prepare(`delete from fx_rates where code = 'USD'`).run();
+    check('отсутствие курса замечено',
+      (await siteHealth()).problems.some((p) => p.includes('Курса доллара нет')));
+
+    globalThis.fetch = beforeStub;
+    delete (process.env as Record<string, string | undefined>).TELEGRAM_BOT_TOKEN;
+
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

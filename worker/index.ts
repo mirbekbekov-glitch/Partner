@@ -63,6 +63,10 @@ export default {
     // суточным: пропустить напоминания хуже, чем прислать лишнее.
     if (controller.cron === FAST) {
       await run('/api/cron/unclaimed', 'непринятые заявки', secret, env, ctx);
+      // Новички в очереди на одобрение. Тоже один запрос в свою базу, и
+      // тоже бессмысленно раз в сутки: человек не может работать, пока
+      // его не одобрили, и сутки ожидания — это сутки простоя.
+      await run('/api/cron/pending-agents', 'новички на одобрение', secret, env, ctx);
       return;
     }
 
@@ -70,6 +74,11 @@ export default {
     await run('/api/cron/catalog-import', 'перенос каталога', secret, env, ctx);
     await run('/api/cron/fx', 'курс Нацбанка', secret, env, ctx);
     await run('/api/cron/market', 'обход площадки', secret, env, ctx);
+    // Проверка здоровья — ПОСЛЕДНЕЙ и намеренно: она спрашивает Telegram
+    // о состоянии обработчика и ходит в базу, но ничего не чинит. Встав
+    // раньше, она задерживала бы напоминания ради отчёта, который никого
+    // не спасает.
+    await run('/api/cron/health', 'обход здоровья', secret, env, ctx);
   },
 };
 

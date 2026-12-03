@@ -85,6 +85,7 @@ export type InviteState = {
   email: string | null;
   full_name: string | null;
   existed: boolean;
+  approved_now: boolean;
   expires_at: string | null;
   error: string | null;
 };
@@ -98,14 +99,15 @@ export type InviteState = {
  * из письма.
  *
  * revalidatePath здесь нужен: приглашённый появляется в списке агентов
- * сразу, со статусом «ждёт одобрения».
+ * сразу, и доступ у него уже открыт — приглашение и есть одобрение.
  */
 export async function inviteAgentLink(
   _prev: InviteState | null,
   formData: FormData,
 ): Promise<InviteState> {
   const empty = {
-    link: null, email: null, full_name: null, existed: false, expires_at: null,
+    link: null, email: null, full_name: null, existed: false, approved_now: false,
+    expires_at: null,
   };
 
   // Какой адрес у сайта, знает только запрос. Из переменной взять нельзя:

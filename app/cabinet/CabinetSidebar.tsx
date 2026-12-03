@@ -7,6 +7,7 @@ import {
   Activity,
   Building2,
   Calculator,
+  CheckCircle2,
   PhoneCall,
   Search,
   CalendarCheck,
@@ -39,6 +40,7 @@ const ITEMS = [
   { href: '/cabinet', label: 'Кабинет', icon: LayoutDashboard, exact: true },
   { href: '/cabinet/contacts', label: 'Контакты', icon: Users },
   { href: '/cabinet/objects', label: 'Объекты', icon: Building2 },
+  { href: '/cabinet/closed', label: 'Завершённые', icon: CheckCircle2 },
   { href: '/cabinet/requirements', label: 'Потребности', icon: Target },
   { href: '/cabinet/deals', label: 'Сделки', icon: Handshake },
   { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
@@ -150,6 +152,7 @@ export function CabinetSidebar({
               {link('/cabinet/admin/agents', 'Агенты', UserCog)}
               {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon)}
               {link('/cabinet/admin/telegram', 'Telegram', Send)}
+              {link('/cabinet/admin/health', 'Состояние', Activity)}
             </>
           ) : null}
         </nav>

@@ -65,3 +65,27 @@ export function termLabel(min: number | null, max: number | null): string | null
   if (min) return `от ${word(min)}`;
   return `до ${word(max!)}`;
 }
+
+/**
+ * Пожелание по этажу. Ключи лежат в базе, подписи показываются людям.
+ *
+ * Набор держит код, а не CHECK в базе: пожелания ещё будут расти, а
+ * CHECK под правилом «только add column» потом не изменить. Здесь же
+ * проверяется и пришедшее из формы — чужое значение не роняет заявку, а
+ * просто не сохраняется.
+ */
+export const FLOOR_LABEL: Record<string, string> = {
+  any: 'Не важно',
+  not_first: 'Не первый',
+  not_last: 'Не последний',
+  not_first_last: 'Не первый и не последний',
+};
+
+export function isFloorPref(value: string | null | undefined): boolean {
+  return Boolean(value && Object.prototype.hasOwnProperty.call(FLOOR_LABEL, value));
+}
+
+/** Подпись для показа. Пусто и «не важно» — одно и то же. */
+export function floorLabel(value: string | null | undefined): string {
+  return (value && FLOOR_LABEL[value]) || FLOOR_LABEL.any;
+}

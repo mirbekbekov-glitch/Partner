@@ -64,7 +64,7 @@ export function RequestForm({
   // Без JavaScript это по-прежнему обычные поля: value уходит в разметку
   // начальным значением, и браузер даёт их править.
   const [v, setV] = useState({
-    rooms: '', budget: '', currency: 'USD', address: '',
+    rooms: '', floor_pref: '', budget: '', currency: 'USD', address: '',
     wishes: '', name: '', phone: '', whatsapp: false, consent: true,
   });
   const set = <K extends keyof typeof v>(k: K, value: (typeof v)[K]) =>
@@ -239,6 +239,24 @@ export function RequestForm({
                   onChange={(e) => set('rooms', e.target.value)}>
             <option value="">{d.anyRooms}</option>
             {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+        {/* Этаж — ПОЖЕЛАНИЕ, а не номер: человек ищет жильё, а не называет
+            адрес. «Не первый и не последний» — ровно то, что он скажет
+            агенту по телефону, и спросить это дешевле, чем выяснять потом.
+
+            Спрашивается только у жилья и только у ищущего: у склада
+            этажи не выбирают, а собственник называет этаж своего объекта
+            в объявлении, а не в заявке. */}
+        <div className="cell" hidden={!housingChosen || own}>
+          <label htmlFor="rq-floor">{d.reqFloor}</label>
+          <select id="rq-floor" name="floor_pref" key={`f${attempt}`}
+                  value={v.floor_pref}
+                  onChange={(e) => set('floor_pref', e.target.value)}>
+            <option value="">{d.floorAny}</option>
+            <option value="not_first">{d.floorNotFirst}</option>
+            <option value="not_last">{d.floorNotLast}</option>
+            <option value="not_first_last">{d.floorNotFirstLast}</option>
           </select>
         </div>
         {/* Срок аренды. Только у аренды: у покупки срока нет.

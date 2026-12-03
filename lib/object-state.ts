@@ -37,6 +37,11 @@ export const STATE_RU: Record<string, string> = {
  */
 export const WITHDRAW_REASONS = [
   'paused',
+  // Снято расписанием: агенту напомнили, что объявление пора подтвердить,
+  // и за неделю ответа не было. Не исход сделки и не пауза, выбранная
+  // человеком: объект просто некому подтвердить, и держать его на витрине
+  // значит обманывать посетителя свежестью, которой нет.
+  'unconfirmed',
   'closed_by_us',
   'closed_by_owner',
   'closed_by_partner',
@@ -60,6 +65,7 @@ export type CloseOutcome = (typeof CLOSE_OUTCOMES)[number];
 export function reasonLabel(reason: string, dealType: 'rent' | 'sale'): string | null {
   if (!isWithdrawReason(reason)) return null;
   if (reason === 'paused') return 'пауза';
+  if (reason === 'unconfirmed') return 'не подтверждён';
   if (reason === 'mandate_ended') return 'расторгнут мандат';
   const verb = dealType === 'sale' ? 'продано' : 'сдано';
   if (reason === 'closed_by_us') return `${verb} нами`;

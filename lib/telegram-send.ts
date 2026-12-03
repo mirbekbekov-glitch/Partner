@@ -10,6 +10,30 @@
  * бросает: неудачная доставка — обычное дело, и обрывать из-за неё
  * рассылку остальным нельзя.
  */
+import { TELEGRAM_GROUP } from './agency';
+
+/**
+ * Группа агентства: туда уходят заявки с сайта, объявления об объектах и
+ * ручные сообщения из кабинета.
+ *
+ * Адрес в одном месте намеренно — по той же причине, что и сама эта
+ * функция. Он был вписан строкой в маршрут заявок; к этой копии успели
+ * добавиться вторая в объявлениях и третья в кабинете, и все три
+ * разошлись бы при первой же смене группы.
+ *
+ * Запасное значение берётся из TELEGRAM_GROUP, а не пишется здесь ещё
+ * раз: там оно стоит для ссылки, которую показывают людям, и смена
+ * группы должна править одну строку, а не две.
+ *
+ * Ссылку из этого значения строить НЕЛЬЗЯ. Настройка может задать
+ * числовой id (-100…), который Telegram принимает как адресата, но по
+ * которому нет страницы t.me. Поэтому видимая ссылка живёт в
+ * TELEGRAM_GROUP.url и считается отдельно.
+ */
+export function leadsChat(): string {
+  return process.env.TELEGRAM_LEADS_CHAT ?? TELEGRAM_GROUP.handle;
+}
+
 export async function sendTelegram(chatId: number | string, text: string): Promise<string | null> {
   return call('sendMessage', { chat_id: chatId, text, disable_notification: false });
 }
@@ -50,4 +74,90 @@ async function call(method: string, body: unknown): Promise<string | null> {
   } catch (e) {
     return `не удалось отправить: ${e instanceof Error ? e.message : 'неизвестная ошибка'}`;
   }
+}
+
+/**
+ * Перенос сообщения как есть, без подписи «переслано».
+ *
+ * Нужен поддержке в обе стороны: обращение человека уходит админу, ответ
+ * админа возвращается человеку. Именно copyMessage, а не forward, по двум
+ * причинам. Пересылка от человека, закрывшего ссылку на свой профиль,
+ * приходит обезличенной, и ответить на неё нечем. А ответ администратора,
+ * пересланный обратно, показал бы человеку его личный чат — ответ должен
+ * выглядеть сообщением от бота, а не приглашением писать админу напрямую.
+ *
+ * Снимки, голосовые и документы переносятся при этом сами: переносится
+ * сообщение целиком, а не его текст.
+ */
+export async function copyTelegramMessage(
+  chatId: number | string, fromChatId: number | string, messageId: number,
+): Promise<string | null> {
+  return call('copyMessage', {
+    chat_id: chatId,
+    from_chat_id: fromChatId,
+    message_id: messageId,
+  });
+}
+
+/** Кнопка под сообщением: подпись и то, что вернётся в callback_query. */
+export type Button = { text: string; data: string };
+
+/**
+ * Сообщение с кнопками под ним.
+ *
+ * Кнопки — не украшение: решение по заявке принимается в один тап, в том
+ * же чате, где пришло извещение. Открывать ради этого кабинет значит
+ * откладывать решение на «потом», а новичок всё это время ждёт.
+ *
+ * Нажатие приходит обратно обновлением callback_query, и Telegram шлёт
+ * такие обновления, ТОЛЬКО если они перечислены в allowed_updates при
+ * установке обработчика (lib/db/telegram-webhook.ts). Без этого кнопки
+ * нарисуются и будут молчать — отказ тихий, и поймать его можно лишь
+ * нажав.
+ */
+export async function sendTelegramButtons(
+  chatId: number | string, text: string, buttons: Button[],
+): Promise<string | null> {
+  return call('sendMessage', {
+    chat_id: chatId,
+    text,
+    reply_markup: {
+      inline_keyboard: [buttons.map((b) => ({ text: b.text, callback_data: b.data }))],
+    },
+  });
+}
+
+/**
+ * Ответ на нажатие.
+ *
+ * Обязателен, и это не вежливость: пока ответа нет, Telegram крутит
+ * часики на кнопке у нажавшего и через несколько секунд показывает ему
+ * ошибку — хотя действие могло пройти. Поэтому отвечаем всегда, даже
+ * когда решение не состоялось.
+ */
+export async function answerTelegramCallback(
+  callbackId: string, text?: string,
+): Promise<string | null> {
+  return call('answerCallbackQuery', {
+    callback_query_id: callbackId,
+    ...(text ? { text, show_alert: false } : {}),
+  });
+}
+
+/**
+ * Переписать уже отправленное сообщение.
+ *
+ * Нужно сразу после решения: кнопки убираются, а на их месте остаётся,
+ * что именно решено и кем. Иначе второй админ нажмёт по тем же кнопкам
+ * ещё раз, не зная, что вопрос закрыт.
+ */
+export async function editTelegramText(
+  chatId: number | string, messageId: number, text: string,
+): Promise<string | null> {
+  return call('editMessageText', {
+    chat_id: chatId,
+    message_id: messageId,
+    text,
+    reply_markup: { inline_keyboard: [] },
+  });
 }
