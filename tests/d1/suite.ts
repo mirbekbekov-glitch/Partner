@@ -131,7 +131,9 @@ import {
   ownersWithoutDate, saveCards, setListingPage,
 } from '@/lib/db/market';
 import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
-import { exportState, lastPull, markExported, recordPull } from '@/lib/db/feed-log';
+import {
+  exportState, lastPull, markExported, recordPull, takeNewPullers,
+} from '@/lib/db/feed-log';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
@@ -5115,11 +5117,66 @@ export default {
       check('объект отмечен ушедшим в выгрузку',
         state.exportedAt !== null && state.status === 'exported',
         JSON.stringify(state));
-      check('рядом с отметкой видно, когда площадка забирала фид',
+      check('рядом с отметкой видно, когда фид забирали',
         state.lastPullAt !== null, JSON.stringify(state));
     } else {
       check('в фиде нечего отмечать — проверка пропущена', true, 'фид пуст');
     }
+
+    // Имя забравшего обязано дойти до карточки. Пока доходила одна дата,
+    // карточка говорила «площадка забирала фид» про что угодно: 3 декабря
+    // 2026 ссылку на фид отправили в WhatsApp, мессенджер пошёл строить
+    // превью — и кабинет объявил приход площадки, которая не приходила ни
+    // разу. Спрашивается у произвольного объекта: про заход за фидом
+    // exportState отвечает одно и то же, объект тут ни при чём, и
+    // проверка не должна зависеть от того, пуст ли фид.
+    const pulled = await exportState('любой-идентификатор');
+    check('карточка узнаёт, чем забравший назвался',
+      pulled.lastPullAgent === 'MHouseBot/1.0', JSON.stringify(pulled));
+
+    // --- о новом забравшем сообщают один раз ---------------------------
+    //
+    // Ждут прихода ПЛОЩАДКИ, и пока она не придёт, ни одно объявление на
+    // неё не попадёт. Но ходят по открытому адресу все: тот же робот
+    // превью в мессенджере — всякий раз, когда ссылку кому-то переслали.
+    // Поэтому сообщается смена ИМЕНИ, а не каждый заход.
+
+    const firstTold = await takeNewPullers();
+    check('о первом заходе сообщают',
+      firstTold.length === 1 && firstTold[0].agent === 'MHouseBot/1.0',
+      JSON.stringify(firstTold));
+
+    check('о том же заходе второй раз не сообщают',
+      (await takeNewPullers()).length === 0);
+
+    // Тот же забравший, пришедший снова, — не новость: по дате сообщение
+    // уходило бы каждые сутки, пока ссылку пересылают.
+    await db.prepare(
+      `update feed_pulls set last_at = ?, pulls = pulls + 1 where channel = 'house_kg'`,
+    ).bind(new Date(Date.now() + 86_400_000).toISOString()).run();
+    check('тот же забравший снова — не новость',
+      (await takeNewPullers()).length === 0);
+
+    // А вот сменившееся имя — новость: именно так и будет выглядеть
+    // приход площадки после робота превью.
+    await db.prepare(
+      `update feed_pulls set last_agent = 'WhatsApp/2.2646.103 W'
+        where channel = 'house_kg'`,
+    ).run();
+    const renamed = await takeNewPullers();
+    check('о новом имени сообщают',
+      renamed.length === 1 && renamed[0].agent === 'WhatsApp/2.2646.103 W',
+      JSON.stringify(renamed));
+
+    // Приход без имени — тоже приход, и молчать о нём нельзя: площадка
+    // вправе не называться вовсе.
+    await db.prepare(
+      `update feed_pulls set last_agent = null where channel = 'house_kg'`,
+    ).run();
+    const nameless = await takeNewPullers();
+    check('о приходе без имени тоже сообщают',
+      nameless.length === 1 && nameless[0].agent === null,
+      JSON.stringify(nameless));
 
     // Повторная отметка не плодит вторую связь: у пары «объект + канал»
     // стоит ограничение уникальности, и вторая вставка упала бы.
