@@ -147,6 +147,13 @@ import { HOUSE_SOURCE, importOwnListings } from '@/lib/db/house-import';
 import { specOf, validateAsk } from '@/lib/ask/intent';
 import { askChips, phraseOf, pickChips } from '@/lib/ask/chips';
 import { freshness } from '@/lib/market/freshness';
+import {
+  applyMode, modeKinds, modeOf, wrongMode, MODE_LIST,
+} from '@/lib/match/mode';
+import {
+  clearHistory, forgetAsk, historyOf, recordAsk, surfaceOf,
+} from '@/lib/db/assistant-history';
+import { checkContract, ruleCount, tooShort } from '@/lib/contract/check';
 import { answerAsk } from '@/lib/db/ask';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
@@ -5496,6 +5503,11 @@ export default {
     await seedObject('pick-flat-2', 'flat', 'sale', 'published', 3, 70000_00, 'Джал');
     await seedObject('pick-draft', 'flat', 'sale', 'draft', 2, 50000_00, 'Асанбай');
     await seedObject('pick-house', 'house', 'sale', 'published', 4, 120000_00, 'Асанбай');
+    // Виды для проверки режимов: без них «в коммерции квартир не бывает»
+    // проходило бы на пустом списке и ничего не значило.
+    await seedObject('pick-shop', 'commercial', 'sale', 'published', null, 300000_00, 'Центр');
+    await seedObject('pick-land', 'land', 'sale', 'published', null, 90000_00, 'Орто-Сай');
+    await seedObject('pick-garage', 'garage', 'sale', 'published', null, 12000_00, 'Джал');
 
     // Мандат на первый объект — чтобы считалась комиссия и доля партнёра.
     await db.prepare(
@@ -5724,6 +5736,111 @@ export default {
       }
     }
 
+    // --- режимы подбора: четыре вертикали ----------------------------
+    //
+    // Режим — настройка поиска, а не персонаж. Проверяется ровно то, что
+    // он делает: доставляет незаполненное, ограничивает виды, и НЕ
+    // переписывает сказанное агентом.
+
+    const EMPTY = {
+      deal: null, kind: null, rooms: [], budgetMin: null, budgetMax: null,
+      currency: null, zone: null,
+    } as QuerySpec;
+
+    check('режим аренды подставляет сделку и сомы',
+      JSON.stringify(applyMode(EMPTY, 'rent')) === JSON.stringify({
+        ...EMPTY, deal: 'rent', currency: 'KGS',
+      }),
+      JSON.stringify(applyMode(EMPTY, 'rent')));
+
+    check('режим покупки подставляет продажу и доллары',
+      applyMode(EMPTY, 'buy').deal === 'sale'
+        && applyMode(EMPTY, 'buy').currency === 'USD');
+
+    // Главное правило: сказанное агентом сильнее кнопки.
+    check('названная сделка сильнее режима',
+      applyMode({ ...EMPTY, deal: 'sale' }, 'rent').deal === 'sale');
+
+    check('названная валюта сильнее режима',
+      applyMode({ ...EMPTY, currency: 'USD' }, 'rent').currency === 'USD');
+
+    // Загородная и коммерция держат обе сделки: дом и продают, и сдают.
+    check('загородная сделку не навязывает',
+      applyMode(EMPTY, 'country').deal === null);
+
+    check('коммерция сделку не навязывает',
+      applyMode(EMPTY, 'commercial').deal === null);
+
+    // Ограничение видов — главное действие режима в выдаче.
+    check('без названного вида берутся виды режима',
+      JSON.stringify(modeKinds(EMPTY, 'commercial')) === '["commercial","garage"]',
+      JSON.stringify(modeKinds(EMPTY, 'commercial')));
+
+    check('названный вид сужает до него одного',
+      JSON.stringify(modeKinds({ ...EMPTY, kind: 'house' }, 'country')) === '["house"]');
+
+    // Противоречие названо, а не подменено молча.
+    check('квартира в коммерции — противоречие, и назван верный режим',
+      wrongMode({ ...EMPTY, kind: 'flat' }, 'commercial') === 'buy',
+      String(wrongMode({ ...EMPTY, kind: 'flat' }, 'commercial')));
+
+    check('участок в покупке отправляет в загородную',
+      wrongMode({ ...EMPTY, kind: 'land' }, 'buy') === 'country');
+
+    check('дом уместен и в покупке, и в загородной',
+      wrongMode({ ...EMPTY, kind: 'house' }, 'buy') === null
+        && wrongMode({ ...EMPTY, kind: 'house' }, 'country') === null);
+
+    check('без названного вида противоречия нет',
+      wrongMode(EMPTY, 'commercial') === null);
+
+    check('чужой режим из адреса не принимается',
+      modeOf('почти-коммерция') === null && modeOf(undefined) === null);
+
+    check('а свой принимается',
+      modeOf('country') === 'country');
+
+    // Каждый вид должен быть хоть в одном режиме, иначе объект стал бы
+    // недоступен подбору вовсе — и заметили бы это не здесь, а в работе.
+    {
+      const covered = new Set(MODE_LIST.flatMap((m) => m.kinds));
+      const all = ['flat', 'room', 'house', 'townhouse', 'land', 'commercial', 'garage'];
+      check('все виды объектов покрыты режимами',
+        all.every((k) => covered.has(k as never)),
+        all.filter((k) => !covered.has(k as never)).join(', '));
+    }
+
+    // --- режим в выдаче по настоящей базе ----------------------------
+    {
+      const commercialKinds = await pickCandidates('sale', modeKinds(EMPTY, 'commercial'));
+      check('в коммерции квартир не бывает',
+        commercialKinds.every((c) => c.kind === 'commercial' || c.kind === 'garage'),
+        [...new Set(commercialKinds.map((c) => c.kind))].join(', '));
+
+      // Проверка не должна быть пустой: если в базе прогона нет ни
+      // одного объекта других видов, «в коммерции квартир не бывает»
+      // проходит само собой и ничего не значит.
+      const allKinds = [...new Set((await pickCandidates(null, [])).map((c) => c.kind))];
+      check('в базе прогона есть виды, которые режим обязан отсечь',
+        allKinds.some((k) => ['flat', 'room'].includes(k))
+          && allKinds.some((k) => ['land', 'commercial', 'garage'].includes(k)),
+        allKinds.join(', '));
+
+      const housing = await pickCandidates('sale', modeKinds(EMPTY, 'buy'));
+      check('в покупке нет ни участков, ни коммерции',
+        housing.every((c) => !['land', 'commercial', 'garage'].includes(c.kind)),
+        [...new Set(housing.map((c) => c.kind))].join(', '));
+
+      // Один вид по-прежнему работает строкой: старый вызов не сломан.
+      const onlyFlats = await pickCandidates('sale', 'flat');
+      check('вид одной строкой по-прежнему принимается',
+        onlyFlats.every((c) => c.kind === 'flat'),
+        [...new Set(onlyFlats.map((c) => c.kind))].join(', '));
+
+      check('пустой список видов ничего не ограничивает',
+        (await pickCandidates('sale', [])).length >= onlyFlats.length);
+    }
+
     // --- чипы-подсказки ----------------------------------------------
     //
     // Чип обязан быть НАСТОЯЩИМ вопросом: он уходит на ту же страницу и
@@ -5885,6 +6002,299 @@ export default {
 
     await loginAs(db, anna);
 
+
+    // -----------------------------------------------------------------
+    // Проверка договора
+    // -----------------------------------------------------------------
+    //
+    // Проверяется на связном тексте, а не на словах по одному: правило,
+    // которое срабатывает на слове «срок» в любом контексте, бесполезно,
+    // и увидеть это можно только на договоре целиком.
+
+    const RENT_OK = [
+      'ДОГОВОР НАЙМА ЖИЛОГО ПОМЕЩЕНИЯ',
+      'г. Бишкек, 15 января 2026 г.',
+      'Орозов Нурлан Бакытович, паспорт AN1234567, выдан МКК,',
+      'именуемый Наймодатель, и Иванова Мария Петровна, паспорт AN7654321,',
+      'именуемая Наниматель, заключили договор о следующем.',
+      '1. Наймодатель передаёт квартиру № 45, расположенную по адресу:',
+      'ул. Киевская 120, площадью 62 кв. м.',
+      '2. Плата составляет 45 000 сом в месяц. Оплата не позднее 5 числа',
+      'каждого месяца. Залог 45 000 сом возвращается при выезде за вычетом',
+      'задолженности. Коммунальные платежи и электроэнергия — за счёт Нанимателя.',
+      '3. Срок договора: с 15.01.2026 по 15.01.2027.',
+      '4. Расторжение возможно по соглашению сторон, с предупреждением за 30 дней.',
+      '5. Квартира передаётся по акту приёма-передачи.',
+      'Подписи сторон: ___________ / ___________',
+    ].join('\n');
+
+    const rentReport = checkContract(RENT_OK, 'rent');
+    const miss = (r: typeof rentReport) =>
+      r.items.filter((i) => !i.found).map((i) => i.id);
+
+    check('в полном договоре аренды ничего обязательного не теряется',
+      rentReport.missingMust === 0, miss(rentReport).join(', '));
+
+    check('и желательного тоже',
+      rentReport.missingShould === 0, miss(rentReport).join(', '));
+
+    // У каждого найденного пункта должен быть кусок текста: без него
+    // проверке придётся верить на слово, а это ровно то, чего мы избегаем.
+    check('у каждого найденного пункта показан кусок договора',
+      rentReport.items.filter((i) => i.found).every((i) => (i.quote ?? '').length > 0),
+      JSON.stringify(rentReport.items.filter((i) => i.found && !i.quote).map((i) => i.id)));
+
+    // --- чего нет, то и названо ---------------------------------------
+    const contractNoTerm = checkContract(RENT_OK.replace(
+      '3. Срок договора: с 15.01.2026 по 15.01.2027.', '',
+    ), 'rent');
+    check('выброшенный срок замечен',
+      miss(contractNoTerm).includes('term'), miss(contractNoTerm).join(', '));
+
+    const noAct = checkContract(RENT_OK.replace(
+      '5. Квартира передаётся по акту приёма-передачи.', '',
+    ), 'rent');
+    check('выброшенный акт приёма-передачи замечен',
+      miss(noAct).includes('handover'), miss(noAct).join(', '));
+
+    const noPay = checkContract(RENT_OK.replace(
+      'Оплата не позднее 5 числа', 'Оплата когда получится',
+    ).replace('каждого месяца. ', ''), 'rent');
+    check('пропавший порядок оплаты замечен',
+      miss(noPay).includes('pay_order'), miss(noPay).join(', '));
+
+    // --- опасные формулировки -----------------------------------------
+    const warned = checkContract(
+      `${RENT_OK}\n6. Наймодатель вправе расторгнуть договор в одностороннем`
+      + ' порядке. Залог не возвращается. Договор автоматически продлевается.'
+      + ' За просрочку начисляется пеня 1% в день.',
+      'rent',
+    );
+    const warnIds = warned.warnings.map((w) => w.id);
+    check('односторонний выход назван',
+      warnIds.includes('unilateral'), warnIds.join(', '));
+    check('невозвратный залог назван',
+      warnIds.includes('deposit_kept'), warnIds.join(', '));
+    check('автопродление названо',
+      warnIds.includes('auto_renew'), warnIds.join(', '));
+    check('пеня названа',
+      warnIds.includes('penalty'), warnIds.join(', '));
+
+    check('у каждой формулировки показан кусок договора',
+      warned.warnings.every((w) => w.quote.length > 0));
+
+    // Нормальный договор не должен обрастать замечаниями на пустом месте:
+    // проверка, которая кричит на всё, перестаёт работать как сигнал.
+    check('в обычном договоре лишних замечаний нет',
+      warned.warnings.length - rentReport.warnings.length === 4,
+      JSON.stringify({ norm: rentReport.warnings.map((w) => w.id), warnIds }));
+
+    // --- договор, написанный другими словами --------------------------
+    //
+    // У каждого пункта несколько выражений, и первый договор проверил
+    // лишь те, что в нём встретились. Правило, где работает одно
+    // выражение из трёх, проходит проверку и тихо врёт на живом
+    // договоре, написанном иначе. Поэтому второй текст — нарочно в
+    // другой манере: так договоры пишут сами собственники.
+    const RENT_PLAIN = [
+      'Договор аренды',
+      'Бишкек, 02.02.2026',
+      'Я, Асанов Талант, удостоверение личности ID2345678, сдаю,',
+      'а Петров Сергей, ИНН 20101199000123, снимает жильё.',
+      'Объект: г. Бишкек, улица Токтогула 55, кв. № 12, 48 м2.',
+      'Стоимость: сом 38000 ежемесячно, предоплата за первый месяц.',
+      'Обеспечительный платёж 38000 сом.',
+      'Счётчики за свет и отопление оплачивает арендатор.',
+      'Договор на 11 месяцев.',
+      'Прекращение договора — по письменному уведомлению за 14 дней.',
+      'Передаточный акт прилагается.',
+      'Ф.И.О. и подписи сторон ниже.',
+    ].join('\n');
+
+    const plainRent = checkContract(RENT_PLAIN, 'rent');
+    check('договор, написанный другими словами, разбирается так же',
+      plainRent.missingMust === 0 && plainRent.missingShould === 0,
+      plainRent.items.filter((i) => !i.found).map((i) => i.id).join(', '));
+
+    // --- купля-продажа: свои пункты -----------------------------------
+    const SALE = [
+      'ДОГОВОР КУПЛИ-ПРОДАЖИ КВАРТИРЫ',
+      'г. Бишкек, 20 января 2026 г.',
+      'Продавец: Орозов Н.Б., паспорт AN1234567. Покупатель: Иванов И.И.,',
+      'паспорт AN2222222.',
+      'Предмет: квартира № 45 по адресу ул. Киевская 120, площадью 62 кв. м.',
+      'Цена: 95 000 долларов США.',
+      'Продавец заявляет, что квартира не заложена, не состоит в споре и под',
+      'арестом не находится, обременений не имеет.',
+      'Продавец обязуется снять с регистрационного учёта всех прописанных лиц.',
+      'Договор подлежит нотариальному удостоверению и регистрации в',
+      'Госрегистре.',
+      'Расторжение — по соглашению сторон.',
+      'Квартира передаётся по акту приёма-передачи.',
+      'Подписи: ___________ / ___________',
+    ].join('\n');
+
+    const saleReport = checkContract(SALE, 'sale');
+    check('в договоре купли-продажи ничего обязательного не теряется',
+      saleReport.missingMust === 0, miss(saleReport).join(', '));
+
+    // Срок и залог — пункты аренды, и в купле-продаже их спрашивать нельзя:
+    // проверка, требующая лишнего, учит агента не читать её ответы.
+    check('пункты аренды в купле-продаже не спрашиваются',
+      !saleReport.items.some((i) => ['term', 'deposit', 'notice', 'pay_order'].includes(i.id)),
+      saleReport.items.map((i) => i.id).join(', '));
+
+    check('а пункты купли-продажи не спрашиваются в аренде',
+      !rentReport.items.some((i) => ['notary', 'encumbrance', 'registered'].includes(i.id)),
+      rentReport.items.map((i) => i.id).join(', '));
+
+    const noNotary = checkContract(SALE.replace(
+      'Договор подлежит нотариальному удостоверению и регистрации в', '',
+    ).replace('Госрегистре.', ''), 'sale');
+    check('отсутствие нотариуса и регистрации замечено',
+      miss(noNotary).includes('notary'), miss(noNotary).join(', '));
+
+    const byProxy = checkContract(
+      `${SALE}\nПродавец действует на основании доверенности.`, 'sale',
+    );
+    check('подпись по доверенности названа отдельно',
+      byProxy.warnings.some((w) => w.id === 'proxy'));
+
+    // --- границы -------------------------------------------------------
+    check('два абзаца договором не считаются',
+      tooShort('Договор аренды. Сдаю квартиру за 40 тысяч.'));
+
+    check('а полный договор считается',
+      !tooShort(RENT_OK));
+
+    // Кириллица и границы слова: ровно та ловушка, на которой уже
+    // спотыкался разбор house.kg — \b в JavaScript работает с латиницей.
+    check('границы слова работают с кириллицей',
+      checkContract(
+        `${'я'.repeat(300)} срок договора: с 01.01.2026 по 01.01.2027`, 'rent',
+      ).items.find((i) => i.id === 'term')?.found === true);
+
+    check('число проверяемых пунктов называется и оно разное у сделок',
+      ruleCount('rent') > 0 && ruleCount('sale') > 0
+        && ruleCount('rent') !== ruleCount('sale'),
+      `${ruleCount('rent')} / ${ruleCount('sale')}`);
+
+    // -----------------------------------------------------------------
+    // История обращений к ассистентам
+    // -----------------------------------------------------------------
+    //
+    // Хранится вопрос, а не ответ, и своя история — только своя. Второе
+    // проверяется отдельно и под админом: это инвариант, а не вежливость.
+
+    await loginAs(db, anna);
+
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Покупка', href: '/cabinet/pick?mode=buy&q=1',
+    });
+    const histOne = await historyOf('pick');
+    check('заданный вопрос попадает в историю',
+      histOne.length === 1 && histOne[0].phrase === 'двушка до 60 тысяч в Асанбае',
+      JSON.stringify(histOne.map((h) => h.phrase)));
+
+    // Запись идёт при отрисовке ответа, поэтому обновление страницы и
+    // возврат «назад» не должны плодить строки — иначе список сбоку
+    // через минуту работы состоял бы из одного запроса двадцать раз.
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Покупка', href: '/cabinet/pick?mode=buy&q=1',
+    });
+    const histAgain = await historyOf('pick');
+    check('повторный тот же вопрос не плодит строки, а считается',
+      histAgain.length === 1 && histAgain[0].asked === 2,
+      JSON.stringify({ n: histAgain.length, asked: histAgain[0]?.asked }));
+
+    // Тот же текст в другом режиме — другой вопрос: выдача будет другая.
+    await recordAsk({
+      surface: 'pick', phrase: 'двушка до 60 тысяч в Асанбае',
+      extra: 'Аренда', href: '/cabinet/pick?mode=rent&q=1',
+    });
+    check('та же фраза в другом режиме — отдельный вопрос',
+      (await historyOf('pick')).length === 2);
+
+    // Ассистенты не смешиваются.
+    await recordAsk({
+      surface: 'ask', phrase: 'что у меня есть', href: '/cabinet/ask?q=2',
+    });
+    check('история одного ассистента не попадает к другому',
+      (await historyOf('ask')).length === 1 && (await historyOf('pick')).length === 2);
+
+    check('пустая фраза в историю не идёт',
+      (await recordAsk({ surface: 'ask', phrase: '   ', href: '/x' }),
+        (await historyOf('ask')).length) === 1);
+
+    // Список обрезается: список сбоку, который надо прокручивать,
+    // перестаёт быть списком последних.
+    for (let i = 0; i < 25; i++) {
+      await recordAsk({
+        surface: 'value', phrase: `оценка ${i}`, href: `/cabinet/assistant?a=${i}`,
+      });
+    }
+    const trimmed = await historyOf('value');
+    check('история не растёт без предела',
+      trimmed.length === 20, String(trimmed.length));
+    check('и обрезается с конца, а не с начала',
+      trimmed[0].phrase === 'оценка 24' && !trimmed.some((h) => h.phrase === 'оценка 0'),
+      JSON.stringify(trimmed.slice(0, 2).map((h) => h.phrase)));
+
+    // --- своя история только своя ------------------------------------
+    //
+    // ИНВАРИАНТ. По истории поиска видно, кого агент ищет, сколько раз
+    // возвращался и чего не нашёл. Админу чужая не видна тоже.
+    await loginAs(db, boris);
+    await db.prepare(`update agents set status = 'approved' where id = ?`).bind(boris).run();
+    await loginAs(db, boris);
+    check('чужую историю не видно',
+      (await historyOf('pick')).length === 0,
+      JSON.stringify(await historyOf('pick')));
+
+    await recordAsk({
+      surface: 'pick', phrase: 'дом в Орто-Сае', href: '/cabinet/pick?q=3',
+    });
+    const borisOwn = await historyOf('pick');
+    check('своя история при этом ведётся',
+      borisOwn.length === 1 && borisOwn[0].phrase === 'дом в Орто-Сае');
+
+    // Чужую строку не удалить, даже зная её идентификатор: условие по
+    // агенту сидит в самом delete, а не в проверке перед ним.
+    await loginAs(db, anna);
+    const annaHistRow = (await historyOf('pick'))[0];
+    check('строка Анны для проверки на месте', annaHistRow !== undefined);
+    if (!annaHistRow) throw new Error('история Анны пуста — проверять нечего');
+    await loginAs(db, boris);
+    await forgetAsk(annaHistRow.id);
+    await loginAs(db, anna);
+    check('чужую строку истории удалить нельзя',
+      (await historyOf('pick')).some((h) => h.id === annaHistRow.id),
+      JSON.stringify((await historyOf('pick')).map((h) => h.phrase)));
+
+    // А свою — можно, и это не удобство: журнал своей работы, который
+    // нельзя стереть, это слежка.
+    await forgetAsk(annaHistRow.id);
+    check('свою строку истории удалить можно',
+      !(await historyOf('pick')).some((h) => h.id === annaHistRow.id));
+
+    await clearHistory('pick');
+    check('и всю историю у ассистента — тоже',
+      (await historyOf('pick')).length === 0);
+
+    const valueLeft = (await historyOf('value')).length;
+    check('а у другого ассистента она осталась',
+      valueLeft === 20, String(valueLeft));
+
+    // История Бориса при этом нетронута: чистилось только своё.
+    await loginAs(db, boris);
+    check('чужая история чисткой не затронута',
+      (await historyOf('pick')).length === 1);
+    await loginAs(db, anna);
+
+    check('чужой ассистент из адреса не принимается',
+      surfaceOf('подбор') === null && surfaceOf('pick') === 'pick');
 
     // -----------------------------------------------------------------
     // Отслеживание заявки: новый подходящий объект становится задачей
