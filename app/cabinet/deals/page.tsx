@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import {
-  dealCounts, dealList, type DealListItem, type DealScope,
+  dealCounts, dealFunnelCounts, dealList,
+  type DealFunnel, type DealListItem, type DealScope,
 } from '@/lib/db/cabinet';
 import { money, day, parseFilters, type Filters } from '@/lib/list-params';
 import { SortTh } from '../SortTh';
@@ -25,6 +26,20 @@ const TABS: [DealScope, string][] = [
 
 /** Доска показывает этапы целиком, поэтому берёт больше одной страницы. */
 const BOARD_SIZE = 200;
+
+/**
+ * Воронки. Аренда и продажа идут по одним этапам, но это разная работа и
+ * разные деньги: смешанная доска заставляет каждый раз отделять одно от
+ * другого глазами.
+ *
+ * «Все» остаётся и стоит первой: пока сделок немного, разделение мешает
+ * больше, чем помогает, а у агента с двумя сделками в разных воронках
+ * выбор из двух пунктов прятал бы половину его работы.
+ */
+const FUNNELS: [DealFunnel, string][] = [
+  ['rent', 'Аренда'],
+  ['sale', 'Продажа'],
+];
 
 /** Одна строка на два вида: разойдясь, они обещали бы разное об одном. */
 const NO_DEALS =
@@ -54,6 +69,7 @@ export default async function DealsList({
   let rows: DealListItem[] = [];
   let total = 0;
   let counts = { open: 0, done: 0 };
+  let funnelCounts: Record<DealFunnel, number> = { rent: 0, sale: 0 };
   let error: string | null = null;
 
   // Доска — вид по умолчанию: сделку ведут по этапам, и первое, что
@@ -66,6 +82,32 @@ export default async function DealsList({
   // сортировке, выбрасывая человека обратно на доску.
   const board = !f.tab;
 
+  // Воронка — отдельная ось от вида: она отвечает «каких сделок», а
+  // вкладка «как показать».
+  //
+  // Берётся готовое поле фильтров deal, а не заводится своё. Оно уже
+  // разбирается и уже протаскивается через ссылки сортировки и страниц;
+  // свой параметр пришлось бы протаскивать рядом, и он терялся бы на
+  // первой же сортировке — ровно то, на чём эта страница уже
+  // спотыкалась с видом доски.
+  const funnel: DealFunnel | null = f.deal;
+
+  /**
+   * Ссылка раздела: воронка и вкладка задаются вместе.
+   *
+   * Обе оси в одной функции, потому что ссылка всегда несёт обе. Смена
+   * воронки не должна ронять вид, а смена вида — воронку: иначе человек,
+   * выбравший аренду и ушедший в список, получил бы список всех сделок и
+   * не понял бы, куда делся выбор.
+   */
+  const href = (fn: DealFunnel | null, tb: string | null) => {
+    const p = new URLSearchParams();
+    if (fn) p.set('deal', fn);
+    if (tb) p.set('tab', tb);
+    const qs = p.toString();
+    return qs ? `${BASE}?${qs}` : BASE;
+  };
+
   // Доска показывает этапы целиком: завершённых на ней нет, а идущие
   // нужны все сразу — колонка с половиной сделок вводила бы в заблуждение.
   const tab: DealScope = board
@@ -73,13 +115,16 @@ export default async function DealsList({
     : (TABS.find(([v]) => v === f.tab)?.[0] ?? 'open');
 
   try {
-    const [listed, tallies] = await Promise.all([
-      dealList(f.sort, f.dir, tab, board ? 1 : f.page, board ? BOARD_SIZE : null),
-      dealCounts(),
+    const [listed, tallies, perFunnel] = await Promise.all([
+      dealList(f.sort, f.dir, tab, board ? 1 : f.page,
+               board ? BOARD_SIZE : null, funnel),
+      dealCounts(funnel),
+      dealFunnelCounts(),
     ]);
     rows = listed.rows;
     total = listed.total;
     counts = tallies;
+    funnelCounts = perFunnel;
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить сделки.';
   }
@@ -92,20 +137,42 @@ export default async function DealsList({
         от текущей цены объекта.
       </p>
 
+      {/* Воронка — своим рядом, НАД видом. Она отвечает «каких сделок», и
+          ответ на это меняет всё, что ниже; вид лишь показывает выбранное.
+          Одним рядом они читались бы как пять равных кнопок, из которых
+          половина про одно, половина про другое.
+
+          «Все» стоит первой и остаётся умолчанием: пока сделок немного,
+          разделение мешает больше, чем помогает, а у агента с двумя
+          сделками в разных воронках выбор из двух пунктов прятал бы
+          половину его работы. */}
+      <div className="tabs-row funnels">
+        <Link href={href(null, f.tab)} className="chip"
+              aria-current={!funnel ? 'true' : undefined}>
+          Все {funnelCounts.rent + funnelCounts.sale}
+        </Link>
+        {FUNNELS.map(([v, label]) => (
+          <Link key={v} href={href(v, f.tab)} className="chip"
+                aria-current={funnel === v ? 'true' : undefined}>
+            {label} {funnelCounts[v]}
+          </Link>
+        ))}
+      </div>
+
       <div className="tabs-row">
         {/* Вкладки списка и переключатель вида — один ряд: это один выбор
             «что показать», и разводить его по двум местам незачем.
 
             Доска стоит первой, потому что она и открывается: подсвеченный
             пункт в конце ряда читался бы как «что-то выбрали за меня». */}
-        <Link href={BASE} className="chip"
+        <Link href={href(funnel, null)} className="chip"
               aria-current={board ? 'true' : undefined}>
           Доской
         </Link>
         {TABS.map(([v, label]) => (
           <Link
             key={v}
-            href={`${BASE}?tab=${v}`}
+            href={href(funnel, v)}
             className="chip"
             aria-current={!board && tab === v ? 'true' : undefined}
           >

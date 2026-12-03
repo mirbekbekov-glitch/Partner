@@ -1279,7 +1279,18 @@ export type DealScope = 'open' | 'done';
  * Считает база: подпись вкладки должна показывать всё, а не то, что
  * уместилось на странице.
  */
-export async function dealCounts(): Promise<Record<DealScope, number>> {
+/**
+ * Воронка: аренда или продажа.
+ *
+ * Не своё поле у сделки, а тип объекта, вокруг которого она идёт. Завести
+ * рядом второй признак означало бы однажды получить сделку, которая по
+ * объекту аренда, а по себе продажа.
+ */
+export type DealFunnel = 'rent' | 'sale';
+
+export async function dealCounts(
+  funnel?: DealFunnel | null,
+): Promise<Record<DealScope, number>> {
   const me = await asker();
   const party = dealParty('d', me.id, me.admin);
 
@@ -1288,11 +1299,30 @@ export async function dealCounts(): Promise<Record<DealScope, number>> {
        sum(case when d.status in ('closed', 'failed') then 0 else 1 end) as open,
        sum(case when d.status in ('closed', 'failed') then 1 else 0 end) as done
      from deals d
-     where ${party.sql}`,
-    me.id,
+     join objects o on o.id = d.object_id
+     where ${party.sql} and (?2 is null or o.deal_type = ?2)`,
+    me.id, funnel ?? null,
   );
 
   return { open: row?.open ?? 0, done: row?.done ?? 0 };
+}
+
+/** Сколько сделок в каждой воронке — для подписей переключателя. */
+export async function dealFunnelCounts(): Promise<Record<DealFunnel, number>> {
+  const me = await asker();
+  const party = dealParty('d', me.id, me.admin);
+
+  const row = await one<{ rent: number; sale: number }>(
+    `select
+       sum(case when o.deal_type = 'rent' then 1 else 0 end) as rent,
+       sum(case when o.deal_type = 'sale' then 1 else 0 end) as sale
+     from deals d
+     join objects o on o.id = d.object_id
+     where ${party.sql} and d.status not in ('closed', 'failed')`,
+    me.id,
+  );
+
+  return { rent: row?.rent ?? 0, sale: row?.sale ?? 0 };
 }
 
 export async function dealList(
@@ -1301,6 +1331,7 @@ export async function dealList(
   scope: DealScope = 'open',
   page?: number | null,
   perPage?: number | null,
+  funnel?: DealFunnel | null,
 ): Promise<Page<DealListItem>> {
   const me = await asker();
   const party = dealParty('d', me.id, me.admin);
@@ -1338,13 +1369,14 @@ export async function dealList(
        left join agents ca on ca.id = d.closing_agent_id
       where ${party.sql}
         and d.status ${scope === 'done' ? 'in' : 'not in'} ('closed', 'failed')
+        and (?2 is null or o.deal_type = ?2)
       ${orderBy({
         address: 'o.search_text',
         status: 'd.status',
         price: 'coalesce(d.final_price_minor, o.price_minor)',
         created: 'd.created_at',
       }, 'd.created_at desc', sort, dir)} ${limitOffset(page, perPage)}`,
-    me.id,
+    me.id, funnel ?? null,
   );
 
   const items = rows.map((r) => {
