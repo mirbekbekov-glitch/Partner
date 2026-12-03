@@ -461,7 +461,32 @@ a.tbl-sub:hover { color: var(--accent); }
   margin-bottom: 8px;
   box-shadow: var(--sh-sm);
 }
-.board-card[draggable='true'] { cursor: grab; }
+/* Захват на Pointer Events: штатный drag-and-drop на тач-экранах не
+   срабатывает вовсе, и доска там была списком с кнопками. */
+.board-card[data-grab='true'] { cursor: grab; }
+.board-card[data-dragging='true'] {
+  position: fixed;
+  z-index: 40;
+  margin: 0;
+  cursor: grabbing;
+  pointer-events: none;
+  box-shadow: var(--sh-lg);
+  border-color: var(--accent);
+}
+.board-title-row { display: flex; align-items: baseline; gap: 6px; margin: 0 0 4px; }
+.board-title-row .board-title { margin-bottom: 0; min-width: 0; }
+/* touch-action снят ТОЛЬКО у ручки: будь он снят у всей карточки, колонку
+   нельзя было бы прокрутить пальцем. */
+.board-grip {
+  flex: none;
+  cursor: grab;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1;
+  letter-spacing: -1px;
+  touch-action: none;
+  user-select: none;
+}
 .board-card[data-busy='true'] { opacity: .5; }
 .board-card:last-child { margin-bottom: 0; }
 
