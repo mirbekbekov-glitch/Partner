@@ -6836,6 +6836,9 @@ export default {
       check('числовая ссылка даёт готовый id',
         readPostLink('https://www.threads.com/@someone/post/778899').id === '778899');
       check('голое число — тоже id', readPostLink('778899').id === '778899');
+      check('короткая ссылка «Поделиться» сама по себе поста не называет',
+        readPostLink('https://www.threads.com/share/E0fzSl').id === null
+        && readPostLink('https://www.threads.com/share/E0fzSl').code === null);
       check('из бессмысленной строки ничего не берётся',
         readPostLink('просто текст').id === null && readPostLink('просто текст').code === null);
 
@@ -6855,6 +6858,33 @@ export default {
 
       check('повторная ссылка ничего не переписывает',
         (await addPostByHand({ ref: '555' })).state === 'known');
+
+      // Короткая ссылка разворачивается переходом: площадка отвечает
+      // настоящим адресом поста, и дальше всё как с обычной ссылкой.
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('/share/')) {
+          return new Response('<html></html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          });
+        }
+        return new Response(JSON.stringify({
+          id: '661', text: 'Сдаю офис в центре Бишкека, 40 кв.м',
+          username: 'office_kg', permalink: 'https://www.threads.com/@office_kg/post/qq',
+          timestamp: '2026-12-03T09:00:00+0000',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as typeof fetch;
+
+      let shareFailed = '';
+      try {
+        await addPostByHand({ ref: 'https://www.threads.com/share/E0fzSl' });
+      } catch (e) {
+        shareFailed = e instanceof Error ? e.message : String(e);
+      }
+      check('короткая ссылка, которая никуда не ведёт, даёт понятный отказ',
+        shareFailed.includes('скопируйте адрес'), shareFailed);
+
 
       // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
       globalThis.fetch = (async () => new Response(JSON.stringify({

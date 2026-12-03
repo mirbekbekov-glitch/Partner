@@ -215,6 +215,29 @@ export async function fetchPost(token: string, id: string): Promise<Result<Found
 }
 
 /**
+ * Развернуть короткую ссылку «Поделиться».
+ *
+ * Кнопка «Поделиться» в Threads даёт адрес вида `threads.com/share/КОД`:
+ * ни автора, ни поста в нём не видно, это просто переадресация. Люди
+ * копируют именно её — она на виду, — поэтому разворачиваем сами: идём
+ * по адресу и смотрим, куда он привёл.
+ *
+ * Запрос идёт БЕЗ токена: это обычная страница, а не вызов API, и
+ * отдавать ей право писать от имени аккаунта незачем.
+ */
+export async function resolveShareLink(raw: string): Promise<Result<string>> {
+  try {
+    const r = await fetch(raw, { redirect: 'follow', headers: { accept: 'text/html' } });
+    if (!r.url || r.url === raw) {
+      return { ok: false, error: `Ссылка никуда не переадресовала (ответ ${r.status})` };
+    }
+    return { ok: true, data: r.url };
+  } catch (e) {
+    return { ok: false, error: failed(e) };
+  }
+}
+
+/**
  * Ссылка на пост, приведённая к одному виду.
  *
  * Один и тот же пост приходит разными ссылками: `threads.com` и
