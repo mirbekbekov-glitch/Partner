@@ -247,6 +247,85 @@ export async function replyToPost(
   return { ok: true, data: { replyId } };
 }
 
+/**
+ * Права, которые просим в окне авторизации.
+ *
+ * Все разом, и это главное: права выдаются ОДИН РАЗ, вместе с токеном, и
+ * добавить их потом нельзя — нужен новый токен. 3 декабря 2026 на боевом
+ * у токена оказалось одно `threads_basic`, и поиск ответил «Application
+ * does not have permission for this action»; публикация упёрлась бы в то
+ * же самое, просто позже.
+ *
+ * `threads_keyword_search` в списке прав окна авторизации документация не
+ * называет, хотя страница самого поиска его требует, а в настройках
+ * приложения оно есть. Поэтому его можно не просить: если окно ответит,
+ * что право неизвестно, снимите галочку в кабинете — остальное
+ * подключится без него, а поиск останется закрытым.
+ */
+export const SCOPES = [
+  'threads_basic',
+  'threads_content_publish',
+  'threads_manage_replies',
+  'threads_read_replies',
+];
+
+export const SEARCH_SCOPE = 'threads_keyword_search';
+
+/** Адрес окна авторизации Threads. */
+export function authorizeUrl(input: {
+  appId: string;
+  redirectUri: string;
+  state: string;
+  withSearch: boolean;
+}): string {
+  const scope = [...SCOPES, ...(input.withSearch ? [SEARCH_SCOPE] : [])].join(',');
+  const url = new URL('https://threads.com/oauth/authorize');
+  url.searchParams.set('client_id', input.appId);
+  url.searchParams.set('redirect_uri', input.redirectUri);
+  url.searchParams.set('scope', scope);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('state', input.state);
+  return url.toString();
+}
+
+/**
+ * Код из окна авторизации → короткий токен.
+ *
+ * Код живёт час и годен ОДИН раз: повторный обмен тем же кодом площадка
+ * отвергает. Поэтому обмен делает обработчик возврата сразу, а не
+ * откладывает.
+ *
+ * `redirect_uri` обязан совпасть с тем, что было в окне авторизации,
+ * посимвольно: иначе площадка отказывает. Отсюда один источник адреса —
+ * lib/site.ts, а не строка, вписанная в двух местах.
+ */
+export async function exchangeCode(input: {
+  appId: string;
+  appSecret: string;
+  code: string;
+  redirectUri: string;
+}): Promise<Result<{ token: string; userId: string }>> {
+  const form = new FormData();
+  form.set('client_id', input.appId);
+  form.set('client_secret', input.appSecret);
+  form.set('code', input.code);
+  form.set('grant_type', 'authorization_code');
+  form.set('redirect_uri', input.redirectUri);
+
+  try {
+    const response = await fetch(`${HOST}/oauth/access_token`, { method: 'POST', body: form });
+    const r = await readJson<{ access_token?: string; user_id?: string | number }>(response);
+    if (!r.ok) return r;
+
+    if (typeof r.data.access_token !== 'string' || r.data.user_id === undefined) {
+      return { ok: false, error: 'Threads не вернул токен в обмен на код' };
+    }
+    return { ok: true, data: { token: r.data.access_token, userId: String(r.data.user_id) } };
+  } catch (e) {
+    return { ok: false, error: failed(e) };
+  }
+}
+
 /** Короткий токен (час) → долгий (60 дней). Нужен секрет приложения. */
 export async function exchangeToken(
   shortToken: string,
