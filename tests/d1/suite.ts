@@ -71,7 +71,8 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  addPostByHand, connectThreads, markFailed, markReplied, markUnclear, queuedPosts, repliedLastDay,
+  addPostByHand, connectThreads, editReply, markFailed, markReplied, markUnclear, queuedPosts,
+  repliedLastDay,
   resolveUnclear,
   requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
   threadsStatus,
@@ -7437,6 +7438,29 @@ export default {
       await requeuePost('th-3');
       check('сорвавшееся возвращается в очередь руками',
         (await queuedPosts(10)).some((p) => p.id === 'th-3'));
+
+      // Правка текста руками: заготовка знает про пост только вид сделки
+      // и вид объекта, а под постом читают ответ целиком.
+      {
+        const own = 'Здравствуйте! Видел, что вы ищете офис под съёмку — напишите метраж.';
+        await editReply('th-3', `  ${own}  `);
+        const edited = await db.prepare(`select state, reply_text from threads_posts where id = 'th-3'`)
+          .first<{ state: string; reply_text: string }>();
+        check('поправленный текст сохраняется и остаётся в очереди',
+          edited?.state === 'queued' && edited.reply_text === own, JSON.stringify(edited));
+
+        await throws('пустой ответ не сохраняется',
+          () => editReply('th-3', '   '), Conflict);
+        await throws('и слишком длинный тоже',
+          () => editReply('th-3', 'я'.repeat(MAX_REPLY + 1)), Conflict);
+
+        const kept = await db.prepare(`select reply_text from threads_posts where id = 'th-3'`)
+          .first<{ reply_text: string }>();
+        check('после отказа в базе остаётся прежний текст', kept?.reply_text === own, JSON.stringify(kept));
+
+        await throws('у отправленного ответа текст не переписывается',
+          () => editReply('th-1', 'поздняя правка'), Conflict);
+      }
 
       await skipPost('th-3');
       check('снятое руками в очередь не возвращается само',

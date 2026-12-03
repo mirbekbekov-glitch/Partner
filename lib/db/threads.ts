@@ -4,7 +4,7 @@ import { auditStmt } from './audit';
 import { requireAdmin } from './session';
 import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
-import { replyFor } from '@/lib/threads/reply';
+import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
   exchangeToken, fetchPost, postIdFromCode, readPostLink, resolveShareLink, samePostKey,
   whoAmI,
@@ -515,6 +515,39 @@ export async function skipPost(id: string, reason = 'снят вручную'): 
   );
   if (changed === 0) throw new Conflict('Пост уже не в очереди.');
   await batch([auditStmt('threads_posts', id, 'update', admin.id, { state: 'skipped' })]);
+}
+
+/**
+ * Поправить текст ответа руками, пока он ещё не отправлен.
+ *
+ * Заготовки берут только вид сделки и вид объекта — всего остального в
+ * посте они не знают. Человек, который пишет «готовы рассмотреть
+ * сотрудничество» или называет условия, заслуживает ответа на то, что
+ * написал, а не на свою строку в таблице. Поэтому последнее слово за
+ * человеком: он читает пост и дописывает ответ под него.
+ *
+ * Только из `queued`: у отправленного ответа переписывать нечего — он
+ * уже стоит под постом, и правка в базе лишь разошлась бы с тем, что
+ * видят люди. У `unclear` тем более: там неизвестно, стоит ли он.
+ *
+ * Предел длины тот же, что у заготовок: площадка режет по 500, и ответ,
+ * обрезанный на полуслове, хуже короткого.
+ */
+export async function editReply(id: string, text: string): Promise<void> {
+  const admin = await requireAdmin();
+
+  const body = text.trim();
+  if (!body) throw new Conflict('Пустой ответ отправлять нельзя.');
+  if (body.length > MAX_REPLY) {
+    throw new Conflict(`Ответ длиннее предела: ${body.length} символов из ${MAX_REPLY}.`);
+  }
+
+  const changed = await run(
+    `update threads_posts set reply_text = ? where id = ? and state = 'queued'`,
+    body, id,
+  );
+  if (changed === 0) throw new Conflict('Текст можно править только пока ответ в очереди.');
+  await batch([auditStmt('threads_posts', id, 'update', admin.id, { reply_text: body })]);
 }
 
 /** Вернуть в очередь то, что сорвалось или было снято. */

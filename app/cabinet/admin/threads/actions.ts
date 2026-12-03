@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
 import {
-  addPostByHand, connectThreads, requeuePost, resolveUnclear, setThreadsAutopost, skipPost,
+  addPostByHand, connectThreads, editReply, requeuePost, resolveUnclear, setThreadsAutopost,
+  skipPost,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
@@ -226,6 +227,20 @@ export async function skipOne(id: string): Promise<{ error: string | null }> {
  */
 export async function resolveOne(id: string, appeared: boolean): Promise<{ error: string | null }> {
   const error = await attempt(() => resolveUnclear(id, appeared));
+  revalidatePath(PATH);
+  return { error };
+}
+
+/**
+ * Сохранить текст ответа, поправленный руками.
+ *
+ * Отдельным действием, а не частью отправки: человек должен иметь
+ * возможность переписать текст, перечитать его на странице и только
+ * потом решать, отправлять ли. Отправка берёт текст из базы, так что
+ * сохранённое здесь — ровно то, что уйдёт под пост.
+ */
+export async function saveReply(id: string, text: string): Promise<{ error: string | null }> {
+  const error = await attempt(() => editReply(id, text));
   revalidatePath(PATH);
   return { error };
 }
