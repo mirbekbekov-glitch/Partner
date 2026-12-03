@@ -122,7 +122,9 @@ export default async function RequirementsList({
                 <tr key={r.id}>
                   <td className="num" data-l="Бюджет">
                     <Link className="tbl-main" href={`/cabinet/requirements/${r.id}`}>
-                      {money(r.budget_min)} – {money(r.budget_max)}
+                      {money(r.budget_min, r.budget_currency)}
+                      {' – '}
+                      {money(r.budget_max, r.budget_currency)}
                     </Link>
                   </td>
                   <td data-l="Сделка">{r.deal_type === 'sale' ? 'покупка' : 'аренда'}</td>

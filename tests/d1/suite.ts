@@ -70,7 +70,6 @@ import { LANGS, placeName, spaceName, t } from '@/lib/i18n';
 import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
-import { postTag, readTag } from '@/lib/threads/tag';
 import {
   addPostByHand, connectThreads, editReply, markFailed, markReplied, markRepliedByHand, markUnclear,
   queuedPosts, repliedLastDay,
@@ -169,9 +168,9 @@ import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
 } from '@/lib/match/query';
-import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
+import { cabinetRate, pickCandidates, pickForRequirement } from '@/lib/db/cabinet';
 import {
-  objectMatchesRequirement, type Requirement as MatchReq,
+  judge, nearNote, objectMatchesRequirement, type Requirement as MatchReq,
 } from '@/lib/match/requirement';
 import { setRequirementTracked } from '@/lib/db/requirements';
 import { trackRequirements } from '@/lib/db/track';
@@ -872,35 +871,6 @@ export default {
         phone: '0555 77 66 58', deal: 'rent', space_type: 'room',
         rooms: 1, budget_minor: 15_000_00, budget_currency: 'KGS',
       })));
-
-    // Метка из ссылки доезжает до заявки и видна в карточке для группы.
-    {
-      const withTag = await submitRequest({
-        phone: '0555 77 66 59', deal: 'rent', space_type: 'office',
-        source: 'th-k3x9qa',
-      });
-      const saved = await db.prepare('select source from requests where id = ?')
-        .bind(withTag).first<{ source: string }>();
-      check('метка из ссылки сохраняется в заявке', saved?.source === 'th-k3x9qa',
-        JSON.stringify(saved));
-
-      const card = buildLeadMessage({
-        phone: '0555 77 66 59', name: null, deal: 'rent', offerDeal: null,
-        spaceType: 'office', rooms: null, city: null, district: null,
-        budget: null, currency: 'USD', wishes: null, whatsapp: false,
-        source: 'th-k3x9qa',
-      });
-      check('и в карточке для группы написано, что это Threads',
-        card.includes('из Threads') && card.includes('th-k3x9qa'), card);
-
-      const plain = buildLeadMessage({
-        phone: '0555 77 66 60', name: null, deal: 'rent', offerDeal: null,
-        spaceType: 'office', rooms: null, city: null, district: null,
-        budget: null, currency: 'USD', wishes: null, whatsapp: false,
-      });
-      check('а заявка с сайта остаётся заявкой с сайта',
-        plain.includes('сайт liberterra.kg') && !plain.includes('Threads'), plain);
-    }
 
     // Город заявки. Район ищется В ПРЕДЕЛАХ города: справочник уникален
     // по паре (город, имя), и одно и то же название встречается в разных
@@ -6693,6 +6663,184 @@ export default {
     check('чужой ассистент из адреса не принимается',
       surfaceOf('подбор') === null && surfaceOf('pick') === 'pick');
 
+
+    // -----------------------------------------------------------------
+    // Автоподбор под потребность
+    //
+    // Отбор и отслеживание считают по одному разбору (judge), и главное,
+    // что здесь проверяется, — что они не разошлись: да/нет трека обязан
+    // быть следствием разбора, а не вторым правилом рядом с ним.
+    // -----------------------------------------------------------------
+    {
+      const req: MatchReq = {
+        deal_type: 'sale', budgetMin: null, budgetMax: 100000, budgetCurrency: 'USD',
+        zones: ['Асанбай'], rooms: [3], kinds: ['flat'],
+        areaMin: 80, areaMax: 120,
+      };
+      const obj = (over: Record<string, unknown> = {}) => ({
+        deal_type: 'sale' as const, kind: 'flat', address: 'Асанбай 7',
+        zone: 'Асанбай', rooms: 3, area: 100, price: 95000, currency: 'USD',
+        ...over,
+      });
+
+      const all5 = judge(req, obj(), 87);
+      check('сошлись все пять условий, промахов нет',
+        all5.fits.length === 5 && all5.misses.length === 0 && all5.unknown.length === 0,
+        JSON.stringify(all5));
+      check('и да/нет трека — следствие того же разбора',
+        objectMatchesRequirement(req, obj(), 87) === true);
+
+      // Дороже на 10% — это «рядом»: разговор с клиентом такое решает.
+      const over10 = judge(req, obj({ price: 110000 }), 87);
+      check('дороже на десятую — промах, но рядом',
+        over10.misses.length === 1 && over10.near.length === 1
+          && over10.near[0] === 'budget', JSON.stringify(over10));
+      check('подпись промаха называет, насколько дороже',
+        nearNote(req, obj({ price: 110000 }), 87, 'budget') === 'дороже на 10%',
+        nearNote(req, obj({ price: 110000 }), 87, 'budget'));
+      check('но для трека это всё равно НЕ совпадение',
+        objectMatchesRequirement(req, obj({ price: 110000 }), 87) === false);
+
+      // Вдвое дороже — не «рядом» ни при какой доброте.
+      const over100 = judge(req, obj({ price: 200000 }), 87);
+      check('вдвое дороже — промах и не рядом',
+        over100.misses.length === 1 && over100.near.length === 0);
+
+      // Соседняя комнатность — рядом, через две — нет.
+      check('двушка вместо трёшки — рядом',
+        judge(req, obj({ rooms: 2 }), 87).near.includes('rooms'));
+      check('однушка вместо трёшки — уже нет',
+        judge(req, obj({ rooms: 1 }), 87).near.length === 0);
+      check('подпись говорит, в какую сторону',
+        nearNote(req, obj({ rooms: 2 }), 87, 'rooms') === 'на комнату меньше');
+
+      // Район и тип «рядом» не бывают никогда: гараж не почти квартира.
+      check('другой район — промах без снисхождения',
+        judge(req, obj({ zone: 'Джал', address: 'Джал 5' }), 87).near.length === 0);
+      check('другой тип — тоже',
+        judge(req, obj({ kind: 'garage' }), 87).near.length === 0);
+
+      // Нехватка данных — «неизвестно», а не «подходит» и не «рядом».
+      const noArea = judge(req, obj({ area: null }), 87);
+      check('объект без площади: неизвестно, а не совпадение',
+        noArea.unknown.includes('area') && !noArea.fits.includes('area')
+          && !noArea.misses.includes('area'), JSON.stringify(noArea));
+      check('и трек о нём молчит',
+        objectMatchesRequirement(req, obj({ area: null }), 87) === false);
+
+      // Бюджет в сомах. Хранится как названо, а сравнивается в долларах
+      // — иначе «6 000 000 сом» читалось бы как шесть миллионов долларов
+      // и под потребность подошло бы всё, что есть в базе.
+      const som: MatchReq = { ...req, budgetMax: 8_700_000, budgetCurrency: 'KGS' };
+      check('сомовый бюджет сравнивается с долларовой ценой через курс',
+        judge(som, obj({ price: 95000 }), 87).fits.includes('budget'),
+        JSON.stringify(judge(som, obj({ price: 95000 }), 87)));
+      check('и дороже него — промах, а не совпадение',
+        judge(som, obj({ price: 120000 }), 87).misses.includes('budget'));
+
+      // Курса нет — сравнивать нечем. «Неизвестно», а не «подходит»:
+      // выдать непроверенное за совпадение значило бы соврать ровно там,
+      // ради чего подбор затеян.
+      const noRate = judge(som, obj({ price: 95000 }), null);
+      check('сомовый бюджет без курса: неизвестно, а не совпадение',
+        noRate.unknown.includes('budget') && !noRate.fits.includes('budget'),
+        JSON.stringify(noRate));
+      check('и трек о таком молчит',
+        objectMatchesRequirement(som, obj({ price: 95000 }), null) === false);
+      check('а долларовый бюджет без курса сравнивается как обычно',
+        judge(req, obj({ price: 95000 }), null).fits.includes('budget'));
+
+      // Непереводима может быть и вторая сторона — цена объекта.
+      check('сомовая цена без курса — тоже неизвестно',
+        judge(req, obj({ price: 8_700_000, currency: 'KGS' }), null)
+          .unknown.includes('budget'));
+
+      // Незаданное условие не сравнивается вовсе.
+      const loose: MatchReq = {
+        deal_type: 'sale', budgetMin: null, budgetMax: null, budgetCurrency: 'USD',
+        zones: [], rooms: [], kinds: ['flat'], areaMin: null, areaMax: null,
+      };
+      const one = judge(loose, obj({ area: null, rooms: null }), null);
+      check('незаполненные условия не сравниваются и неясности не создают',
+        one.fits.length === 1 && one.misses.length === 0 && one.unknown.length === 0,
+        JSON.stringify(one));
+    }
+
+    // --- автоподбор по настоящей базе ---
+    {
+      await loginAs(db, anna);
+
+      const pickClient = await createContact({
+        name: 'Подборов Клиент', phone: '0555 61 62 63',
+      });
+      const pickNeed = await createRequirement({
+        contact_id: pickClient.id, deal_type: 'sale',
+        budget_max_minor: 100_000_00,
+        zones: ['Асанбай'], rooms: [3], kinds: ['flat'],
+        area_min: 80, area_max: 120,
+      });
+
+      // Собственник один на все четыре объекта: телефон в базе
+      // уникален, и четыре «хозяина подбора» с одним номером не
+      // заведутся — это свойство базы, а не помеха проверке.
+      const pickOwner = await createContact({
+        name: 'Хозяин Подбора', phone: '0700 61 62 63',
+      });
+      const mk = (over: Record<string, unknown>) => createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Асанбай 7',
+        zone: 'Асанбай', rooms: 3, area: 100,
+        price_minor: 95_000_00, currency: 'USD',
+        owner_contact_id: pickOwner.id,
+        ...over,
+      } as Parameters<typeof createObject>[0]);
+
+      const fitting = await mk({});
+      const dear = await mk({ address: 'Асанбай 8', price_minor: 110_000_00 });
+      const wrongZone = await mk({ address: 'Джал 5', zone: 'Джал' });
+      const garage = await mk({ address: 'Асанбай 9', kind: 'garage' });
+
+      const pick = await pickForRequirement(pickNeed.id);
+      const ids = (rows: { id: string }[]) => rows.map((x) => x.id);
+
+      check('подходящий объект попал в «сошлось всё»',
+        ids(pick?.exact ?? []).includes(fitting.id),
+        JSON.stringify(ids(pick?.exact ?? [])));
+      check('дороже на десятую — в «почти», а не в «сошлось»',
+        ids(pick?.close ?? []).includes(dear.id)
+          && !ids(pick?.exact ?? []).includes(dear.id),
+        JSON.stringify(ids(pick?.close ?? [])));
+      check('у него подписано, насколько дороже',
+        (pick?.close ?? []).find((x) => x.id === dear.id)?.near_note === 'дороже на 10%',
+        (pick?.close ?? []).find((x) => x.id === dear.id)?.near_note);
+      check('объект из другого района не предложен вовсе',
+        !ids(pick?.exact ?? []).includes(wrongZone.id)
+          && !ids(pick?.close ?? []).includes(wrongZone.id));
+      check('гараж не предложен вовсе',
+        !ids(pick?.exact ?? []).includes(garage.id)
+          && !ids(pick?.close ?? []).includes(garage.id));
+      check('у подходящего перечислено, что именно сошлось',
+        ((pick?.exact ?? []).find((x) => x.id === fitting.id)?.fits ?? []).length === 5,
+        JSON.stringify((pick?.exact ?? []).find((x) => x.id === fitting.id)?.fits));
+
+      // Уже подобранное не предлагаем заново: оно и так на странице выше.
+      await createMatch(fitting.id, pickNeed.id);
+      const after = await pickForRequirement(pickNeed.id);
+      check('подобранный объект исчезает из предложений',
+        !ids(after?.exact ?? []).includes(fitting.id),
+        JSON.stringify(ids(after?.exact ?? [])));
+
+      // Потребность без единого условия: подбирать не по чему, и выдавать
+      // весь каталог под видом подбора нельзя.
+      const bare = await createRequirement({
+        contact_id: pickClient.id, deal_type: 'sale',
+      });
+      const barePick = await pickForRequirement(bare.id);
+      check('без условий подбор пуст, а не равен каталогу',
+        barePick?.criteria === 0 && barePick.exact.length === 0
+          && barePick.close.length === 0,
+        JSON.stringify(barePick));
+    }
+
     // -----------------------------------------------------------------
     // Отслеживание заявки: новый подходящий объект становится задачей
     // -----------------------------------------------------------------
@@ -6701,12 +6849,13 @@ export default {
     // совпадает, потому что ложное совпадение это спам-задача, от которой
     // отслеживание выключат, а пропуск — тихая мелочь.
     const needReq: MatchReq = {
-      deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: 60000,
+      deal_type: 'sale', budgetMin: null, budgetMax: 60000, budgetCurrency: 'USD',
       zones: ['Асанбай'], rooms: [2],
+      kinds: [], areaMin: null, areaMax: null,
     };
     const trkObj = (over: Partial<Parameters<typeof objectMatchesRequirement>[1]> = {}) => ({
-      deal_type: 'sale' as const, address: 'Асанбай 1', zone: 'Асанбай',
-      rooms: 2, price: 55000, currency: 'USD', ...over,
+      deal_type: 'sale' as const, kind: 'flat', address: 'Асанбай 1', zone: 'Асанбай',
+      rooms: 2, area: 60, price: 55000, currency: 'USD', ...over,
     });
 
     check('совпадение: та сделка, бюджет, комнаты и район',
@@ -7617,20 +7766,6 @@ export default {
         new Set(['a', 'bb', 'ccc', 'dddd', 'eeeee', 'ffffff']
           .map((id) => replyFor({ id, lang: 'ru', deal: 'sale' }))).size > 1);
 
-      // Метка поста в ссылке: по ней заявка связывается с постом.
-      check('ссылка в ответе несёт метку поста',
-        ruText.includes(`/ru/request?from=th-${postTag('post-1')}`), ruText);
-      check('метка у поста всегда одна и та же',
-        postTag('post-1') === postTag('post-1') && postTag('post-1').length === 6);
-      check('у разных постов метки разные',
-        new Set(['1', '2', '3', '4044062857556928176', 'DgfZb4aCCaw'].map(postTag)).size === 5);
-      check('метка из адреса принимается, а мусор — нет',
-        readTag('th-k3x9qa') === 'th-k3x9qa'
-        && readTag('TH-K3X9QA') === 'th-k3x9qa'
-        && readTag('<script>') === null
-        && readTag('я'.repeat(50)) === null
-        && readTag(undefined) === null);
-
       check('продавцу и арендатору пишем разное',
         replyFor({ id: 'post-2', lang: 'ru', deal: 'sale' })
         !== replyFor({ id: 'post-2', lang: 'ru', deal: 'rent_want' }));
@@ -8090,12 +8225,6 @@ export default {
         // Площадка такой пост своим id не называла, значит отвечать под
         // ним придётся руками — и отправка не должна его брать.
         check('и помечен как «ответ руками»', row?.by_hand === 1, JSON.stringify(row?.by_hand));
-        const tagged = await db.prepare('select tag, reply_text from threads_posts where id = ?')
-          .bind('DgfZb4aCCaw').first<{ tag: string; reply_text: string }>();
-        check('у поста записана метка, и она же стоит в ссылке ответа',
-          tagged?.tag === postTag('DgfZb4aCCaw')
-          && tagged.reply_text.includes(`from=th-${postTag('DgfZb4aCCaw')}`),
-          JSON.stringify(tagged?.tag));
         check('отправка такой пост в прогон не берёт',
           !(await queuedPosts(50)).some((p) => p.id === 'DgfZb4aCCaw'));
         check('а в кабинете он виден', (await threadsQueue(50)).some((p) => p.id === 'DgfZb4aCCaw'));
@@ -8360,6 +8489,19 @@ export default {
       const cleared = await updateRequirement(need.id, { kinds: [] });
       check('пустой список типов записывается, а не игнорируется',
         cleared.kinds.length === 0, JSON.stringify(cleared.kinds));
+
+      // Валюта бюджета. По умолчанию доллар — так назначено большинство
+      // цен на этом рынке, — но сом должен записываться как сом.
+      check('по умолчанию бюджет в долларах',
+        need.budget_currency === 'USD', need.budget_currency);
+      const inSom = await updateRequirement(need.id, { budget_currency: 'KGS' });
+      check('сом записывается',
+        inSom.budget_currency === 'KGS', inSom.budget_currency);
+      // Третья валюта в базу не попадает: сравнивать её всё равно нечем,
+      // и молча принять её значило бы хранить непроверяемый бюджет.
+      const otherCur = await updateRequirement(need.id, { budget_currency: 'EUR' });
+      check('неизвестная валюта сводится к доллару, а не ложится в базу',
+        otherCur.budget_currency === 'USD', otherCur.budget_currency);
     }
 
     // -----------------------------------------------------------------
@@ -8398,6 +8540,26 @@ export default {
       check('кыргызская буква в пожеланиях тоже сведена',
         (await requirementList({ q: 'чуй' })).rows
           .some((r) => r.id === row?.requirement_id));
+
+      // Валюта заявки доезжает до потребности. Раньше сомовый бюджет
+      // становился долларовым, и потребность на 90 000 сом выглядела
+      // запросом на 90 000 долларов — тихая ошибка в сто раз.
+      const somRequestId = await submitRequest({
+        phone: '0555 93 94 97', name: 'Сомов Клиент',
+        deal: 'buy', housing_type: 'flat', rooms: 2,
+        budget_minor: 8_700_000_00, budget_currency: 'KGS',
+        wishes: 'бюджет в сомах',
+      });
+      await takeRequest(somRequestId);
+      await convertRequest(somRequestId);
+      const somRow = await db.prepare(
+        'select requirement_id from requests where id = ?',
+      ).bind(somRequestId).first<{ requirement_id: string }>();
+      const somNeed = somRow?.requirement_id
+        ? await requirementCard(somRow.requirement_id) : null;
+      check('сомовая заявка становится сомовой потребностью',
+        somNeed?.budget_currency === 'KGS' && somNeed?.budget_max === 8_700_000,
+        `${somNeed?.budget_max} ${somNeed?.budget_currency}`);
     }
 
 

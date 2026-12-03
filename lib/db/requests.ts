@@ -544,13 +544,18 @@ export async function convertRequest(requestId: string): Promise<string> {
       // search_text заполняется здесь же. Без него потребность,
       // пришедшая с сайта, не находилась поиском по своим же пожеланиям —
       // а это самый частый способ её завести.
+      //
+      // Валюта переносится вместе с суммой. Раньше она терялась, и
+      // сомовый бюджет приезжал долларовым: «до 90 000 сом» становилось
+      // «до 90 000 долларов», а подбор предлагал дворцы.
       `insert into requirements (id, contact_id, deal_type, budget_max_minor,
-                                 zones, rooms, kinds, requirements_text,
-                                 agent_id, status, search_text,
+                                 budget_currency, zones, rooms, kinds,
+                                 requirements_text, agent_id, status, search_text,
                                  created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
       requirementId, contactId, row.deal === 'rent' ? 'rent' : 'sale',
       row.budget_minor,
+      row.budget_currency === 'KGS' ? 'KGS' : 'USD',
       JSON.stringify(districtName ? [districtName] : []),
       JSON.stringify(row.rooms ? [row.rooms] : []),
       JSON.stringify(row.housing_type ? [row.housing_type] : []),

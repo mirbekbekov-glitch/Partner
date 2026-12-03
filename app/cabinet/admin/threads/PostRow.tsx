@@ -161,8 +161,20 @@ export function PostRow({ post, done }: {
         </div>
       ) : null}
 
-      {post.reason ? <p className="error">{post.reason}</p> : null}
-      {post.replied_at ? <p className="key">Отправлено {post.replied_at.slice(0, 16).replace('T', ' ')}</p> : null}
+      {/* Причина красным — только когда это и вправду беда. У
+          отправленного поста в этой же строке стоит «отвечено руками»:
+          красным она читалась бы как сбой, хотя это нормальный исход. */}
+      {post.reason ? (
+        <p className={post.state === 'replied' ? 'key' : 'error'}>{post.reason}</p>
+      ) : null}
+      {/* «Отправлено» у ответа, который ставил человек, звучало бы как
+          заслуга площадки. Пишем то, что было на самом деле. */}
+      {post.replied_at ? (
+        <p className="key">
+          {post.by_hand ? 'Ответ поставлен руками' : 'Отправлено'}{' '}
+          {post.replied_at.slice(0, 16).replace('T', ' ')}
+        </p>
+      ) : null}
 
       {/*
         Пост, добавленный ссылкой, площадка через API отвечать не даёт:
