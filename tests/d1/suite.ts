@@ -142,6 +142,10 @@ import {
 } from '@/lib/db/market';
 import { crawlSection } from '@/lib/market/crawl';
 import { STALE_DAYS } from '@/lib/market/gone';
+import {
+  FIRST_DEEP_PAGE, allSections, crawlDeep, pickDue, type Section,
+} from '@/lib/market/deep';
+import { cursors, saveCursor } from '@/lib/db/market';
 import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
 import {
   exportState, lastPull, markExported, recordPull, takeNewPullers,
@@ -4874,6 +4878,152 @@ export default {
     // тридцать проверочных гаражей в ней не нужны.
     await db.prepare('delete from market_listings where city = ?')
       .bind(GONE_CITY).run();
+
+    // -----------------------------------------------------------------
+    // Глубокое чтение разделов: закладка, очередь, конец раздела
+    //
+    // Ночной обход берёт пять страниц из примерно 690 в бишкекских
+    // квартирах. Глубина набирается порциями, и всё решение — это две
+    // вещи: какой раздел читать следующим и где кончается раздел.
+    // -----------------------------------------------------------------
+
+    check('разделов столько же, сколько видов на города',
+      allSections().length === 36
+      && allSections().every((x) => x.path !== '' && x.town > 0),
+      `разделов ${allSections().length}`);
+
+    const sec = (deal: 'sale' | 'rent', kind: string, city: string): Section =>
+      ({ deal, kind: kind as Section['kind'], city, path: 'p', town: 1 });
+    const three = [sec('sale', 'flat', 'А'), sec('sale', 'flat', 'Б'), sec('sale', 'flat', 'В')];
+    const cur = (city: string, readAt: string, sweptAt: string | null) => ({
+      deal: 'sale' as const, kind: 'flat' as const, city,
+      nextPage: 6, lastIds: '', sweptAt, readAt,
+    });
+
+    check('никогда не читанный раздел идёт первым',
+      pickDue(three, [cur('А', '2026-12-03T00:00:00Z', null)], '2026-12-02T00:00:00Z')
+        ?.city === 'Б', 'Б ни разу не читали');
+
+    check('из читанных берётся тот, кого дольше всех не читали',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null),
+        cur('Б', '2026-12-01T00:00:00Z', null),
+        cur('В', '2026-12-02T00:00:00Z', null),
+      ], '2026-11-30T00:00:00Z')?.city === 'Б', 'у Б самая старая дата чтения');
+
+    // Дочитанное до конца село ждёт сутки. Без этого очередь крутилась бы
+    // по коротким разделам и до Бишкека не доходила бы никогда.
+    check('недавно дочитанный раздел пропускается',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null),
+        cur('Б', '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z'),
+        cur('В', '2026-12-02T00:00:00Z', null),
+      ], '2026-12-02T00:00:00Z')?.city === 'В',
+      'Б дочитан час назад, следующий — В');
+
+    check('когда все дочитаны недавно, читать нечего',
+      pickDue(three, three.map((x) => cur(x.city, '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z')),
+        '2026-12-02T00:00:00Z') === null, 'ждём сутки, а не читаем по кругу');
+
+    // Живой проход по подменённой площадке: раздел из двух глубоких
+    // страниц, за которыми она отдаёт последнюю снова.
+    const DEEP_CITY = 'Тест-Глубина';
+    const deepFetch = globalThis.fetch;
+    const deepAsked: number[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const page = Number(url.match(/[?&]page=(\d+)/)?.[1] ?? '1');
+      deepAsked.push(page);
+      // Шестая и седьмая — свои, дальше площадка повторяет седьмую.
+      const shown = Math.min(page, 7);
+      return new Response(
+        houseKgPage
+          .replace(/\/details\/([^"?#]+)/g, `/details/d${shown}-$1`)
+          .replaceAll('Бишкек', DEEP_CITY),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    // Закладки ставим всем разделам, кроме одного: он и будет выбран.
+    const pickMe = allSections()[0];
+    for (const section of allSections().slice(1)) {
+      await saveCursor(section, { nextPage: 6, lastIds: '', sweptAt: null });
+    }
+
+    const deepFirst = await crawlDeep(10);
+    check('порция читает с шестой страницы, а не с первой',
+      deepFirst.fromPage === FIRST_DEEP_PAGE && deepAsked[0] === FIRST_DEEP_PAGE,
+      `с ${deepFirst.fromPage}, спросили ${deepAsked[0]}`);
+    check('выбран раздел без закладки',
+      deepFirst.section?.deal === pickMe.deal
+      && deepFirst.section?.kind === pickMe.kind
+      && deepFirst.section?.city === pickMe.city,
+      JSON.stringify(deepFirst.section));
+    check('повтор последней страницы кончает раздел, а не читается вечно',
+      deepFirst.swept === true && deepFirst.pages === 3 && deepFirst.cards === 6,
+      `до конца ${deepFirst.swept}, страниц ${deepFirst.pages}`
+      + `, карточек ${deepFirst.cards}`);
+    check('глубокие объявления попали в индекс',
+      deepFirst.added === 6, `заведено ${deepFirst.added}`);
+
+    const sweptRow = (await cursors()).find((c) => c.deal === pickMe.deal
+      && c.kind === pickMe.kind && c.city === pickMe.city);
+    check('дочитанный раздел начинается заново с шестой, отпечаток стёрт',
+      sweptRow?.nextPage === FIRST_DEEP_PAGE && sweptRow?.lastIds === ''
+      && sweptRow?.sweptAt !== null,
+      JSON.stringify(sweptRow));
+
+    // Тот же конец раздела, но на границе порций — ЭТО И ЕСТЬ ТО, ЗАЧЕМ
+    // ОТПЕЧАТОК ЗАВЕДЁН. Прошлая порция кончилась на седьмой странице;
+    // новая начинается с восьмой, и площадка отдаёт ей седьмую снова.
+    // Внутри порции сравнивать не с чем — только с отпечатком.
+    const page7 = parseSearchPage(
+      houseKgPage.replace(/\/details\/([^"?#]+)/g, '/details/d7-$1')
+        .replaceAll('Бишкек', DEEP_CITY),
+      pickMe.deal,
+    ).cards.map((c) => c.sourceId).join(',');
+    // Состояние ставим запросом, а не saveCursor(): тот нарочно НЕ
+    // забывает прошлую дату «дочитан до конца», а здесь нужен раздел в
+    // середине обхода, которого ждать сутки не надо.
+    await db.prepare(
+      `update market_cursors set next_page = 8, last_ids = ?, swept_at = null
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(page7, pickMe.deal, pickMe.kind, pickMe.city).run();
+    await db.prepare(
+      `update market_cursors set swept_at = ?
+        where not (deal_type = ? and kind = ? and city = ?)`,
+    ).bind(new Date().toISOString(), pickMe.deal, pickMe.kind, pickMe.city).run();
+    const deepBorder = await crawlDeep(10);
+    check('повтор на границе порций кончает раздел по отпечатку',
+      deepBorder.section?.city === pickMe.city && deepBorder.fromPage === 8
+      && deepBorder.swept === true && deepBorder.pages === 1
+      && deepBorder.cards === 0,
+      `с ${deepBorder.fromPage}, страниц ${deepBorder.pages}`
+      + `, карточек ${deepBorder.cards}, до конца ${deepBorder.swept}`);
+
+    // Молчание площадки: закладка обязана остаться на месте, а не
+    // объявить раздел дочитанным.
+    await db.prepare(
+      `update market_cursors set next_page = 40, last_ids = 'x', swept_at = null,
+              read_at = '2026-01-01T00:00:00Z'
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(pickMe.deal, pickMe.kind, pickMe.city).run();
+    globalThis.fetch = (async () => new Response('', { status: 503 })) as typeof fetch;
+    const deepSilent = await crawlDeep(10);
+    const silentRow = (await cursors()).find((c) => c.deal === deepSilent.section?.deal
+      && c.kind === deepSilent.section?.kind && c.city === deepSilent.section?.city);
+    check('молчание площадки не двигает закладку и не кончает раздел',
+      deepSilent.pages === 0 && deepSilent.swept === false
+      && silentRow?.nextPage === deepSilent.fromPage,
+      `страниц ${deepSilent.pages}, закладка ${silentRow?.nextPage}`
+      + ` против ${deepSilent.fromPage}`);
+    check('но внимание разделу зачтено — очередь идёт дальше',
+      silentRow !== undefined && silentRow.readAt > '2026-12-03',
+      `дата чтения ${silentRow?.readAt}`);
+
+    globalThis.fetch = deepFetch;
+    await db.prepare('delete from market_listings where city = ?').bind(DEEP_CITY).run();
+    await db.prepare('delete from market_cursors').run();
 
 
     // -----------------------------------------------------------------
