@@ -59,11 +59,13 @@ export function PostRow({ post, done }: {
 
       <p style={{ whiteSpace: 'pre-wrap' }}>{post.body}</p>
 
+      {/* Подпись отдельной строкой: рядом с ответом она слипалась с его
+          первым словом, а ответ бывает в несколько строк. */}
       {post.reply_text ? (
-        <p className="row" style={{ display: 'block' }}>
-          <span className="key">Наш ответ</span>
-          <span style={{ whiteSpace: 'pre-wrap' }}>{post.reply_text}</span>
-        </p>
+        <>
+          <p className="key">Наш ответ</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{post.reply_text}</p>
+        </>
       ) : null}
 
       {post.reason ? <p className="error">{post.reason}</p> : null}
