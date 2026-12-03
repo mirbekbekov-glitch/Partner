@@ -1,6 +1,7 @@
 import { requirementList } from '@/lib/db/cabinet';
 import { parseFilters } from '@/lib/list-params';
 import { csvResponse, toCsv } from '@/lib/csv';
+import { KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
 import { exportFailed, EXPORT_LIMIT } from '../../export-response';
 
 /**
@@ -32,7 +33,8 @@ export async function GET(request: Request) {
 
     const csv = toCsv(
       ['Бюджет от', 'Бюджет до', 'Сделка', 'Статус', 'Клиент', 'Ведёт',
-       'Зоны', 'Комнат', 'Подборов', 'Показов', 'Сделок', 'Срок', 'Требования'],
+       'Зоны', 'Тип', 'Комнат', 'Площадь от', 'Площадь до', 'Для чего',
+       'Подборов', 'Показов', 'Сделок', 'Срок', 'Требования'],
       rows.map((r) => [
         r.budget_min,
         r.budget_max,
@@ -41,7 +43,13 @@ export async function GET(request: Request) {
         r.client_name ?? 'скрыт',
         r.agent_name,
         (r.zones ?? []).join(', '),
+        (r.kinds ?? []).map((k) => KIND_LABEL[k] ?? k).join(', '),
         (r.rooms ?? []).join(', '),
+        // Числами, а не строкой «60–90 м²»: в таблице по ним считают и
+        // сортируют, и единица измерения уже стоит в заголовке колонки.
+        r.area_min,
+        r.area_max,
+        r.purpose ? PURPOSE_LABEL[r.purpose] ?? r.purpose : null,
         r.matches_count,
         r.showings_count,
         r.deals_count,

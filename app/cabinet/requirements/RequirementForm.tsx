@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useActionState } from 'react';
 import type { FormResult } from './form-actions';
+import { KIND_LABEL, PURPOSE_LABEL, PURPOSES } from '@/lib/request-labels';
 
 export type RequirementDraft = {
   id?: string;
@@ -11,11 +12,24 @@ export type RequirementDraft = {
   budget_max: number | null;
   zones: string[] | null;
   rooms: number[] | null;
+  kinds: string[] | null;
+  area_min: number | null;
+  area_max: number | null;
+  purpose: string | null;
   deadline: string | null;
   requirements_text: string | null;
   status?: string;
   closed_reason?: string | null;
 };
+
+/**
+ * Типы недвижимости — семь значений словаря объектов.
+ *
+ * Берутся из KIND_LABEL, а не перечисляются здесь заново: второй список
+ * разошёлся бы с первым, и в форме появился бы тип, по которому подбор
+ * не находит ничего.
+ */
+const KINDS = Object.entries(KIND_LABEL);
 
 // «В сделке» в списке нет: он ставится созданием сделки из подбора
 // (инвариант 2), и база такую правку вручную отклоняет.
@@ -79,6 +93,26 @@ export function RequirementForm({
       ) : null}
 
       <h2>Условия</h2>
+
+      {/* Галочками, а не выпадающим списком: клиент редко ищет ровно один
+          тип. «Дом или таунхаус» — один запрос, и выбор из одного
+          заставил бы агента завести вторую потребность тому же человеку. */}
+      <fieldset className="field">
+        <legend className="key">Тип недвижимости</legend>
+        <div className="checks">
+          {KINDS.map(([code, label]) => (
+            <label key={code} className="check">
+              <input type="checkbox" name="kinds" value={code}
+                     defaultChecked={(draft?.kinds ?? []).includes(code)} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        <p className="key">
+          Ничего не отмечено — подойдёт любой тип.
+        </p>
+      </fieldset>
+
       <div className="grid2">
         <div className="field s1">
           <label className="key" htmlFor="budget_min">Бюджет от</label>
@@ -101,6 +135,26 @@ export function RequirementForm({
           <input id="rooms" name="rooms" type="text"
                  defaultValue={(draft?.rooms ?? []).join(', ')} placeholder="2, 3" />
           <p className="key">Через запятую.</p>
+        </div>
+        <div className="field s1">
+          <label className="key" htmlFor="area_min">Площадь от, м²</label>
+          <input id="area_min" name="area_min" type="text" inputMode="decimal"
+                 defaultValue={draft?.area_min ?? ''} placeholder="60" />
+        </div>
+        <div className="field s1">
+          <label className="key" htmlFor="area_max">Площадь до, м²</label>
+          <input id="area_max" name="area_max" type="text" inputMode="decimal"
+                 defaultValue={draft?.area_max ?? ''} placeholder="90" />
+        </div>
+        <div className="field s1">
+          <label className="key" htmlFor="purpose">Для чего</label>
+          <select id="purpose" name="purpose" defaultValue={draft?.purpose ?? ''}>
+            <option value="">не указано</option>
+            {PURPOSES.map((p) => (
+              <option key={p} value={p}>{PURPOSE_LABEL[p]}</option>
+            ))}
+          </select>
+          <p className="key">Под сдачу и для себя подбирают разное.</p>
         </div>
         <div className="field s1">
           <label className="key" htmlFor="deadline">Срок</label>
