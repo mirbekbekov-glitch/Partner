@@ -71,17 +71,17 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  addPostByHand, connectThreads, editReply, markFailed, markReplied, markUnclear, queuedPosts,
-  repliedLastDay,
+  addPostByHand, connectThreads, editReply, markFailed, markReplied, markRepliedByHand, markUnclear,
+  queuedPosts, repliedLastDay,
   resolveUnclear,
-  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
+  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts, threadsQueue,
   threadsStatus,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
 import {
-  authorizeUrl, postIdFromCode, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE,
+  authorizeUrl, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE,
 } from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
@@ -7776,14 +7776,6 @@ export default {
         check('«ищу работу» объявлением о недвижимости не становится', !job.relevant);
       }
 
-      // Короткий код — то же число, записанное по шесть бит на знак.
-      check('код из ссылки переводится в числовой id',
-        postIdFromCode('DgfZb4aCCaw') === '4044062857556928176', String(postIdFromCode('DgfZb4aCCaw')));
-      check('слишком короткий код не переводится', postIdFromCode('abc') === null);
-      check('чужой знак в коде — отказ, а не случайное число',
-        postIdFromCode('DgfZb4aCC!w') === null);
-      check('пустого кода нет', postIdFromCode(null) === null);
-
       check('короткая ссылка «Поделиться» сама по себе поста не называет',
         readPostLink('https://www.threads.com/share/E0fzSl').id === null
         && readPostLink('https://www.threads.com/share/E0fzSl').code === null);
@@ -7849,15 +7841,35 @@ export default {
         check('и разбирается заново, когда текст уточнили',
           second.state === 'added', JSON.stringify(second));
 
-        const row = await db.prepare('select state, deal, kind, reply_text from threads_posts where id = ?')
-          .bind('4044062857556928176')
-          .first<{ state: string; deal: string; kind: string; reply_text: string }>();
+        const row = await db.prepare(
+          'select state, deal, kind, by_hand, reply_text from threads_posts where id = ?',
+        )
+          .bind('DgfZb4aCCaw')
+          .first<{ state: string; deal: string; kind: string; by_hand: number; reply_text: string }>();
         check('и ложится в очередь как поиск помещения, с готовым ответом',
           row?.state === 'queued' && row.deal === 'rent_want' && row.kind === 'commercial'
           && Boolean(row.reply_text), JSON.stringify(row));
+        // Площадка такой пост своим id не называла, значит отвечать под
+        // ним придётся руками — и отправка не должна его брать.
+        check('и помечен как «ответ руками»', row?.by_hand === 1, JSON.stringify(row?.by_hand));
+        check('отправка такой пост в прогон не берёт',
+          !(await queuedPosts(50)).some((p) => p.id === 'DgfZb4aCCaw'));
+        check('а в кабинете он виден', (await threadsQueue(50)).some((p) => p.id === 'DgfZb4aCCaw'));
+
+        const byHandRefusal = await publishOne('DgfZb4aCCaw');
+        check('нажатие «Ответить» объясняет, почему ответ ставится руками',
+          typeof byHandRefusal === 'string' && byHandRefusal.includes('ссылкой')
+          && byHandRefusal.includes('отправьте ответ сами'), String(byHandRefusal));
+
+        await markRepliedByHand('DgfZb4aCCaw');
+        const byHandDone = await db.prepare('select state, reason, replied_at from threads_posts where id = ?')
+          .bind('DgfZb4aCCaw').first<{ state: string; reason: string; replied_at: string }>();
+        check('отметка «я ответил» закрывает пост',
+          byHandDone?.state === 'replied' && Boolean(byHandDone.replied_at)
+          && byHandDone.reason === 'отвечено руками', JSON.stringify(byHandDone));
         check('и ответ в очереди — про помещение, а не про жильё',
           Boolean(row?.reply_text) && !/жил[ьё]|квартир/i.test(row!.reply_text)
-          && /помещен|площад/i.test(row!.reply_text), String(row?.reply_text));
+          && /помещен|площад|метраж|офис/i.test(row!.reply_text), String(row?.reply_text));
       }
 
       // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.

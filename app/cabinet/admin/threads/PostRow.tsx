@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { MAX_REPLY } from '@/lib/threads/reply';
-import { requeueOne, resolveOne, saveReply, sendOne, skipOne } from './actions';
+import { markByHand, requeueOne, resolveOne, saveReply, sendOne, skipOne } from './actions';
 
 /**
  * Один пост в очереди: что человек написал и что мы собираемся ответить.
@@ -30,6 +30,7 @@ export function PostRow({ post, done }: {
     state: string;
     reason: string | null;
     replied_at: string | null;
+    by_hand?: number;
   };
   done?: boolean;
 }) {
@@ -37,6 +38,7 @@ export function PostRow({ post, done }: {
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState(post.reply_text ?? '');
   const [saved, setSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   // Непохожесть на сохранённое, а не отдельный признак «правил»: иначе
   // правка, возвращённая обратно руками, так и считалась бы правкой.
@@ -66,6 +68,25 @@ export function PostRow({ post, done }: {
 
     const problem = 'error' in r ? r.error : (r.ok ? null : r.text);
     setError(problem);
+    setBusy(false);
+  }
+
+  // Ответ руками: человек открывает пост, вставляет текст и отправляет
+  // сам. Текст кладём в буфер обмена, чтобы не пришлось выделять мышью
+  // многострочный ответ со ссылками.
+  async function copyReply() {
+    try {
+      await navigator.clipboard.writeText(text || post.reply_text || '');
+      setCopied(true);
+    } catch {
+      setError('Браузер не дал скопировать — выделите текст и скопируйте сами.');
+    }
+  }
+
+  async function answered() {
+    if (!confirm('Вы отправили этот ответ под постом сами?')) return;
+    setBusy(true); setError(null);
+    setError((await markByHand(post.id)).error);
     setBusy(false);
   }
 
@@ -138,7 +159,33 @@ export function PostRow({ post, done }: {
       {post.reason ? <p className="error">{post.reason}</p> : null}
       {post.replied_at ? <p className="key">Отправлено {post.replied_at.slice(0, 16).replace('T', ' ')}</p> : null}
 
-      {post.state === 'queued' ? (
+      {/*
+        Пост, добавленный ссылкой, площадка через API отвечать не даёт:
+        её id такого поста мы не знаем. Поэтому здесь не «Ответить», а то,
+        что действительно работает: открыть, скопировать, отправить
+        самому — и сказать нам, что ответ поставлен.
+      */}
+      {post.state === 'queued' && post.by_hand ? (
+        <div className="stack">
+          <p className="key">
+            Ответ под этим постом ставится руками: площадка не дала его id,
+            а без него отправить ответ через API нельзя.
+          </p>
+          <div className="row" style={{ gap: '.5rem' }}>
+            <button type="button" onClick={copyReply} disabled={busy}>
+              {copied ? 'Скопировано' : 'Скопировать ответ'}
+            </button>
+            <button type="button" onClick={answered} disabled={busy}>
+              Я ответил — отметить
+            </button>
+            <button type="button" onClick={() => act('skip')} disabled={busy}>
+              Пропустить
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {post.state === 'queued' && !post.by_hand ? (
         <div className="row" style={{ gap: '.5rem' }}>
           <button type="button" onClick={() => act('send')} disabled={busy}>
             {busy ? 'Отправляем…' : 'Ответить'}

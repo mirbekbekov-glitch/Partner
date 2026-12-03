@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
 import {
-  addPostByHand, connectThreads, editReply, requeuePost, resolveUnclear, setThreadsAutopost,
-  skipPost,
+  addPostByHand, connectThreads, editReply, markRepliedByHand, requeuePost, resolveUnclear,
+  setThreadsAutopost, skipPost,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
@@ -187,25 +187,13 @@ export async function probe(_prev: Said | null, form: FormData): Promise<Said> {
       };
     }
 
-    // Заодно — проверка догадки о коротком коде в ссылке. Посты, которые
-    // площадка отдала сама, несут и ссылку, и id, так что сходство можно
-    // не предполагать, а посчитать.
-    const code = r.codeChecked === 0
-      ? ''
-      : r.codeMatched === r.codeChecked
-        ? ` Короткий код ссылки сходится с id поста у всех ${r.codeChecked} — значит id чужого `
-          + 'поста из ссылки выводится верно.'
-        : ` Короткий код ссылки НЕ сходится с id поста (${r.codeMatched} из ${r.codeChecked}): `
-          + 'id, выведенный из ссылки, площадка своим не признает, и ответ по такой ссылке '
-          + 'отправить нельзя.';
-
     return {
       ok: !r.mineOnly,
-      text: (r.mineOnly
+      text: r.mineOnly
         ? `Нашлось ${r.count}, и все они — ваши собственные посты. Это и есть неодобренное `
           + 'право threads_keyword_search: по чужим постам поиск пока не ищет.'
         : `Нашлось ${r.count}, авторы: ${r.authors.slice(0, 5).join(', ')}. `
-          + 'Поиск видит чужие посты — право на поиск работает.') + code,
+          + 'Поиск видит чужие посты — право на поиск работает.',
     };
   } catch (e) {
     return { ok: false, text: explain(e) };
@@ -253,6 +241,18 @@ export async function resolveOne(id: string, appeared: boolean): Promise<{ error
  */
 export async function saveReply(id: string, text: string): Promise<{ error: string | null }> {
   const error = await attempt(() => editReply(id, text));
+  revalidatePath(PATH);
+  return { error };
+}
+
+/**
+ * Отметить пост отвеченным, когда ответ поставлен руками.
+ *
+ * Слово человека — единственный источник: площадка о таком ответе нам не
+ * скажет, потому что отправляли не мы.
+ */
+export async function markByHand(id: string): Promise<{ error: string | null }> {
+  const error = await attempt(() => markRepliedByHand(id));
   revalidatePath(PATH);
   return { error };
 }
