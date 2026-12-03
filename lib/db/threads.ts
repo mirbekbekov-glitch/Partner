@@ -236,7 +236,7 @@ export async function saveFoundPost(
 
   const state: ThreadsState = verdict.relevant ? 'queued' : 'skipped';
   const replyText = verdict.relevant
-    ? replyFor({ id: post.id, lang: verdict.lang, deal: verdict.deal })
+    ? replyFor({ id: post.id, lang: verdict.lang, deal: verdict.deal, kind: verdict.kind })
     : null;
 
   const changed = await run(
@@ -283,7 +283,7 @@ async function reclassifySkipped(
             reason = null, reply_text = ?
       where id = ? and state = 'skipped'`,
     text, verdict.lang, verdict.deal, verdict.kind, verdict.score,
-    replyFor({ id, lang: verdict.lang, deal: verdict.deal }), id,
+    replyFor({ id, lang: verdict.lang, deal: verdict.deal, kind: verdict.kind }), id,
   );
   return 'added';
 }
