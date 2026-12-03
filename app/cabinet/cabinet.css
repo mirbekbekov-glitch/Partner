@@ -451,13 +451,42 @@ a.tbl-sub:hover { color: var(--accent); }
   background: color-mix(in srgb, var(--accent) 6%, var(--sunk));
 }
 
+/* Цвет этапа. Колонки различаются не только подписью: взгляд находит
+   нужную по цвету быстрее, чем читает четыре заголовка подряд. Порядок
+   цветов — ход сделки: серо-стальной в начале, зелёный на расчёте.
+
+   Берутся готовые переменные палитры, а не свои: они объявлены в обеих
+   темах, и тёмная получается сама. Заголовок — не заливка цветом в
+   упор, а его разбавление с фоном: по сплошной заливке читаемость
+   текста в двух темах пришлось бы подбирать руками, а color-mix
+   оставляет цвет подписи тем же, что и полоса. */
+.board-col { --stage: var(--steel); }
+.board-col[data-stage='deposit']    { --stage: var(--steel); }
+.board-col[data-stage='documents']  { --stage: var(--warn-fg); }
+.board-col[data-stage='signing']    { --stage: var(--accent); }
+.board-col[data-stage='settlement'] { --stage: var(--ok-fg); }
+
 .board-head {
-  margin: 0 0 10px;
+  margin: 0 0 2px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--stage) 14%, var(--panel));
+  color: var(--stage);
   font-size: 0.8125rem;
   text-transform: uppercase;
   letter-spacing: .04em;
 }
-.board-head .key { font-weight: 400; }
+.board-head .key { font-weight: 400; color: inherit; opacity: .75; }
+
+/* Итог колонки — крупнее подписи этапа и спокойным цветом: это число
+   читают, а не ищут, и соперничать с заголовком ему незачем. */
+.board-sum {
+  margin: 0 0 10px;
+  padding: 0 10px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--fg);
+}
 .board-empty { margin: 0; color: var(--muted); font-size: 0.875rem; }
 
 .board-card {

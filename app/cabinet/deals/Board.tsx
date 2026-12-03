@@ -36,6 +36,24 @@ const STAGES: { key: Stage; title: string }[] = [
 
 type Stage = 'deposit' | 'documents' | 'signing' | 'settlement';
 
+/**
+ * Итог колонки — по валютам, через разделитель.
+ *
+ * Пусто показывается прочерком, а не нулём: ноль утверждает, что денег
+ * на этапе нет, а их там не посчитано — карточек нет вовсе. Разница
+ * видна на закрытой сделке без комиссии: она на доску и не попадает, но
+ * повод различать эти два случая остаётся.
+ */
+function columnSum(cards: DealListItem[]): string {
+  const by = new Map<string, number>();
+  for (const d of cards) {
+    if (d.commission_total == null) continue;
+    by.set(d.currency, (by.get(d.currency) ?? 0) + d.commission_total);
+  }
+  if (by.size === 0) return '—';
+  return [...by].map(([cur, sum]) => money(sum, cur)).join(' · ');
+}
+
 type Drag = {
   id: string;
   from: Stage;
@@ -152,6 +170,20 @@ export function Board({ rows }: { rows: DealListItem[] }) {
               <h3 className="board-head">
                 {stage.title} <span className="key">{cards.length}</span>
               </h3>
+
+              {/* Сколько денег стоит на этапе. Агент смотрит на доску не
+                  чтобы пересчитать карточки, а чтобы увидеть, где лежит
+                  выручка: колонка из восьми мелких аренд и колонка из
+                  одной продажи выглядят одинаково, пока не сложить.
+
+                  Складывается КОМИССИЯ, а не цена объекта: на карточке
+                  стоит она же, и два разных числа под одной подписью
+                  заставляли бы гадать, какое из них про что.
+
+                  По валютам раздельно. Сложить доллары с сомами нельзя,
+                  а пересчитать нечем: курс сюда не приходит, и сумма по
+                  старому курсу была бы придуманной. */}
+              <p className="board-sum">{columnSum(cards)}</p>
 
               {cards.length === 0 ? (
                 <p className="board-empty">пусто</p>
