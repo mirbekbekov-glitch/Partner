@@ -6047,6 +6047,29 @@ export default {
       const want = classifyPost({ body: 'Сниму квартиру в аренду на длительный срок, район Асанбай, до 30000 сом' });
       check('«сниму в аренду» — это не «сдаю»', want.deal === 'rent_want', want.deal);
 
+      // Запросы поиска и разбор обязаны сходиться: по чему ищем, то и
+      // должны узнавать. Эти три поста находятся кыргызскими запросами, и
+      // раньше разбор отправлял их мимо — слова «жер» и «кыймылсыз мүлк»
+      // он не знал.
+      const land = classifyPost({ body: 'Бишкектин четинен жер сатылат, 8 сотых, суу, свет бар' });
+      check('«жер сатылат» — продажа участка',
+        land.relevant && land.kind === 'land' && land.deal === 'sale',
+        `${land.kind} ${land.deal}`);
+
+      const shop = classifyPost({ body: 'Дүкөн арендага берилет, Ошто, 40 кв.м, айына 30000 сом' });
+      check('«дүкөн арендага берилет» — коммерческое в аренду',
+        shop.relevant && shop.kind === 'commercial' && shop.deal === 'rent_out',
+        `${shop.kind} ${shop.deal}`);
+
+      const generic = classifyPost({ body: 'Кыймылсыз мүлк сатып алгым келет, Бишкектен, кеңеш керек' });
+      check('общий объект тоже берётся, но без вида',
+        generic.relevant && generic.kind === null, `${generic.relevant} ${generic.kind}`);
+      check('и весит меньше названного объекта', generic.score < land.score,
+        `${generic.score} < ${land.score}`);
+
+      const ground = classifyPost({ body: 'Балдар жерде ойноп жатышат, абасы жакшы, баары сонун болот' });
+      check('«жерде» из разговора в кандидаты не попадает', !ground.relevant, String(ground.reason));
+
       const car = classifyPost({ body: 'Продаю Камри 2015 года в идеальном состоянии, торг у капота, 14000 $' });
       check('объявление о машине не наше', !car.relevant && car.reason !== null, String(car.reason));
 
