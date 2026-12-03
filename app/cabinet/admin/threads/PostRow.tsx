@@ -1,10 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { requeueOne, resolveOne, sendOne, skipOne } from './actions';
+import { MAX_REPLY } from '@/lib/threads/reply';
+import { requeueOne, resolveOne, saveReply, sendOne, skipOne } from './actions';
 
 /**
  * Один пост в очереди: что человек написал и что мы собираемся ответить.
+ *
+ * Пока ответ в очереди, его текст можно переписать здесь же. Заготовка
+ * знает про пост только вид сделки и вид объекта, а под постом читают
+ * ответ целиком — поэтому последнее слово за человеком.
  *
  * Текст поста показывается ЦЕЛИКОМ, а не первой строкой: решение
  * «отвечать или нет» принимается по тексту, и обрезанный текст превращает
@@ -30,8 +35,28 @@ export function PostRow({ post, done }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState(post.reply_text ?? '');
+  const [saved, setSaved] = useState(false);
+
+  // Непохожесть на сохранённое, а не отдельный признак «правил»: иначе
+  // правка, возвращённая обратно руками, так и считалась бы правкой.
+  const dirty = text.trim() !== (post.reply_text ?? '').trim();
+
+  async function save() {
+    setBusy(true); setError(null);
+    const r = await saveReply(post.id, text);
+    setError(r.error);
+    setSaved(r.error === null);
+    setBusy(false);
+  }
 
   async function act(what: 'send' | 'skip' | 'requeue') {
+    // Несохранённая правка не уходит молча: под пост отправится текст из
+    // базы, и человек должен узнать об этом до отправки, а не после.
+    if (what === 'send' && dirty) {
+      setError('Сначала сохраните текст — отправляется тот, что сохранён.');
+      return;
+    }
     if (what === 'send' && !confirm('Отправить этот ответ? Отменить отправку нельзя.')) return;
     setBusy(true); setError(null);
 
@@ -71,11 +96,43 @@ export function PostRow({ post, done }: {
 
       {/* Подпись отдельной строкой: рядом с ответом она слипалась с его
           первым словом, а ответ бывает в несколько строк. */}
-      {post.reply_text ? (
+      {post.reply_text && post.state !== 'queued' ? (
         <>
           <p className="key">Наш ответ</p>
           <p style={{ whiteSpace: 'pre-wrap' }}>{post.reply_text}</p>
         </>
+      ) : null}
+
+      {post.state === 'queued' ? (
+        <div className="stack">
+          <label className="key" htmlFor={`reply-${post.id}`}>Наш ответ</label>
+          <textarea
+            id={`reply-${post.id}`}
+            value={text}
+            rows={5}
+            maxLength={MAX_REPLY}
+            disabled={busy}
+            onChange={(e) => { setText(e.target.value); setSaved(false); }}
+          />
+          <p className="key">
+            {text.trim().length} из {MAX_REPLY} символов
+            {dirty ? ' · не сохранено' : saved ? ' · сохранено' : ''}
+          </p>
+          {dirty ? (
+            <div className="row" style={{ gap: '.5rem' }}>
+              <button type="button" onClick={save} disabled={busy || !text.trim()}>
+                Сохранить текст
+              </button>
+              <button
+                type="button"
+                onClick={() => { setText(post.reply_text ?? ''); setError(null); }}
+                disabled={busy}
+              >
+                Вернуть прежний
+              </button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {post.reason ? <p className="error">{post.reason}</p> : null}
