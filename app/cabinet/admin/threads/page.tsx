@@ -5,6 +5,7 @@ import { ConnectForm } from './ConnectForm';
 import { Controls } from './Controls';
 import { PostRow } from './PostRow';
 import { Probe } from './Probe';
+import { Rights } from './Rights';
 
 export const metadata = { title: 'Threads' };
 export const dynamic = 'force-dynamic';
@@ -85,6 +86,19 @@ export default async function ThreadsPage() {
           </p>
         )}
       </div>
+
+      {status.connected ? (
+        <div className="card stack">
+          <p className="key">Права токена</p>
+          <p>
+            Три права, и каждое отвечает за своё: читать профиль, писать
+            ответы, искать чужие посты. Выдаются они разом при выдаче
+            токена, поэтому проверяются тоже разом — забытое право молчит
+            до того дня, когда в него упрётся работа.
+          </p>
+          <Rights />
+        </div>
+      ) : null}
 
       {status.connected ? (
         <div className="card stack">

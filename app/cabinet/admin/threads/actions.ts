@@ -3,7 +3,9 @@
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
 import { connectThreads, requeuePost, setThreadsAutopost, skipPost } from '@/lib/db/threads';
-import { probeThreads, publishOne, publishQueued, scanThreads } from '@/lib/threads/run';
+import {
+  checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
+} from '@/lib/threads/run';
 import { attempt, explain } from '@/lib/db/report';
 
 /**
@@ -81,6 +83,12 @@ export async function publishNow(): Promise<Said> {
   } catch (e) {
     return { ok: false, text: explain(e) };
   }
+}
+
+/** Права токена: три запроса, только чтение. */
+export async function rights(): Promise<Right[]> {
+  await requireAdmin();
+  return checkRights();
 }
 
 /**

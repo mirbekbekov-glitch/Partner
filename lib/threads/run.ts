@@ -3,7 +3,7 @@ import {
   markFailed, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
   storeRefreshedToken, threadsAccount,
 } from '@/lib/db/threads';
-import { refreshToken, replyQuota, replyToPost, searchThreads } from './api';
+import { refreshToken, replyQuota, replyToPost, searchThreads, whoAmI } from './api';
 
 /**
  * Прогон по Threads: найти посты о недвижимости и ответить под ними.
@@ -247,6 +247,71 @@ export async function publishQueued(
   }
 
   return report;
+}
+
+/** Одно право: что проверяли, вышло ли, и что ответила площадка. */
+export type Right = {
+  name: string;
+  /** Зачем оно нужно — чтобы по списку было видно, что отвалится без него. */
+  why: string;
+  ok: boolean;
+  detail: string;
+};
+
+/**
+ * Проверка прав токена: три запроса, по одному на каждое право.
+ *
+ * Зачем списком, а не по одному. Права выдаются при ВЫДАЧЕ токена, и
+ * выбрать их надо все сразу; забытое право молчит до того дня, когда в
+ * него упрётся работа. Так и вышло на боевом 3 декабря 2026: поиск
+ * ответил «Application does not have permission for this action», и
+ * тогда же стало ясно, что про остальные два права мы не знаем ничего.
+ *
+ * Проверка ТОЛЬКО ЧИТАЕТ. Право на публикацию проверяется запросом о
+ * суточных пределах, а не пробным ответом под чужим постом: пробный
+ * ответ нельзя отменить, а предел отвечает на тот же вопрос — пустит ли
+ * площадка нас писать.
+ */
+export async function checkRights(): Promise<Right[]> {
+  const account = await threadsAccount();
+  if (!account) {
+    return [{
+      name: 'Аккаунт', why: 'без него не работает ничего',
+      ok: false, detail: 'Аккаунт Threads не подключён.',
+    }];
+  }
+
+  const rights: Right[] = [];
+
+  const who = await whoAmI(account.access_token, account.user_id);
+  rights.push({
+    name: 'threads_basic',
+    why: 'читать свой профиль; нужно для всех остальных вызовов',
+    ok: who.ok,
+    detail: who.ok ? `аккаунт @${who.data.username ?? account.user_id}` : who.error,
+  });
+
+  const quota = await replyQuota(account.access_token, account.user_id);
+  rights.push({
+    name: 'threads_content_publish + threads_manage_replies',
+    why: 'писать ответы под постами; без них очередь никогда не уйдёт',
+    ok: quota.ok,
+    detail: quota.ok
+      ? `ответов за сутки использовано ${quota.data.used}${quota.data.cap !== null ? ` из ${quota.data.cap}` : ''}`
+      : quota.error,
+  });
+
+  const search = await searchThreads(account.access_token, 'квартира', { limit: 1 });
+  rights.push({
+    name: 'threads_keyword_search',
+    why: 'искать чужие посты; без него очередь всегда пуста',
+    ok: search.ok,
+    detail: search.ok
+      ? `поиск ответил, постов в пробной выдаче: ${search.data.length}`
+      : search.error,
+  });
+
+  return rights;
 }
 
 /**
