@@ -79,7 +79,7 @@ import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
 import { authorizeUrl, SEARCH_SCOPE } from '@/lib/threads/api';
-import { OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
+import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
@@ -6503,7 +6503,7 @@ export default {
       // Проверяется то, из-за чего всё и затевалось: права просятся
       // списком, а не по одному, и чужой возврат аккаунт не подменяет.
       const link = authorizeUrl({
-        appId: '123', redirectUri: 'https://liberterra.kg/api/threads/callback',
+        appId: '123', redirectUri: `https://liberterra.kg${CALLBACK_PATH}`,
         state: 'abc', withSearch: true,
       });
       check('окно авторизации просит все права разом',
@@ -6531,9 +6531,13 @@ export default {
 
       // Удачный возврат: код → короткий токен → долгий → запись.
       const steps: string[] = [];
-      globalThis.fetch = (async (input: RequestInfo | URL) => {
+      let sentRedirect = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input);
         steps.push(url.split('?')[0]);
+        if (url.includes('/oauth/access_token') && init?.body instanceof FormData) {
+          sentRedirect = String(init.body.get('redirect_uri') ?? '');
+        }
         const json = (d: unknown) => new Response(JSON.stringify(d), {
           status: 200, headers: { 'content-type': 'application/json' },
         });
@@ -6547,6 +6551,11 @@ export default {
         new Request('https://liberterra.kg/api/threads/callback?code=c1&state=st-1'),
       );
       check('удачный возврат ведёт обратно в кабинет', good.status === 303);
+      // В кабинете адрес сохранён с чертой — иначе форма не сохраняется, —
+      // а площадка сверяет его посимвольно. Отдаём ровно записанный вид.
+      check('адрес возврата с косой чертой на конце', CALLBACK_PATH.endsWith('/'), CALLBACK_PATH);
+      check('и обмен кода отдаёт площадке тот же адрес',
+        sentRedirect.endsWith(CALLBACK_PATH), sentRedirect);
       check('и проходит три шага: код, долгий токен, профиль',
         steps.some((u) => u.endsWith('/oauth/access_token'))
         && steps.some((u) => u.endsWith('/access_token') && !u.includes('oauth'))

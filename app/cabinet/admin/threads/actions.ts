@@ -9,7 +9,7 @@ import {
 import { attempt, explain } from '@/lib/db/report';
 import { cookies } from 'next/headers';
 import { authorizeUrl } from '@/lib/threads/api';
-import { OAUTH_COOKIE, OAUTH_TTL_SEC, writeOauthCookie } from '@/lib/threads/oauth';
+import { CALLBACK_PATH, OAUTH_COOKIE, OAUTH_TTL_SEC, writeOauthCookie } from '@/lib/threads/oauth';
 import { siteUrl } from '@/lib/site';
 
 /**
@@ -54,7 +54,7 @@ export async function startOauth(_prev: Said | null, form: FormData): Promise<Sa
       ok: true,
       text: authorizeUrl({
         appId, state, withSearch,
-        redirectUri: siteUrl('/api/threads/callback'),
+        redirectUri: siteUrl(CALLBACK_PATH),
       }),
     };
   } catch (e) {
