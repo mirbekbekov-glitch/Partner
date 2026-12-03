@@ -62,10 +62,13 @@ export async function trackRequirements(): Promise<TrackReport> {
   const reqs = await all<{
     id: string; agent_id: string; deal_type: 'rent' | 'sale';
     budget_min_minor: number | null; budget_max_minor: number | null;
-    zones: string; rooms: string; tracked_checked_at: string | null; created_at: string;
+    zones: string; rooms: string; kinds: string;
+    area_min: number | null; area_max: number | null;
+    tracked_checked_at: string | null; created_at: string;
   }>(
     `select id, agent_id, deal_type, budget_min_minor, budget_max_minor,
-            zones, rooms, tracked_checked_at, created_at
+            zones, rooms, kinds, area_min, area_max,
+            tracked_checked_at, created_at
        from requirements
       where tracked = 1 and status not in ('closed', 'lost', 'in_deal')`,
   );
@@ -79,10 +82,11 @@ export async function trackRequirements(): Promise<TrackReport> {
     // прогона. Объект, который уже был в каталоге, когда включили
     // отслеживание, — это история, а не новость.
     const objects = await all<{
-      id: string; deal_type: 'rent' | 'sale'; address: string; zone: string | null;
-      rooms: number | null; price: number; currency: string;
+      id: string; deal_type: 'rent' | 'sale'; kind: string; address: string;
+      zone: string | null; rooms: number | null; area: number | null;
+      price: number; currency: string;
     }>(
-      `select o.id, o.deal_type, o.address, o.zone, o.rooms,
+      `select o.id, o.deal_type, o.kind, o.address, o.zone, o.rooms, o.area,
               o.price_minor / 100.0 as price, o.currency
          from objects o
         where o.publication_state = 'published'
@@ -99,13 +103,18 @@ export async function trackRequirements(): Promise<TrackReport> {
       budgetMaxUsd: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
+      // Новые условия трек тоже обязан учитывать: иначе клиенту,
+      // ищущему дом до 150 м², прилетала бы задача про гараж.
+      kinds: jsonArray<string>(r.kinds),
+      areaMin: r.area_min,
+      areaMax: r.area_max,
     };
 
     const writes = [];
     for (const o of objects) {
       const obj: MatchObject = {
-        deal_type: o.deal_type, address: o.address, zone: o.zone,
-        rooms: o.rooms, price: o.price, currency: o.currency,
+        deal_type: o.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+        rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
       };
       if (!objectMatchesRequirement(req, obj, rate)) continue;
 

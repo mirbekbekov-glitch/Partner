@@ -167,9 +167,9 @@ import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
 } from '@/lib/match/query';
-import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
+import { cabinetRate, pickCandidates, pickForRequirement } from '@/lib/db/cabinet';
 import {
-  objectMatchesRequirement, type Requirement as MatchReq,
+  judge, nearNote, objectMatchesRequirement, type Requirement as MatchReq,
 } from '@/lib/match/requirement';
 import { setRequirementTracked } from '@/lib/db/requirements';
 import { trackRequirements } from '@/lib/db/track';
@@ -6620,6 +6620,157 @@ export default {
     check('чужой ассистент из адреса не принимается',
       surfaceOf('подбор') === null && surfaceOf('pick') === 'pick');
 
+
+    // -----------------------------------------------------------------
+    // Автоподбор под потребность
+    //
+    // Отбор и отслеживание считают по одному разбору (judge), и главное,
+    // что здесь проверяется, — что они не разошлись: да/нет трека обязан
+    // быть следствием разбора, а не вторым правилом рядом с ним.
+    // -----------------------------------------------------------------
+    {
+      const req: MatchReq = {
+        deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: 100000,
+        zones: ['Асанбай'], rooms: [3], kinds: ['flat'],
+        areaMin: 80, areaMax: 120,
+      };
+      const obj = (over: Record<string, unknown> = {}) => ({
+        deal_type: 'sale' as const, kind: 'flat', address: 'Асанбай 7',
+        zone: 'Асанбай', rooms: 3, area: 100, price: 95000, currency: 'USD',
+        ...over,
+      });
+
+      const all5 = judge(req, obj(), 87);
+      check('сошлись все пять условий, промахов нет',
+        all5.fits.length === 5 && all5.misses.length === 0 && all5.unknown.length === 0,
+        JSON.stringify(all5));
+      check('и да/нет трека — следствие того же разбора',
+        objectMatchesRequirement(req, obj(), 87) === true);
+
+      // Дороже на 10% — это «рядом»: разговор с клиентом такое решает.
+      const over10 = judge(req, obj({ price: 110000 }), 87);
+      check('дороже на десятую — промах, но рядом',
+        over10.misses.length === 1 && over10.near.length === 1
+          && over10.near[0] === 'budget', JSON.stringify(over10));
+      check('подпись промаха называет, насколько дороже',
+        nearNote(req, obj({ price: 110000 }), 87, 'budget') === 'дороже на 10%',
+        nearNote(req, obj({ price: 110000 }), 87, 'budget'));
+      check('но для трека это всё равно НЕ совпадение',
+        objectMatchesRequirement(req, obj({ price: 110000 }), 87) === false);
+
+      // Вдвое дороже — не «рядом» ни при какой доброте.
+      const over100 = judge(req, obj({ price: 200000 }), 87);
+      check('вдвое дороже — промах и не рядом',
+        over100.misses.length === 1 && over100.near.length === 0);
+
+      // Соседняя комнатность — рядом, через две — нет.
+      check('двушка вместо трёшки — рядом',
+        judge(req, obj({ rooms: 2 }), 87).near.includes('rooms'));
+      check('однушка вместо трёшки — уже нет',
+        judge(req, obj({ rooms: 1 }), 87).near.length === 0);
+      check('подпись говорит, в какую сторону',
+        nearNote(req, obj({ rooms: 2 }), 87, 'rooms') === 'на комнату меньше');
+
+      // Район и тип «рядом» не бывают никогда: гараж не почти квартира.
+      check('другой район — промах без снисхождения',
+        judge(req, obj({ zone: 'Джал', address: 'Джал 5' }), 87).near.length === 0);
+      check('другой тип — тоже',
+        judge(req, obj({ kind: 'garage' }), 87).near.length === 0);
+
+      // Нехватка данных — «неизвестно», а не «подходит» и не «рядом».
+      const noArea = judge(req, obj({ area: null }), 87);
+      check('объект без площади: неизвестно, а не совпадение',
+        noArea.unknown.includes('area') && !noArea.fits.includes('area')
+          && !noArea.misses.includes('area'), JSON.stringify(noArea));
+      check('и трек о нём молчит',
+        objectMatchesRequirement(req, obj({ area: null }), 87) === false);
+
+      // Незаданное условие не сравнивается вовсе.
+      const loose: MatchReq = {
+        deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: null,
+        zones: [], rooms: [], kinds: ['flat'], areaMin: null, areaMax: null,
+      };
+      const one = judge(loose, obj({ area: null, rooms: null }), null);
+      check('незаполненные условия не сравниваются и неясности не создают',
+        one.fits.length === 1 && one.misses.length === 0 && one.unknown.length === 0,
+        JSON.stringify(one));
+    }
+
+    // --- автоподбор по настоящей базе ---
+    {
+      await loginAs(db, anna);
+
+      const pickClient = await createContact({
+        name: 'Подборов Клиент', phone: '0555 61 62 63',
+      });
+      const pickNeed = await createRequirement({
+        contact_id: pickClient.id, deal_type: 'sale',
+        budget_max_minor: 100_000_00,
+        zones: ['Асанбай'], rooms: [3], kinds: ['flat'],
+        area_min: 80, area_max: 120,
+      });
+
+      // Собственник один на все четыре объекта: телефон в базе
+      // уникален, и четыре «хозяина подбора» с одним номером не
+      // заведутся — это свойство базы, а не помеха проверке.
+      const pickOwner = await createContact({
+        name: 'Хозяин Подбора', phone: '0700 61 62 63',
+      });
+      const mk = (over: Record<string, unknown>) => createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Асанбай 7',
+        zone: 'Асанбай', rooms: 3, area: 100,
+        price_minor: 95_000_00, currency: 'USD',
+        owner_contact_id: pickOwner.id,
+        ...over,
+      } as Parameters<typeof createObject>[0]);
+
+      const fitting = await mk({});
+      const dear = await mk({ address: 'Асанбай 8', price_minor: 110_000_00 });
+      const wrongZone = await mk({ address: 'Джал 5', zone: 'Джал' });
+      const garage = await mk({ address: 'Асанбай 9', kind: 'garage' });
+
+      const pick = await pickForRequirement(pickNeed.id);
+      const ids = (rows: { id: string }[]) => rows.map((x) => x.id);
+
+      check('подходящий объект попал в «сошлось всё»',
+        ids(pick?.exact ?? []).includes(fitting.id),
+        JSON.stringify(ids(pick?.exact ?? [])));
+      check('дороже на десятую — в «почти», а не в «сошлось»',
+        ids(pick?.close ?? []).includes(dear.id)
+          && !ids(pick?.exact ?? []).includes(dear.id),
+        JSON.stringify(ids(pick?.close ?? [])));
+      check('у него подписано, насколько дороже',
+        (pick?.close ?? []).find((x) => x.id === dear.id)?.near_note === 'дороже на 10%',
+        (pick?.close ?? []).find((x) => x.id === dear.id)?.near_note);
+      check('объект из другого района не предложен вовсе',
+        !ids(pick?.exact ?? []).includes(wrongZone.id)
+          && !ids(pick?.close ?? []).includes(wrongZone.id));
+      check('гараж не предложен вовсе',
+        !ids(pick?.exact ?? []).includes(garage.id)
+          && !ids(pick?.close ?? []).includes(garage.id));
+      check('у подходящего перечислено, что именно сошлось',
+        ((pick?.exact ?? []).find((x) => x.id === fitting.id)?.fits ?? []).length === 5,
+        JSON.stringify((pick?.exact ?? []).find((x) => x.id === fitting.id)?.fits));
+
+      // Уже подобранное не предлагаем заново: оно и так на странице выше.
+      await createMatch(fitting.id, pickNeed.id);
+      const after = await pickForRequirement(pickNeed.id);
+      check('подобранный объект исчезает из предложений',
+        !ids(after?.exact ?? []).includes(fitting.id),
+        JSON.stringify(ids(after?.exact ?? [])));
+
+      // Потребность без единого условия: подбирать не по чему, и выдавать
+      // весь каталог под видом подбора нельзя.
+      const bare = await createRequirement({
+        contact_id: pickClient.id, deal_type: 'sale',
+      });
+      const barePick = await pickForRequirement(bare.id);
+      check('без условий подбор пуст, а не равен каталогу',
+        barePick?.criteria === 0 && barePick.exact.length === 0
+          && barePick.close.length === 0,
+        JSON.stringify(barePick));
+    }
+
     // -----------------------------------------------------------------
     // Отслеживание заявки: новый подходящий объект становится задачей
     // -----------------------------------------------------------------
@@ -6630,10 +6781,11 @@ export default {
     const needReq: MatchReq = {
       deal_type: 'sale', budgetMinUsd: null, budgetMaxUsd: 60000,
       zones: ['Асанбай'], rooms: [2],
+      kinds: [], areaMin: null, areaMax: null,
     };
     const trkObj = (over: Partial<Parameters<typeof objectMatchesRequirement>[1]> = {}) => ({
-      deal_type: 'sale' as const, address: 'Асанбай 1', zone: 'Асанбай',
-      rooms: 2, price: 55000, currency: 'USD', ...over,
+      deal_type: 'sale' as const, kind: 'flat', address: 'Асанбай 1', zone: 'Асанбай',
+      rooms: 2, area: 60, price: 55000, currency: 'USD', ...over,
     });
 
     check('совпадение: та сделка, бюджет, комнаты и район',
