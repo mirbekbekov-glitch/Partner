@@ -254,6 +254,41 @@ export async function saveFoundPost(
 }
 
 /**
+ * Разобрать заново пост, который раньше сочли не объявлением.
+ *
+ * Только из `skipped` и только в нём: `queued` трогать нельзя — человек
+ * мог уже прочитать заготовленный ответ, и менять его под ним нечестно, —
+ * а `replied` тем более, там ответ уже стоит под постом.
+ */
+async function reclassifySkipped(
+  id: string,
+  body: string,
+  ourUsername: string | null,
+): Promise<'added' | 'skipped'> {
+  const row = await one<{ body: string; author: string | null }>(
+    'select body, author from threads_posts where id = ? and state = \'skipped\'', id,
+  );
+  if (!row) return 'skipped';
+
+  const text = body || row.body;
+  const verdict = classifyPost({ body: text, author: row.author }, ourUsername);
+  if (!verdict.relevant) {
+    await run('update threads_posts set body = ?, reason = ? where id = ?', text, verdict.reason, id);
+    return 'skipped';
+  }
+
+  await run(
+    `update threads_posts
+        set body = ?, state = 'queued', lang = ?, deal = ?, kind = ?, score = ?,
+            reason = null, reply_text = ?
+      where id = ? and state = 'skipped'`,
+    text, verdict.lang, verdict.deal, verdict.kind, verdict.score,
+    replyFor({ id, lang: verdict.lang, deal: verdict.deal }), id,
+  );
+  return 'added';
+}
+
+/**
  * Положить пост в очередь руками, по ссылке или id.
  *
  * Пока поиск по ЧУЖИМ постам не одобрен, находить их приходится глазами.
@@ -304,10 +339,20 @@ export async function addPostByHand(input: {
   // ответа только потому, что ссылку скопировали с другого домена.
   const key = samePostKey(full);
   if (key) {
-    const known = await one<{ id: string }>(
-      'select id from threads_posts where permalink = ?', key,
+    const known = await one<{ id: string; state: ThreadsState }>(
+      'select id, state from threads_posts where permalink = ?', key,
     );
-    if (known) return { state: 'known', id: known.id, note: null };
+    if (known) {
+      // Разбор меняется: то, что вчера сочли не объявлением, сегодня
+      // может им оказаться. Поэтому пропущенный пост разбираем заново, а
+      // не отвечаем «уже был» — иначе исправленный разбор до него не
+      // доберётся, и пост останется мёртвой строкой навсегда.
+      if (known.state === 'skipped') {
+        const again = await reclassifySkipped(known.id, (input.body ?? '').trim(), account.username);
+        return { state: again, id: known.id, note: null };
+      }
+      return { state: 'known', id: known.id, note: null };
+    }
   }
 
   const typed = (input.body ?? '').trim();
@@ -316,13 +361,21 @@ export async function addPostByHand(input: {
   // числом: по коду площадка пост не отдаёт. Если перевод окажется
   // неверным, остаётся сам код — и её отказ.
   const numeric = link.id ?? postIdFromCode(link.code);
+  const asked = numeric ?? id;
   let got = numeric ? await fetchPost(account.access_token, numeric) : null;
+  // Отказ показываем по ГЛАВНОЙ попытке — числом: именно числом потом
+  // уйдёт ответ, и читающему важно, что ответила площадка на него, а не
+  // на запасной запрос по коду.
+  const mainError = got && !got.ok ? got.error : null;
   if (!got?.ok && numeric !== id) got = await fetchPost(account.access_token, id);
 
   // Площадка отказала: чужой пост по id она открывает не всегда. Если
   // текст вписан руками — работаем с ним, иначе сказать нечего.
   if (!got?.ok && !typed) {
-    throw new Conflict(`Пост не прочитан. ${got?.error ?? 'нечего спрашивать'} Впишите текст поста руками — тогда ответ составится по нему.`);
+    throw new Conflict(
+      `Пост не прочитан (спрашивали по id ${asked}). ${mainError ?? got?.error ?? 'нечего спрашивать'} `
+      + 'Впишите текст поста руками — тогда ответ составится по нему.',
+    );
   }
 
   const post = got?.ok
@@ -335,7 +388,10 @@ export async function addPostByHand(input: {
 
   // Честно говорим, если id остался непроверенным: ответ под таким постом
   // площадка может и не принять, и узнаем мы это только при отправке.
-  const note = got?.ok ? null : `Текст взят из вашей записи: площадка пост не отдала (${got?.error ?? 'пост не запрашивался'})`;
+  const note = got?.ok
+    ? null
+    : `Текст взят из вашей записи: площадка пост не отдала. Спрашивали по id ${asked}, `
+      + `ответ: ${mainError ?? got?.error ?? 'пост не запрашивался'}`;
 
   return { state, id: post.id, note };
 }
