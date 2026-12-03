@@ -83,6 +83,20 @@ export function RequestForm({
     (t) => t.code === space && t.group === 'housing',
   );
   const own = side === 'own';
+
+  // Подселение — не третья сделка, а пара «аренда + комната», ровно как
+  // вкладка в каталоге. Своего поля у него нет и быть не должно: вид
+  // жилья для этого уже есть, и второй признак того же рядом однажды
+  // разошёлся бы с первым.
+  //
+  // Состояние ВЫВОДИТСЯ, а не хранится. Поэтому смена типа на «Квартира»
+  // сама снимает отметку с подселения, и противоречия «подселение, но
+  // квартира» не бывает в принципе.
+  const shared = space === 'room' && (own ? offer === 'rent' : rent);
+
+  // Уход с подселения снимает и тип — иначе «снять» после него осталось
+  // бы заявкой на комнату. То же решение, что у вкладок каталога.
+  const unshare = () => { if (space === 'room') setSpace(''); };
   const zones = districtsByCity[city] ?? [];
   // useActionState, а не обработчик onSubmit: так форма уходит на сервер
   // POST-ом и без JavaScript. С ним — без перезагрузки страницы.
@@ -185,25 +199,37 @@ export function RequestForm({
           <legend>{d.reqOwnDeal}</legend>
           <label>
             <input type="radio" name="offer_deal" value="sale"
-                   checked={offer === 'sale'} onChange={() => setOffer('sale')} />
+                   checked={offer === 'sale' && !shared}
+                   onChange={() => { setOffer('sale'); unshare(); }} />
             {d.reqSell}
           </label>
           <label>
             <input type="radio" name="offer_deal" value="rent"
-                   checked={offer === 'rent'} onChange={() => setOffer('rent')} />
+                   checked={offer === 'rent' && !shared}
+                   onChange={() => { setOffer('rent'); unshare(); }} />
             {d.reqLet}
+          </label>
+          <label>
+            <input type="radio" name="offer_deal" value="rent" checked={shared}
+                   onChange={() => { setOffer('rent'); setSpace('room'); }} />
+            {d.tabShared}
           </label>
         </fieldset>
       ) : (
         <fieldset className="seg" key="find">
           <legend>{d.reqDeal}</legend>
           <label>
-            <input type="radio" name="deal" value="buy" checked={!rent}
-                   onChange={() => setRent(false)} />{d.reqBuy}
+            <input type="radio" name="deal" value="buy" checked={!rent && !shared}
+                   onChange={() => { setRent(false); unshare(); }} />{d.reqBuy}
           </label>
           <label>
-            <input type="radio" name="deal" value="rent" checked={rent}
-                   onChange={() => setRent(true)} />{d.reqRent}
+            <input type="radio" name="deal" value="rent" checked={rent && !shared}
+                   onChange={() => { setRent(true); unshare(); }} />{d.reqRent}
+          </label>
+          <label>
+            <input type="radio" name="deal" value="rent" checked={shared}
+                   onChange={() => { setRent(true); setSpace('room'); }} />
+            {d.tabShared}
           </label>
         </fieldset>
       )}
