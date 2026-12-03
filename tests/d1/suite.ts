@@ -5495,38 +5495,52 @@ export default {
     check('у новичка сразу после входа анкета пуста',
       applicationGaps({
         full_name: 'kto@example.kg', email: 'kto@example.kg',
-        phone: null, telegram_user: null, instagram: null,
-      }).join(', ') === 'имя, телефон, Telegram или Instagram');
+        phone: null, telegram_user: null, instagram: null, avatar_key: null,
+      }).join(', ') === 'имя, телефон, снимок, Telegram или Instagram');
 
     check('имя, совпадающее с почтой, именем не считается',
       applicationGaps({
         full_name: 'Kto@Example.kg', email: 'kto@example.kg',
         phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+        avatar_key: 'a.jpg',
       }).includes('имя'));
 
     check('Telegram без Instagram — достаточно',
       applicationGaps({
         full_name: 'Пётр', email: 'p@example.kg',
         phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+        avatar_key: 'a.jpg',
       }).length === 0);
 
     check('Instagram без Telegram — тоже достаточно',
       applicationGaps({
         full_name: 'Пётр', email: 'p@example.kg',
         phone: '0555 11 22 33', telegram_user: null, instagram: 'mirbek',
+        avatar_key: 'a.jpg',
       }).length === 0);
 
     check('без единой сети заявка не готова',
       applicationGaps({
         full_name: 'Пётр', email: 'p@example.kg',
         phone: '0555 11 22 33', telegram_user: null, instagram: null,
+        avatar_key: 'a.jpg',
       }).join('') === 'Telegram или Instagram');
 
     check('без телефона — тоже',
       applicationGaps({
         full_name: 'Пётр', email: 'p@example.kg',
         phone: '   ', telegram_user: 'mirbek', instagram: null,
+        avatar_key: 'a.jpg',
       }).join('') === 'телефон');
+
+    // Снимок обязателен: агента видит клиент на карточке объекта, и он же
+    // — самая быстрая проверка при одобрении.
+    check('без снимка заявка не готова',
+      applicationGaps({
+        full_name: 'Пётр', email: 'p@example.kg',
+        phone: '0555 11 22 33', telegram_user: 'mirbek', instagram: null,
+        avatar_key: null,
+      }).join('') === 'снимок');
 
     const rookie = await seedAgent(db, 'rookie');
     await db.prepare("update agents set status = 'pending' where id = ?")
@@ -5537,8 +5551,9 @@ export default {
 
     // Заполняем анкету за новичка: телефон и обе сети.
     await db.prepare(
-      'update agents set phone = ?, telegram_user = ?, instagram = ? where id = ?',
-    ).bind('0555 11 22 33', 'rookie_kg', 'rookie.kg', rookie).run();
+      `update agents set phone = ?, telegram_user = ?, instagram = ?, avatar_key = ?
+        where id = ?`,
+    ).bind('0555 11 22 33', 'rookie_kg', 'rookie.kg', 'rookie.jpg', rookie).run();
 
     const inQueue = await pendingAgents();
     check('с заполненной анкетой новичок попал в очередь',
@@ -5553,6 +5568,9 @@ export default {
     check('и телефон в извещении есть',
       Boolean(inQueue.find((row) => row.agent_id === rookie
         && row.body.includes('0555 11 22 33'))));
+    check('снимок тоже приходит ссылкой',
+      Boolean(inQueue.find((row) => row.agent_id === rookie
+        && row.body.includes('/photos/rookie.jpg'))));
 
     await markAgentNoticed(rookie);
     check('второй раз о том же новичке не извещают',

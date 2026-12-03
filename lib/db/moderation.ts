@@ -2,6 +2,7 @@ import 'server-only';
 import { all, batch, now, one, run, stmt } from './sql';
 import { auditStmt } from './audit';
 import { Forbidden, NotFound } from './errors';
+import { siteUrl } from '../site';
 import { tellAgentApproved } from './agents';
 
 /**
@@ -54,6 +55,7 @@ export type Application = {
   phone: string | null;
   telegram_user: string | null;
   instagram: string | null;
+  avatar_key: string | null;
 };
 
 /**
@@ -64,11 +66,15 @@ export type Application = {
  * извещений. Разъехавшись, они дали бы худшее из возможного — человек
  * видит «всё заполнено», а заявка не уходит, и никто не понимает почему.
  *
- * Что обязательно: имя, телефон и ХОТЯ БЫ ОДНА сеть — Telegram или
- * Instagram, на выбор. Требовать именно Telegram значило бы запереть
+ * Что обязательно: имя, телефон, снимок и ХОТЯ БЫ ОДНА сеть — Telegram
+ * или Instagram, на выбор. Требовать именно Telegram значило бы запереть
  * часть настоящих агентов; не требовать ничего — одобрять незнакомого
  * человека по одной почте, то есть вслепую. Обе сети заполнить можно, и
  * это лучше: проверять удобнее.
+ *
+ * Снимок обязателен по решению владельца: агент показывается клиенту на
+ * карточке объекта, и площадка без лиц выглядит как доска объявлений, а
+ * не как агентство. Он же — самая быстрая проверка при одобрении.
  *
  * Имя считается незаполненным, пока оно совпадает с почтой. Так агент и
  * заводится при первом входе — строка создаётся по адресу почты, и в
@@ -83,6 +89,8 @@ export function applicationGaps(agent: Application): string[] {
   if (!name || (mail && name === mail)) gaps.push('имя');
 
   if (!(agent.phone ?? '').trim()) gaps.push('телефон');
+
+  if (!(agent.avatar_key ?? '').trim()) gaps.push('снимок');
 
   if (!(agent.telegram_user ?? '').trim() && !(agent.instagram ?? '').trim()) {
     gaps.push('Telegram или Instagram');
@@ -106,9 +114,11 @@ export function applicationGaps(agent: Application): string[] {
 export async function pendingAgents(): Promise<PendingNotice[]> {
   const rows = await all<{
     id: string; full_name: string; email: string | null; phone: string | null;
-    telegram_user: string | null; instagram: string | null; created_at: string;
+    telegram_user: string | null; instagram: string | null;
+    avatar_key: string | null; created_at: string;
   }>(
-    `select id, full_name, email, phone, telegram_user, instagram, created_at
+    `select id, full_name, email, phone, telegram_user, instagram,
+            avatar_key, created_at
        from agents
       where status = 'pending' and pending_notified_at is null
       order by created_at`,
@@ -125,6 +135,9 @@ export async function pendingAgents(): Promise<PendingNotice[]> {
         row.telegram_user ? `Telegram: https://t.me/${row.telegram_user}` : null,
         row.instagram ? `Instagram: https://instagram.com/${row.instagram}` : null,
         `Почта: ${row.email ?? 'не указана'}`,
+        // Снимок ссылкой, как и сети: лицо отвечает на вопрос «кто это»
+        // быстрее всего, и открывать ради него кабинет не нужно.
+        `Снимок: ${siteUrl(`/photos/${row.avatar_key}`)}`,
         '',
         'Посмотрите профили, прежде чем решать.',
       ].filter(Boolean).join('\n'),
