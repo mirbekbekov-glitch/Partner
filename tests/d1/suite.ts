@@ -81,6 +81,7 @@ import {
   sweepAbandonedApplications,
 } from '@/lib/db/moderation';
 import { siteHealth } from '@/lib/db/health';
+import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
@@ -5772,6 +5773,72 @@ export default {
     check('и получает ответ «не распознана»',
       pressed.some((c) => c.method === 'answerCallbackQuery'));
 
+
+    // -----------------------------------------------------------------
+    // Карточка заявки в группе
+    // -----------------------------------------------------------------
+    // Вид взят у прежнего бота по просьбе владельца: в ленте группы
+    // карточки идут подряд, и подписанные строки читаются с одного
+    // взгляда. Поэтому поле, которого нет, пишется словом, а не
+    // исчезает: пропавшая строка сдвигает остальные, и бюджет каждый раз
+    // приходится искать заново.
+    const lead = {
+      phone: '0509271203', name: 'Айзада', deal: 'rent', offerDeal: null,
+      spaceType: 'Квартира', rooms: 2, city: 'Бишкек', district: 'Кызыл-Аскер',
+      budget: '30000', currency: 'KGS', wishes: null, whatsapp: false,
+    };
+
+    const leadCard = buildLeadMessage(lead, '@Liberterra_kg_bot');
+    check('карточка открывается заголовком «ИЩУ ЖИЛЬЁ»',
+      leadCard.startsWith('🔍 ИЩУ ЖИЛЬЁ'), leadCard.split('\n')[0]);
+    check('строки подписаны и идут в известном порядке',
+      leadCard.includes('🏠 Тип: Квартира')
+      && leadCard.includes('📍 Район: Кызыл-Аскер, Бишкек')
+      && leadCard.includes('🛏 Комнат: 2'));
+    // \u00A0 — неразрывный пробел, намеренно: Telegram не перенесёт по
+    // нему строку и не разорвёт число пополам. В исходнике он записан
+    // escape-последовательностью, потому что глазами его не отличить от
+    // обычного, и однажды кто-то «поправит» его обратно.
+    check('бюджет с неразрывными пробелами и с периодом у аренды',
+      leadCard.includes('💰 Бюджет: 30\u00A0000\u00A0сом/мес'),
+      leadCard.split('\n').find((l) => l.startsWith('💰')));
+    check('пустое поле пишется словом, а не исчезает',
+      leadCard.includes('📝 Пожелания: Не указано'));
+    check('подпись называет бота',
+      leadCard.trimEnd().endsWith('| @Liberterra_kg_bot'));
+
+    check('без имени бота подпись остаётся, но без адреса',
+      buildLeadMessage(lead, '').trimEnd().endsWith('Liberterra'));
+
+    // Сторона заявки задаёт заголовок: по нему карточку опознают в ленте.
+    check('покупка — свой заголовок',
+      buildLeadMessage({ ...lead, deal: 'buy' }, null)
+        .startsWith('🔍 КУПЛЮ НЕДВИЖИМОСТЬ'));
+    check('собственник, который сдаёт',
+      buildLeadMessage({ ...lead, deal: null, offerDeal: 'rent' }, null)
+        .startsWith('🏠 СДАЮ ЖИЛЬЁ'));
+    check('собственник, который продаёт',
+      buildLeadMessage({ ...lead, deal: null, offerDeal: 'sale' }, null)
+        .startsWith('🏠 ПРОДАЮ НЕДВИЖИМОСТЬ'));
+
+    // Период только у аренды: «в месяц» у покупки — бессмыслица.
+    check('у покупки бюджет без «в месяц»',
+      buildLeadMessage({ ...lead, deal: 'buy', budget: '55000', currency: 'USD' }, null)
+        .includes('💰 Бюджет: 55\u00A0000\u00A0$')
+      && !buildLeadMessage({ ...lead, deal: 'buy', budget: '55000', currency: 'USD' }, null)
+        .includes('/мес'));
+
+    check('WhatsApp отмечается у телефона',
+      buildLeadMessage({ ...lead, whatsapp: true }, null)
+        .includes('📞 Контакт: 0509271203 ✅ WhatsApp'));
+
+    check('без имени заявка всё равно подписана источником',
+      buildLeadMessage({ ...lead, name: null }, null)
+        .includes('👤 Оставил: Без имени · сайт liberterra.kg'));
+
+    check('пустой бюджет не превращается в ноль',
+      buildLeadMessage({ ...lead, budget: null }, null)
+        .includes('💰 Бюджет: Не указан'));
 
     // -----------------------------------------------------------------
     // Обход здоровья: что молча сломалось
