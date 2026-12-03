@@ -21,6 +21,7 @@ import {
   Store,
   Menu,
   MessageCircleQuestion,
+  FileCheck2,
   Send,
   Target,
   User,
@@ -51,6 +52,7 @@ const ITEMS = [
   { href: '/cabinet/pick', label: 'Подбор', icon: Search },
   { href: '/cabinet/ask', label: 'Вопрос по базе', icon: MessageCircleQuestion },
   { href: '/cabinet/assistant', label: 'Оценка', icon: Calculator },
+  { href: '/cabinet/contract', label: 'Договор', icon: FileCheck2 },
   { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall },
 ] as const;
 

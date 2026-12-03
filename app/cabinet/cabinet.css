@@ -858,3 +858,18 @@ a.tbl-sub:hover { color: var(--accent); }
 }
 .hist-x:hover { color: var(--fg); }
 .hist-foot { margin-top: 10px; }
+
+/* Кусок договора рядом с найденным пунктом. Моноширинным и с переносом
+   по словам: в договоре попадаются длинные номера и подчёркивания, и без
+   переноса они растягивают карточку за край экрана. */
+.quote {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  background: var(--sunk);
+  border-radius: 0 6px 6px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
