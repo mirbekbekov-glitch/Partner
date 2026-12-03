@@ -71,17 +71,17 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  addPostByHand, connectThreads, editReply, markFailed, markReplied, markUnclear, queuedPosts,
-  repliedLastDay,
+  addPostByHand, connectThreads, editReply, markFailed, markReplied, markRepliedByHand, markUnclear,
+  queuedPosts, repliedLastDay,
   resolveUnclear,
-  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
+  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts, threadsQueue,
   threadsStatus,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
 import {
-  authorizeUrl, postIdFromCode, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE,
+  authorizeUrl, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE,
 } from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
@@ -7367,7 +7367,41 @@ export default {
     check('на здоровой площадке жалоб нет',
       healthy.problems.length === 0, healthy.problems.join(' | '));
     check('и отчёт называет, что именно проверено',
-      healthy.checked.join(', ') === 'обработчик бота, каталог, курс Нацбанка');
+      healthy.checked.join(', ')
+        === 'обработчик бота, каталог, курс Нацбанка, заявки на месте');
+
+    // Пропажа принятых заявок. 3 декабря 2026 из шестнадцати принятых в
+    // таблице нашлись три: тринадцать строк исчезли мимо приложения —
+    // такого места в коде нет вовсе. Предотвратить это отсюда нельзя, у
+    // кого ключи Cloudflare, у того и прямой доступ; заметить — можно.
+    const lostId = crypto.randomUUID();
+    await db.prepare(
+      `insert into audit_log (entity_type, entity_id, action, actor_agent_id, diff, at)
+       values ('requests', ?, 'insert', null, '{}', ?)`,
+    ).bind(lostId, iso()).run();
+
+    const afterLoss = await siteHealth();
+    check('пропавшая заявка замечена',
+      afterLoss.problems.some((p) => p.includes('ПРОПАЛИ ПРИНЯТЫЕ ЗАЯВКИ')));
+    check('и тревога называет, сколько именно',
+      afterLoss.problems.some((p) => p.includes('1 шт.')));
+
+    // Старая пропажа не шумит вечно: она уже случилась, и повторять о ней
+    // каждое утро — то же, что ежедневное «всё хорошо».
+    await db.prepare(`update audit_log set at = ? where entity_id = ?`)
+      .bind(ago(30), lostId).run();
+    check('пропажа старше недели в тревогу не идёт',
+      !(await siteHealth()).problems.some((p) => p.includes('ПРОПАЛИ')));
+
+    // Заявка, которая на месте, тревоги не поднимает.
+    await db.prepare(`update audit_log set at = ? where entity_id = ?`)
+      .bind(iso(), lostId).run();
+    await db.prepare(
+      `insert into requests (id, phone, phone_normalized, status, created_at, updated_at)
+       values (?, '0555 00 00 09', '555000009', 'new', ?, ?)`,
+    ).bind(lostId, iso(), iso()).run();
+    check('вернувшаяся на место заявка тревогу снимает',
+      !(await siteHealth()).problems.some((p) => p.includes('ПРОПАЛИ')));
 
     // Обработчик сняли — та самая поломка 2 декабря.
     hookAnswers.url = '';
@@ -7892,14 +7926,6 @@ export default {
         check('«ищу работу» объявлением о недвижимости не становится', !job.relevant);
       }
 
-      // Короткий код — то же число, записанное по шесть бит на знак.
-      check('код из ссылки переводится в числовой id',
-        postIdFromCode('DgfZb4aCCaw') === '4044062857556928176', String(postIdFromCode('DgfZb4aCCaw')));
-      check('слишком короткий код не переводится', postIdFromCode('abc') === null);
-      check('чужой знак в коде — отказ, а не случайное число',
-        postIdFromCode('DgfZb4aCC!w') === null);
-      check('пустого кода нет', postIdFromCode(null) === null);
-
       check('короткая ссылка «Поделиться» сама по себе поста не называет',
         readPostLink('https://www.threads.com/share/E0fzSl').id === null
         && readPostLink('https://www.threads.com/share/E0fzSl').code === null);
@@ -7965,15 +7991,35 @@ export default {
         check('и разбирается заново, когда текст уточнили',
           second.state === 'added', JSON.stringify(second));
 
-        const row = await db.prepare('select state, deal, kind, reply_text from threads_posts where id = ?')
-          .bind('4044062857556928176')
-          .first<{ state: string; deal: string; kind: string; reply_text: string }>();
+        const row = await db.prepare(
+          'select state, deal, kind, by_hand, reply_text from threads_posts where id = ?',
+        )
+          .bind('DgfZb4aCCaw')
+          .first<{ state: string; deal: string; kind: string; by_hand: number; reply_text: string }>();
         check('и ложится в очередь как поиск помещения, с готовым ответом',
           row?.state === 'queued' && row.deal === 'rent_want' && row.kind === 'commercial'
           && Boolean(row.reply_text), JSON.stringify(row));
+        // Площадка такой пост своим id не называла, значит отвечать под
+        // ним придётся руками — и отправка не должна его брать.
+        check('и помечен как «ответ руками»', row?.by_hand === 1, JSON.stringify(row?.by_hand));
+        check('отправка такой пост в прогон не берёт',
+          !(await queuedPosts(50)).some((p) => p.id === 'DgfZb4aCCaw'));
+        check('а в кабинете он виден', (await threadsQueue(50)).some((p) => p.id === 'DgfZb4aCCaw'));
+
+        const byHandRefusal = await publishOne('DgfZb4aCCaw');
+        check('нажатие «Ответить» объясняет, почему ответ ставится руками',
+          typeof byHandRefusal === 'string' && byHandRefusal.includes('ссылкой')
+          && byHandRefusal.includes('отправьте ответ сами'), String(byHandRefusal));
+
+        await markRepliedByHand('DgfZb4aCCaw');
+        const byHandDone = await db.prepare('select state, reason, replied_at from threads_posts where id = ?')
+          .bind('DgfZb4aCCaw').first<{ state: string; reason: string; replied_at: string }>();
+        check('отметка «я ответил» закрывает пост',
+          byHandDone?.state === 'replied' && Boolean(byHandDone.replied_at)
+          && byHandDone.reason === 'отвечено руками', JSON.stringify(byHandDone));
         check('и ответ в очереди — про помещение, а не про жильё',
           Boolean(row?.reply_text) && !/жил[ьё]|квартир/i.test(row!.reply_text)
-          && /помещен|площад/i.test(row!.reply_text), String(row?.reply_text));
+          && /помещен|площад|метраж|офис/i.test(row!.reply_text), String(row?.reply_text));
       }
 
       // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
@@ -8026,6 +8072,34 @@ export default {
 
       const murky = await publishOne('th-unclear');
       check('неясный исход не считается отправкой', typeof murky === 'string', JSON.stringify(murky));
+
+      // Отказ «неверный reply_to_id» объясняется, а не пересказывается:
+      // человек видел живую ссылку на пост и без объяснения решит, что
+      // сломались мы.
+      {
+        await saveFoundPost({
+          id: '4044062857556928176', body: 'Ищу офис для команды в Бишкеке, 60 кв м',
+          author: 'baya', permalink: 'https://threads.com/@baya/post/DgfZb4aCCaw',
+          publishedAt: null,
+        }, 'liberterra_kg');
+
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+          const url = String(input instanceof Request ? input.url : input);
+          const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), {
+            status, headers: { 'content-type': 'application/json' },
+          });
+          if (url.endsWith('/threads')) {
+            return json({ error: { message: 'Param reply_to_id is not a valid threads_media ID' } }, 400);
+          }
+          return json({ id: '999', username: 'liberterra_kg' });
+        }) as typeof fetch;
+
+        const refusal = await publishOne('4044062857556928176');
+        check('отказ по id объясняет, откуда взялся id',
+          typeof refusal === 'string'
+          && refusal.includes('4044062857556928176')
+          && refusal.includes('короткого кода ссылки'), JSON.stringify(refusal));
+      }
 
       const murkyRow = await db.prepare('select state from threads_posts where id = ?')
         .bind('th-unclear').first<{ state: string }>();

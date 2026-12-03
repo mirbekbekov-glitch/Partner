@@ -3,8 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
 import {
-  addPostByHand, connectThreads, editReply, requeuePost, resolveUnclear, setThreadsAutopost,
-  skipPost,
+  addPostByHand, connectThreads, editReply, markRepliedByHand, requeuePost, resolveUnclear,
+  setThreadsAutopost, skipPost,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
@@ -241,6 +241,18 @@ export async function resolveOne(id: string, appeared: boolean): Promise<{ error
  */
 export async function saveReply(id: string, text: string): Promise<{ error: string | null }> {
   const error = await attempt(() => editReply(id, text));
+  revalidatePath(PATH);
+  return { error };
+}
+
+/**
+ * Отметить пост отвеченным, когда ответ поставлен руками.
+ *
+ * Слово человека — единственный источник: площадка о таком ответе нам не
+ * скажет, потому что отправляли не мы.
+ */
+export async function markByHand(id: string): Promise<{ error: string | null }> {
+  const error = await attempt(() => markRepliedByHand(id));
   revalidatePath(PATH);
   return { error };
 }

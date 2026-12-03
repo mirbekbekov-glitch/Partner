@@ -214,32 +214,20 @@ export async function fetchPost(token: string, id: string): Promise<Result<Found
   };
 }
 
-/**
- * Числовой id поста из короткого кода в ссылке.
+/*
+ * Числовой id поста из короткого кода в ссылке — проверено, НЕ выводится.
  *
- * В адресе `threads.com/@автор/post/DgfZb4aCCaw` стоит не отдельное имя,
- * а ТО ЖЕ САМОЕ число, которым пост зовётся в API, записанное своим
- * алфавитом — по шесть бит на знак. Threads вырос из Instagram и
- * унаследовал эту запись.
+ * Код в адресе `threads.com/@автор/post/DgfZb4aCCaw` похож на запись
+ * числа по шесть бит на знак, как у Instagram, откуда Threads вырос. Мы
+ * так и переводили, и получали отказ на отправке: «Param reply_to_id is
+ * not a valid threads_media ID».
  *
- * Документацией это не обещано, поэтому полученный id — догадка, пусть и
- * проверяемая: 11 знаков дают девятнадцатизначное число, как и выглядят
- * настоящие id. Вызывающий обязан быть готов к отказу площадки и иметь
- * запасной ход, а не считать перевод истиной.
+ * Догадку измерили на своих постах, которые площадка отдаёт вместе с
+ * ссылкой и настоящим id: совпало 0 из 10. Перевод неверен, и кода в
+ * ссылке для ответа через API недостаточно — нужен id от самой площадки.
+ * Поэтому перевода здесь больше нет: пусть лучше пост честно ждёт ответа
+ * руками, чем человек жмёт «Ответить» и получает отказ.
  */
-const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-
-export function postIdFromCode(code: string | null): string | null {
-  if (!code || code.length < 8 || code.length > 16) return null;
-
-  let n = 0n;
-  for (const ch of code) {
-    const i = CODE_ALPHABET.indexOf(ch);
-    if (i < 0) return null;
-    n = n * 64n + BigInt(i);
-  }
-  return n.toString();
-}
 
 /**
  * Развернуть короткую ссылку «Поделиться».
@@ -383,6 +371,25 @@ export const PUBLISH_PAUSE_MS = 3000;
  * `pause` параметром, а не константой внутри: тест не должен ждать
  * пять секунд, чтобы проверить порядок шагов.
  */
+/**
+ * Отказ первого шага, переведённый на понятный язык.
+ *
+ * «Param reply_to_id is not a valid threads_media ID» сама по себе
+ * ничего не говорит человеку в кабинете: он видел ссылку на пост, пост
+ * существует, а площадка отвечает «неверный id». Беда в том, что id мы
+ * вывели из короткого кода ссылки, и площадка своим его не признала.
+ * Проверить догадку можно в карточке «Проверка поиска»: она сверяет код
+ * и id на постах, которые площадка отдала сама.
+ */
+function explainReplyRefusal(error: string, postId: string): string {
+  if (!/reply_to_id/i.test(error)) return error;
+
+  return `${error}. Площадка не признала id поста (${postId}) своим. `
+    + 'Он выведен из короткого кода ссылки, а не получен от самой площадки: '
+    + 'пока поиск по чужим постам не одобрен, настоящий id чужого поста взять неоткуда. '
+    + 'Сверить догадку можно проверкой поиска — она считает совпадения на наших постах.';
+}
+
 export async function replyToPost(
   token: string,
   userId: string,
@@ -395,7 +402,7 @@ export async function replyToPost(
     { media_type: 'TEXT', text, reply_to_id: postId },
     token,
   );
-  if (!container.ok) return container;
+  if (!container.ok) return { ...container, error: explainReplyRefusal(container.error, postId) };
 
   const creationId = container.data.id;
   if (typeof creationId !== 'string' || !creationId) {

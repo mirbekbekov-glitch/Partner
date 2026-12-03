@@ -6,7 +6,7 @@ import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  exchangeToken, fetchPost, postIdFromCode, readPostLink, resolveShareLink, samePostKey,
+  exchangeToken, fetchPost, readPostLink, resolveShareLink, samePostKey,
   whoAmI,
 } from '@/lib/threads/api';
 
@@ -58,6 +58,7 @@ export type QueuedPost = {
   reply_id: string | null;
   replied_at: string | null;
   attempts: number;
+  by_hand: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -231,6 +232,7 @@ export async function setThreadsAutopost(on: boolean): Promise<void> {
 export async function saveFoundPost(
   post: { id: string; body: string; author: string | null; permalink: string | null; publishedAt: string | null },
   ourUsername: string | null,
+  byHand = false,
 ): Promise<'added' | 'known' | 'skipped'> {
   const verdict = classifyPost({ body: post.body, author: post.author }, ourUsername);
 
@@ -242,11 +244,12 @@ export async function saveFoundPost(
   const changed = await run(
     `insert into threads_posts
        (id, permalink, author, body, published_at, found_at,
-        lang, deal, kind, score, state, reason, reply_text, attempts)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        lang, deal, kind, score, state, reason, reply_text, attempts, by_hand)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
      on conflict (id) do nothing`,
     post.id, post.permalink, post.author, post.body, post.publishedAt, now(),
     verdict.lang, verdict.deal, verdict.kind, verdict.score, state, verdict.reason, replyText,
+    byHand ? 1 : 0,
   );
 
   if (changed === 0) return 'known';
@@ -357,41 +360,41 @@ export async function addPostByHand(input: {
 
   const typed = (input.body ?? '').trim();
 
-  // Короткий код — это то же число, записанное иначе. Спрашиваем сперва
-  // числом: по коду площадка пост не отдаёт. Если перевод окажется
-  // неверным, остаётся сам код — и её отказ.
-  const numeric = link.id ?? postIdFromCode(link.code);
-  const asked = numeric ?? id;
-  let got = numeric ? await fetchPost(account.access_token, numeric) : null;
-  // Отказ показываем по ГЛАВНОЙ попытке — числом: именно числом потом
-  // уйдёт ответ, и читающему важно, что ответила площадка на него, а не
-  // на запасной запрос по коду.
-  const mainError = got && !got.ok ? got.error : null;
-  if (!got?.ok && numeric !== id) got = await fetchPost(account.access_token, id);
+  // Спрашиваем площадку только числовым id. Короткий код из ссылки ей не
+  // id: проверка на наших же постах, где есть и ссылка, и настоящий id,
+  // дала 0 совпадений из 10. Выводить число из кода мы пробовали — и
+  // получали отказ «Param reply_to_id is not a valid threads_media ID»
+  // уже на отправке, то есть после того, как человек нажал «Ответить».
+  const got = link.id ? await fetchPost(account.access_token, link.id) : null;
 
-  // Площадка отказала: чужой пост по id она открывает не всегда. Если
-  // текст вписан руками — работаем с ним, иначе сказать нечего.
+  // Площадка отказала или её и не спрашивали: без текста разбирать нечего.
   if (!got?.ok && !typed) {
     throw new Conflict(
-      `Пост не прочитан (спрашивали по id ${asked}). ${mainError ?? got?.error ?? 'нечего спрашивать'} `
-      + 'Впишите текст поста руками — тогда ответ составится по нему.',
+      link.id
+        ? `Пост не прочитан (спрашивали по id ${link.id}). ${got?.error ?? ''} `
+          + 'Впишите текст поста руками — тогда ответ составится по нему.'
+        : 'В этой ссылке только короткий код поста, а не его id — по коду площадка пост '
+          + 'не отдаёт. Скопируйте текст поста и вставьте его во второе поле: ответ '
+          + 'составится по нему, а отправите вы его сами, из Threads.',
     );
   }
 
+  // Отвечать через API можно только посту, который площадка подтвердила
+  // своим id. Всё остальное — напоминание: текст готов, ответ ставит
+  // человек своими руками.
+  const byHand = !got?.ok;
+
   const post = got?.ok
     ? { ...got.data, body: got.data.body || typed, permalink: samePostKey(got.data.permalink ?? '') || key || got.data.permalink }
-    // Площадка молчит — кладём числовой id, если он получился: ответ
-    // привязывается к посту именно числом, а код она уже отвергла.
-    : { id: numeric ?? id, body: typed, author: link.author, permalink: key || full, publishedAt: null };
+    : { id, body: typed, author: link.author, permalink: key || full, publishedAt: null };
 
-  const state = await saveFoundPost(post, account.username);
+  const state = await saveFoundPost(post, account.username, byHand);
 
-  // Честно говорим, если id остался непроверенным: ответ под таким постом
-  // площадка может и не принять, и узнаем мы это только при отправке.
-  const note = got?.ok
-    ? null
-    : `Текст взят из вашей записи: площадка пост не отдала. Спрашивали по id ${asked}, `
-      + `ответ: ${mainError ?? got?.error ?? 'пост не запрашивался'}`;
+  const note = byHand
+    ? 'Ответ под этим постом придётся поставить руками: площадка не дала его id, '
+      + 'а без настоящего id отправка через API невозможна. Текст ответа готов — '
+      + 'откройте пост, скопируйте текст и отправьте от своего имени.'
+    : null;
 
   return { state, id: post.id, note };
 }
@@ -409,6 +412,7 @@ export async function queuedPosts(limit: number): Promise<QueuedPost[]> {
   return all<QueuedPost>(
     `select * from threads_posts p
       where p.state = 'queued'
+        and p.by_hand = 0
         and p.reply_text is not null
         and not exists (
           select 1 from threads_posts q
@@ -610,7 +614,38 @@ export async function threadsCounts(): Promise<ThreadsCounts> {
 /** Очередь для показа: с выдержкой по автору, как при отправке. */
 export async function threadsQueue(limit = 40): Promise<QueuedPost[]> {
   await requireAdmin();
-  return queuedPosts(limit);
+
+  // В кабинете видна ВСЯ очередь, вместе с постами, которым отвечают
+  // руками: человек для того её и открывает. Отправка берёт свою выборку
+  // отдельно (queuedPosts) и такие посты не трогает — иначе прогон
+  // ломился бы в API с id, которого площадка не знает.
+  return all<QueuedPost>(
+    `select * from threads_posts
+      where state = 'queued' and reply_text is not null
+      order by by_hand asc, score desc, found_at desc
+      limit ?`,
+    limit,
+  );
+}
+
+/**
+ * Пост, на который ответили своими руками, в самом Threads.
+ *
+ * Отдельно от markReplied: там id ответа приходит от площадки, здесь его
+ * нет и быть не может. Записываем то, что знаем точно: человек сказал,
+ * что ответ поставлен. Этого хватает, чтобы пост не всплыл снова и чтобы
+ * автор попал под правило «одному человеку не чаще раза в N дней».
+ */
+export async function markRepliedByHand(id: string): Promise<void> {
+  const admin = await requireAdmin();
+  const changed = await run(
+    `update threads_posts
+        set state = 'replied', replied_at = ?, reason = 'отвечено руками'
+      where id = ? and state = 'queued'`,
+    now(), id,
+  );
+  if (changed === 0) throw new Conflict('Пост уже не в очереди.');
+  await batch([auditStmt('threads_posts', id, 'update', admin.id, { state: 'replied' })]);
 }
 
 /** Что уже отправлено и что сорвалось — журнал для кабинета. */
