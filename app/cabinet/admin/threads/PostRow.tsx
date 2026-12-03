@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { requeueOne, sendOne, skipOne } from './actions';
+import { requeueOne, resolveOne, sendOne, skipOne } from './actions';
 
 /**
  * Один пост в очереди: что человек написал и что мы собираемся ответить.
@@ -44,6 +44,16 @@ export function PostRow({ post, done }: {
     setBusy(false);
   }
 
+  async function resolve(appeared: boolean) {
+    if (!confirm(appeared
+      ? 'Вы открыли пост и увидели под ним наш ответ?'
+      : 'Вы открыли пост и ответа под ним НЕТ? Пост вернётся в очередь.')) return;
+
+    setBusy(true); setError(null);
+    setError((await resolveOne(post.id, appeared)).error);
+    setBusy(false);
+  }
+
   return (
     <div className="card stack">
       <p className="row">
@@ -79,6 +89,30 @@ export function PostRow({ post, done }: {
           <button type="button" onClick={() => act('skip')} disabled={busy}>
             Пропустить
           </button>
+        </div>
+      ) : null}
+
+      {/*
+        Неясный случай: площадка приняла заготовку, а подтверждения не
+        дала. Ответ мог появиться под постом, а мог и нет, и повторять
+        нельзя — поэтому здесь не «вернуть в очередь», а вопрос человеку,
+        который откроет пост и посмотрит.
+      */}
+      {post.state === 'unclear' ? (
+        <div className="stack">
+          <p className="error">
+            Неизвестно, появился ли наш ответ под этим постом. Откройте
+            пост и посмотрите — повторная отправка вслепую поставила бы
+            второй ответ.
+          </p>
+          <div className="row" style={{ gap: '.5rem' }}>
+            <button type="button" onClick={() => resolve(true)} disabled={busy}>
+              Ответ стоит
+            </button>
+            <button type="button" onClick={() => resolve(false)} disabled={busy}>
+              Ответа нет — вернуть в очередь
+            </button>
+          </div>
         </div>
       ) : null}
 

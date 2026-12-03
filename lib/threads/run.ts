@@ -1,6 +1,6 @@
 import 'server-only';
 import {
-  markFailed, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
+  markFailed, markUnclear, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
   storeRefreshedToken, threadsAccount,
 } from '@/lib/db/threads';
 import { refreshToken, replyQuota, replyToPost, searchThreads, whoAmI } from './api';
@@ -143,6 +143,32 @@ function pause(ms: number): Promise<void> {
  * Отказы собираются в отчёт — молчаливый пропуск превратил бы «нет права
  * на поиск» в «сегодня никто ничего не писал».
  */
+/**
+ * Тот ли это аккаунт.
+ *
+ * Токен живёт в базе и обновляется расписанием; подключить можно другой
+ * аккаунт, а старые строки очереди останутся прежними. Ответ уходит
+ * НЕОТМЕНЯЕМО и от чьего-то имени, поэтому перед поиском и перед
+ * отправкой спрашиваем площадку, кому принадлежит токен, и сверяем с
+ * тем, что записано. Несовпадение — остановка, а не предупреждение.
+ *
+ * Пока ник в базе не записан (старое подключение), сверять не с чем:
+ * тогда пропускаем, но запоминать это как «проверено» не следует.
+ */
+async function wrongAccount(
+  account: { access_token: string; user_id: string; username: string | null },
+): Promise<string | null> {
+  if (!account.username) return null;
+
+  const who = await whoAmI(account.access_token);
+  if (!who.ok) return `аккаунт не подтверждён: ${who.error}`;
+
+  if (who.data.username && who.data.username !== account.username) {
+    return `токен принадлежит @${who.data.username}, а в кабинете записан @${account.username}`;
+  }
+  return null;
+}
+
 export async function scanThreads(): Promise<ScanReport> {
   const startedAt = new Date().toISOString();
   const report: ScanReport = {
@@ -151,6 +177,9 @@ export async function scanThreads(): Promise<ScanReport> {
 
   const account = await threadsAccount();
   if (!account) return { ...report, notConnected: true };
+
+  const wrong = await wrongAccount(account);
+  if (wrong) return { ...report, errors: [wrong] };
 
   const since = String(Math.floor((Date.now() - WINDOW_DAYS * DAY_MS) / 1000));
 
@@ -197,6 +226,9 @@ export async function publishQueued(
     return { ...report, held: 'самостоятельная отправка выключена в кабинете' };
   }
 
+  const wrong = await wrongAccount(account);
+  if (wrong) return { ...report, held: wrong };
+
   // Суточный предел спрашиваем у самой площадки, а не считаем по своей
   // базе: ответы могли уйти и мимо нас (руками из приложения), и упереться
   // в чужой предел посреди очереди — значит получить отказ на каждом
@@ -230,6 +262,17 @@ export async function publishQueued(
       await markReplied(post.id, sent.data.replyId);
       report.replied++;
       continue;
+    }
+
+    // Неизвестный исход — не отказ: повторять его нельзя, и прогон
+    // останавливается сразу. Пока человек не посмотрит пост глазами, мы
+    // не знаем, появился наш ответ под ним или нет.
+    if (sent.unclear) {
+      await markUnclear(post.id, sent.error);
+      report.failed++;
+      if (!report.errors.includes(sent.error)) report.errors.push(sent.error);
+      report.held = `прогон остановлен: неясный исход отправки. ${sent.error}`;
+      break;
     }
 
     await markFailed(post.id, sent.error);
@@ -371,11 +414,20 @@ export async function publishOne(id: string): Promise<{ replyId: string } | stri
   if (post.state !== 'queued') return 'Этот пост уже не в очереди.';
   if (!post.reply_text) return 'У поста нет заготовленного ответа.';
 
+  // Та же сверка, что и перед прогоном: ответ уходит от имени аккаунта,
+  // и аккаунт должен быть тем, который записан в кабинете.
+  const wrong = await wrongAccount(account);
+  if (wrong) return `Отправка остановлена: ${wrong}`;
+
   const sent = await replyToPost(
     account.access_token, account.user_id, post.id, post.reply_text,
   );
 
   if (!sent.ok) {
+    if (sent.unclear) {
+      await markUnclear(post.id, sent.error);
+      return `${sent.error}. Откройте пост и скажите в кабинете, появился ли ответ.`;
+    }
     await markFailed(post.id, sent.error);
     return sent.error;
   }

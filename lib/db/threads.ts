@@ -5,7 +5,7 @@ import { requireAdmin } from './session';
 import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
 import { replyFor } from '@/lib/threads/reply';
-import { exchangeToken, fetchPost, readPostLink, whoAmI } from '@/lib/threads/api';
+import { exchangeToken, fetchPost, readPostLink, samePostKey, whoAmI } from '@/lib/threads/api';
 
 /**
  * Threads: хранение найденных постов, очереди ответов и доступа.
@@ -25,7 +25,18 @@ export const AUTHOR_COOLDOWN_DAYS = 14;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type ThreadsState = 'queued' | 'replied' | 'skipped' | 'failed';
+export type ThreadsState =
+  | 'queued' | 'replied' | 'skipped' | 'failed'
+  /**
+   * Неизвестно, появился ли ответ под постом.
+   *
+   * Отдельное состояние, а не разновидность `failed`, потому что с ними
+   * поступают противоположно: сорвавшуюся отправку можно повторить, а
+   * неизвестную — нельзя, иначе под постом окажется два наших ответа.
+   * Из этого состояния нет дороги назад в очередь: только человек, глазами
+   * посмотрев пост, скажет, что было.
+   */
+  | 'unclear';
 
 export type QueuedPost = {
   id: string;
@@ -267,6 +278,17 @@ export async function addPostByHand(input: {
   const id = link.id ?? link.code;
   if (!id) throw new Invalid('Из этой ссылки не видно, какой это пост. Нужна ссылка вида threads.com/@автор/post/… или числовой id.');
 
+  // Тот же пост, принесённый другой ссылкой, — это тот же пост. Ключ
+  // сверяем ДО обращения к площадке: иначе один пост получил бы два
+  // ответа только потому, что ссылку скопировали с другого домена.
+  const key = samePostKey(ref);
+  if (key) {
+    const known = await one<{ id: string }>(
+      'select id from threads_posts where permalink = ?', key,
+    );
+    if (known) return { state: 'known', id: known.id, note: null };
+  }
+
   const typed = (input.body ?? '').trim();
   const got = await fetchPost(account.access_token, id);
 
@@ -277,8 +299,8 @@ export async function addPostByHand(input: {
   }
 
   const post = got.ok
-    ? { ...got.data, body: got.data.body || typed }
-    : { id, body: typed, author: link.author, permalink: ref, publishedAt: null };
+    ? { ...got.data, body: got.data.body || typed, permalink: samePostKey(got.data.permalink ?? '') || key || got.data.permalink }
+    : { id, body: typed, author: link.author, permalink: key || ref, publishedAt: null };
 
   const state = await saveFoundPost(post, account.username);
 
@@ -351,6 +373,54 @@ export async function markFailed(id: string, error: string): Promise<void> {
   );
 }
 
+/**
+ * Отправка, о которой неизвестно, состоялась ли.
+ *
+ * Площадка приняла заготовку ответа, а подтверждения не дала: связь
+ * оборвалась, или ответ пришёл без id. Ответ мог появиться под постом, а
+ * мог и нет. Повторять нельзя — поэтому не `failed`, а отдельное
+ * состояние, из которого возврат в очередь закрыт.
+ */
+export async function markUnclear(id: string, error: string): Promise<void> {
+  await run(
+    `update threads_posts
+        set state = 'unclear', reason = ?, attempts = attempts + 1
+      where id = ? and state = 'queued'`,
+    error.slice(0, 500), id,
+  );
+}
+
+/**
+ * Разрешить неясный случай глазами.
+ *
+ * Человек открыл пост и увидел, есть под ним наш ответ или нет. Это
+ * единственный выход из `unclear`: своей догадки у нас здесь быть не
+ * может.
+ */
+export async function resolveUnclear(id: string, appeared: boolean): Promise<void> {
+  const admin = await requireAdmin();
+
+  const changed = appeared
+    ? await run(
+      `update threads_posts
+          set state = 'replied', replied_at = ?, reason = 'подтверждено глазами'
+        where id = ? and state = 'unclear'`,
+      now(), id,
+    )
+    : await run(
+      `update threads_posts
+          set state = 'queued', reason = null
+        where id = ? and state = 'unclear' and reply_text is not null`,
+      id,
+    );
+
+  if (changed === 0) throw new Conflict('Этот пост сейчас не в неясном состоянии.');
+
+  await batch([auditStmt('threads_posts', id, 'update', admin.id, {
+    state: appeared ? 'replied' : 'queued', resolved_by_hand: true,
+  })]);
+}
+
 /** Снять с очереди руками. */
 export async function skipPost(id: string, reason = 'снят вручную'): Promise<void> {
   const admin = await requireAdmin();
@@ -412,7 +482,7 @@ export async function threadsCounts(): Promise<ThreadsCounts> {
   );
 
   const counts: ThreadsCounts = {
-    queued: 0, replied: 0, skipped: 0, failed: 0,
+    queued: 0, replied: 0, skipped: 0, failed: 0, unclear: 0,
     repliedToday: today?.n ?? 0,
   };
   for (const r of rows) counts[r.state] = r.n;
@@ -430,7 +500,7 @@ export async function threadsHistory(limit = 40): Promise<QueuedPost[]> {
   await requireAdmin();
   return all<QueuedPost>(
     `select * from threads_posts
-      where state in ('replied', 'failed')
+      where state in ('replied', 'failed', 'unclear')
       order by coalesce(replied_at, found_at) desc
       limit ?`,
     limit,
