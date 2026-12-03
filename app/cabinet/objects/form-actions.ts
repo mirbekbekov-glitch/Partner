@@ -17,8 +17,19 @@ import { toMinor } from '@/lib/db/money';
 import { attempt, explain } from '@/lib/db/report';
 import { describeObject, type DraftResult } from '@/lib/ai/describe';
 import { geocode, type Spot } from '@/lib/geocode';
+import { missingFields } from '@/lib/mhouse-feed';
 
-export type FormResult = { error: string | null };
+/**
+ * Исход действия с формой.
+ *
+ * `notice` — не ошибка: действие прошло, но о последствии надо сказать.
+ * Понадобилось публикации: объявление уходит на сайт и в группу всегда, а
+ * на house.kg — только с полным набором полей площадки, и о пробеле агент
+ * должен узнать в момент нажатия, а не из отчёта площадки через сутки.
+ * Отказывать в публикации из-за требований чужой площадки нельзя: сайт и
+ * группа — наши, и они объявление примут.
+ */
+export type FormResult = { error: string | null; notice?: string };
 export type { DraftResult };
 
 /** Пустое поле формы — это «не задано», а не 0 и не пустая строка. */
@@ -284,6 +295,8 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
 
   let error: string | null;
 
+  let notice: string | undefined;
+
   if (what === 'publish') {
     // Состояние ДО публикации: по нему видно, настоящий ли это переход.
     // Без него повторное нажатие «Опубликовать» на уже опубликованном
@@ -303,6 +316,17 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
       // и тогда не уйдёт ни сообщение, ни запись о том, что оно не ушло.
       const published = await getObject(id);
       if (published) {
+        // Пробелы для house.kg — тем же missingFields, которым строится
+        // сам фид, и которым карточка показывает строку «Выгрузка». Здесь
+        // он нужен ещё раз, потому что строку на карточке можно не
+        // прочитать, а на кнопку нажимают глядя на кнопку. Без этого
+        // объявление уходило на сайт и молча не уходило на площадку.
+        const gaps = missingFields(published);
+        if (gaps.length > 0) {
+          notice = `Опубликовано на сайте, но на house.kg не уйдёт:`
+            + ` не хватает ${gaps.join(', ')}.`;
+        }
+
         waitUntil(
           announceListing(published).then(({ sent, note }) => {
             if (!sent) console.error(`объявление ${id} не ушло в группу — ${note}`);
@@ -373,7 +397,7 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
   revalidatePath(`/cabinet/objects/${id}`);
   revalidatePath('/cabinet/objects');
   revalidatePath('/cabinet');
-  return { error: null };
+  return { error: null, notice };
 }
 
 /**
