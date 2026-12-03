@@ -7,6 +7,10 @@ import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
 } from '@/lib/threads/run';
 import { attempt, explain } from '@/lib/db/report';
+import { cookies } from 'next/headers';
+import { authorizeUrl } from '@/lib/threads/api';
+import { OAUTH_COOKIE, OAUTH_TTL_SEC, writeOauthCookie } from '@/lib/threads/oauth';
+import { siteUrl } from '@/lib/site';
 
 /**
  * Действия страницы Threads.
@@ -20,6 +24,43 @@ import { attempt, explain } from '@/lib/db/report';
 const PATH = '/cabinet/admin/threads';
 
 export type Said = { ok: boolean; text: string };
+
+/**
+ * Начало подключения через окно авторизации Threads.
+ *
+ * Возвращает адрес, а не делает переход сам: серверное действие не может
+ * увести браузер на чужой сайт, это делает страница.
+ *
+ * id приложения и его секрет кладутся в cookie на десять минут — секрет
+ * нужен ровно на один обмен кода и нигде не сохраняется.
+ */
+export async function startOauth(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+
+    const appId = String(form.get('app_id') ?? '').trim();
+    const appSecret = String(form.get('app_secret') ?? '').trim();
+    const withSearch = form.get('with_search') !== null;
+
+    if (!appId || !appSecret) return { ok: false, text: 'Впишите id приложения и его секрет.' };
+
+    const state = crypto.randomUUID();
+    const jar = await cookies();
+    jar.set(OAUTH_COOKIE, writeOauthCookie({ appId, appSecret, state }), {
+      httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: OAUTH_TTL_SEC,
+    });
+
+    return {
+      ok: true,
+      text: authorizeUrl({
+        appId, state, withSearch,
+        redirectUri: siteUrl('/api/threads/callback'),
+      }),
+    };
+  } catch (e) {
+    return { ok: false, text: explain(e) };
+  }
+}
 
 export async function connect(_prev: Said | null, form: FormData): Promise<Said> {
   try {

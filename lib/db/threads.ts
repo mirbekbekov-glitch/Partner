@@ -115,6 +115,8 @@ export async function connectThreads(input: {
   userId: string;
   token: string;
   appSecret?: string | null;
+  /** Срок, названный самой площадкой при выдаче. Нет — считаем 60 дней. */
+  expiresInSec?: number | null;
 }): Promise<{ username: string | null; expires_at: string }> {
   const admin = await requireAdmin();
 
@@ -126,7 +128,7 @@ export async function connectThreads(input: {
   if (!given) throw new Invalid('Впишите токен доступа.');
 
   let token = given;
-  let ttlMs = 60 * DAY_MS;
+  let ttlMs = input.expiresInSec ? input.expiresInSec * 1000 : 60 * DAY_MS;
 
   if (secret) {
     const exchanged = await exchangeToken(given, secret);

@@ -6,6 +6,8 @@ import { Controls } from './Controls';
 import { PostRow } from './PostRow';
 import { Probe } from './Probe';
 import { Rights } from './Rights';
+import { OauthStart } from './OauthStart';
+import { siteUrl } from '@/lib/site';
 
 export const metadata = { title: 'Threads' };
 export const dynamic = 'force-dynamic';
@@ -20,7 +22,14 @@ export const dynamic = 'force-dynamic';
  * обычный агент не увидел кнопку, которая ему откажет; отказ перехватывается
  * и показывается строкой, как на соседних админских страницах.
  */
-export default async function ThreadsPage() {
+export default async function ThreadsPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  // Возврат из окна авторизации приходит сюда строкой в адресе: сам
+  // обработчик возврата страницы не рисует, он только записывает и ведёт
+  // обратно.
+  const said = (await searchParams).threads;
+  const notice = typeof said === 'string' ? said : null;
   let status;
   let counts;
   let queue;
@@ -44,6 +53,10 @@ export default async function ThreadsPage() {
     <>
       <h1>Threads</h1>
       <p className="sub">Посты о недвижимости и наши ответы под ними</p>
+
+      {notice
+        ? <p className={notice.startsWith('Подключено') ? 'key' : 'error'}>{notice}</p>
+        : null}
 
       <div className="card stack">
         <p className="row">
@@ -115,6 +128,22 @@ export default async function ThreadsPage() {
 
       <div className="card stack">
         <p className="key">Доступ</p>
+        <p>
+          Права в Threads выдаются вместе с токеном, и добавить их потом
+          нельзя — нужен новый токен. Поэтому подключаться лучше через окно
+          авторизации: оно просит все права списком, и забыть что-то в нём
+          нечем.
+        </p>
+        <OauthStart redirectUri={siteUrl('/api/threads/callback')} />
+      </div>
+
+      <div className="card stack">
+        <p className="key">Доступ токеном, вручную</p>
+        <p className="key">
+          Запасной путь — если токен уже выдан где-то ещё. Права у такого
+          токена те, что были отмечены при его выдаче, и проверить их можно
+          только списком выше.
+        </p>
         <ConnectForm connected={status.connected} />
       </div>
 

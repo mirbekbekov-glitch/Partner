@@ -78,6 +78,9 @@ import {
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
+import { authorizeUrl, SEARCH_SCOPE } from '@/lib/threads/api';
+import { OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
+import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -6437,6 +6440,65 @@ export default {
       } else {
         check('в очереди остался пост для проверки отказа', false, 'очередь пуста');
       }
+
+      // --- Подключение через окно авторизации -------------------------
+      //
+      // Проверяется то, из-за чего всё и затевалось: права просятся
+      // списком, а не по одному, и чужой возврат аккаунт не подменяет.
+      const link = authorizeUrl({
+        appId: '123', redirectUri: 'https://liberterra.kg/api/threads/callback',
+        state: 'abc', withSearch: true,
+      });
+      check('окно авторизации просит все права разом',
+        link.includes('threads_content_publish') && link.includes('threads_manage_replies')
+        && link.includes(SEARCH_SCOPE) && link.includes('response_type=code'), link);
+      check('и без права на поиск, когда галочка снята',
+        !authorizeUrl({
+          appId: '123', redirectUri: 'https://x/y', state: 'abc', withSearch: false,
+        }).includes(SEARCH_SCOPE));
+
+      const jarValue = writeOauthCookie({ appId: '123', appSecret: 'shh', state: 'st-1' });
+      check('память между формой и возвратом читается обратно',
+        readOauthCookie(jarValue)?.state === 'st-1');
+      check('испорченная память — не исключение, а отказ',
+        readOauthCookie('не-base64') === null && readOauthCookie(null) === null);
+
+      // Возврат с чужой меткой ничего не записывает.
+      setCookie(OAUTH_COOKIE, jarValue);
+      const foreign = await threadsCallback(
+        new Request('https://liberterra.kg/api/threads/callback?code=c1&state=ДРУГАЯ'),
+      );
+      check('возврат с чужой меткой отвергается',
+        foreign.status === 303 && (foreign.headers.get('location') ?? '').includes('%D0%BC%D0%B5%D1%82%D0%BA%D0%B0'),
+        `${foreign.status} ${foreign.headers.get('location')}`);
+
+      // Удачный возврат: код → короткий токен → долгий → запись.
+      const steps: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        steps.push(url.split('?')[0]);
+        const json = (d: unknown) => new Response(JSON.stringify(d), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+        if (url.includes('/oauth/access_token')) return json({ access_token: 'short-1', user_id: 999 });
+        if (url.includes('/access_token')) return json({ access_token: 'long-1', expires_in: 5183944 });
+        return json({ id: '999', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      setCookie(OAUTH_COOKIE, jarValue);
+      const good = await threadsCallback(
+        new Request('https://liberterra.kg/api/threads/callback?code=c1&state=st-1'),
+      );
+      check('удачный возврат ведёт обратно в кабинет', good.status === 303);
+      check('и проходит три шага: код, долгий токен, профиль',
+        steps.some((u) => u.endsWith('/oauth/access_token'))
+        && steps.some((u) => u.endsWith('/access_token') && !u.includes('oauth'))
+        && steps.some((u) => u.endsWith('/999')), steps.join(' ;; '));
+
+      const stored = await db.prepare('select user_id, username from threads_account where singleton = 1')
+        .first<{ user_id: string; username: string }>();
+      check('доступ записан тем аккаунтом, который назвала площадка',
+        stored?.user_id === '999' && stored.username === 'liberterra_kg', JSON.stringify(stored));
 
       globalThis.fetch = before;
       await setThreadsAutopost(false);
