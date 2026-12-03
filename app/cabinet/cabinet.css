@@ -96,6 +96,13 @@ form.stack.card { max-width: 880px; }
 .crm-side-title { font-weight: 800; letter-spacing: .01em; font-size: 1.0625rem; }
 
 .crm-nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; }
+/* Группа меню: сама колонка, иначе внутренние пункты легли бы в строку
+   рядом друг с другом — nav раскладывает уже не ссылки, а группы. */
+.crm-nav-group { display: flex; flex-direction: column; gap: 2px; }
+/* У заголовка группы margin-top отделяет её от предыдущей; первый пункт
+   («Кабинет») заголовка не имеет, и лишнего отступа сверху не появляется. */
+.crm-nav-group .crm-nav-sep:first-child { margin-top: 10px; }
+.crm-nav-group:first-child .crm-nav-sep:first-child { margin-top: 0; }
 .crm-nav-sep {
   margin: 14px 10px 4px;
   font-size: 0.8125rem;
