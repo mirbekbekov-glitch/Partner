@@ -29,7 +29,10 @@ export function ByHand() {
           placeholder="https://www.threads.com/@someone/post/XXXXXXXXX"
         />
         <span className="key">
-          Откройте пост в Threads и скопируйте адрес из строки браузера.
+          Надёжнее всего открыть пост в Threads и скопировать адрес из
+          строки браузера — он выглядит как threads.com/@автор/post/…
+          Короткую ссылку из кнопки «Поделиться» тоже примем: развернём
+          её сами, если площадка даст.
         </span>
       </div>
 
