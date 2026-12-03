@@ -70,6 +70,7 @@ import { LANGS, placeName, spaceName, t } from '@/lib/i18n';
 import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
+import { postTag, readTag } from '@/lib/threads/tag';
 import {
   addPostByHand, connectThreads, editReply, markFailed, markReplied, markRepliedByHand, markUnclear,
   queuedPosts, repliedLastDay,
@@ -870,6 +871,35 @@ export default {
         phone: '0555 77 66 58', deal: 'rent', space_type: 'room',
         rooms: 1, budget_minor: 15_000_00, budget_currency: 'KGS',
       })));
+
+    // Метка из ссылки доезжает до заявки и видна в карточке для группы.
+    {
+      const withTag = await submitRequest({
+        phone: '0555 77 66 59', deal: 'rent', space_type: 'office',
+        source: 'th-k3x9qa',
+      });
+      const saved = await db.prepare('select source from requests where id = ?')
+        .bind(withTag).first<{ source: string }>();
+      check('метка из ссылки сохраняется в заявке', saved?.source === 'th-k3x9qa',
+        JSON.stringify(saved));
+
+      const card = buildLeadMessage({
+        phone: '0555 77 66 59', name: null, deal: 'rent', offerDeal: null,
+        spaceType: 'office', rooms: null, city: null, district: null,
+        budget: null, currency: 'USD', wishes: null, whatsapp: false,
+        source: 'th-k3x9qa',
+      });
+      check('и в карточке для группы написано, что это Threads',
+        card.includes('из Threads') && card.includes('th-k3x9qa'), card);
+
+      const plain = buildLeadMessage({
+        phone: '0555 77 66 60', name: null, deal: 'rent', offerDeal: null,
+        spaceType: 'office', rooms: null, city: null, district: null,
+        budget: null, currency: 'USD', wishes: null, whatsapp: false,
+      });
+      check('а заявка с сайта остаётся заявкой с сайта',
+        plain.includes('сайт liberterra.kg') && !plain.includes('Threads'), plain);
+    }
 
     // Город заявки. Район ищется В ПРЕДЕЛАХ города: справочник уникален
     // по паре (город, имя), и одно и то же название встречается в разных
@@ -7544,6 +7574,20 @@ export default {
         new Set(['a', 'bb', 'ccc', 'dddd', 'eeeee', 'ffffff']
           .map((id) => replyFor({ id, lang: 'ru', deal: 'sale' }))).size > 1);
 
+      // Метка поста в ссылке: по ней заявка связывается с постом.
+      check('ссылка в ответе несёт метку поста',
+        ruText.includes(`/ru/request?from=th-${postTag('post-1')}`), ruText);
+      check('метка у поста всегда одна и та же',
+        postTag('post-1') === postTag('post-1') && postTag('post-1').length === 6);
+      check('у разных постов метки разные',
+        new Set(['1', '2', '3', '4044062857556928176', 'DgfZb4aCCaw'].map(postTag)).size === 5);
+      check('метка из адреса принимается, а мусор — нет',
+        readTag('th-k3x9qa') === 'th-k3x9qa'
+        && readTag('TH-K3X9QA') === 'th-k3x9qa'
+        && readTag('<script>') === null
+        && readTag('я'.repeat(50)) === null
+        && readTag(undefined) === null);
+
       check('продавцу и арендатору пишем разное',
         replyFor({ id: 'post-2', lang: 'ru', deal: 'sale' })
         !== replyFor({ id: 'post-2', lang: 'ru', deal: 'rent_want' }));
@@ -8003,6 +8047,12 @@ export default {
         // Площадка такой пост своим id не называла, значит отвечать под
         // ним придётся руками — и отправка не должна его брать.
         check('и помечен как «ответ руками»', row?.by_hand === 1, JSON.stringify(row?.by_hand));
+        const tagged = await db.prepare('select tag, reply_text from threads_posts where id = ?')
+          .bind('DgfZb4aCCaw').first<{ tag: string; reply_text: string }>();
+        check('у поста записана метка, и она же стоит в ссылке ответа',
+          tagged?.tag === postTag('DgfZb4aCCaw')
+          && tagged.reply_text.includes(`from=th-${postTag('DgfZb4aCCaw')}`),
+          JSON.stringify(tagged?.tag));
         check('отправка такой пост в прогон не берёт',
           !(await queuedPosts(50)).some((p) => p.id === 'DgfZb4aCCaw'));
         check('а в кабинете он виден', (await threadsQueue(50)).some((p) => p.id === 'DgfZb4aCCaw'));

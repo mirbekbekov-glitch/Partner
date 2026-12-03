@@ -5,6 +5,7 @@ import { t, isLang, LANGS, type Lang, placeName } from '@/lib/i18n';
 import { CatalogHeader } from '../../CatalogHeader';
 import { CatalogFooter } from '../../CatalogFooter';
 import { RequestForm, type RequestSide } from '../../RequestForm';
+import { readTag } from '@/lib/threads/tag';
 
 /**
  * С какой стороны открыта страница.
@@ -48,8 +49,14 @@ export default async function RequestPage({
 }) {
   const { lang } = await params;
   const d = t(lang);
-  const side = sideOf((await searchParams).side);
+  const sp = await searchParams;
+  const side = sideOf(sp.side);
   const own = side === 'own';
+
+  // Откуда пришли: `?from=th-k3x9qa` в ссылке из ответа под постом в
+  // Threads. Значение чужое, поэтому проверяется на вид метки: кривое
+  // заявку не роняет, она просто окажется без источника.
+  const source = readTag(sp.from);
 
   // Районы из справочника, разложенные по городам. Свободное поле на
   // прежнем сайте дало 271 написание на 280 заявок — фильтровать по
@@ -96,7 +103,13 @@ export default async function RequestPage({
 
       <div className="wrap">
         <div className="console reqconsole">
-          <RequestForm lang={lang} cities={cities} districtsByCity={byCity} side={side} />
+          <RequestForm
+            lang={lang}
+            cities={cities}
+            districtsByCity={byCity}
+            side={side}
+            source={source}
+          />
         </div>
       </div>
 

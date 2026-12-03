@@ -109,7 +109,7 @@ export async function submitRequest(
     waitUntil(
       sendTelegram(chat, buildLeadMessage({
         phone, name, deal, offerDeal, spaceType, rooms, floorPref, city, district,
-        budget, currency, wishes, whatsapp,
+        budget, currency, wishes, whatsapp, source: str('source'),
       }, process.env.TELEGRAM_BOT_USERNAME)).then((error) => {
         if (error) {
           console.error(`заявка не ушла в группу ${chat} — ${error}`);
