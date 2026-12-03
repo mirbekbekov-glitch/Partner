@@ -1128,6 +1128,34 @@ export default {
     const weird = await submitRequest({
       phone: '0555 20 20 04', deal: 'rent', space_type: 'нечто',
     });
+    // Этаж в заявке — пожелание, а не номер: человек ищет жильё, а не
+    // называет адрес. «Не важно» в базу не пишем: пусто и «не важно» —
+    // одно и то же, а две записи одного значения однажды разойдутся.
+    const floorWish = await submitRequest({
+      phone: '0555 20 20 05', deal: 'rent', space_type: 'flat',
+      floor_pref: 'not_first_last',
+    });
+    check('пожелание по этажу сохраняется',
+      (await db.prepare('select floor_pref from requests where id = ?')
+        .bind(floorWish).first<{ floor_pref: string | null }>())?.floor_pref
+        === 'not_first_last');
+
+    const floorAny = await submitRequest({
+      phone: '0555 20 20 06', deal: 'rent', space_type: 'flat',
+      floor_pref: 'any',
+    });
+    check('«не важно» в базу не пишется',
+      (await db.prepare('select floor_pref from requests where id = ?')
+        .bind(floorAny).first<{ floor_pref: string | null }>())?.floor_pref === null);
+
+    const floorJunk = await submitRequest({
+      phone: '0555 20 20 07', deal: 'rent', space_type: 'flat',
+      floor_pref: 'тринадцатый',
+    });
+    check('чужое значение не роняет заявку и не сохраняется',
+      (await db.prepare('select floor_pref from requests where id = ?')
+        .bind(floorJunk).first<{ floor_pref: string | null }>())?.floor_pref === null);
+
     check('выдуманный тип не сохраняется',
       (await db.prepare('select space_type from requests where id = ?')
         .bind(weird).first<{ space_type: string | null }>())?.space_type === null);
@@ -5795,6 +5823,11 @@ export default {
       leadCard.includes('🏠 Тип: Квартира')
       && leadCard.includes('📍 Район: Кызыл-Аскер, Бишкек')
       && leadCard.includes('🛏 Комнат: 2'));
+    check('этаж без пожелания — «Не важно», а не пропуск строки',
+      leadCard.includes('🏢 Этаж: Не важно'));
+    check('выбранное пожелание по этажу попадает в карточку',
+      buildLeadMessage({ ...lead, floorPref: 'not_first_last' }, null)
+        .includes('🏢 Этаж: Не первый и не последний'));
     // \u00A0 — неразрывный пробел, намеренно: Telegram не перенесёт по
     // нему строку и не разорвёт число пополам. В исходнике он записан
     // escape-последовательностью, потому что глазами его не отличить от

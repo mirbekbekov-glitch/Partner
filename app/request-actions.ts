@@ -60,6 +60,7 @@ export async function submitRequest(
     const offerDeal  = str('offer_deal');
     const spaceType  = str('space_type');
     const rooms      = num('rooms');
+    const floorPref  = str('floor_pref');
     const city       = str('city');
     const district   = str('district');
     const budget     = str('budget');
@@ -82,6 +83,7 @@ export async function submitRequest(
       term_days_min: num('term_days_min'),
       term_days_max: num('term_days_max'),
       rooms,
+      floor_pref: floorPref,
       city,
       district,
       // Человек вводит бюджет в долларах или сомах, а в базе деньги целые
@@ -106,7 +108,7 @@ export async function submitRequest(
     const chat = leadsChat();
     waitUntil(
       sendTelegram(chat, buildLeadMessage({
-        phone, name, deal, offerDeal, spaceType, rooms, city, district,
+        phone, name, deal, offerDeal, spaceType, rooms, floorPref, city, district,
         budget, currency, wishes, whatsapp,
       }, process.env.TELEGRAM_BOT_USERNAME)).then((error) => {
         if (error) {

@@ -115,6 +115,9 @@ type Dict = {
   reqNav: string; reqTitle: string; reqLede: string;
   reqDeal: string; reqBuy: string; reqRent: string;
   reqType: string; reqRooms: string; reqCity: string;
+  /** Пожелание по этажу: человек ищет жильё, а не называет адрес. */
+  reqFloor: string; floorAny: string; floorNotFirst: string;
+  floorNotLast: string; floorNotFirstLast: string;
   reqDistrict: string; reqDistrictAny: string;
   /** Свой район, которого нет в справочнике: подпись показывает, что
       именно уйдёт в заявку, — иначе человек не знает, принято ли. */
@@ -265,6 +268,8 @@ const ru: Dict = {
   reqLede: 'Не нашли подходящее в каталоге — опишите, что нужно. Заявку разберёт агент и предложит то, чего в открытом доступе ещё нет.',
   reqDeal: 'Купить или снять', reqBuy: 'Купить', reqRent: 'Снять',
   reqType: 'Тип жилья', reqRooms: 'Комнат', reqCity: 'Город',
+  reqFloor: 'Этаж', floorAny: 'Не важно', floorNotFirst: 'Не первый',
+  floorNotLast: 'Не последний', floorNotFirstLast: 'Не первый и не последний',
   reqDistrict: 'Район',
   reqDistrictAny: 'Любой район',
   reqDistrictOwn: (typed) => `Указать свой: «${typed}»`,
@@ -436,6 +441,8 @@ const ky: Dict = {
   reqLede: 'Каталогдон туура келгенин таппадыңызбы — эмне керектигин жазыңыз. Арызды агент карап, ачык жарыяланбаганын сунуштайт.',
   reqDeal: 'Сатып алуу же ижара', reqBuy: 'Сатып алуу', reqRent: 'Ижарага алуу',
   reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqCity: 'Шаар',
+  reqFloor: 'Кабат', floorAny: 'Маанилүү эмес', floorNotFirst: 'Биринчи эмес',
+  floorNotLast: 'Акыркы эмес', floorNotFirstLast: 'Биринчи да, акыркы да эмес',
   reqDistrict: 'Район',
   reqDistrictAny: 'Бардык райондор',
   reqDistrictOwn: (typed) => `Өзүңүздүкүн көрсөтүү: «${typed}»`,
@@ -606,6 +613,8 @@ const en: Dict = {
   reqLede: 'Nothing in the catalogue fits? Tell us what you need. An agent will take it up and show you what is not listed publicly yet.',
   reqDeal: 'Buy or rent', reqBuy: 'Buy', reqRent: 'Rent',
   reqType: 'Property type', reqRooms: 'Rooms', reqCity: 'City',
+  reqFloor: 'Floor', floorAny: 'Any', floorNotFirst: 'Not the first',
+  floorNotLast: 'Not the top', floorNotFirstLast: 'Neither first nor top',
   reqDistrict: 'District',
   reqDistrictAny: 'Any district',
   reqDistrictOwn: (typed) => `Use my own: “${typed}”`,
@@ -776,6 +785,8 @@ const zh: Dict = {
   reqLede: '目录里没有合适的？写下您的需求。经纪人会跟进，并为您提供尚未公开发布的房源。',
   reqDeal: '购买或租赁', reqBuy: '购买', reqRent: '租赁',
   reqType: '房屋类型', reqRooms: '房间数', reqCity: '城市',
+  reqFloor: '楼层', floorAny: '不限', floorNotFirst: '非一楼',
+  floorNotLast: '非顶层', floorNotFirstLast: '非一楼也非顶层',
   reqDistrict: '区域',
   reqDistrictAny: '不限区域',
   reqDistrictOwn: (typed) => `使用自填：「${typed}」`,

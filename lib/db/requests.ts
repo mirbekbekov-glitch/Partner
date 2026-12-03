@@ -4,6 +4,7 @@ import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { normalizeName, normalizePhone } from './normalize';
 import { coarseOf, isSpaceType, termRange } from '../space-types';
+import { isFloorPref } from '../request-labels';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from './errors';
 import { priceFloor } from './catalog';
 import { fromMinor } from './money';
@@ -38,6 +39,8 @@ export type RequestRow = {
   /** Подробный вид: офис, кабинет, рабочее место. */
   space_type: string | null;
   rooms: number | null;
+  /** Пожелание по этажу. Пусто — «не важно»: второй записи у него нет. */
+  floor_pref: string | null;
   /** Срок аренды в днях. */
   term_days_min: number | null;
   term_days_max: number | null;
@@ -79,6 +82,8 @@ export type NewRequest = {
   /** Подробный тип: офис, кабинет, рабочее место. Огрубление выводится. */
   space_type?: string | null;
   rooms?: number | null;
+  /** Пожелание по этажу: 'any' | 'not_first' | 'not_last' | 'not_first_last'. */
+  floor_pref?: string | null;
   /** Срок аренды в днях. У покупки не бывает. */
   term_days_min?: number | null;
   term_days_max?: number | null;
@@ -138,6 +143,12 @@ export async function submitRequest(input: NewRequest): Promise<string> {
   // значение выводится ИЗ НЕГО, а не приходит отдельно: иначе два поля
   // разойдутся, и заявка на кабинет окажется заявкой на квартиру.
   const space = isSpaceType(input.space_type ?? null) ? input.space_type! : null;
+
+  // Пожелание по этажу. «Не важно» в базу не пишем: пусто и «не важно» —
+  // одно и то же, а две записи одного значения однажды разойдутся в
+  // выборках. Чужое значение, как и чужой тип, просто не сохраняется.
+  const floorPref = isFloorPref(input.floor_pref) && input.floor_pref !== 'any'
+    ? input.floor_pref! : null;
   const coarse = space ? coarseOf(space) : kind;
 
   // Срок аренды в днях. У покупки срока нет — и если он пришёл, это
@@ -246,14 +257,15 @@ export async function submitRequest(input: NewRequest): Promise<string> {
   await batch([
     stmt(
       `insert into requests (id, deal, offer_deal, address, housing_type, rooms,
+                             floor_pref,
                              space_type, term_days_min, term_days_max,
                              city, district_id, district_other, budget_minor,
                              budget_currency, wishes,
                              name, phone, phone_normalized, public_consent,
                              whatsapp_on_phone,
                              status, source, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
-      id, deal, offer, address, coarse, rooms,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+      id, deal, offer, address, coarse, rooms, floorPref,
       space, termMin, termMax,
       city, districtId, districtOther, budget,
       currency === 'KGS' ? 'KGS' : 'USD', wishes, name, phone, normalized,

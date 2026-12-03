@@ -1,4 +1,5 @@
 import { AGENCY_NAME } from './agency';
+import { floorLabel } from './request-labels';
 
 /**
  * Карточка заявки для группы.
@@ -10,12 +11,9 @@ import { AGENCY_NAME } from './agency';
  * идут подряд, пропавшая строка сдвигает остальные, и глаз каждый раз
  * ищет заново, где тут бюджет.
  *
- * Чего в прежней карточке было ДВА поля, которых у нас нет и не
- * подделываем:
+ * Одного поля прежней карточки у нас нет и не подделываем:
  *
- *   «Этаж» — заявка на сайте о нём не спрашивает вовсе. Писать «Не
- *   важно» значило бы утверждать за человека то, чего он не говорил.
- *
+ *   «Заполнил: Имя (ID: …)» — у прежнего бота заявку набирал агент из
  *   «Заполнил: Имя (ID: …)» — у прежнего бота заявку набирал агент из
  *   Telegram, и это был ЕГО идентификатор. У нас заявку оставляет сам
  *   человек на сайте, и никакого Telegram за ней нет. Вместо выдуманного
@@ -38,6 +36,8 @@ export type Lead = {
   district: string | null;
   budget: string | null;
   currency: string;
+  /** Пожелание по этажу. Пусто — «Не важно», это одно и то же. */
+  floorPref?: string | null;
   wishes: string | null;
   whatsapp: boolean;
 };
@@ -90,6 +90,7 @@ export function buildLeadMessage(lead: Lead, bot?: string | null): string {
     `🏠 Тип: ${lead.spaceType || 'Не указан'}`,
     `📍 Район: ${where(lead)}`,
     `🛏 Комнат: ${lead.rooms ? String(lead.rooms) : 'Не указано'}`,
+    `🏢 Этаж: ${floorLabel(lead.floorPref)}`,
     `💰 Бюджет: ${money(lead)}`,
     `📝 Пожелания: ${lead.wishes || 'Не указано'}`,
     `📞 Контакт: ${lead.phone}${lead.whatsapp ? ' ✅ WhatsApp' : ''}`,
