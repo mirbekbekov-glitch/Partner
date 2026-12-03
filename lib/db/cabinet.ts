@@ -9,6 +9,7 @@ import { contactVisible, dealParty, objectEditable } from './visibility';
 import { searchText } from './normalize';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
+import { missingFields, type FeedCandidate } from '../mhouse-feed';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -300,6 +301,15 @@ export type ObjectListItem = {
   partner_amount: number | null;
   /** Названный процент от сделки. Пусто — половина комиссии, по старому правилу. */
   partner_rate: number | null;
+  /**
+   * Чего не хватает объявлению для house.kg. Пусто — уйдёт.
+   *
+   * Готовым списком, а не полутора десятками колонок, из которых он
+   * считается: списку они нужны только ради этой строки, и вынеси их
+   * наружу — счёт пробелов разошёлся бы со счётом карточки и фида.
+   * Считает тот же missingFields, которым строится сам фид.
+   */
+  feed_gaps: string[];
 };
 
 export type ObjectSource = 'mine' | 'org' | 'others' | 'all';
@@ -391,7 +401,12 @@ export async function objectList(query: {
   if (query.agentId) { where.push(`${responsible} = ${next()}`); params.push(query.agentId); }
 
   const rows = await all<
-    Omit<ObjectListItem, 'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos'> & {
+    Omit<ObjectListItem,
+      'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos' | 'feed_gaps'>
+    // Поля площадки приходят из запроса ровно тем составом, который
+    // спрашивает missingFields: ссылкой на FeedCandidate, а не копией
+    // списка — копия разошлась бы с ним при первой же новой проверке.
+    & Omit<FeedCandidate, 'photos'> & {
       can_edit: number; contract_confirmed: number | null;
       price_minor: number; commission_rule: string | null; partner_rate: number | null;
       total_count: number;
@@ -432,6 +447,13 @@ export async function objectList(query: {
               where oo.object_id = o.id and oo.role = 'owner'
               limit 1) as owner_phone,
             o.photos,
+            -- Поля площадки: нужны не списку, а подсчёту пробелов в
+            -- строке «не уйдёт на house.kg». Наружу из objectList они не
+            -- выходят — только их итог, feed_gaps.
+            o.subkind, o.term_days_min, o.term_days_max, o.description,
+            o.floors_total, o.latitude, o.longitude, o.region,
+            o.building_type, o.serie, o.land_area, o.rental_term,
+            o.commercial_type, o.room_location, o.parking_type,
             (${editable.sql}) as can_edit,
             (select count(*) from leads l
               where l.object_id = o.id and l.status = 'new') as leads_new,
@@ -480,6 +502,10 @@ export async function objectList(query: {
       { priceMinor: r.price_minor, rate: r.partner_rate },
     ).closing),
     partner_rate: r.partner_rate,
+    // Пробелы для house.kg — тем же missingFields, которым строится фид и
+    // которым карточка объекта показывает строку «Выгрузка». Снимки ему
+    // нужны разобранными, а не строкой из D1.
+    feed_gaps: missingFields({ ...r, photos: jsonArray<string>(r.photos) }),
     })),
   };
 }

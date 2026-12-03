@@ -2675,7 +2675,23 @@ export default {
     check('аренда без срока в фид MHouse не идёт',
       !(await mhouseXml('https://liberterra.kg')).includes(rentNoTerm.id));
 
+    // ТО ЖЕ САМОЕ в списке объектов. Карточка и фид про пробел знали, а
+    // список молчал: объявление стояло опубликованным, и ничто не
+    // говорило, что на площадку оно не поехало. Отметку в строке считает
+    // тот же missingFields, и сходиться она обязана с фидом.
+    const gapsOf = async (id: string) =>
+      (await objectList({ state: 'published' })).rows
+        .find((r) => r.id === id)?.feed_gaps ?? null;
+
+    check('список говорит, чего объявлению не хватает для площадки',
+      (await gapsOf(rentNoTerm.id))?.includes('срок аренды') === true,
+      JSON.stringify(await gapsOf(rentNoTerm.id)));
+
     await updateObject(rentNoTerm.id, { rental_term: 'на долгий срок' });
+    check('а когда хватает — не говорит ничего',
+      (await gapsOf(rentNoTerm.id))?.length === 0,
+      JSON.stringify(await gapsOf(rentNoTerm.id)));
+
     const withTerm = await mhouseXml('https://liberterra.kg');
     check('со сроком аренда уходит в фид',
       withTerm.includes(rentNoTerm.id)
