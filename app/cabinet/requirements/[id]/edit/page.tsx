@@ -16,7 +16,7 @@ export default async function EditRequirementPage({
   if (!requirement) notFound();
 
   return (
-    <>
+    <div className="crm-form-page">
       <h1>Редактирование потребности</h1>
       <div className="card">
         <RequirementForm
@@ -25,6 +25,6 @@ export default async function EditRequirementPage({
           mode="edit"
         />
       </div>
-    </>
+    </div>
   );
 }
