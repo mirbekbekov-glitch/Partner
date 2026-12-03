@@ -67,7 +67,7 @@ export function AgentChart({ months, agents, rate, skipped }: {
   const tails = sets.map((s) => shortName(s.name));
   const padR = narrow
     ? 12
-    : Math.min(170, Math.max(...tails.map((t) => t.length * 6.6 + 16), 40));
+    : Math.min(178, Math.max(...tails.map((t) => t.length * 6.6 + 27), 44));
   const padT = 12;
   const padB = 26;
   const iw = Math.max(40, w - padL - padR);
@@ -75,7 +75,8 @@ export function AgentChart({ months, agents, rate, skipped }: {
 
   // Потолок от ЧЕТВЕРТИ пика: ось получает ровно четыре шага, и верхняя
   // подпись называет значение, до которого график доходит, а не вдвое большее.
-  const max = niceMax(peak);
+  // Для счётных показателей шаг обязан быть целым: «1.6 объектов» не бывает.
+  const max = niceMax(peak, !m.money);
   const x = (i: number) => padL + (months.length < 2 ? iw / 2 : (iw * i) / (months.length - 1));
   const y = (v: number) => padT + ih - (v / max) * ih;
 
@@ -161,10 +162,20 @@ export function AgentChart({ months, agents, rate, skipped }: {
               </g>
             ))}
 
-            {!narrow && ends.map((e) => (
-              <text key={e.i} x={padL + iw + 8} y={Math.max(e.y, padT + 4) + 3.5}
-                    fontSize="11" fontWeight="700" fill="var(--fg)">{e.name}</text>
-            ))}
+            {/* Кружок цвета перед именем. Подписи разъезжаются, когда линии
+                сходятся, и имя теряет связь со своим концом: по одному
+                положению уже не понять, чьё оно. Сам текст остаётся обычным
+                цветом — цветной текст на мелком кегле читается хуже. */}
+            {!narrow && ends.map((e) => {
+              const ly = Math.max(e.y, padT + 4);
+              return (
+                <g key={e.i}>
+                  <circle cx={padL + iw + 11} cy={ly} r="3.5" fill={`var(--ag${e.i + 1})`} />
+                  <text x={padL + iw + 19} y={ly + 3.5}
+                        fontSize="11" fontWeight="700" fill="var(--fg)">{e.name}</text>
+                </g>
+              );
+            })}
 
             {labels.map((l, i) => (
               (i % (narrow && labels.length > 7 ? 2 : 1) === 0 || i === labels.length - 1) ? (
@@ -239,10 +250,22 @@ function shortName(name: string): string {
   return base.length > 12 ? `${base.slice(0, 11)}…` : base;
 }
 
-/** Потолок оси: ровно четыре шага и ни одной подписи выше данных без нужды. */
-function niceMax(v: number): number {
+/**
+ * Потолок оси: ровно четыре шага и ни одной подписи выше данных без нужды.
+ *
+ * integer — для счётных показателей. Объектов, задач и заявок дробное
+ * количество не бывает, и ось, размеченная «0.8, 1.6, 2.4», предлагает
+ * читателю несуществующие величины. Шаг там округляется вверх до целого.
+ */
+function niceMax(v: number, integer = false): number {
   if (v <= 0) return 4;
   const raw = v / 4;
+  if (integer) {
+    const pow = Math.max(1, Math.pow(10, Math.floor(Math.log10(raw))));
+    const f = raw / pow;
+    const ladder = [1, 2, 3, 4, 5, 6, 8, 10];
+    return Math.ceil((ladder.find((s) => s >= f - 1e-9) ?? 10) * pow) * 4;
+  }
   const pow = Math.pow(10, Math.floor(Math.log10(raw)));
   const f = raw / pow;
   const ladder = [1, 1.5, 2, 3, 4, 5, 6, 8, 10];
