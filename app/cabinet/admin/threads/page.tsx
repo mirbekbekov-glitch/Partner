@@ -4,6 +4,7 @@ import { AUTHOR_COOLDOWN_DAYS } from '@/lib/db/threads';
 import { ConnectForm } from './ConnectForm';
 import { Controls } from './Controls';
 import { PostRow } from './PostRow';
+import { Probe } from './Probe';
 
 export const metadata = { title: 'Threads' };
 export const dynamic = 'force-dynamic';
@@ -84,6 +85,19 @@ export default async function ThreadsPage() {
           </p>
         )}
       </div>
+
+      {status.connected ? (
+        <div className="card stack">
+          <p className="key">Проверка поиска</p>
+          <p>
+            Пустая выдача и неодобренное право на поиск выглядят одинаково:
+            ноль постов и ни одной ошибки. Поищите слово из своего
+            собственного поста — если найдётся только оно, значит по чужим
+            постам поиск ещё не ищет.
+          </p>
+          <Probe />
+        </div>
+      ) : null}
 
       <div className="card stack">
         <p className="key">Доступ</p>
