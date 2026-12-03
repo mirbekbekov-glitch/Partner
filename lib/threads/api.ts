@@ -159,6 +159,64 @@ export async function searchThreads(
 }
 
 /**
+ * Один пост по его id.
+ *
+ * Нужен для ручного добавления в очередь, пока поиск по чужим постам не
+ * одобрен. Площадка вполне может отказать в чужом посте — тогда её отказ
+ * уходит наверх дословно, и человек впишет текст поста руками.
+ */
+export async function fetchPost(token: string, id: string): Promise<Result<FoundPost>> {
+  type Row = { id?: string; text?: string; username?: string; permalink?: string; timestamp?: string };
+  const r = await get<Row>(`/${encodeURIComponent(id)}`, {
+    fields: SEARCH_FIELDS, access_token: token,
+  });
+  if (!r.ok) return r;
+
+  return {
+    ok: true,
+    data: {
+      id: typeof r.data.id === 'string' ? r.data.id : id,
+      body: typeof r.data.text === 'string' ? r.data.text : '',
+      author: typeof r.data.username === 'string' ? r.data.username : null,
+      permalink: typeof r.data.permalink === 'string' ? r.data.permalink : null,
+      publishedAt: typeof r.data.timestamp === 'string' ? r.data.timestamp : null,
+    },
+  };
+}
+
+/**
+ * Что из ссылки на пост можно взять.
+ *
+ * Ссылка выглядит как `threads.com/@кто-то/post/КОД`, и КОД — не тот
+ * числовой id, которым пост зовётся в API. Превратить код в id
+ * документированным способом я не нашёл, поэтому разбираем то, что
+ * видно: ник автора и сам код. Если в ссылке стоит число — считаем его
+ * готовым id.
+ */
+export function readPostLink(raw: string): { id: string | null; code: string | null; author: string | null } {
+  const text = raw.trim();
+  if (/^\d+$/.test(text)) return { id: text, code: null, author: null };
+
+  let path = text;
+  try {
+    path = new URL(text.startsWith('http') ? text : `https://${text}`).pathname;
+  } catch {
+    // Не ссылка — пусть разбирается как путь, ниже всё равно вернётся null.
+  }
+
+  const parts = path.split('/').filter(Boolean);
+  const at = parts.find((p) => p.startsWith('@')) ?? null;
+  const i = parts.indexOf('post');
+  const tail = i >= 0 && parts[i + 1] ? parts[i + 1] : null;
+
+  return {
+    id: tail && /^\d+$/.test(tail) ? tail : null,
+    code: tail && !/^\d+$/.test(tail) ? tail : null,
+    author: at ? at.slice(1) : null,
+  };
+}
+
+/**
  * Кто мы: ник аккаунта, которому принадлежит токен.
  *
  * Спрашиваем через `/me`, а не по числовому id. Id, который площадка

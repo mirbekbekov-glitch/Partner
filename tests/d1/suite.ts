@@ -71,14 +71,14 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  connectThreads, markFailed, markReplied, queuedPosts, repliedLastDay,
+  addPostByHand, connectThreads, markFailed, markReplied, queuedPosts, repliedLastDay,
   requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
   threadsStatus,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
-import { authorizeUrl, SEARCH_SCOPE } from '@/lib/threads/api';
+import { authorizeUrl, readPostLink, SEARCH_SCOPE } from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
@@ -6570,6 +6570,65 @@ export default {
 
       globalThis.fetch = before;
       await setThreadsAutopost(false);
+
+      // --- Пост, добавленный руками -----------------------------------
+      //
+      // Обход поиска, пока право на чужие посты не одобрено. Проверяется
+      // то, ради чего он сделан: пост ложится в очередь с готовым
+      // ответом, а отказ площадки не теряет вписанный человеком текст.
+      check('ссылка разбирается на автора и код',
+        readPostLink('https://www.threads.com/@someone/post/AbC123').code === 'AbC123'
+        && readPostLink('https://www.threads.com/@someone/post/AbC123').author === 'someone');
+      check('числовая ссылка даёт готовый id',
+        readPostLink('https://www.threads.com/@someone/post/778899').id === '778899');
+      check('голое число — тоже id', readPostLink('778899').id === '778899');
+      check('из бессмысленной строки ничего не берётся',
+        readPostLink('просто текст').id === null && readPostLink('просто текст').code === null);
+
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        id: '555', text: 'Продаю 2-комнатную квартиру в Бишкеке, 55000$',
+        username: 'seller_kg', permalink: 'https://www.threads.com/@seller_kg/post/zz', timestamp: '2026-12-03T10:00:00+0000',
+      }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+      const byHand = await addPostByHand({ ref: 'https://www.threads.com/@seller_kg/post/555' });
+      check('пост по ссылке ложится в очередь', byHand.state === 'added' && byHand.note === null, JSON.stringify(byHand));
+
+      const handRow = await db.prepare('select state, reply_text, author from threads_posts where id = ?')
+        .bind('555').first<{ state: string; reply_text: string; author: string }>();
+      check('и с готовым текстом ответа от нужного автора',
+        handRow?.state === 'queued' && Boolean(handRow.reply_text) && handRow.author === 'seller_kg',
+        JSON.stringify(handRow));
+
+      check('повторная ссылка ничего не переписывает',
+        (await addPostByHand({ ref: '555' })).state === 'known');
+
+      // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        error: { message: 'Object with ID does not exist' },
+      }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+      const typed = await addPostByHand({
+        ref: 'https://www.threads.com/@other/post/777',
+        body: 'Батир арендага берилет, Бишкек, 2 бөлмө',
+      });
+      check('отказ площадки не мешает, когда текст вписан',
+        typed.state === 'added' && Boolean(typed.note), JSON.stringify(typed));
+
+      const kyRow = await db.prepare('select lang, reply_text from threads_posts where id = ?')
+        .bind('777').first<{ lang: string; reply_text: string }>();
+      check('и ответ на вписанный кыргызский текст — по-кыргызски',
+        kyRow?.lang === 'ky' && Boolean(kyRow.reply_text), JSON.stringify(kyRow));
+
+      let refused = '';
+      try {
+        await addPostByHand({ ref: 'https://www.threads.com/@other/post/888' });
+      } catch (e) {
+        refused = e instanceof Error ? e.message : String(e);
+      }
+      check('без текста и без ответа площадки — отказ, а не пустая строка в очереди',
+        refused.includes('Object with ID'), refused);
+
+      globalThis.fetch = before;
     }
 
 

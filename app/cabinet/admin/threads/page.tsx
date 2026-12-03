@@ -5,6 +5,7 @@ import { ConnectForm } from './ConnectForm';
 import { Controls } from './Controls';
 import { PostRow } from './PostRow';
 import { Probe } from './Probe';
+import { ByHand } from './ByHand';
 import { Rights } from './Rights';
 import { OauthStart } from './OauthStart';
 import { siteUrl } from '@/lib/site';
@@ -124,6 +125,20 @@ export default async function ThreadsPage({ searchParams }: {
             постам поиск ещё не ищет.
           </p>
           <Probe />
+        </div>
+      ) : null}
+
+      {status.connected ? (
+        <div className="card stack">
+          <p className="key">Добавить пост руками</p>
+          <p>
+            Пока поиск по чужим постам не одобрен, находить их приходится
+            глазами. Вставьте ссылку на пост — он ляжет в очередь с готовым
+            текстом ответа, и дальше всё как обычно: вы читаете ответ и
+            решаете, отправлять ли. Когда поиск одобрят, та же очередь
+            начнёт наполняться сама.
+          </p>
+          <ByHand />
         </div>
       ) : null}
 

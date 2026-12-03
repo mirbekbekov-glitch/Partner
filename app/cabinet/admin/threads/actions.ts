@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
-import { connectThreads, requeuePost, setThreadsAutopost, skipPost } from '@/lib/db/threads';
+import { addPostByHand, connectThreads, requeuePost, setThreadsAutopost, skipPost } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
 } from '@/lib/threads/run';
@@ -139,6 +139,33 @@ export async function rights(): Promise<Right[]> {
  * вопрос: не «что нового по нашим темам», а «работает ли поиск вообще и
  * видит ли он чужие посты».
  */
+/**
+ * Добавить пост в очередь руками.
+ *
+ * Дорога в обход поиска: пока право на поиск по чужим постам не одобрено,
+ * пост находит человек, а всё остальное — разбор, язык, текст ответа,
+ * очередь — делается как обычно.
+ */
+export async function addByHand(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    const r = await addPostByHand({
+      ref: String(form.get('ref') ?? ''),
+      body: String(form.get('body') ?? ''),
+    });
+    revalidatePath(PATH);
+
+    const said = r.state === 'added'
+      ? 'Пост в очереди, ответ составлен — посмотрите ниже и решите, отправлять ли.'
+      : r.state === 'known'
+        ? 'Этот пост уже был у нас: ничего не изменилось.'
+        : 'Пост добавлен, но в очередь не попал: по тексту не видно, что это объявление о недвижимости.';
+
+    return { ok: r.state !== 'skipped', text: r.note ? `${said} ${r.note}` : said };
+  } catch (e) {
+    return { ok: false, text: explain(e) };
+  }
+}
+
 export async function probe(_prev: Said | null, form: FormData): Promise<Said> {
   try {
     await requireAdmin();
