@@ -71,13 +71,17 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  connectThreads, markFailed, markReplied, queuedPosts, repliedLastDay,
+  addPostByHand, connectThreads, markFailed, markReplied, markUnclear, queuedPosts, repliedLastDay,
+  resolveUnclear,
   requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
   threadsStatus,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
+import { authorizeUrl, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE } from '@/lib/threads/api';
+import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
+import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -6646,8 +6650,232 @@ export default {
         check('в очереди остался пост для проверки отказа', false, 'очередь пуста');
       }
 
+      // --- Подключение через окно авторизации -------------------------
+      //
+      // Проверяется то, из-за чего всё и затевалось: права просятся
+      // списком, а не по одному, и чужой возврат аккаунт не подменяет.
+      const link = authorizeUrl({
+        appId: '123', redirectUri: `https://liberterra.kg${CALLBACK_PATH}`,
+        state: 'abc', withSearch: true,
+      });
+      check('окно авторизации просит все права разом',
+        link.includes('threads_content_publish') && link.includes('threads_manage_replies')
+        && link.includes(SEARCH_SCOPE) && link.includes('response_type=code'), link);
+      check('и без права на поиск, когда галочка снята',
+        !authorizeUrl({
+          appId: '123', redirectUri: 'https://x/y', state: 'abc', withSearch: false,
+        }).includes(SEARCH_SCOPE));
+
+      const jarValue = writeOauthCookie({ appId: '123', appSecret: 'shh', state: 'st-1' });
+      check('память между формой и возвратом читается обратно',
+        readOauthCookie(jarValue)?.state === 'st-1');
+      check('испорченная память — не исключение, а отказ',
+        readOauthCookie('не-base64') === null && readOauthCookie(null) === null);
+
+      // Возврат с чужой меткой ничего не записывает.
+      setCookie(OAUTH_COOKIE, jarValue);
+      const foreign = await threadsCallback(
+        new Request('https://liberterra.kg/api/threads/callback?code=c1&state=ДРУГАЯ'),
+      );
+      check('возврат с чужой меткой отвергается',
+        foreign.status === 303 && (foreign.headers.get('location') ?? '').includes('%D0%BC%D0%B5%D1%82%D0%BA%D0%B0'),
+        `${foreign.status} ${foreign.headers.get('location')}`);
+
+      // Удачный возврат: код → короткий токен → долгий → запись.
+      const steps: string[] = [];
+      let sentRedirect = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        steps.push(url.split('?')[0]);
+        if (url.includes('/oauth/access_token') && init?.body instanceof FormData) {
+          sentRedirect = String(init.body.get('redirect_uri') ?? '');
+        }
+        const json = (d: unknown) => new Response(JSON.stringify(d), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+        if (url.includes('/oauth/access_token')) return json({ access_token: 'short-1', user_id: 999 });
+        if (url.includes('/access_token')) return json({ access_token: 'long-1', expires_in: 5183944 });
+        return json({ id: '999', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      setCookie(OAUTH_COOKIE, jarValue);
+      const good = await threadsCallback(
+        new Request('https://liberterra.kg/api/threads/callback?code=c1&state=st-1'),
+      );
+      check('удачный возврат ведёт обратно в кабинет', good.status === 303);
+      // В кабинете адрес сохранён с чертой — иначе форма не сохраняется, —
+      // а площадка сверяет его посимвольно. Отдаём ровно записанный вид.
+      check('адрес возврата с косой чертой на конце', CALLBACK_PATH.endsWith('/'), CALLBACK_PATH);
+      check('и обмен кода отдаёт площадке тот же адрес',
+        sentRedirect.endsWith(CALLBACK_PATH), sentRedirect);
+      // Профиль спрашивается через `/me`: id из выдачи токена площадка
+      // у себя не всегда находит, а «тот, чей токен» — находит всегда.
+      check('и проходит три шага: код, долгий токен, профиль через /me',
+        steps.some((u) => u.endsWith('/oauth/access_token'))
+        && steps.some((u) => u.endsWith('/access_token') && !u.includes('oauth'))
+        && steps.some((u) => u.endsWith('/me')), steps.join(' ;; '));
+
+      const stored = await db.prepare('select user_id, username from threads_account where singleton = 1')
+        .first<{ user_id: string; username: string }>();
+      check('доступ записан тем аккаунтом, который назвала площадка',
+        stored?.user_id === '999' && stored.username === 'liberterra_kg', JSON.stringify(stored));
+
       globalThis.fetch = before;
       await setThreadsAutopost(false);
+
+      // --- Пост, добавленный руками -----------------------------------
+      //
+      // Обход поиска, пока право на чужие посты не одобрено. Проверяется
+      // то, ради чего он сделан: пост ложится в очередь с готовым
+      // ответом, а отказ площадки не теряет вписанный человеком текст.
+      check('ссылка разбирается на автора и код',
+        readPostLink('https://www.threads.com/@someone/post/AbC123').code === 'AbC123'
+        && readPostLink('https://www.threads.com/@someone/post/AbC123').author === 'someone');
+      check('числовая ссылка даёт готовый id',
+        readPostLink('https://www.threads.com/@someone/post/778899').id === '778899');
+      check('голое число — тоже id', readPostLink('778899').id === '778899');
+      check('из бессмысленной строки ничего не берётся',
+        readPostLink('просто текст').id === null && readPostLink('просто текст').code === null);
+
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        id: '555', text: 'Продаю 2-комнатную квартиру в Бишкеке, 55000$',
+        username: 'seller_kg', permalink: 'https://www.threads.com/@seller_kg/post/zz', timestamp: '2026-12-03T10:00:00+0000',
+      }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+      const byHand = await addPostByHand({ ref: 'https://www.threads.com/@seller_kg/post/555' });
+      check('пост по ссылке ложится в очередь', byHand.state === 'added' && byHand.note === null, JSON.stringify(byHand));
+
+      const handRow = await db.prepare('select state, reply_text, author from threads_posts where id = ?')
+        .bind('555').first<{ state: string; reply_text: string; author: string }>();
+      check('и с готовым текстом ответа от нужного автора',
+        handRow?.state === 'queued' && Boolean(handRow.reply_text) && handRow.author === 'seller_kg',
+        JSON.stringify(handRow));
+
+      check('повторная ссылка ничего не переписывает',
+        (await addPostByHand({ ref: '555' })).state === 'known');
+
+      // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        error: { message: 'Object with ID does not exist' },
+      }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+      const typed = await addPostByHand({
+        ref: 'https://www.threads.com/@other/post/777',
+        body: 'Батир арендага берилет, Бишкек, 2 бөлмө',
+      });
+      check('отказ площадки не мешает, когда текст вписан',
+        typed.state === 'added' && Boolean(typed.note), JSON.stringify(typed));
+
+      const kyRow = await db.prepare('select lang, reply_text from threads_posts where id = ?')
+        .bind('777').first<{ lang: string; reply_text: string }>();
+      check('и ответ на вписанный кыргызский текст — по-кыргызски',
+        kyRow?.lang === 'ky' && Boolean(kyRow.reply_text), JSON.stringify(kyRow));
+
+      let refused = '';
+      try {
+        await addPostByHand({ ref: 'https://www.threads.com/@other/post/888' });
+      } catch (e) {
+        refused = e instanceof Error ? e.message : String(e);
+      }
+      check('без текста и без ответа площадки — отказ, а не пустая строка в очереди',
+        refused.includes('Object with ID'), refused);
+
+      // --- Неясный исход отправки -------------------------------------
+      //
+      // Площадка приняла заготовку ответа и замолчала. Ответ мог
+      // появиться под постом, а мог и нет: повтор поставил бы второй,
+      // поэтому из этого состояния дороги в очередь нет, пока человек не
+      // посмотрит пост глазами.
+      await saveFoundPost({
+        id: 'th-unclear', body: 'Продаю 3-комнатную квартиру в Бишкеке, 70000$',
+        author: 'seller_x', permalink: null, publishedAt: null,
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), {
+          status, headers: { 'content-type': 'application/json' },
+        });
+        // Заготовка создаётся, а подтверждение не приходит.
+        if (url.includes('/threads_publish')) return json({}, 200);
+        if (url.endsWith('/threads')) return json({ id: 'draft-1' });
+        return json({ id: '999', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      const murky = await publishOne('th-unclear');
+      check('неясный исход не считается отправкой', typeof murky === 'string', JSON.stringify(murky));
+
+      const murkyRow = await db.prepare('select state from threads_posts where id = ?')
+        .bind('th-unclear').first<{ state: string }>();
+      check('и ложится в своё состояние, а не в failed',
+        murkyRow?.state === 'unclear', JSON.stringify(murkyRow));
+
+      let backRefused = '';
+      try {
+        await requeuePost('th-unclear');
+      } catch (e) {
+        backRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('вернуть такой пост в очередь нельзя', backRefused.length > 0, backRefused);
+
+      await resolveUnclear('th-unclear', false);
+      check('а после «ответа нет» — можно, и он снова в очереди',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-unclear').first<{ state: string }>())?.state === 'queued');
+
+      await markUnclear('th-unclear', 'снова неясно');
+      await resolveUnclear('th-unclear', true);
+      check('а после «ответ стоит» — считается отправленным',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-unclear').first<{ state: string }>())?.state === 'replied');
+
+      // --- Чужой аккаунт останавливает отправку ------------------------
+      //
+      // Токен живёт в базе и может оказаться выданным другому аккаунту.
+      // Ответ уходит неотменяемо и от чьего-то имени, поэтому перед
+      // отправкой спрашиваем площадку, кому принадлежит токен.
+      await saveFoundPost({
+        id: 'th-other', body: 'Сдаю квартиру в Бишкеке, 30000 сом',
+        author: 'landlord_x', permalink: null, publishedAt: null,
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async () => new Response(
+        JSON.stringify({ id: '999', username: 'кто-то-другой' }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof fetch;
+
+      const stopped = await publishOne('th-other');
+      check('отправка от чужого имени не состоится',
+        typeof stopped === 'string' && stopped.includes('кто-то-другой'), JSON.stringify(stopped));
+      check('и пост остаётся в очереди нетронутым',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-other').first<{ state: string }>())?.state === 'queued');
+
+      // --- Токен в заголовке, а не в адресе ---------------------------
+      let seenUrl = '';
+      let seenAuth = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        seenUrl = String(input instanceof Request ? input.url : input);
+        const h = new Headers(init?.headers);
+        seenAuth = h.get('authorization') ?? '';
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      await searchThreads('секрет-токен', 'квартира');
+      check('токен уходит заголовком', seenAuth === 'Bearer секрет-токен', seenAuth);
+      check('и его нет в адресе запроса', !seenUrl.includes('секрет-токен'), seenUrl);
+
+      // --- Один пост по разным ссылкам --------------------------------
+      check('threads.net и threads.com дают один ключ',
+        samePostKey('https://www.threads.net/@kto/post/AbC/') === samePostKey('https://threads.com/@kto/post/abc'),
+        samePostKey('https://www.threads.net/@kto/post/AbC/'));
+      check('метки перехода в ключ не попадают',
+        samePostKey('https://threads.com/@kto/post/abc?utm_source=x') === 'https://threads.com/@kto/post/abc');
+      check('не ссылка — пустой ключ', samePostKey('просто текст') === '');
+
+      globalThis.fetch = before;
     }
 
 

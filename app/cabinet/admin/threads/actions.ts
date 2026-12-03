@@ -2,11 +2,17 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
-import { connectThreads, requeuePost, setThreadsAutopost, skipPost } from '@/lib/db/threads';
+import {
+  addPostByHand, connectThreads, requeuePost, resolveUnclear, setThreadsAutopost, skipPost,
+} from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
 } from '@/lib/threads/run';
 import { attempt, explain } from '@/lib/db/report';
+import { cookies } from 'next/headers';
+import { authorizeUrl } from '@/lib/threads/api';
+import { CALLBACK_PATH, OAUTH_COOKIE, OAUTH_TTL_SEC, writeOauthCookie } from '@/lib/threads/oauth';
+import { siteUrl } from '@/lib/site';
 
 /**
  * Действия страницы Threads.
@@ -20,6 +26,43 @@ import { attempt, explain } from '@/lib/db/report';
 const PATH = '/cabinet/admin/threads';
 
 export type Said = { ok: boolean; text: string };
+
+/**
+ * Начало подключения через окно авторизации Threads.
+ *
+ * Возвращает адрес, а не делает переход сам: серверное действие не может
+ * увести браузер на чужой сайт, это делает страница.
+ *
+ * id приложения и его секрет кладутся в cookie на десять минут — секрет
+ * нужен ровно на один обмен кода и нигде не сохраняется.
+ */
+export async function startOauth(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+
+    const appId = String(form.get('app_id') ?? '').trim();
+    const appSecret = String(form.get('app_secret') ?? '').trim();
+    const withSearch = form.get('with_search') !== null;
+
+    if (!appId || !appSecret) return { ok: false, text: 'Впишите id приложения и его секрет.' };
+
+    const state = crypto.randomUUID();
+    const jar = await cookies();
+    jar.set(OAUTH_COOKIE, writeOauthCookie({ appId, appSecret, state }), {
+      httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: OAUTH_TTL_SEC,
+    });
+
+    return {
+      ok: true,
+      text: authorizeUrl({
+        appId, state, withSearch,
+        redirectUri: siteUrl(CALLBACK_PATH),
+      }),
+    };
+  } catch (e) {
+    return { ok: false, text: explain(e) };
+  }
+}
 
 export async function connect(_prev: Said | null, form: FormData): Promise<Said> {
   try {
@@ -98,6 +141,33 @@ export async function rights(): Promise<Right[]> {
  * вопрос: не «что нового по нашим темам», а «работает ли поиск вообще и
  * видит ли он чужие посты».
  */
+/**
+ * Добавить пост в очередь руками.
+ *
+ * Дорога в обход поиска: пока право на поиск по чужим постам не одобрено,
+ * пост находит человек, а всё остальное — разбор, язык, текст ответа,
+ * очередь — делается как обычно.
+ */
+export async function addByHand(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    const r = await addPostByHand({
+      ref: String(form.get('ref') ?? ''),
+      body: String(form.get('body') ?? ''),
+    });
+    revalidatePath(PATH);
+
+    const said = r.state === 'added'
+      ? 'Пост в очереди, ответ составлен — посмотрите ниже и решите, отправлять ли.'
+      : r.state === 'known'
+        ? 'Этот пост уже был у нас: ничего не изменилось.'
+        : 'Пост добавлен, но в очередь не попал: по тексту не видно, что это объявление о недвижимости.';
+
+    return { ok: r.state !== 'skipped', text: r.note ? `${said} ${r.note}` : said };
+  } catch (e) {
+    return { ok: false, text: explain(e) };
+  }
+}
+
 export async function probe(_prev: Said | null, form: FormData): Promise<Said> {
   try {
     await requireAdmin();
@@ -143,6 +213,19 @@ export async function sendOne(id: string): Promise<Said> {
 
 export async function skipOne(id: string): Promise<{ error: string | null }> {
   const error = await attempt(() => skipPost(id));
+  revalidatePath(PATH);
+  return { error };
+}
+
+/**
+ * Разрешить неясный случай: человек посмотрел пост своими глазами.
+ *
+ * `appeared` — что он там увидел. Догадки у нас нет и быть не может:
+ * площадка на этот вопрос уже не ответила, иначе случай не был бы
+ * неясным.
+ */
+export async function resolveOne(id: string, appeared: boolean): Promise<{ error: string | null }> {
+  const error = await attempt(() => resolveUnclear(id, appeared));
   revalidatePath(PATH);
   return { error };
 }

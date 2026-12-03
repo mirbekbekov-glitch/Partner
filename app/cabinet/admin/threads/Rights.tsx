@@ -30,8 +30,18 @@ export function Rights() {
         </button>
       </div>
 
+      {/*
+        Три части строки — название права, ответ площадки и пояснение —
+        раньше шли подряд без отступов и слипались в одно слово.
+        Выкладываем их гибкой строкой с зазором: на узком экране части
+        переносятся, но не склеиваются.
+      */}
       {list?.map((r) => (
-        <p key={r.name} className="row" style={{ display: 'block' }}>
+        <p
+          key={r.name}
+          className="row"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'baseline' }}
+        >
           <span className="key">{r.ok ? '✓' : '✗'} {r.name}</span>
           <span className={r.ok ? undefined : 'error'}>{r.detail}</span>
           <span className="key">{r.why}</span>
