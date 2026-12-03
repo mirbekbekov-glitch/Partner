@@ -5895,11 +5895,20 @@ export default {
     // приходится искать заново.
     const lead = {
       phone: '0509271203', name: 'Айзада', deal: 'rent', offerDeal: null,
-      spaceType: 'Квартира', rooms: 2, city: 'Бишкек', district: 'Кызыл-Аскер',
+      spaceType: 'flat', rooms: 2, city: 'Бишкек', district: 'Кызыл-Аскер',
       budget: '30000', currency: 'KGS', wishes: null, whatsapp: false,
     };
 
     const leadCard = buildLeadMessage(lead, '@Liberterra_kg_bot');
+
+    // В заявке лежит КЛЮЧ формы, а в группе его читают люди: «Тип: flat»
+    // однажды и уехало в настоящую группу.
+    check('тип помещения по-русски, а не ключом',
+      buildLeadMessage({ ...lead, spaceType: 'flat' }, null).includes('🏠 Тип: Квартира'));
+    check('и подробный тип тоже',
+      buildLeadMessage({ ...lead, spaceType: 'warehouse' }, null).includes('🏠 Тип: Склад'));
+    check('незнакомый ключ показываем как есть, а не прячем',
+      buildLeadMessage({ ...lead, spaceType: 'яхта' }, null).includes('🏠 Тип: Яхта'));
     check('карточка открывается заголовком «ИЩУ ЖИЛЬЁ»',
       leadCard.startsWith('🔍 ИЩУ ЖИЛЬЁ'), leadCard.split('\n')[0]);
     check('строки подписаны и идут в известном порядке',
