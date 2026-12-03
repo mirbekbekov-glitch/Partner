@@ -5,6 +5,7 @@ import { ConnectForm } from './ConnectForm';
 import { Controls } from './Controls';
 import { PostRow } from './PostRow';
 import { Probe } from './Probe';
+import { Peek } from './Peek';
 import { ByHand } from './ByHand';
 import { Rights } from './Rights';
 import { OauthStart } from './OauthStart';
@@ -131,6 +132,16 @@ export default async function ThreadsPage({ searchParams }: {
                 постам поиск ещё не ищет.
               </p>
               <Probe />
+
+              <p className="key">Что видно на странице без входа</p>
+              <p>
+                Официальный поиск по чужим постам закрыт до одобрения Meta.
+                Эта проверка смотрит на обычную страницу Threads глазами
+                нашего сервера: есть ли в ней тексты постов или пустая
+                оболочка, которую заполняет браузер. Нужна для одного
+                решения — можно ли вообще собирать посты со страниц.
+              </p>
+              <Peek />
             </div>
           </details>
         </div>

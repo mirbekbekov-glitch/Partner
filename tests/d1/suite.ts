@@ -71,6 +71,7 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import { postTag, readTag } from '@/lib/threads/tag';
+import { allowedPeekUrl, peekPage } from '@/lib/threads/peek';
 import {
   addPostByHand, connectThreads, editReply, markFailed, markReplied, markRepliedByHand, markUnclear,
   queuedPosts, repliedLastDay,
@@ -7854,6 +7855,42 @@ export default {
           row?.state === 'failed' && row.reason.includes('Unsupported'), JSON.stringify(row));
       } else {
         check('в очереди остался пост для проверки отказа', false, 'очередь пуста');
+      }
+
+      // --- Разведка публичной страницы --------------------------------
+      //
+      // Проверка только читает, но читает НАШИМ сервером, поэтому первое,
+      // что должно быть проверено, — что чужой адрес в поле не уведёт его
+      // куда попало.
+      {
+        check('чужой адрес проверка не берёт',
+          allowedPeekUrl('https://example.com/x') === null
+          && allowedPeekUrl('http://threads.com/x') === null
+          && allowedPeekUrl('https://threads.com.evil.net/x') === null
+          && allowedPeekUrl('не адрес') === null);
+        check('а threads.com и его поддомены — берёт',
+          allowedPeekUrl('https://www.threads.com/search?q=офис') !== null
+          && allowedPeekUrl('https://threads.net/@kto/post/ABC') !== null);
+
+        const refused = await peekPage('https://example.com/');
+        check('и говорит об этом словами, а не молчит',
+          refused.error !== null && refused.status === 0, JSON.stringify(refused));
+
+        globalThis.fetch = (async () => new Response(
+          '<html><body><script>{"text":"Ищу квартиру в Бишкеке, 2 комнаты, до 500 долларов"}</script></body></html>',
+          { status: 200, headers: { 'content-type': 'text/html' } },
+        )) as typeof fetch;
+        const full = await peekPage('https://www.threads.com/search?q=офис');
+        check('в странице с текстами проверка их находит',
+          full.texts === 1 && (full.sample ?? '').startsWith('Ищу квартиру'), JSON.stringify(full));
+
+        globalThis.fetch = (async () => new Response(
+          '<html><body><div id="root"></div><a href="/accounts/login">Log in or sign up</a></body></html>',
+          { status: 200, headers: { 'content-type': 'text/html' } },
+        )) as typeof fetch;
+        const shell = await peekPage('https://www.threads.com/search?q=офис');
+        check('а в пустой оболочке видит пустоту и просьбу войти',
+          shell.texts === 0 && shell.login, JSON.stringify(shell));
       }
 
       // --- Подключение через окно авторизации -------------------------

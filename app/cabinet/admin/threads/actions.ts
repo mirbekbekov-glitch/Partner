@@ -9,6 +9,7 @@ import {
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
 } from '@/lib/threads/run';
+import { peekPage } from '@/lib/threads/peek';
 import { attempt, explain } from '@/lib/db/report';
 import { cookies } from 'next/headers';
 import { authorizeUrl } from '@/lib/threads/api';
@@ -255,6 +256,47 @@ export async function markByHand(id: string): Promise<{ error: string | null }> 
   const error = await attempt(() => markRepliedByHand(id));
   revalidatePath(PATH);
   return { error };
+}
+
+/**
+ * Разведка страницы Threads: что видит наш сервер без входа в аккаунт.
+ *
+ * Отдельно от «Проверки поиска»: та спрашивает API по правилам, эта —
+ * смотрит обычную страницу. Ответ нужен для одного решения: можно ли
+ * вообще собирать посты со страниц, или там пустая оболочка. Ничего не
+ * сохраняет и никому не пишет.
+ */
+export async function peek(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    const url = String(form.get('url') ?? '').trim();
+    if (!url) return { ok: false, text: 'Впишите адрес страницы Threads.' };
+
+    const r = await peekPage(url);
+    if (r.error) return { ok: false, text: r.error };
+
+    const head = `Ответ ${r.status}, страница ${r.kb} КБ`;
+    const where = r.url !== url ? `, увело на ${r.url}` : '';
+
+    if (r.texts > 0) {
+      return {
+        ok: true,
+        text: `${head}${where}. Нашлось текстов: ${r.texts}. Первый: «${r.sample}». `
+          + 'Значит тексты постов в странице есть, и сбор со страниц технически возможен — '
+          + 'решать, делать ли его, нужно отдельно: правила Meta это запрещают.',
+      };
+    }
+
+    return {
+      ok: false,
+      text: `${head}${where}. Текстов постов не нашлось`
+        + `${r.login ? ', и страница просит войти в аккаунт' : ''}. `
+        + 'Собирать со страниц нечего: содержимое подставляет JavaScript уже в браузере, '
+        + 'а наш сервер получает пустую оболочку.',
+    };
+  } catch (e) {
+    return { ok: false, text: explain(e) };
+  }
 }
 
 export async function requeueOne(id: string): Promise<{ error: string | null }> {
