@@ -75,7 +75,9 @@ import {
   requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
   threadsStatus,
 } from '@/lib/db/threads';
-import { probeThreads, publishOne, publishQueued, scanThreads } from '@/lib/threads/run';
+import {
+  checkRights, probeThreads, publishOne, publishQueued, scanThreads,
+} from '@/lib/threads/run';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -6378,6 +6380,35 @@ export default {
       const held = await publishQueued();
       check('с выключенным переключателем расписание никому не пишет',
         held.replied === 0 && held.held !== null, String(held.held));
+
+      // Права токена: три запроса разом. Забытое право молчит до того дня,
+      // когда в него упрётся работа, — список спрашивает обо всех сразу.
+      const allRights = await checkRights();
+      check('права проверяются списком из трёх',
+        allRights.length === 3 && allRights.every((r) => r.ok),
+        JSON.stringify(allRights));
+
+      // Та же проверка, когда площадка отказывает в поиске: остальные два
+      // права при этом обязаны остаться зелёными, иначе список не помогает
+      // понять, что именно забыли.
+      const okFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.includes('keyword_search')) {
+          return new Response(
+            JSON.stringify({ error: { message: 'Application does not have permission for this action' } }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return okFetch(input, init);
+      }) as typeof fetch;
+
+      const partial = await checkRights();
+      check('отказ в поиске не красит остальные права',
+        partial[0].ok && partial[1].ok && !partial[2].ok, JSON.stringify(partial));
+      check('и отказ площадки показан её же словами',
+        partial[2].detail.includes('does not have permission'), partial[2].detail);
+      globalThis.fetch = okFetch;
 
       // Проверка поиска: отличает «право не одобрено» от «никто не писал».
       const probeMine = await probeThreads('квартира');
