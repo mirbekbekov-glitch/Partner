@@ -68,6 +68,14 @@ import {
 import { listingSchema } from '@/lib/listing-schema';
 import { LANGS, placeName, spaceName, t } from '@/lib/i18n';
 import { stateLabel } from '@/lib/object-state';
+import { classifyPost, postLang } from '@/lib/threads/classify';
+import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
+import {
+  connectThreads, markFailed, markReplied, queuedPosts, repliedLastDay,
+  requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
+  threadsStatus,
+} from '@/lib/db/threads';
+import { publishOne, publishQueued, scanThreads } from '@/lib/threads/run';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
@@ -5862,6 +5870,253 @@ export default {
 
     globalThis.fetch = beforeStub;
     delete (process.env as Record<string, string | undefined>).TELEGRAM_BOT_TOKEN;
+
+
+    // -----------------------------------------------------------------
+    // Threads: разбор постов, текст ответа, очередь и отправка
+    //
+    // Главное, что здесь проверяется, — что мы НЕ отвечаем там, где не
+    // надо, и не отвечаем дважды. Ответ под чужим постом неотменяем, и
+    // ошибка в разборе стоит не красного теста, а репутации аккаунта.
+    // -----------------------------------------------------------------
+    {
+      const sale = classifyPost({ body: 'Продаю 2-комнатную квартиру в Бишкеке, мкр Восток-5, 65 кв.м, 72000 $' });
+      check('пост о продаже квартиры берётся в работу', sale.relevant && sale.deal === 'sale');
+      check('и вид объекта узнан', sale.kind === 'flat', String(sale.kind));
+      check('и язык русский', sale.lang === 'ru', sale.lang);
+
+      const ky = classifyPost({ body: 'Бишкекте батир арендага берилет, Жал, айына 25000 сом. Телефон жазыңыз' });
+      check('кыргызский пост об аренде берётся в работу',
+        ky.relevant && ky.deal === 'rent_out', `${ky.relevant} ${ky.deal}`);
+      check('и язык кыргызский', ky.lang === 'ky', ky.lang);
+
+      const kySale = classifyPost({ body: 'Үй сатылат, Ош шаары, 4 бөлмө, баасы келишим турунде болот' });
+      check('«үй сатылат» — это продажа дома',
+        kySale.relevant && kySale.deal === 'sale' && kySale.kind === 'house',
+        `${kySale.deal} ${kySale.kind}`);
+
+      // Число комнат — не объект. На этом разбор уже ошибался: «Үй
+      // сатылат, 4 бөлмө» он принимал за продажу комнаты.
+      const realRoom = classifyPost({ body: 'Сдаю комнату в центре Бишкека девушке, 8000 сом в месяц' });
+      check('комнату, которую действительно сдают, узнаём',
+        realRoom.kind === 'room' && realRoom.deal === 'rent_out', `${realRoom.kind} ${realRoom.deal}`);
+
+      const buy = classifyPost({ body: 'Бишкектен батир сатып алам, 2 бөлмө, баасы 50000 доллардан ашпасын' });
+      check('«сатып алам» — покупка, а не продажа', buy.deal === 'buy', buy.deal);
+
+      const want = classifyPost({ body: 'Сниму квартиру в аренду на длительный срок, район Асанбай, до 30000 сом' });
+      check('«сниму в аренду» — это не «сдаю»', want.deal === 'rent_want', want.deal);
+
+      const car = classifyPost({ body: 'Продаю Камри 2015 года в идеальном состоянии, торг у капота, 14000 $' });
+      check('объявление о машине не наше', !car.relevant && car.reason !== null, String(car.reason));
+
+      const chat = classifyPost({ body: 'Квартира получилась красивая, спасибо мастерам за ремонт, всем советую' });
+      check('разговор без намерения не наш', !chat.relevant, String(chat.reason));
+
+      const rent_car = classifyPost({ body: 'Сдаю машину в аренду посуточно, дом в Бишкеке, звоните' });
+      check('чужой рынок отсекается по слову', !rent_car.relevant, String(rent_car.reason));
+
+      const mine = classifyPost(
+        { body: 'Продаю квартиру в Бишкеке, 3 комнаты, 80000 $', author: 'liberterra_kg' },
+        'liberterra_kg',
+      );
+      check('под своим постом не отвечаем', !mine.relevant, String(mine.reason));
+
+      const short = classifyPost({ body: 'Квартира продаю' });
+      check('слишком короткий пост не берём', !short.relevant, String(short.reason));
+
+      check('язык узнаётся по особым буквам', postLang('Батирдин баасы канча болөт') === 'ky');
+      check('русский не принимается за кыргызский',
+        postLang('Продаю квартиру в центре города, недорого') === 'ru');
+
+      // Текст ответа.
+      const ruText = replyFor({ id: 'post-1', lang: 'ru', deal: 'sale' });
+      check('в ответе есть ссылка на заявку', ruText.includes('/ru/request'), ruText);
+      check('и ссылка на группу', ruText.includes('t.me/NedvizhimostKGZ'));
+      check('ответ не длиннее предела площадки', ruText.length <= MAX_REPLY, String(ruText.length));
+
+      const kyText = replyFor({ id: 'post-1', lang: 'ky', deal: 'rent_want' });
+      check('кыргызскому посту — кыргызская страница заявки', kyText.includes('/ky/request'), kyText);
+      check('и кыргызский текст, а не русский',
+        ['беребиз', 'жазыңыз', 'Арыз', 'Салам'].some((w) => kyText.includes(w)), kyText);
+
+      check('один и тот же пост получает один и тот же текст',
+        replyFor({ id: 'post-1', lang: 'ru', deal: 'sale' }) === ruText);
+      check('разным постам достаются разные варианты',
+        new Set(['a', 'bb', 'ccc', 'dddd', 'eeeee', 'ffffff']
+          .map((id) => replyFor({ id, lang: 'ru', deal: 'sale' }))).size > 1);
+
+      check('продавцу и арендатору пишем разное',
+        replyFor({ id: 'post-2', lang: 'ru', deal: 'sale' })
+        !== replyFor({ id: 'post-2', lang: 'ru', deal: 'rent_want' }));
+
+      // Очередь.
+      const found = {
+        id: 'th-1', body: 'Продаю квартиру в Бишкеке, 2 комнаты, мкр Джал, 68000 $',
+        author: 'seller_one', permalink: 'https://threads.net/@seller_one/post/1',
+        publishedAt: iso(),
+      };
+      check('найденный пост ложится в очередь', (await saveFoundPost(found, 'liberterra_kg')) === 'added');
+      check('тот же пост второй раз не заводится',
+        (await saveFoundPost(found, 'liberterra_kg')) === 'known');
+
+      check('не наш пост ложится помеченным, а не в очередь',
+        (await saveFoundPost({
+          id: 'th-2', body: 'Продаю Камри 2015 года, срочно, торг у капота',
+          author: 'carseller', permalink: null, publishedAt: iso(),
+        }, 'liberterra_kg')) === 'skipped');
+
+      const queue1 = await queuedPosts(10);
+      check('в очереди только подходящий пост',
+        queue1.length === 1 && queue1[0].id === 'th-1', String(queue1.length));
+      check('и у него готов текст ответа', Boolean(queue1[0].reply_text));
+
+      // Выдержка по автору: ответили одному посту — второй пост того же
+      // человека в очередь не идёт.
+      await saveFoundPost({
+        id: 'th-3', body: 'Сдаю квартиру в Бишкеке, район Тунгуч, 30000 сом в месяц',
+        author: 'seller_one', permalink: null, publishedAt: iso(),
+      }, 'liberterra_kg');
+      await db.prepare(`update threads_posts set state = 'replied', reply_id = 'r1', replied_at = ? where id = 'th-1'`)
+        .bind(iso()).run();
+
+      const queue2 = await queuedPosts(10);
+      check('второму посту того же автора мы не отвечаем',
+        !queue2.some((p) => p.id === 'th-3'), queue2.map((p) => p.id).join(','));
+
+      await db.prepare(`update threads_posts set replied_at = ? where id = 'th-1'`)
+        .bind(ago(30)).run();
+      const queue3 = await queuedPosts(10);
+      check('через две недели автор снова доступен',
+        queue3.some((p) => p.id === 'th-3'), queue3.map((p) => p.id).join(','));
+
+      check('дважды отвеченным пост не станет', (await markReplied('th-1', 'r2')) === false);
+
+      await markFailed('th-3', 'Threads: нет права на ответ');
+      const failed = await db.prepare(`select state, reason from threads_posts where id = 'th-3'`)
+        .first<{ state: string; reason: string }>();
+      check('сорвавшаяся попытка помечена с причиной',
+        failed?.state === 'failed' && failed.reason.includes('нет права'), JSON.stringify(failed));
+
+      await requeuePost('th-3');
+      check('сорвавшееся возвращается в очередь руками',
+        (await queuedPosts(10)).some((p) => p.id === 'th-3'));
+
+      await skipPost('th-3');
+      check('снятое руками в очередь не возвращается само',
+        !(await queuedPosts(10)).some((p) => p.id === 'th-3'));
+
+      // Подключение аккаунта и отправка — с подменой сети. Проверяется
+      // порядок шагов (контейнер, потом публикация) и то, что состояние в
+      // базе меняется по ответу площадки, а не до него.
+      const calls: string[] = [];
+      const before = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const body = typeof init?.body === 'string' ? init.body : '';
+        // В журнал подмены кладём ПУТЬ и имена переданных полей, а не
+        // первые байты тела: текст ответа длинный, и обрезанное тело
+        // прятало бы ровно то поле, из-за которого ответ и становится
+        // ответом, — reply_to_id.
+        const fields = body ? [...new URLSearchParams(body).keys()].join(',') : '';
+        calls.push(url.split('?')[0] + (fields ? ` | ${fields}` : ''));
+
+        const json = (data: unknown) => new Response(JSON.stringify(data), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+
+        if (url.includes('keyword_search')) {
+          return json({ data: [{
+            id: 'th-10', text: 'Куплю квартиру в Бишкеке, 2 комнаты, до 60000 $, рассмотрю варианты',
+            username: 'buyer_one', permalink: 'https://threads.net/p/10', timestamp: iso(),
+          }] });
+        }
+        if (url.includes('threads_publishing_limit')) {
+          return json({ data: [{ reply_quota_usage: 3, reply_config: { quota_total: 1000 } }] });
+        }
+        if (url.includes('threads_publish')) return json({ id: 'reply-99' });
+        if (url.endsWith('/threads')) return json({ id: 'container-99' });
+        return json({ id: '777', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      const connected = await connectThreads({ userId: '777', token: 'long-lived-token' });
+      check('аккаунт подключается после проверки токена',
+        connected.username === 'liberterra_kg', String(connected.username));
+
+      const status = await threadsStatus();
+      check('кабинет видит подключение', status.connected && status.username === 'liberterra_kg');
+      check('и самостоятельная отправка по умолчанию выключена', status.autopost === false);
+      check('токен в кабинет не отдаётся',
+        !Object.prototype.hasOwnProperty.call(status, 'access_token'));
+
+      const held = await publishQueued();
+      check('с выключенным переключателем расписание никому не пишет',
+        held.replied === 0 && held.held !== null, String(held.held));
+
+      const scan = await scanThreads();
+      // Поиск шлёт по запросу на каждое ключевое слово, и подмена отдаёт
+      // на каждый один и тот же пост. Значит в очередь он должен попасть
+      // ОДИН раз, а остальные тринадцать выдач — узнаться как уже
+      // известные. Это и есть защита от повторного ответа.
+      check('поиск складывает найденное в очередь один раз',
+        scan.seen === scan.queries && scan.queued === 1 && scan.known === scan.queries - 1,
+        JSON.stringify({ seen: scan.seen, queued: scan.queued, known: scan.known, q: scan.queries }));
+
+      await setThreadsAutopost(true);
+      const sent = await publishQueued({ limit: 1 });
+      check('включённое расписание отправляет ответ', sent.replied === 1, JSON.stringify(sent));
+      check('ответ шлётся в два шага: заготовка и публикация',
+        calls.some((c) => c.includes('/threads |') && c.includes('reply_to_id'))
+        && calls.some((c) => c.includes('threads_publish | creation_id')),
+        calls.join(' ;; '));
+
+      const after = await db.prepare(
+        `select state, reply_id from threads_posts where state = 'replied' and reply_id = 'reply-99'`,
+      ).first<{ state: string }>();
+      check('отправленное помечено в базе', after?.state === 'replied');
+
+      check('суточный счётчик считает отправленное', (await repliedLastDay()) >= 1);
+
+      const counts = await threadsCounts();
+      check('кабинет считает очередь и отправленное',
+        counts.replied >= 1 && counts.skipped >= 1, JSON.stringify(counts));
+
+      // Отказ площадки не теряется: он ложится в строку и виден в кабинете.
+      // Для проверки нужен пост в очереди — предыдущие уже разобраны.
+      await saveFoundPost({
+        id: 'th-20', body: 'Продаю участок 6 соток в Бишкеке, Ак-Орго, 42000 $, документы готовы',
+        author: 'land_owner', permalink: null, publishedAt: iso(),
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (url.endsWith('/threads')) {
+          return new Response(
+            JSON.stringify({ error: { message: 'Unsupported post request', code: 100 } }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ id: '777', username: 'liberterra_kg' }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      const rest = await queuedPosts(1);
+      if (rest.length) {
+        const refused = await publishOne(rest[0].id);
+        check('отказ площадки передаётся словами площадки',
+          typeof refused === 'string' && refused.includes('Unsupported post request'), String(refused));
+        const row = await db.prepare('select state, reason from threads_posts where id = ?')
+          .bind(rest[0].id).first<{ state: string; reason: string }>();
+        check('и остаётся в базе, а не теряется',
+          row?.state === 'failed' && row.reason.includes('Unsupported'), JSON.stringify(row));
+      } else {
+        check('в очереди остался пост для проверки отказа', false, 'очередь пуста');
+      }
+
+      globalThis.fetch = before;
+      await setThreadsAutopost(false);
+    }
 
 
     } catch (e) {
