@@ -6551,11 +6551,11 @@ export default {
         new Request('https://liberterra.kg/api/threads/callback?code=c1&state=st-1'),
       );
       check('удачный возврат ведёт обратно в кабинет', good.status === 303);
-      // Кабинет Meta дописывает косую черту к сохранённому адресу возврата,
-      // а потом сверяет его посимвольно. Отдаём ровно сохранённый вид.
-      check('адрес возврата оканчивается косой чертой', CALLBACK_PATH.endsWith('/'), CALLBACK_PATH);
+      // Площадка сверяет адрес возврата посимвольно, и черта на конце —
+      // такое же расхождение, как любой другой лишний знак.
+      check('адрес возврата без косой черты на конце', !CALLBACK_PATH.endsWith('/'), CALLBACK_PATH);
       check('и обмен кода отдаёт площадке тот же адрес',
-        sentRedirect.endsWith('/api/threads/callback/'), sentRedirect);
+        sentRedirect.endsWith(CALLBACK_PATH) && !sentRedirect.endsWith('/'), sentRedirect);
       check('и проходит три шага: код, долгий токен, профиль',
         steps.some((u) => u.endsWith('/oauth/access_token'))
         && steps.some((u) => u.endsWith('/access_token') && !u.includes('oauth'))
