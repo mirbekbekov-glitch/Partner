@@ -4,6 +4,7 @@ import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { normalizePhone, searchText } from './normalize';
 import { Forbidden, Invalid, NotFound } from './errors';
+import { KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
 
 /**
  * Потребности — что ищет клиент.
@@ -22,6 +23,10 @@ export type RequirementRow = {
   budget_max_minor: number | null;
   zones: string;
   rooms: string;
+  kinds: string;
+  area_min: number | null;
+  area_max: number | null;
+  purpose: string | null;
   deadline: string | null;
   requirements_text: string | null;
   agent_id: string;
@@ -33,9 +38,10 @@ export type RequirementRow = {
   updated_at: string;
 };
 
-export type RequirementView = Omit<RequirementRow, 'zones' | 'rooms'> & {
+export type RequirementView = Omit<RequirementRow, 'zones' | 'rooms' | 'kinds'> & {
   zones: string[];
   rooms: number[];
+  kinds: string[];
 };
 
 function view(row: RequirementRow): RequirementView {
@@ -43,7 +49,37 @@ function view(row: RequirementRow): RequirementView {
     ...row,
     zones: jsonArray<string>(row.zones),
     rooms: jsonArray<number>(row.rooms),
+    kinds: jsonArray<string>(row.kinds),
   };
+}
+
+/**
+ * Типы недвижимости: отбрасываем всё, чего нет в словаре объектов.
+ *
+ * Молча, а не отказом: лишний код приходит опечаткой в форме или старой
+ * ссылкой, и терять из-за него всю потребность незачем. А вот записать
+ * его было бы хуже — подбор по нему не нашёл бы ничего и молчал.
+ */
+function cleanKinds(v: string[] | undefined): string[] {
+  if (!v) return [];
+  return [...new Set(v.filter((k) => k in KIND_LABEL))];
+}
+
+/** Назначение вне словаря — не назначение, а мусор: лучше пусто. */
+function cleanPurpose(v: string | null | undefined): string | null {
+  return v && v in PURPOSE_LABEL ? v : null;
+}
+
+/**
+ * Границы диапазона.
+ *
+ * Перепутанные местами НЕ меняются местами молча, как в сроках заявки:
+ * там это форма посетителя, здесь — агент, который сейчас же увидит
+ * ошибку и поправит. Молчаливая правка его бюджета или площади была бы
+ * решением за него.
+ */
+function orderOk(min: number | null, max: number | null): boolean {
+  return min === null || max === null || max >= min;
 }
 
 export async function getRequirement(id: string): Promise<RequirementView | null> {
@@ -60,6 +96,10 @@ export type NewRequirement = {
   budget_max_minor?: number | null;
   zones?: string[];
   rooms?: number[];
+  kinds?: string[];
+  area_min?: number | null;
+  area_max?: number | null;
+  purpose?: string | null;
   deadline?: string | null;
   requirements_text?: string | null;
 };
@@ -104,19 +144,28 @@ export async function createRequirement(
 
   const min = input.budget_min_minor ?? null;
   const max = input.budget_max_minor ?? null;
-  if (min !== null && max !== null && max < min) {
+  if (!orderOk(min, max)) {
     throw new Invalid('Верхняя граница бюджета ниже нижней');
+  }
+
+  const areaMin = input.area_min ?? null;
+  const areaMax = input.area_max ?? null;
+  if (!orderOk(areaMin, areaMax)) {
+    throw new Invalid('Верхняя граница площади ниже нижней');
   }
 
   const id = newId();
   writes.push(stmt(
     `insert into requirements (id, contact_id, deal_type, budget_min_minor,
-                               budget_max_minor, zones, rooms, deadline,
+                               budget_max_minor, zones, rooms, kinds,
+                               area_min, area_max, purpose, deadline,
                                requirements_text, agent_id, status, search_text,
                                created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
     id, contactId, input.deal_type, min, max,
     toJson(input.zones ?? []), toJson(input.rooms ?? []),
+    toJson(cleanKinds(input.kinds)),
+    areaMin, areaMax, cleanPurpose(input.purpose),
     input.deadline ?? null,
     (input.requirements_text ?? '').trim() || null,
     agent.id,
@@ -147,7 +196,8 @@ async function requireOwnRequirement(id: string): Promise<RequirementRow> {
 }
 
 export type RequirementPatch = Partial<Pick<NewRequirement,
-  'budget_min_minor' | 'budget_max_minor' | 'zones' | 'rooms'
+  'budget_min_minor' | 'budget_max_minor' | 'zones' | 'rooms' | 'kinds'
+  | 'area_min' | 'area_max' | 'purpose'
   | 'deadline' | 'requirements_text'>> & {
   status?: RequirementRow['status'];
   closed_reason?: string | null;
@@ -172,6 +222,10 @@ export async function updateRequirement(
   if (patch.budget_max_minor !== undefined) next.budget_max_minor = patch.budget_max_minor;
   if (patch.zones !== undefined)  next.zones = toJson(patch.zones);
   if (patch.rooms !== undefined)  next.rooms = toJson(patch.rooms);
+  if (patch.kinds !== undefined)  next.kinds = toJson(cleanKinds(patch.kinds));
+  if (patch.area_min !== undefined) next.area_min = patch.area_min;
+  if (patch.area_max !== undefined) next.area_max = patch.area_max;
+  if (patch.purpose !== undefined) next.purpose = cleanPurpose(patch.purpose);
   if (patch.deadline !== undefined) next.deadline = patch.deadline;
   if (patch.requirements_text !== undefined) {
     next.requirements_text = (patch.requirements_text ?? '').trim() || null;
@@ -184,10 +238,19 @@ export async function updateRequirement(
     next.closed_reason = (patch.closed_reason ?? '').trim() || null;
   }
 
+  // Сверяем не только то, что пришло: правка одной границы обязана
+  // считаться с той, что уже лежит в базе, иначе «от 120» поверх «до 80»
+  // прошло бы молча.
   const min = (next.budget_min_minor ?? before.budget_min_minor) as number | null;
   const max = (next.budget_max_minor ?? before.budget_max_minor) as number | null;
-  if (min !== null && max !== null && max < min) {
+  if (!orderOk(min, max)) {
     throw new Invalid('Верхняя граница бюджета ниже нижней');
+  }
+
+  const areaMin = (next.area_min ?? before.area_min) as number | null;
+  const areaMax = (next.area_max ?? before.area_max) as number | null;
+  if (!orderOk(areaMin, areaMax)) {
+    throw new Invalid('Верхняя граница площади ниже нижней');
   }
 
   if (Object.keys(next).length === 0) return view(before);

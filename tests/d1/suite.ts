@@ -30,8 +30,8 @@ import { createRequirement, updateRequirement } from '@/lib/db/requirements';
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
-  idleRequests, markRequestNudged, markUnclaimedNudged, requestCounts, requestFeed,
-  submitRequest, takeRequest, unclaimedRequests,
+  convertRequest, idleRequests, markRequestNudged, markUnclaimedNudged,
+  requestCounts, requestFeed, submitRequest, takeRequest, unclaimedRequests,
 } from '@/lib/db/requests';
 import {
   catalogAgent, catalogAgentById, catalogAgents, catalogCities, catalogCount,
@@ -102,7 +102,8 @@ import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
-  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
+  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
+  requirementCard, requirementList,
 } from '@/lib/db/cabinet';
 import {
   approveAgent, blockAgent, clearMyOrganization, confirmAgentOrganization,
@@ -8172,6 +8173,138 @@ export default {
       check('не ссылка — пустой ключ', samePostKey('просто текст') === '');
 
       globalThis.fetch = before;
+    }
+
+
+    // -----------------------------------------------------------------
+    // Параметры потребности: площадь, тип недвижимости, назначение
+    //
+    // Эти три поля заводятся ради отбора: по свободному тексту
+    // отфильтровать нельзя, и автоподбору было нечем сравнивать
+    // потребность с объектом. Значит проверяем именно то, от чего отбор
+    // зависит: что значения доходят до базы целыми, что чужое значение
+    // не записывается (по нему подбор молча не нашёл бы ничего) и что
+    // перевёрнутые границы не проходят.
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+
+      const client = await createContact({
+        name: 'Параметров Клиент', phone: '0555 93 94 95',
+      });
+
+      const need = await createRequirement({
+        contact_id: client.id, deal_type: 'sale',
+        kinds: ['house', 'townhouse'],
+        area_min: 120, area_max: 180,
+        purpose: 'live',
+      });
+
+      check('типы недвижимости возвращаются массивом, а не строкой JSON',
+        Array.isArray(need.kinds) && need.kinds.length === 2
+          && need.kinds.includes('house') && need.kinds.includes('townhouse'),
+        JSON.stringify(need.kinds));
+
+      check('площадь и назначение сохраняются',
+        need.area_min === 120 && need.area_max === 180 && need.purpose === 'live',
+        `${need.area_min}–${need.area_max} ${need.purpose}`);
+
+      // Карточка — отдельный запрос со своим списком колонок: он уже
+      // однажды отставал от таблицы, и поля пропадали именно на экране.
+      const card = await requirementCard(need.id);
+      check('карточка отдаёт те же параметры, что и запись',
+        card?.area_min === 120 && card?.purpose === 'live'
+          && (card?.kinds ?? []).includes('townhouse'),
+        JSON.stringify({ a: card?.area_min, p: card?.purpose, k: card?.kinds }));
+
+      // Чужой код — не отказ, а пусто: он приходит опечаткой или старой
+      // ссылкой, и терять из-за него потребность незачем. Но и записать
+      // его нельзя: подбор по нему не нашёл бы ничего и промолчал.
+      const junk = await createRequirement({
+        contact_id: client.id, deal_type: 'sale',
+        kinds: ['office', 'flat', 'flat'],
+        purpose: 'что-нибудь',
+      });
+      check('тип вне словаря объектов отбрасывается, а остальные остаются',
+        junk.kinds.length === 1 && junk.kinds[0] === 'flat',
+        JSON.stringify(junk.kinds));
+      check('назначение вне словаря даёт пусто, а не выдуманное значение',
+        junk.purpose === null, String(junk.purpose));
+
+      // Границы наоборот. Отказом, а не молчаливой перестановкой: это
+      // агент, он увидит ошибку и поправит, а переставить его числа
+      // местами значило бы решить за него.
+      let areaRefused = '';
+      try {
+        await createRequirement({
+          contact_id: client.id, deal_type: 'sale',
+          area_min: 200, area_max: 100,
+        });
+      } catch (e) {
+        areaRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('площадь «от 200 до 100» не создаётся',
+        areaRefused.includes('площади'), areaRefused || 'прошло без отказа');
+
+      // Правка ОДНОЙ границы обязана считаться с той, что уже в базе:
+      // иначе «от 300» поверх «до 180» прошло бы молча.
+      let patchRefused = '';
+      try {
+        await updateRequirement(need.id, { area_min: 300 });
+      } catch (e) {
+        patchRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('и правка одной границы сверяется с другой, уже записанной',
+        patchRefused.includes('площади'), patchRefused || 'прошло без отказа');
+
+      const kept = await requirementCard(need.id);
+      check('после отказа прежняя площадь осталась нетронутой',
+        kept?.area_min === 120 && kept?.area_max === 180,
+        `${kept?.area_min}–${kept?.area_max}`);
+
+      // Снять тип совсем — это пустой массив, и он должен записаться:
+      // «подойдёт любой» — такой же осмысленный ответ, как список.
+      const cleared = await updateRequirement(need.id, { kinds: [] });
+      check('пустой список типов записывается, а не игнорируется',
+        cleared.kinds.length === 0, JSON.stringify(cleared.kinds));
+    }
+
+    // -----------------------------------------------------------------
+    // Заявка с сайта → потребность: тип и поиск
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+
+      const requestId = await submitRequest({
+        phone: '0555 93 94 96', name: 'Переносов Клиент',
+        deal: 'buy', housing_type: 'house', rooms: 4,
+        budget_minor: 90_000_00, budget_currency: 'USD',
+        wishes: 'ТЁПЛЫЙ гараж и Чүй рядом',
+      });
+      await takeRequest(requestId);
+      await convertRequest(requestId);
+
+      const row = await db.prepare(
+        'select requirement_id from requests where id = ?',
+      ).bind(requestId).first<{ requirement_id: string }>();
+      const moved = row?.requirement_id
+        ? await requirementCard(row.requirement_id) : null;
+
+      check('перенос заявки заполняет тип недвижимости',
+        (moved?.kinds ?? []).length === 1 && moved?.kinds[0] === 'house',
+        JSON.stringify(moved?.kinds));
+
+      // Поисковая колонка заполнялась только через форму кабинета, и
+      // потребность, пришедшая с сайта, не находилась по своим же
+      // пожеланиям — а это самый частый способ её завести.
+      check('и поисковую колонку: потребность с сайта находится по пожеланиям',
+        (await requirementList({ q: 'тёплый' })).rows
+          .some((r) => r.id === row?.requirement_id),
+        `искали «тёплый», id ${row?.requirement_id}`);
+
+      check('кыргызская буква в пожеланиях тоже сведена',
+        (await requirementList({ q: 'чуй' })).rows
+          .some((r) => r.id === row?.requirement_id));
     }
 
 
