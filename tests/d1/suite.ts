@@ -131,13 +131,16 @@ import { agentMonths } from '@/lib/db/stats';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
-  SECTIONS, TOWNS, bumpedAt, dealerUrl, kindOf, parseListingPage, parsePrices,
-  parseSearchPage, searchUrl, sellerOf, specsOf,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, kindOf, listingVerdict, parseListingPage,
+  parsePrices, parseSearchPage, searchUrl, sellerOf, specsOf,
 } from '@/lib/market/house-kg';
 import {
-  estimate, markGone, marketLookalikes, marketSize, observedRate, ownerLeads,
-  ownersWithoutDate, saveCards, setListingPage,
+  confirmGone, estimate, markGone, marketLookalikes, marketSize, observedRate,
+  ownerLeads, ownersWithoutDate, saveCards, setListingPage, staleListings,
+  touchSeen,
 } from '@/lib/db/market';
+import { crawlSection } from '@/lib/market/crawl';
+import { STALE_DAYS } from '@/lib/market/gone';
 import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
 import {
   exportState, lastPull, markExported, recordPull, takeNewPullers,
@@ -4700,6 +4703,176 @@ export default {
     const sizeBack = await marketSize();
     check('вернувшееся объявление снова живое',
       sizeBack.live === 3 && sizeBack.gone === 0, JSON.stringify(sizeBack));
+    // -----------------------------------------------------------------
+    // Исчезнувшие: по каким основаниям ставится пометка
+    //
+    // ГЛАВНАЯ ПРОВЕРКА ВСЕГО ЭТОГО БЛОКА — первая. До 3 декабря 2026
+    // раздел помечал мёртвым всё, что не попало в пять прочитанных
+    // страниц, и в Бишкеке это было около двухсот живых объявлений
+    // каждую ночь. Ошибка не в обходе: оценка считает медиану по живым,
+    // то есть считалась по сотне самых свежих объявлений вместо всего
+    // собранного индекса.
+    //
+    // ГОРОД У ВСЕХ ЭТИХ СТРАНИЦ СВОЙ, выдуманный. Город берётся из
+    // адреса в карточке, а не из аргумента обхода, и без подмены
+    // проверочные объявления легли бы в бишкекский сегмент и испортили
+    // бы медиану в проверках оценки ниже.
+    // -----------------------------------------------------------------
+
+    const GONE_CITY = 'Тест-Исчезание';
+
+    // Страница раздела на любой номер: карточки свои на каждой странице,
+    // пустой страницы не бывает — то есть раздел больше, чем мы читаем.
+    const sectionPage = (page: number) =>
+      houseKgPage
+        .replace(/\/details\/([^"?#]+)/g, `/details/p${page}-$1`)
+        .replaceAll('Бишкек', GONE_CITY);
+
+    const crawlFetch = globalThis.fetch;
+    const servePages = (pageOf: (page: number) => string | null) => {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const page = Number(url.match(/[?&]page=(\d+)/)?.[1] ?? '1');
+        const html = pageOf(page);
+        if (html === null) return new Response('', { status: 404 });
+        return new Response(html, { status: 200 });
+      }) as typeof fetch;
+    };
+
+    const goneCity = async () => {
+      const row = await db.prepare(
+        `select
+           sum(case when gone_at is null then 1 else 0 end) as live,
+           sum(case when gone_at is null then 0 else 1 end) as gone
+         from market_listings where city = ?`,
+      ).bind(GONE_CITY).first<{ live: number; gone: number }>();
+      return { live: row?.live ?? 0, gone: row?.gone ?? 0 };
+    };
+
+    // Большой раздел: пять страниц прочитано, конца не видно.
+    servePages((page) => sectionPage(page));
+    const deepSection = await crawlSection(
+      'sale', 'garage', 'test-deep', GONE_CITY, 1, new Date().toISOString(),
+    );
+    check('большой раздел не считается прочитанным до конца',
+      deepSection.pages === 5 && deepSection.exhausted === false,
+      `страниц ${deepSection.pages}, до конца ${deepSection.exhausted}`);
+    check('пять страниц большого раздела завели объявления',
+      deepSection.added === 15 && (await goneCity()).live === 15,
+      `заведено ${deepSection.added}, живых ${JSON.stringify(await goneCity())}`);
+
+    // Та же пятёрка страниц ещё раз, но со сдвигом: прошлые объявления
+    // «сползли» ниже и в выдачу не попали. Живыми они обязаны остаться.
+    // ЭТО И ЕСТЬ ТА САМАЯ ОШИБКА: прежний обход пометил бы здесь все
+    // пятнадцать — то есть всё, что собрал вчера.
+    servePages((page) => sectionPage(page + 5));
+    const deepAgain = await crawlSection(
+      'sale', 'garage', 'test-deep', GONE_CITY, 1, new Date().toISOString(),
+    );
+    const afterSlide = await goneCity();
+    check('сползшее ниже пятой страницы остаётся живым',
+      deepAgain.gone === 0 && afterSlide.gone === 0 && afterSlide.live === 30,
+      `помечено ${deepAgain.gone}, в городе ${JSON.stringify(afterSlide)}`);
+
+    // Маленький раздел: вторая страница повторяет первую — так площадка
+    // отвечает на страницу за последней. Это и есть конец раздела, и
+    // только здесь отсутствие объявления что-то доказывает.
+    servePages(() => sectionPage(101));
+    const smallSection = await crawlSection(
+      'sale', 'garage', 'test-small', GONE_CITY, 1, new Date().toISOString(),
+    );
+    check('повтор последней страницы читается как конец раздела',
+      smallSection.exhausted === true && smallSection.pages === 2
+      && smallSection.cards === 3,
+      `до конца ${smallSection.exhausted}, страниц ${smallSection.pages}`
+      + `, карточек ${smallSection.cards}`);
+    check('прочитанный до конца раздел помечает исчезнувших',
+      smallSection.gone === 30 && (await goneCity()).gone === 30,
+      `помечено ${smallSection.gone}, в городе ${JSON.stringify(await goneCity())}`);
+
+    // Площадка недоступна: ни одной страницы, ни одной пометки. Иначе
+    // сутки чужих неполадок вычистили бы раздел целиком.
+    servePages(() => null);
+    const deadSection = await crawlSection(
+      'sale', 'garage', 'test-dead', GONE_CITY, 1, new Date().toISOString(),
+    );
+    check('недоступная площадка никого не помечает',
+      deadSection.pages === 0 && deadSection.exhausted === false
+      && deadSection.gone === 0 && (await goneCity()).gone === 30,
+      `страниц ${deadSection.pages}, помечено ${deadSection.gone}`);
+
+    globalThis.fetch = crawlFetch;
+
+    // -----------------------------------------------------------------
+    // Поимённая проверка: ответ площадки и очередь
+    // -----------------------------------------------------------------
+
+    check('снятое объявление: страница поиска вместо объявления',
+      listingVerdict(200, '<html>Найдено 13 829 объявлений</html>') === 'gone',
+      'двести и подменённая страница — это снятое объявление');
+    check('живое объявление: разметка на месте',
+      listingVerdict(200, '<script type="application/ld+json">{"@type":'
+        + '"RealEstateListing"}</script>') === 'live', 'разметка есть');
+    check('несуществующий адрес — снято', listingVerdict(404, '') === 'gone', '404');
+    check('чужая неполадка не ответ про объявление',
+      listingVerdict(500, '') === 'unknown' && listingVerdict(403, '') === 'unknown',
+      'пятисотый и 403 — неизвестность, а не удаление');
+
+    // Очередь: кого дольше всех не видели, того первым. Свежих в ней
+    // быть не должно — они просто сползли ниже пятой страницы вчера.
+    const staleRows = await db.prepare(
+      `select id from market_listings
+        where city = ? and gone_at is null order by id limit 3`,
+    ).bind(GONE_CITY).all<{ id: string }>();
+    const [oldRow, midRow, freshRow] = staleRows.results;
+    if (!oldRow || !midRow || !freshRow) throw new Error('нет строк для очереди');
+
+    const daysAgo = (n: number) =>
+      new Date(Date.now() - n * 86_400_000).toISOString();
+    // Сроки считаются от самой настройки, а не вписаны числами: если
+    // STALE_DAYS изменят, проверка обязана проверять новое окно.
+    for (const [row, days] of [
+      [oldRow, STALE_DAYS * 10], [midRow, STALE_DAYS + 2], [freshRow, 1],
+    ] as const) {
+      await db.prepare('update market_listings set last_seen_at = ? where id = ?')
+        .bind(daysAgo(days), row.id).run();
+    }
+
+    const goneQueue = await staleListings(500, daysAgo(STALE_DAYS));
+    const queueIds = goneQueue.map((q) => q.id);
+    check('в очередь попадают только давно не виденные',
+      queueIds.includes(oldRow.id) && queueIds.includes(midRow.id)
+      && !queueIds.includes(freshRow.id),
+      `в очереди ${goneQueue.length}`);
+    check('первым в очереди — кого дольше всех не видели',
+      queueIds.indexOf(oldRow.id) < queueIds.indexOf(midRow.id),
+      `${queueIds.indexOf(oldRow.id)} против ${queueIds.indexOf(midRow.id)}`);
+
+    // Живое объявление уходит из очереди, не меняя пометки: иначе одни и
+    // те же двести строк стояли бы в её начале каждую ночь.
+    await touchSeen(oldRow.id);
+    const afterTouch = await staleListings(500, daysAgo(STALE_DAYS));
+    const touched = await db.prepare(
+      'select gone_at from market_listings where id = ?',
+    ).bind(oldRow.id).first<{ gone_at: string | null }>();
+    check('подтверждённое живым уходит из очереди и остаётся живым',
+      !afterTouch.map((q) => q.id).includes(oldRow.id) && touched?.gone_at === null,
+      `в очереди ${afterTouch.length}, пометка ${touched?.gone_at}`);
+
+    await confirmGone(midRow.id);
+    const goneConfirmed = await db.prepare(
+      'select gone_at from market_listings where id = ?',
+    ).bind(midRow.id).first<{ gone_at: string | null }>();
+    const afterConfirm = await staleListings(500, daysAgo(STALE_DAYS));
+    check('подтверждённое снятым помечается и уходит из очереди',
+      goneConfirmed?.gone_at !== null
+      && !afterConfirm.map((q) => q.id).includes(midRow.id),
+      `пометка ${goneConfirmed?.gone_at}, в очереди ${afterConfirm.length}`);
+
+    // Выдуманный город убирается: ниже считается медиана рынка, и
+    // тридцать проверочных гаражей в ней не нужны.
+    await db.prepare('delete from market_listings where city = ?')
+      .bind(GONE_CITY).run();
 
 
     // -----------------------------------------------------------------
