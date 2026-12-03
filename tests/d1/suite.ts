@@ -7704,6 +7704,34 @@ export default {
       const murky = await publishOne('th-unclear');
       check('неясный исход не считается отправкой', typeof murky === 'string', JSON.stringify(murky));
 
+      // Отказ «неверный reply_to_id» объясняется, а не пересказывается:
+      // человек видел живую ссылку на пост и без объяснения решит, что
+      // сломались мы.
+      {
+        await saveFoundPost({
+          id: '4044062857556928176', body: 'Ищу офис для команды в Бишкеке, 60 кв м',
+          author: 'baya', permalink: 'https://threads.com/@baya/post/DgfZb4aCCaw',
+          publishedAt: null,
+        }, 'liberterra_kg');
+
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+          const url = String(input instanceof Request ? input.url : input);
+          const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), {
+            status, headers: { 'content-type': 'application/json' },
+          });
+          if (url.endsWith('/threads')) {
+            return json({ error: { message: 'Param reply_to_id is not a valid threads_media ID' } }, 400);
+          }
+          return json({ id: '999', username: 'liberterra_kg' });
+        }) as typeof fetch;
+
+        const refusal = await publishOne('4044062857556928176');
+        check('отказ по id объясняет, откуда взялся id',
+          typeof refusal === 'string'
+          && refusal.includes('4044062857556928176')
+          && refusal.includes('короткого кода ссылки'), JSON.stringify(refusal));
+      }
+
       const murkyRow = await db.prepare('select state from threads_posts where id = ?')
         .bind('th-unclear').first<{ state: string }>();
       check('и ложится в своё состояние, а не в failed',

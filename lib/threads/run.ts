@@ -3,7 +3,9 @@ import {
   markFailed, markUnclear, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
   storeRefreshedToken, threadsAccount,
 } from '@/lib/db/threads';
-import { refreshToken, replyQuota, replyToPost, searchThreads, whoAmI } from './api';
+import {
+  postIdFromCode, readPostLink, refreshToken, replyQuota, replyToPost, searchThreads, whoAmI,
+} from './api';
 
 /**
  * Прогон по Threads: найти посты о недвижимости и ответить под ними.
@@ -377,9 +379,14 @@ export async function probeThreads(query: string): Promise<{
   authors: string[];
   mineOnly: boolean;
   window: string;
+  codeChecked: number;
+  codeMatched: number;
   error: string | null;
 }> {
-  const empty = { count: 0, authors: [], mineOnly: false, window: `${WINDOW_DAYS} дн.` };
+  const empty = {
+    count: 0, authors: [], mineOnly: false, window: `${WINDOW_DAYS} дн.`,
+    codeChecked: 0, codeMatched: 0,
+  };
 
   const account = await threadsAccount();
   if (!account) return { ...empty, error: 'Аккаунт Threads не подключён.' };
@@ -389,6 +396,22 @@ export async function probeThreads(query: string): Promise<{
 
   const authors = [...new Set(found.data.map((p) => p.author ?? 'без автора'))];
   const ours = (account.username ?? '').toLowerCase();
+
+  // Сходится ли короткий код ссылки с настоящим id поста.
+  //
+  // Пост, найденный руками, приходит к нам ссылкой, а площадке для ответа
+  // нужен id. Выводить его из кода ссылки — догадка; здесь она проверяется
+  // на постах, которые площадка отдала сама: у них есть и ссылка, и id.
+  // Это единственное место, где догадку можно измерить, не трогая чужие
+  // посты.
+  let codeChecked = 0;
+  let codeMatched = 0;
+  for (const p of found.data) {
+    const code = p.permalink ? readPostLink(p.permalink).code : null;
+    if (!code) continue;
+    codeChecked += 1;
+    if (postIdFromCode(code) === p.id) codeMatched += 1;
+  }
 
   return {
     count: found.data.length,
@@ -400,6 +423,8 @@ export async function probeThreads(query: string): Promise<{
     // «за три дня никто не писал» — тоже объяснение пустоты, и его надо
     // снять, прежде чем винить одобрение.
     window: 'без ограничения по времени',
+    codeChecked,
+    codeMatched,
     error: null,
   };
 }

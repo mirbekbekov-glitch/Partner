@@ -383,6 +383,25 @@ export const PUBLISH_PAUSE_MS = 3000;
  * `pause` параметром, а не константой внутри: тест не должен ждать
  * пять секунд, чтобы проверить порядок шагов.
  */
+/**
+ * Отказ первого шага, переведённый на понятный язык.
+ *
+ * «Param reply_to_id is not a valid threads_media ID» сама по себе
+ * ничего не говорит человеку в кабинете: он видел ссылку на пост, пост
+ * существует, а площадка отвечает «неверный id». Беда в том, что id мы
+ * вывели из короткого кода ссылки, и площадка своим его не признала.
+ * Проверить догадку можно в карточке «Проверка поиска»: она сверяет код
+ * и id на постах, которые площадка отдала сама.
+ */
+function explainReplyRefusal(error: string, postId: string): string {
+  if (!/reply_to_id/i.test(error)) return error;
+
+  return `${error}. Площадка не признала id поста (${postId}) своим. `
+    + 'Он выведен из короткого кода ссылки, а не получен от самой площадки: '
+    + 'пока поиск по чужим постам не одобрен, настоящий id чужого поста взять неоткуда. '
+    + 'Сверить догадку можно проверкой поиска — она считает совпадения на наших постах.';
+}
+
 export async function replyToPost(
   token: string,
   userId: string,
@@ -395,7 +414,7 @@ export async function replyToPost(
     { media_type: 'TEXT', text, reply_to_id: postId },
     token,
   );
-  if (!container.ok) return container;
+  if (!container.ok) return { ...container, error: explainReplyRefusal(container.error, postId) };
 
   const creationId = container.data.id;
   if (typeof creationId !== 'string' || !creationId) {
