@@ -848,6 +848,10 @@ export type RequirementListItem = {
   budget_max: number | null;
   zones: string[];
   rooms: number[];
+  kinds: string[];
+  area_min: number | null;
+  area_max: number | null;
+  purpose: string | null;
   deadline: string | null;
   status: string;
   created_at: string;
@@ -897,13 +901,14 @@ export async function requirementList(query: {
 
   if (query.mine) where.push('r.agent_id = ?1');
 
-  const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'mine'> & {
-    zones: string; rooms: string; mine: number; total_count: number;
+  const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
+    zones: string; rooms: string; kinds: string; mine: number; total_count: number;
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max,
-            r.zones, r.rooms, r.deadline, r.status, r.created_at, r.updated_at,
+            r.zones, r.rooms, r.kinds, r.area_min, r.area_max, r.purpose,
+            r.deadline, r.status, r.created_at, r.updated_at,
             r.requirements_text,
             r.agent_id, ag.full_name as agent_name,
             (r.agent_id = ?1) as mine,
@@ -939,6 +944,7 @@ export async function requirementList(query: {
       ...r,
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
+      kinds: jsonArray<string>(r.kinds),
       mine: r.mine === 1,
     })),
   };
@@ -952,7 +958,8 @@ export async function requirementCard(id: string) {
   const row = await one<{
     id: string; contact_id: string; deal_type: 'rent' | 'sale';
     budget_min: number | null; budget_max: number | null;
-    zones: string; rooms: string; deadline: string | null;
+    zones: string; rooms: string; kinds: string; deadline: string | null;
+    area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; agent_name: string | null;
@@ -961,7 +968,9 @@ export async function requirementCard(id: string) {
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max,
-            r.zones, r.rooms, r.deadline, r.requirements_text, r.agent_id,
+            r.zones, r.rooms, r.kinds, r.deadline,
+            r.area_min, r.area_max, r.purpose,
+            r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
             r.tracked, r.tracked_checked_at,
             ag.full_name as agent_name,
@@ -977,6 +986,7 @@ export async function requirementCard(id: string) {
     ...row,
     zones: jsonArray<string>(row.zones),
     rooms: jsonArray<number>(row.rooms),
+    kinds: jsonArray<string>(row.kinds),
   };
 }
 
