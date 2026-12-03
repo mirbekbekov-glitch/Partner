@@ -155,9 +155,9 @@ export async function saveCards(
         priceChanged++;
         statements.push(stmt(
           `insert into market_prices
-             (id, listing_id, price_usd_minor, price_kgs_minor, seen_at)
-           values (?, ?, ?, ?, ?)`,
-          newId(), was.id, usdMinor, kgsMinor, at,
+             (id, listing_id, price_usd_minor, price_kgs_minor, rent_period, seen_at)
+           values (?, ?, ?, ?, ?, ?)`,
+          newId(), was.id, usdMinor, kgsMinor, card.period, at,
         ));
       }
       continue;
@@ -189,9 +189,9 @@ export async function saveCards(
     // будущее снижение станет не с чем.
     statements.push(stmt(
       `insert into market_prices
-         (id, listing_id, price_usd_minor, price_kgs_minor, seen_at)
-       values (?, ?, ?, ?, ?)`,
-      newId(), id, usdMinor, kgsMinor, at,
+         (id, listing_id, price_usd_minor, price_kgs_minor, rent_period, seen_at)
+       values (?, ?, ?, ?, ?, ?)`,
+      newId(), id, usdMinor, kgsMinor, card.period, at,
     ));
   }
 
@@ -352,43 +352,89 @@ function priceIn(row: Row, currency: 'USD' | 'KGS', rate: number | null): number
  * попадают нарочно: «снижалась на 7%» проверяемо, «снижалась трижды» без
  * сумм ничего не говорит.
  *
+ * СРАВНИВАЕТСЯ ОДНО С ОДНИМ, И ЭТО НЕ ПЕДАНТИЗМ. Цена в истории лежит в
+ * двух валютах, и у аренды почти всегда названа только сомовая. Если
+ * площадка в какой-то день начала отдавать по объявлению доллар вместо
+ * сома, наивное «доллар, а если его нет — сом» сравнило бы сомы с
+ * долларами и объявило бы падение на 98% там, где цена не менялась.
+ * Поэтому валюта должна совпадать на обоих концах, иначе признак
+ * молчит. На живой базе таких объявлений сейчас ноль, и проверка стоит,
+ * чтобы их появление не превратилось в довод для собственника.
+ *
+ * СМЕНА ВАЛЮТЫ У САМОГО ОБЪЯВЛЕНИЯ — тоже не изменение цены. Найдено на
+ * живой базе: дом в аренду записан как 3 503 600 сом, через два дня —
+ * 40 000 сом. Это не скидка в 98%, а хозяин переключил на house.kg
+ * валюту: отношение равно курсу доллара. Такое отношение к цене
+ * отношения не имеет, и мы о нём молчим.
+ *
+ * СРОК АРЕНДЫ должен совпадать тоже: «63 000 в месяц» и «2 200 в сутки»
+ * это не падение на 97%. У строк, записанных до того, как срок стал
+ * сохраняться в историю, он пуст — такие считаем сравнимыми, потому что
+ * иначе признак замолчал бы на всей нынешней базе, а курсовая проверка
+ * выше ловит худший случай и здесь.
+ *
  * Строки лалафо история не получает: у неё своя таблица цен, и пока
  * признак свежести по ней просто молчит о цене, а не врёт о ней.
  */
-async function withPriceTrend(used: Comparable[]): Promise<Comparable[]> {
+async function withPriceTrend(
+  used: Comparable[],
+  rate: number | null,
+): Promise<Comparable[]> {
   if (used.length === 0) return used;
 
-  const first = new Map<string, number>();
-  const last = new Map<string, number>();
+  type Point = {
+    usd: number | null; kgs: number | null; period: string | null;
+  };
+  const first = new Map<string, Point>();
+  const last = new Map<string, Point>();
   const ids = used.map((c) => c.id);
 
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
-    const rows = await all<{ listing_id: string; usd: number | null; kgs: number | null }>(
-      `select listing_id, price_usd_minor as usd, price_kgs_minor as kgs
+    const rows = await all<{
+      listing_id: string; usd: number | null; kgs: number | null;
+      rent_period: string | null;
+    }>(
+      `select listing_id, price_usd_minor as usd, price_kgs_minor as kgs, rent_period
          from market_prices
         where listing_id in (${chunk.map(() => '?').join(', ')})
         order by seen_at`,
       ...chunk,
     );
     for (const r of rows) {
-      const value = r.usd ?? r.kgs;
-      if (value === null || value <= 0) continue;
-      if (!first.has(r.listing_id)) first.set(r.listing_id, value);
-      last.set(r.listing_id, value);
+      const point: Point = { usd: r.usd, kgs: r.kgs, period: r.rent_period };
+      if (!first.has(r.listing_id)) first.set(r.listing_id, point);
+      last.set(r.listing_id, point);
     }
   }
 
   return used.map((c) => {
     const was = first.get(c.id);
     const now = last.get(c.id);
-    if (was === undefined || now === undefined || was <= 0 || was === now) return c;
-    const percent = Math.round((Math.abs(now - was) / was) * 100);
+    if (!was || !now) return c;
+
+    // Срок аренды сменился — цены несравнимы.
+    if (was.period !== null && now.period !== null && was.period !== now.period) return c;
+
+    // Одна валюта на обоих концах, иначе молчим.
+    let from: number | null = null;
+    let to: number | null = null;
+    if (was.usd !== null && now.usd !== null) { from = was.usd; to = now.usd; }
+    else if (was.usd === null && now.usd === null) { from = was.kgs; to = now.kgs; }
+    if (from === null || to === null || from <= 0 || to <= 0 || from === to) return c;
+
+    // Отношение, равное курсу, — это переключённая валюта, а не скидка.
+    if (rate && rate > 1) {
+      const ratio = from > to ? from / to : to / from;
+      if (Math.abs(ratio - rate) / rate < 0.05) return c;
+    }
+
+    const percent = Math.round((Math.abs(to - from) / from) * 100);
     // Меньше процента — это округление площадки или скачок курса, а не
     // решение продавца: называть такое изменением цены значило бы дать
     // агенту довод, который рассыплется при первой проверке.
     if (percent < 1) return c;
-    return now < was
+    return to < from
       ? { ...c, dropPercent: percent }
       : { ...c, risePercent: percent };
   });
@@ -477,7 +523,7 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
     const picked = pool.filter(step.pick);
     const valuation = valuate(picked, spec.area, step.widening);
     if (valuation) {
-      valuation.used = await withPriceTrend(valuation.used);
+      valuation.used = await withPriceTrend(valuation.used, rate);
       return { valuation, reason: null, rate, pool: pool.length };
     }
   }

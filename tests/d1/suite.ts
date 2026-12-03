@@ -5591,6 +5591,23 @@ export default {
     check('поднятие цены тоже названо',
       marksOf({ risePercent: 4 }).includes('цена поднималась на 4%'));
 
+    // --- резкая перемена цены: исправление, а не уступка -------------
+    //
+    // Оба случая найдены на живой базе: участок «подешевел» с 504 до 270
+    // тысяч, дом в аренду — с 3,5 млн сом до 40 тысяч. Назвать это
+    // скидкой значило бы вручить агенту довод, который рассыплется в
+    // первую минуту разговора с собственником.
+    check('резкое падение не называется скидкой с процентом',
+      marksOf({ dropPercent: 98 })[0] === 'цена менялась резко — похоже на исправление',
+      JSON.stringify(marksOf({ dropPercent: 98 })));
+
+    check('резкий рост — тоже исправление',
+      marksOf({ risePercent: 70 })[0] === 'цена менялась резко — похоже на исправление');
+
+    check('а уступка в пределах нормы названа процентом',
+      marksOf({ dropPercent: 39 })[0] === 'цена снижалась на 39%',
+      JSON.stringify(marksOf({ dropPercent: 39 })));
+
     check('без истории цены о цене молчит',
       marksOf({ postedAt: at(5) }).every((t) => !t.includes('цена')),
       JSON.stringify(marksOf({ postedAt: at(5) })));
@@ -5657,9 +5674,46 @@ export default {
         dropped?.dropPercent === 14,
         JSON.stringify({ drop: dropped?.dropPercent, used: est.valuation?.used.length }));
 
+      // Валюта на концах истории разная — сравнивать нечего, и признак
+      // ОБЯЗАН молчать: иначе сомы сравнятся с долларами и выйдет
+      // «падение на 98%» там, где цена не менялась.
+      await db.prepare(
+        `insert into market_prices (id, listing_id, price_usd_minor, price_kgs_minor, seen_at)
+         values (?, ?, null, ?, ?), (?, ?, ?, null, ?)`,
+      ).bind(
+        crypto.randomUUID(), ids[2], 525_000_000, at(10),
+        crypto.randomUUID(), ids[2], 6_000_000, at(1),
+      ).run();
+
+      // Срок аренды сменился — тоже несравнимо.
+      await db.prepare(
+        `insert into market_prices
+           (id, listing_id, price_usd_minor, rent_period, seen_at)
+         values (?, ?, ?, 'month', ?), (?, ?, ?, 'day', ?)`,
+      ).bind(
+        crypto.randomUUID(), ids[3], 6_300_000, at(10),
+        crypto.randomUUID(), ids[3], 220_000, at(1),
+      ).run();
+
       const steady = est.valuation?.used.find((c) => c.id === ids[1]);
       check('у аналога без истории цена считается неизменной',
         steady?.dropPercent === 0 && steady?.risePercent === 0);
+
+      // Пересчёт ПОСЛЕ вставки этих двух историй: проверяем сами
+      // ограждения, а не то, что их не было при первом счёте.
+      const again2 = await estimate({
+        deal: 'sale', kind: 'flat', city: 'Бишкек', zone: null,
+        rooms: 2, area: 50, currency: 'USD', period: null,
+      });
+      const switched = again2.valuation?.used.find((c) => c.id === ids[2]);
+      check('смена валюты в истории изменением цены не считается',
+        switched?.dropPercent === 0 && switched?.risePercent === 0,
+        JSON.stringify({ drop: switched?.dropPercent, rise: switched?.risePercent }));
+
+      const periodSwitched = again2.valuation?.used.find((c) => c.id === ids[3]);
+      check('смена срока аренды изменением цены не считается',
+        periodSwitched?.dropPercent === 0 && periodSwitched?.risePercent === 0,
+        JSON.stringify({ drop: periodSwitched?.dropPercent }));
 
       check('дата нашего обхода доезжает тоже',
         typeof dropped?.firstSeenAt === 'string', String(dropped?.firstSeenAt));
