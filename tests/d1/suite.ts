@@ -136,6 +136,7 @@ import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
 import {
   exportState, lastPull, markExported, recordPull, takeNewPullers,
 } from '@/lib/db/feed-log';
+import { HOUSE_SOURCE, importOwnListings } from '@/lib/db/house-import';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
@@ -5179,6 +5180,156 @@ export default {
     check('о приходе без имени тоже сообщают',
       nameless.length === 1 && nameless[0].agent === null,
       JSON.stringify(nameless));
+
+    // -----------------------------------------------------------------
+    // Перенос своих объявлений с house.kg в кабинет
+    // -----------------------------------------------------------------
+    //
+    // На площадке под аккаунтом агентства висело 66 объявлений, а в
+    // кабинете лежало 5. Шестьдесят одно существовало только на чужом
+    // сайте: подбор их не находил, оценка по ним не считала, в выгрузку
+    // они не попадали.
+
+    await saveCards('sale', 'flat', 'Бишкек', [{
+      sourceId: 'своё-1', url: 'https://www.house.kg/details/своё-1',
+      rooms: 2, area: 58, floor: 3, floorsTotal: 9,
+      priceUsd: 72_000, priceKgs: null, period: null,
+      address: 'Медерова 44/2', city: 'Бишкек',
+      sellerKind: 'agency', sellerName: 'Liberterra',
+      views: 10, favorites: 1, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat',
+    }], () => null);
+
+    // Чужое объявление рядом: перенос обязан взять ТОЛЬКО своё. Возьми он
+    // чужое — агентство завело бы в свой каталог объект, которого не
+    // продаёт, и предложило бы его клиенту.
+    await saveCards('sale', 'flat', 'Бишкек', [{
+      sourceId: 'чужое-1', url: 'https://www.house.kg/details/чужое-1',
+      rooms: 1, area: 40, floor: 2, floorsTotal: 5,
+      priceUsd: 40_000, priceKgs: null, period: null,
+      address: 'Чужая 1', city: 'Бишкек',
+      sellerKind: 'agency', sellerName: 'Этажи',
+      views: 3, favorites: 0, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat',
+    }], () => null);
+
+    // Описание, снимки и координаты в выдаче поиска не показаны — за ними
+    // перенос идёт на страницу объявления. Подменяем её ответ: проверять
+    // надо разбор и запись, а не доступность чужого сайта.
+    const listingPage = (id: string) => `<html><head>
+      <script type="application/ld+json">${JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'RealEstateListing',
+        name: '2-комн. кв., 58 м²',
+        description: 'Светлая двушка.\r\nРядом парк.',
+        url: `https://www.house.kg/details/${id}`,
+        image: [
+          'https://cdn.house.kg/house/images/a/b/c/one_1200x900.jpg',
+          'https://cdn.house.kg/house/images/d/e/f/two_1200x900.jpg',
+          'javascript:alert(1)',
+        ],
+        datePosted: '2026-10-01 12:00:00',
+        about: { geo: { latitude: 42.87, longitude: 74.6 } },
+      })}</script></head><body></body></html>`;
+
+    const beforeImport = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('house.kg/details/')) {
+        asked.push(url);
+        return new Response(listingPage(url.split('/').pop() ?? ''), { status: 200 });
+      }
+      return beforeImport(input, init);
+    }) as typeof fetch;
+
+    const houseMoved = await importOwnListings();
+
+    check('перенесено только своё объявление',
+      houseMoved.own === 1 && houseMoved.imported === 1 && asked.length === 1,
+      JSON.stringify({ ...houseMoved, asked }));
+
+    const movedRow = await db.prepare(
+      `select id, kind, deal_type, address, city, rooms, area, floor, floors_total,
+              price_minor, currency, description, photos, latitude, longitude,
+              region, source, publication_state, published_at
+         from objects where source = ?`,
+    ).bind(HOUSE_SOURCE).first<Record<string, unknown>>();
+
+    check('карточка заведена ЧЕРНОВИКОМ, а не публикацией',
+      movedRow?.publication_state === 'draft' && movedRow?.published_at === null,
+      JSON.stringify(movedRow));
+
+    // Цена в копейках в обеих таблицах, поэтому переносится как есть:
+    // 72 000 $ — это 7 200 000. Перевод туда-обратно был бы лишним
+    // местом, где теряются центы.
+    check('цена, площадь и этаж приехали из выдачи',
+      movedRow?.price_minor === 7_200_000 && movedRow?.currency === 'USD'
+      && movedRow?.area === 58 && movedRow?.floor === 3
+      && movedRow?.floors_total === 9 && movedRow?.rooms === 2,
+      JSON.stringify(movedRow));
+
+    check('описание и координаты — со страницы объявления',
+      movedRow?.description === 'Светлая двушка.\nРядом парк.'
+      && movedRow?.latitude === 42.87 && movedRow?.longitude === 74.6,
+      JSON.stringify(movedRow));
+
+    // Разметку страницы заполняет чужая сторона, и подставлять в <img>
+    // что попало оттуда нельзя: «javascript:» адресом снимка не бывает.
+    check('адресом снимка берётся только адрес снимка',
+      JSON.parse(String(movedRow?.photos ?? '[]')).length === 2,
+      String(movedRow?.photos));
+
+    // Регион выводится из города — тем же правилом, которым его читает
+    // выгрузка. Без него объявление в фид не идёт.
+    check('регион выведен из города',
+      movedRow?.region === 'Чуйская область / Бишкек', String(movedRow?.region));
+
+    // ПОВТОРНЫЙ ПРОГОН НЕ ПРАВИТ ПЕРЕНЕСЁННОЕ. Карточка принадлежит
+    // агентству: агент уточнит адрес и перезалил снимки, и ночное
+    // переписывание тем, что лежит на площадке, стёрло бы эту работу
+    // молча. Поэтому агент правит, а перенос обязан пройти мимо.
+    await db.prepare(
+      `update objects set address = ?, description = ? where id = ?`,
+    ).bind('Медерова 44/2, кв. 15', 'Уточнено агентом.', 'hk-своё-1').run();
+
+    const houseAgain = await importOwnListings();
+    check('второй прогон ничего не заводит заново',
+      houseAgain.imported === 0 && houseAgain.already === 1, JSON.stringify(houseAgain));
+
+    const agentEdit = await db.prepare(
+      'select address, description from objects where id = ?',
+    ).bind('hk-своё-1').first<{ address: string; description: string }>();
+    check('и не переписывает правку агента',
+      agentEdit?.address === 'Медерова 44/2, кв. 15'
+      && agentEdit?.description === 'Уточнено агентом.',
+      JSON.stringify(agentEdit));
+
+    // Площадка не ответила — это НЕ пропуск: объявление должно остаться в
+    // очереди и приехать следующим прогоном. Иначе одна неудачная ночь
+    // навсегда оставила бы объявление вне каталога.
+    await saveCards('sale', 'flat', 'Бишкек', [{
+      sourceId: 'своё-2', url: 'https://www.house.kg/details/своё-2',
+      rooms: 3, area: 80, floor: 5, floorsTotal: 12,
+      priceUsd: 95_000, priceKgs: null, period: null,
+      address: 'Боконбаева 100', city: 'Бишкек',
+      sellerKind: 'agency', sellerName: 'Liberterra',
+      views: 1, favorites: 0, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat',
+    }], () => null);
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('house.kg/details/')) return new Response('', { status: 503 });
+      return beforeImport(input, init);
+    }) as typeof fetch;
+
+    const quiet = await importOwnListings();
+    check('молчание площадки оставляет объявление в очереди, а не теряет',
+      quiet.unreachable === 1 && quiet.imported === 0 && quiet.skipped === 0,
+      JSON.stringify(quiet));
+
+    globalThis.fetch = beforeImport;
 
     // Повторная отметка не плодит вторую связь: у пары «объект + канал»
     // стоит ограничение уникальности, и вторая вставка упала бы.
