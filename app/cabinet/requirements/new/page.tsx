@@ -5,7 +5,7 @@ export const metadata = { title: 'Новая потребность' };
 
 export default function NewRequirementPage() {
   return (
-    <>
+    <div className="crm-form-page">
       <h1>Новая потребность</h1>
       <p className="sub">
         У одного клиента может быть несколько потребностей одновременно — второй
@@ -14,6 +14,6 @@ export default function NewRequirementPage() {
       <div className="card">
         <RequirementForm action={createRequirement} mode="create" />
       </div>
-    </>
+    </div>
   );
 }

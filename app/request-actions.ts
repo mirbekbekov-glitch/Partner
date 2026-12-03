@@ -5,6 +5,7 @@ import { BudgetTooLow, Invalid } from '@/lib/db/errors';
 import { toMinor } from '@/lib/db/money';
 import { waitUntil } from 'cloudflare:workers';
 import { leadsChat, sendTelegram } from '@/lib/telegram-send';
+import { buildLeadMessage } from '@/lib/lead-message';
 
 /**
  * Код причины, а не готовая фраза: язык страницы знает форма, а не сервер.
@@ -59,6 +60,7 @@ export async function submitRequest(
     const offerDeal  = str('offer_deal');
     const spaceType  = str('space_type');
     const rooms      = num('rooms');
+    const floorPref  = str('floor_pref');
     const city       = str('city');
     const district   = str('district');
     const budget     = str('budget');
@@ -81,6 +83,7 @@ export async function submitRequest(
       term_days_min: num('term_days_min'),
       term_days_max: num('term_days_max'),
       rooms,
+      floor_pref: floorPref,
       city,
       district,
       // Человек вводит бюджет в долларах или сомах, а в базе деньги целые
@@ -105,9 +108,9 @@ export async function submitRequest(
     const chat = leadsChat();
     waitUntil(
       sendTelegram(chat, buildLeadMessage({
-        phone, name, deal, offerDeal, spaceType, rooms, city, district,
+        phone, name, deal, offerDeal, spaceType, rooms, floorPref, city, district,
         budget, currency, wishes, whatsapp,
-      })).then((error) => {
+      }, process.env.TELEGRAM_BOT_USERNAME)).then((error) => {
         if (error) {
           console.error(`заявка не ушла в группу ${chat} — ${error}`);
         }
@@ -135,30 +138,4 @@ export async function submitRequest(
     }
     return { ok: false, code: 'OTHER' };
   }
-}
-
-function buildLeadMessage(p: {
-  phone: string; name: string | null;
-  deal: string | null; offerDeal: string | null;
-  spaceType: string | null; rooms: number | null;
-  city: string | null; district: string | null;
-  budget: string | null; currency: string;
-  wishes: string | null; whatsapp: boolean;
-}): string {
-  const side = p.offerDeal
-    ? (p.offerDeal === 'sale' ? 'Продаёт' : 'Сдаёт')
-    : (p.deal === 'rent'     ? 'Ищет аренду' : 'Покупает');
-  const lines: string[] = ['🏠 Новая заявка с liberterra.kg', '', `Сделка: ${side}`];
-  if (p.spaceType) lines.push(`Тип: ${p.spaceType}${p.rooms ? `, ${p.rooms} ком.` : ''}`);
-  // Город и район одной строкой: «Бишкек, Асанбай» читается как адрес, а
-  // двумя строками город занимал бы строку ради слова, которое у
-  // подавляющего большинства заявок одно и то же.
-  const where = [p.city, p.district].filter(Boolean).join(', ');
-  if (where) lines.push(`Где: ${where}`);
-  if (p.budget)    lines.push(`Бюджет: ${Number(p.budget).toLocaleString('ru')} ${p.currency === 'KGS' ? 'сом' : '$'}`);
-  lines.push('');
-  if (p.name)  lines.push(`👤 ${p.name}`);
-  lines.push(`📞 ${p.phone}${p.whatsapp ? ' ✅ WhatsApp' : ''}`);
-  if (p.wishes) lines.push('', `💬 ${p.wishes}`);
-  return lines.join('\n');
 }

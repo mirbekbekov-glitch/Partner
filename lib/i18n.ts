@@ -115,6 +115,9 @@ type Dict = {
   reqNav: string; reqTitle: string; reqLede: string;
   reqDeal: string; reqBuy: string; reqRent: string;
   reqType: string; reqRooms: string; reqCity: string;
+  /** Пожелание по этажу: человек ищет жильё, а не называет адрес. */
+  reqFloor: string; floorAny: string; floorNotFirst: string;
+  floorNotLast: string; floorNotFirstLast: string;
   reqDistrict: string; reqDistrictAny: string;
   /** Свой район, которого нет в справочнике: подпись показывает, что
       именно уйдёт в заявку, — иначе человек не знает, принято ли. */
@@ -124,6 +127,10 @@ type Dict = {
   reqSend: string; reqSending: string; reqSent: string; reqSentNote: string;
   reqErrPhone: string; reqErrInput: string; reqErrMany: string; reqErrGeneric: string;
   /** Бюджет ниже рынка: порог и на скольки объявлениях он стоит. */
+  /** Заголовок отказа. Называет ИСХОД и сумму: прежний блок объяснял
+      рынок, но не говорил, что заявка не ушла, — человек жал «отправить»
+      и не понимал, случилось ли что-нибудь. */
+  reqLowBudgetHead: (floor: string) => string;
   reqLowBudget: (floor: string, basedOn: number) => string;
   reqUseFloor: string;
   /** Группы и виды помещений в заявке. */
@@ -261,6 +268,8 @@ const ru: Dict = {
   reqLede: 'Не нашли подходящее в каталоге — опишите, что нужно. Заявку разберёт агент и предложит то, чего в открытом доступе ещё нет.',
   reqDeal: 'Купить или снять', reqBuy: 'Купить', reqRent: 'Снять',
   reqType: 'Тип жилья', reqRooms: 'Комнат', reqCity: 'Город',
+  reqFloor: 'Этаж', floorAny: 'Не важно', floorNotFirst: 'Не первый',
+  floorNotLast: 'Не последний', floorNotFirstLast: 'Не первый и не последний',
   reqDistrict: 'Район',
   reqDistrictAny: 'Любой район',
   reqDistrictOwn: (typed) => `Указать свой: «${typed}»`,
@@ -274,6 +283,7 @@ const ru: Dict = {
   reqSentNote: 'Агент свяжется с вами в течение часа. Если найдём раньше — позвоним раньше.',
   reqErrPhone: 'Проверьте номер телефона: по нему с вами свяжутся.',
   reqErrInput: 'Проверьте заполненные поля.',
+  reqLowBudgetHead: (floor) => `Заявка не отправлена: нужно от ${floor}`,
   reqLowBudget: (floor, basedOn) =>
     `По такой цене на рынке нет ни одного варианта: самое дешёвое — ${floor}`
     + ` (по ${basedOn} объявлениям). Укажите хотя бы эту сумму —`
@@ -431,6 +441,8 @@ const ky: Dict = {
   reqLede: 'Каталогдон туура келгенин таппадыңызбы — эмне керектигин жазыңыз. Арызды агент карап, ачык жарыяланбаганын сунуштайт.',
   reqDeal: 'Сатып алуу же ижара', reqBuy: 'Сатып алуу', reqRent: 'Ижарага алуу',
   reqType: 'Турак жайдын түрү', reqRooms: 'Бөлмө', reqCity: 'Шаар',
+  reqFloor: 'Кабат', floorAny: 'Маанилүү эмес', floorNotFirst: 'Биринчи эмес',
+  floorNotLast: 'Акыркы эмес', floorNotFirstLast: 'Биринчи да, акыркы да эмес',
   reqDistrict: 'Район',
   reqDistrictAny: 'Бардык райондор',
   reqDistrictOwn: (typed) => `Өзүңүздүкүн көрсөтүү: «${typed}»`,
@@ -444,6 +456,7 @@ const ky: Dict = {
   reqSentNote: 'Агент бир сааттын ичинде байланышат. Эртерээк тапсак — эртерээк чалабыз.',
   reqErrPhone: 'Телефон номерин текшериңиз: ушул номер аркылуу байланышабыз.',
   reqErrInput: 'Толтурулган талааларды текшериңиз.',
+  reqLowBudgetHead: (floor) => `Арыз жөнөтүлгөн жок: ${floor} керек`,
   reqLowBudget: (floor, basedOn) =>
     `Мындай баада базарда бир дагы вариант жок: эң арзаны — ${floor}`
     + ` (${basedOn} жарнама боюнча).`,
@@ -600,6 +613,8 @@ const en: Dict = {
   reqLede: 'Nothing in the catalogue fits? Tell us what you need. An agent will take it up and show you what is not listed publicly yet.',
   reqDeal: 'Buy or rent', reqBuy: 'Buy', reqRent: 'Rent',
   reqType: 'Property type', reqRooms: 'Rooms', reqCity: 'City',
+  reqFloor: 'Floor', floorAny: 'Any', floorNotFirst: 'Not the first',
+  floorNotLast: 'Not the top', floorNotFirstLast: 'Neither first nor top',
   reqDistrict: 'District',
   reqDistrictAny: 'Any district',
   reqDistrictOwn: (typed) => `Use my own: “${typed}”`,
@@ -613,6 +628,7 @@ const en: Dict = {
   reqSentNote: 'An agent will contact you within the hour. If we find something sooner, we call sooner.',
   reqErrPhone: 'Check the phone number — the agent will call you on it.',
   reqErrInput: 'Please check the fields you filled in.',
+  reqLowBudgetHead: (floor) => `Not submitted: ${floor} or more is needed`,
   reqLowBudget: (floor, basedOn) =>
     `There is nothing at that price on the market: the cheapest is ${floor}`
     + ` (based on ${basedOn} listings).`,
@@ -769,6 +785,8 @@ const zh: Dict = {
   reqLede: '目录里没有合适的？写下您的需求。经纪人会跟进，并为您提供尚未公开发布的房源。',
   reqDeal: '购买或租赁', reqBuy: '购买', reqRent: '租赁',
   reqType: '房屋类型', reqRooms: '房间数', reqCity: '城市',
+  reqFloor: '楼层', floorAny: '不限', floorNotFirst: '非一楼',
+  floorNotLast: '非顶层', floorNotFirstLast: '非一楼也非顶层',
   reqDistrict: '区域',
   reqDistrictAny: '不限区域',
   reqDistrictOwn: (typed) => `使用自填：「${typed}」`,
@@ -782,6 +800,7 @@ const zh: Dict = {
   reqSentNote: '经纪人将在一小时内与您联系；若更早找到合适房源，会更早致电。',
   reqErrPhone: '请检查电话号码，经纪人将拨打此号码。',
   reqErrInput: '请检查已填写的内容。',
+  reqLowBudgetHead: (floor) => `未提交：至少需要 ${floor}`,
   reqLowBudget: (floor, basedOn) =>
     `市场上没有这个价位的房源，最低为 ${floor}（依据 ${basedOn} 条房源）。`,
   reqUseFloor: '使用该金额',

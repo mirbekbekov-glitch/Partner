@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { sessionAgent } from '@/lib/db/session';
 import { listOrganizations } from '@/lib/db/agents';
+import { applicationGaps } from '@/lib/db/moderation';
 import { ProfileForm } from './ProfileForm';
 import { AvatarUpload } from './AvatarUpload';
 import { TelegramLink } from './TelegramLink';
@@ -15,6 +16,11 @@ export default async function ProfilePage() {
 
   // Список уже заведённых агентств — чтобы выбирали из существующих, а не
   // плодили написания.
+  // Чего не хватает в анкете новичка. Правило одно на весь проект и
+  // лежит в слое модерации: иначе страница говорила бы «всё заполнено»,
+  // а заявка админу не уходила бы, и причину не нашёл бы никто.
+  const gaps = applicationGaps(agent);
+
   const organizations = await listOrganizations();
   const organization = agent.organization_id
     ? organizations.find((o) => o.id === agent.organization_id) ?? null
@@ -43,6 +49,22 @@ export default async function ProfilePage() {
             : 'доступ отозван'}
       </p>
 
+      {agent.status === 'pending' && gaps.length ? (
+        <p className="error">
+          Заявка администратору ещё НЕ ушла: в анкете не хватает{' '}
+          {gaps.join(', ')}. Без этого администратору нечем проверить, кто
+          подаёт заявку, и он её не увидит. Заполните и сохраните — заявка
+          уйдёт сама, в течение четверти часа.
+        </p>
+      ) : null}
+
+      {agent.status === 'pending' && !gaps.length ? (
+        <p className="key">
+          Анкета заполнена, заявка у администратора. Он посмотрит ваши профили
+          и решит — ответ придёт на почту, когда доступ откроют.
+        </p>
+      ) : null}
+
       <div className="card">
         {/* Отдельно от формы намеренно: снимок уходит в хранилище сразу,
             а не ждёт кнопки «Сохранить». Так же устроена загрузка снимков
@@ -55,6 +77,7 @@ export default async function ProfilePage() {
           phone={agent.phone}
           whatsapp={agent.whatsapp === 1}
           telegramUser={agent.telegram_user}
+          instagram={agent.instagram}
           email={agent.email}
           organization={organization?.name ?? null}
           orgConfirmed={agent.org_confirmed === 1}

@@ -1,0 +1,280 @@
+import 'server-only';
+import {
+  markFailed, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
+  storeRefreshedToken, threadsAccount,
+} from '@/lib/db/threads';
+import { refreshToken, replyQuota, replyToPost, searchThreads } from './api';
+
+/**
+ * Прогон по Threads: найти посты о недвижимости и ответить под ними.
+ *
+ * ДВА ШАГА, И ОНИ РАЗДЕЛЕНЫ НАМЕРЕННО.
+ *
+ * Поиск (`scanThreads`) только читает чужое и складывает к себе. Он
+ * безвреден: ошибка разбора даёт лишнюю строку в базе, а не ответ не тому
+ * человеку. Поэтому он идёт по расписанию всегда.
+ *
+ * Отправка (`publishQueued`) пишет людям, и это неотменяемо. Поэтому она
+ * идёт по расписанию ТОЛЬКО если включена в кабинете, и даже включённая
+ * держится трёх ограничений:
+ *
+ *   — не больше PER_RUN ответов за прогон;
+ *   — не больше PER_DAY за сутки;
+ *   — одному автору не чаще раза в две недели (условие в запросе очереди).
+ *
+ * Пределы здесь ЖЁСТЧЕ, чем у площадки (она разрешает тысячу ответов в
+ * сутки). Это не осторожность ради осторожности: сто ответов в час с
+ * одного аккаунта — поведение рассылки, за которое аккаунт и теряют, а
+ * терять его больно: он один, и второй будет без истории.
+ *
+ * ПАУЗА между ответами обязательна по той же причине, по которой она есть
+ * в обходе house.kg: быстрая очередь запросов с одного адреса — это ровно
+ * то, по чему чужая площадка отличает программу от человека.
+ */
+
+/** Сколько ответов отправляем за один прогон. */
+export const PER_RUN = 15;
+
+/** Сколько ответов отправляем за сутки. */
+export const PER_DAY = 100;
+
+/** Пауза между ответами. */
+const PAUSE_MS = 4000;
+
+/** Насколько назад смотрим в поиске. */
+const WINDOW_DAYS = 3;
+
+/** За сколько дней до конца срока продлеваем токен. */
+const REFRESH_BEFORE_DAYS = 20;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Запросы к поиску.
+ *
+ * По одному запросу на намерение и язык, а не один общий: поиск Threads
+ * ищет по ключевым словам, и «недвижимость Бишкек» не находит пост
+ * «батир сатылат, Восток-5» — у них нет ни одного общего слова.
+ *
+ * Кыргызских запросов столько же, сколько русских, и это не вежливость: в
+ * Threads кыргызскоязычных объявлений о жилье не меньше, а конкуренции за
+ * ответ под ними заметно меньше.
+ *
+ * Суточный предел поиска — 2200 запросов на аккаунт. Здесь их четырнадцать
+ * за прогон, то есть запас стократный: расширять список можно свободно.
+ */
+export const QUERIES = [
+  // Русский
+  'продаю квартиру Бишкек',
+  'куплю квартиру Бишкек',
+  'сдаю квартиру Бишкек',
+  'сниму квартиру Бишкек',
+  'продаю дом Бишкек',
+  'продаю участок',
+  'аренда квартиры Бишкек',
+  'недвижимость Бишкек',
+  'ищу квартиру Бишкек',
+  // Кыргызский
+  'батир сатылат',
+  'батир арендага берилет',
+  'батир керек Бишкек',
+  'үй сатылат',
+  'жер сатылат',
+];
+
+export type ScanReport = {
+  startedAt: string;
+  /** Запросов отправлено. */
+  queries: number;
+  /** Постов пришло из поиска всего. */
+  seen: number;
+  /** Положено в очередь. */
+  queued: number;
+  /** Отсеяно разбором (не про недвижимость). */
+  skipped: number;
+  /** Уже было в базе. */
+  known: number;
+  /** Доступ не настроен — прогон ничего не сделал. */
+  notConnected?: true;
+  /** Чем ответила площадка, если отказала. */
+  errors: string[];
+};
+
+export type PublishReport = {
+  startedAt: string;
+  /** Отправлено ответов. */
+  replied: number;
+  /** Попыток сорвалось. */
+  failed: number;
+  /** Сколько взято из очереди. */
+  taken: number;
+  /** Почему прогон не отправлял ничего. */
+  held: string | null;
+  errors: string[];
+};
+
+function pause(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Поиск: читаем чужое, складываем к себе.
+ *
+ * Отказ площадки по ОДНОМУ запросу не останавливает прогон: запросы
+ * независимы, и из четырнадцати один может упереться в чужую ошибку.
+ * Отказы собираются в отчёт — молчаливый пропуск превратил бы «нет права
+ * на поиск» в «сегодня никто ничего не писал».
+ */
+export async function scanThreads(): Promise<ScanReport> {
+  const startedAt = new Date().toISOString();
+  const report: ScanReport = {
+    startedAt, queries: 0, seen: 0, queued: 0, skipped: 0, known: 0, errors: [],
+  };
+
+  const account = await threadsAccount();
+  if (!account) return { ...report, notConnected: true };
+
+  const since = String(Math.floor((Date.now() - WINDOW_DAYS * DAY_MS) / 1000));
+
+  for (const q of QUERIES) {
+    report.queries++;
+    const found = await searchThreads(account.access_token, q, { since, limit: 25 });
+
+    if (!found.ok) {
+      if (!report.errors.includes(found.error)) report.errors.push(found.error);
+      continue;
+    }
+
+    for (const post of found.data) {
+      report.seen++;
+      const outcome = await saveFoundPost(post, account.username);
+      if (outcome === 'added') report.queued++;
+      else if (outcome === 'skipped') report.skipped++;
+      else report.known++;
+    }
+  }
+
+  return report;
+}
+
+/**
+ * Отправка из очереди.
+ *
+ * `force` — ручная отправка из кабинета: она не смотрит на переключатель
+ * самостоятельной работы, потому что человек, нажавший кнопку, и есть
+ * решение. Суточный предел она соблюдает всё равно.
+ */
+export async function publishQueued(
+  opts: { force?: boolean; limit?: number } = {},
+): Promise<PublishReport> {
+  const startedAt = new Date().toISOString();
+  const report: PublishReport = {
+    startedAt, replied: 0, failed: 0, taken: 0, held: null, errors: [],
+  };
+
+  const account = await threadsAccount();
+  if (!account) return { ...report, held: 'аккаунт Threads не подключён' };
+
+  if (!opts.force && account.autopost !== 1) {
+    return { ...report, held: 'самостоятельная отправка выключена в кабинете' };
+  }
+
+  // Суточный предел спрашиваем у самой площадки, а не считаем по своей
+  // базе: ответы могли уйти и мимо нас (руками из приложения), и упереться
+  // в чужой предел посреди очереди — значит получить отказ на каждом
+  // оставшемся.
+  const quota = await replyQuota(account.access_token, account.user_id);
+  if (quota.ok && quota.data.cap !== null && quota.data.used >= quota.data.cap) {
+    return { ...report, held: `суточный предел площадки исчерпан (${quota.data.used})` };
+  }
+
+  // Свой суточный предел — по своей базе. Он ниже чужого намеренно, и
+  // проверяется отдельно: чужой счётчик о нашем правиле не знает.
+  const sentToday = await repliedLastDay();
+  const leftToday = PER_DAY - sentToday;
+  if (leftToday <= 0) {
+    return { ...report, held: `свой суточный предел исчерпан (${sentToday} из ${PER_DAY})` };
+  }
+
+  const limit = Math.min(opts.limit ?? PER_RUN, PER_RUN, leftToday);
+  const queue = await queuedPosts(limit);
+  report.taken = queue.length;
+
+  for (const [i, post] of queue.entries()) {
+    if (!post.reply_text) continue;
+    if (i > 0) await pause(PAUSE_MS);
+
+    const sent = await replyToPost(
+      account.access_token, account.user_id, post.id, post.reply_text,
+    );
+
+    if (sent.ok) {
+      await markReplied(post.id, sent.data.replyId);
+      report.replied++;
+      continue;
+    }
+
+    await markFailed(post.id, sent.error);
+    report.failed++;
+    if (!report.errors.includes(sent.error)) report.errors.push(sent.error);
+
+    // Отказ, который повторится на каждом следующем посте, останавливает
+    // прогон: нет права, просроченный токен, исчерпанный предел. Иначе
+    // пятнадцать строк уедут в `failed` по одной и той же причине, и
+    // очередь придётся восстанавливать руками.
+    if (/token|OAuth|permission|право|limit|предел/i.test(sent.error)) {
+      report.held = `прогон остановлен после отказа: ${sent.error}`;
+      break;
+    }
+  }
+
+  return report;
+}
+
+/** Один ответ по нажатию в кабинете. Проверку прав делает слой базы. */
+export async function publishOne(id: string): Promise<{ replyId: string } | string> {
+  const account = await threadsAccount();
+  if (!account) return 'Аккаунт Threads не подключён.';
+
+  const post = await queuedPost(id);
+  if (!post) return 'Пост не найден.';
+  if (post.state !== 'queued') return 'Этот пост уже не в очереди.';
+  if (!post.reply_text) return 'У поста нет заготовленного ответа.';
+
+  const sent = await replyToPost(
+    account.access_token, account.user_id, post.id, post.reply_text,
+  );
+
+  if (!sent.ok) {
+    await markFailed(post.id, sent.error);
+    return sent.error;
+  }
+
+  await markReplied(post.id, sent.data.replyId);
+  return { replyId: sent.data.replyId };
+}
+
+/**
+ * Продление токена.
+ *
+ * Долгий токен живёт 60 дней и продлевается только пока жив. Просроченный
+ * не продлевается уже ничем — его заводят заново руками, а до этого
+ * ответов не будет. Поэтому продлеваем заранее, за три недели до конца, и
+ * делаем это в том же суточном прогоне: отдельное расписание ради одного
+ * запроса раз в месяц — лишняя настройка, которую забудут.
+ */
+export async function refreshThreadsToken(): Promise<string> {
+  const account = await threadsAccount();
+  if (!account) return 'не подключён';
+
+  const leftMs = Date.parse(account.expires_at) - Date.now();
+  if (!Number.isFinite(leftMs)) return 'срок токена непонятен';
+  if (leftMs <= 0) return 'токен просрочен — заведите заново в кабинете';
+  if (leftMs > REFRESH_BEFORE_DAYS * DAY_MS) return 'продление пока не нужно';
+
+  const fresh = await refreshToken(account.access_token);
+  if (!fresh.ok) return `продление не удалось: ${fresh.error}`;
+
+  await storeRefreshedToken(fresh.data.token, fresh.data.expiresIn);
+  return 'токен продлён';
+}

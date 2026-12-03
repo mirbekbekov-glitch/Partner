@@ -4,6 +4,11 @@ import { auditStmt } from './audit';
 import { requireAdmin, requireAgent, requireSelf, type Agent } from './session';
 import { normalizeName, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
+// Через псевдоним, а не относительным путём: прогон подменяет отправку
+// именно по нему, как и в login.ts. С './email' письмо ушло бы в
+// настоящую привязку Cloudflare, которой вне Worker нет.
+import { canSendMail, sendMail } from '@/lib/db/email';
+import { siteUrl } from '../site';
 
 /**
  * Агенты и агентства.
@@ -174,7 +179,7 @@ export async function updateProfile(
   patch: {
     full_name?: string; phone?: string | null; focus?: 'sale' | 'rent' | 'both';
     works_since?: number | null; certificate_no?: string | null;
-    whatsapp?: boolean; telegram_user?: string | null;
+    whatsapp?: boolean; telegram_user?: string | null; instagram?: string | null;
   },
 ): Promise<AgentRow> {
   const agent = await requireSelf();
@@ -206,6 +211,28 @@ export async function updateProfile(
     }
     next.telegram_user = nick || null;
   }
+  // Instagram разбирается так же, как ник Telegram, и по той же причине:
+  // в поле вписывают что угодно, а сравнивать потом надо одно и то же.
+  // Набор знаков у Instagram свой — точки разрешены, подчёркивания тоже,
+  // длина до 30.
+  if (patch.instagram !== undefined) {
+    const nick = (patch.instagram ?? '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/^(www\.)?instagram\.com\//i, '')
+      .replace(/^@/, '')
+      // Хвост адреса отрезается ПЕРВЫМ, и только потом косая черта:
+      // «instagram.com/mirbek.kg/?hl=ru» иначе оставляет «mirbek.kg/» —
+      // косая оказывается не в конце строки, и правило её не видит.
+      .split(/[?#]/)[0]
+      .replace(/\/+$/, '')
+      .trim();
+    if (nick && !/^[A-Za-z0-9_.]{1,30}$/.test(nick)) {
+      throw new Invalid('Ник в Instagram — латиница, цифры, точка и подчёркивание');
+    }
+    next.instagram = nick || null;
+  }
+
   if (patch.focus !== undefined) next.focus = patch.focus;
 
   if (patch.works_since !== undefined) {
@@ -267,6 +294,58 @@ async function assertAdminRemains(exceptId: string): Promise<void> {
   }
 }
 
+/**
+ * Сказать человеку, что его пустили.
+ *
+ * Без этого письма одобрение остаётся тайной. На экране ожидающего
+ * написано «если одобрение уже получено — обновите страницу», то есть
+ * единственный способ узнать — догадаться зайти снова. Человек, которого
+ * одобрили в понедельник, мог начать работать в среду просто потому, что
+ * раньше не заглянул.
+ *
+ * НЕ БРОСАЕТ. Доступ к этому моменту уже открыт, и отменять его из-за
+ * недоставленного письма нельзя: получилось бы, что человека пустили, а
+ * потом выгнали — за неполадку почтовика. Возвращает причину строкой,
+ * чтобы вызывающий мог сказать о ней админу.
+ *
+ * Ссылки с входом внутри НЕТ намеренно. Такая ссылка — это вход в
+ * кабинет, лежащий в почтовом ящике без срока и без спроса; у нас вход
+ * выдаётся только по запросу самого человека и живёт пятнадцать минут.
+ * Ради удобства это правило не ослабляют.
+ */
+export async function tellAgentApproved(
+  agent: { email: string | null; full_name: string },
+): Promise<string | null> {
+  if (!agent.email) return null;
+  if (!canSendMail()) return 'отправка писем не настроена';
+
+  const entry = siteUrl('/login');
+  const hello = agent.full_name ? `${agent.full_name}, здравствуйте.` : 'Здравствуйте.';
+
+  try {
+    await sendMail({
+      to: agent.email,
+      subject: 'Доступ в кабинет Liberterra открыт',
+      text:
+        `${hello}\n\nАдминистратор одобрил вашу заявку — кабинет открыт.\n\n`
+        + `Войти: ${entry}\n\n`
+        + 'Вход такой же, как при регистрации: впишите эту почту, и придёт '
+        + 'ссылка. Она действует пятнадцать минут и срабатывает один раз.',
+      html:
+        `<p>${hello}</p>`
+        + '<p>Администратор одобрил вашу заявку — кабинет открыт.</p>'
+        + `<p><a href="${entry}">Войти в кабинет</a></p>`
+        + '<p>Вход такой же, как при регистрации: впишите эту почту, и придёт '
+        + 'ссылка. Она действует пятнадцать минут и срабатывает один раз.</p>',
+    });
+    return null;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : 'неизвестная ошибка';
+    console.error('письмо об одобрении не ушло', why);
+    return why;
+  }
+}
+
 export async function approveAgent(agentId: string): Promise<AgentRow> {
   const admin = await requireAdmin();
 
@@ -282,6 +361,11 @@ export async function approveAgent(agentId: string): Promise<AgentRow> {
 
   const row = await getAgent(agentId);
   if (!row) throw new NotFound('Агент не найден');
+
+  // Письмо ПОСЛЕ записи и не в батче: доступ открыт в любом случае, а
+  // письмо — извещение о нём, а не часть действия.
+  await tellAgentApproved(row);
+
   return row;
 }
 

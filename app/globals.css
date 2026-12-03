@@ -1719,10 +1719,52 @@ a.agent-row:hover { background: var(--sunk); }
 
 /* Бюджет ниже рынка: не ошибка в красной рамке, а разговор по существу.
    Жёлтый, а не красный: человек ничего не сломал, ему объясняют рынок. */
-.low-budget { background: var(--sunk); border: 1px solid var(--line);
-  border-left: 3px solid var(--accent); border-radius: var(--r-md);
-  padding: 14px 16px; margin-top: 12px; }
-.low-budget p { margin: 0 0 10px; font-size: 0.9375rem; line-height: 1.55; }
+/* Отказ по бюджету. Был серой плашкой под кнопкой — читался
+   примечанием, хотя это ОТКАЗ: заявка не ушла. Поэтому цвет
+   предупреждения, толстый край и заголовок с суммой.
+
+   Движение привлекает внимание ОДИН раз и затихает. Бесконечное мигание
+   мешало бы читать ровно тот текст, ради которого всё и затеяно, и
+   запрещено требованиями доступности. Поэтому: короткий рывок, как будто
+   форма оттолкнула, и три затухающих отсвета. Дальше блок держит
+   внимание цветом, а не движением. */
+.low-budget { background: var(--warn-bg); border: 1px solid var(--warn-fg);
+  border-left: 4px solid var(--warn-fg); border-radius: var(--r-md);
+  padding: 16px 18px; margin-top: 14px; outline: none;
+  animation: lb-jolt .5s cubic-bezier(.36,.07,.19,.97) both,
+             lb-ring 1s ease-out .5s 3; }
+.low-budget strong { display: block; color: var(--warn-fg);
+  font-size: 1.0625rem; line-height: 1.35; margin-bottom: 8px; }
+.low-budget p { margin: 0 0 12px; font-size: 0.9375rem; line-height: 1.55; }
+
+/* Кнопка подстановки — действие, а не примечание: раньше стояла
+   ghost'ом и терялась в плашке того же веса. */
+.low-budget .fix-budget { background: var(--warn-fg); color: var(--warn-bg);
+  border: 0; border-radius: var(--r-full); padding: 10px 18px;
+  font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer;
+  transition: opacity .18s; }
+.low-budget .fix-budget:hover { opacity: .85; }
+
+@keyframes lb-jolt {
+  0%   { opacity: 0; transform: translateY(-8px); }
+  35%  { opacity: 1; transform: translateX(-8px); }
+  50%  { transform: translateX(7px); }
+  65%  { transform: translateX(-5px); }
+  80%  { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+/* Отсвет кольцом, а не сменой фона: фон здесь несёт текст, и мигать им
+   значит мигать читаемостью. */
+@keyframes lb-ring {
+  0%   { box-shadow: 0 0 0 0 var(--warn-fg); }
+  70%  { box-shadow: 0 0 0 10px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+/* Движение выключено — остаётся всё, что несёт смысл: цвет, край,
+   заголовок. Отказ виден ровно так же. */
+@media (prefers-reduced-motion: reduce) {
+  .low-budget { animation: none; }
+}
 
 /* Срок аренды: пресеты и диапазон. */
 .cell-wide { grid-column: 1 / -1; }

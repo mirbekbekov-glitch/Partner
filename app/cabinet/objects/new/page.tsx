@@ -9,7 +9,7 @@ export default async function NewObjectPage() {
   // дальше видит в каждой карточке уже заполненным.
   const me = await currentAgent();
   return (
-    <>
+    <div className="crm-form-page">
       <h1>Новый объект</h1>
       <p className="sub">
         Объект, собственник и мандат заводятся одной операцией: если что-то не
@@ -18,6 +18,6 @@ export default async function NewObjectPage() {
       <div className="card">
         <ObjectForm action={createObject} mode="create" agentPhone={me?.phone ?? null} />
       </div>
-    </>
+    </div>
   );
 }

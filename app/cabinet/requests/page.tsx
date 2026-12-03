@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requestCounts, requestFeed, type RequestTab } from '@/lib/db/requests';
 import { parseFilters } from '@/lib/list-params';
 import { Pager } from '../Pager';
-import { KIND_LABEL, SPACE_LABEL, termLabel } from '@/lib/request-labels';
+import { KIND_LABEL, SPACE_LABEL, termLabel, floorLabel } from '@/lib/request-labels';
 import { RequestActions } from './RequestActions';
 
 export const metadata = { title: 'Заявки клиентов' };
@@ -18,6 +18,7 @@ type Row = {
   housing_type: string | null;
   space_type: string | null;
   rooms: number | null;
+  floor_pref: string | null;
   term_days_min: number | null;
   term_days_max: number | null;
   district: string | null;
@@ -165,6 +166,10 @@ export default async function Requests({
                           ? ` · ${KIND_LABEL[r.housing_type] ?? r.housing_type}`
                           : ''}
                       {r.rooms ? ` · ${r.rooms} комн.` : ''}
+                      {/* Пожелание по этажу показываем, только когда оно
+                          есть: «не важно» в базе не хранится, и строка
+                          «этаж: не важно» в ленте — шум. */}
+                      {r.floor_pref ? ` · ${floorLabel(r.floor_pref)}` : ''}
                       {termLabel(r.term_days_min, r.term_days_max)
                         ? ` · ${termLabel(r.term_days_min, r.term_days_max)}`
                         : ''}

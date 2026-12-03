@@ -2,6 +2,8 @@ import {
   claimNotifications, enqueueDueReminders, markNotification,
 } from '@/lib/db/notifications';
 import { idleRequests, markRequestNudged } from '@/lib/db/requests';
+import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import { sweepAbandonedApplications } from '@/lib/db/moderation';
 import { sweepExpired } from '@/lib/db/session';
 import { expireMandates } from '@/lib/db/mandates';
 import { trackRequirements } from '@/lib/db/track';
@@ -141,6 +143,65 @@ export async function GET(request: Request) {
       (reasons['заявки не проверены'] ?? 0) + 1;
   }
 
+  // Брошенные заявки: человек вошёл, увидел анкету и не вернулся. Это не
+  // очередь на рассмотрение — админ их не видел ни разу, извещение по
+  // незаполненной анкете не уходит. Суточное расписание здесь потому, что
+  // спешить некуда: порог — месяц.
+  let abandoned = 0;
+  try {
+    abandoned = await sweepAbandonedApplications();
+  } catch (e) {
+    reasons[e instanceof Error ? e.message : 'брошенные заявки не убраны'] =
+      (reasons['брошенные заявки не убраны'] ?? 0) + 1;
+  }
+
+  // Актуальность объявлений. Порядок здесь несущий: сперва СНЯТИЕ, потом
+  // напоминания. Объект, доживший до снятия, уходит с витрины и в выборку
+  // напоминаний уже не попадает — иначе агент получил бы в один прогон и
+  // «подтвердите», и «снято».
+  let hidden = 0;
+  let aged = 0;
+  let agedFailed = 0;
+
+  try {
+    for (const gone of await hideUnconfirmed()) {
+      hidden++;
+      // Снятие уже произошло и не зависит от доставки: сообщение —
+      // извещение, а не часть действия. Поэтому его неудача ничего не
+      // откатывает и попадает только в причины.
+      if (gone.telegram_id) {
+        const error = await sendTelegram(
+          gone.telegram_id,
+          `Объявление снято с витрины: ${gone.address}.\n`
+          + 'Подтверждения актуальности не было неделю после напоминания. '
+          + 'Объявление осталось в кабинете — подтвердите и опубликуйте заново.',
+        );
+        if (error) reasons[error] = (reasons[error] ?? 0) + 1;
+      }
+    }
+  } catch (e) {
+    reasons[e instanceof Error ? e.message : 'снятие неподтверждённых сорвалось'] =
+      (reasons['снятие неподтверждённых сорвалось'] ?? 0) + 1;
+  }
+
+  try {
+    for (const nudge of await staleObjects()) {
+      const error = await sendTelegram(nudge.telegram_id, nudge.body);
+      if (error) {
+        agedFailed++;
+        reasons[error] = (reasons[error] ?? 0) + 1;
+        // Отметку НЕ ставим: без доставленного напоминания объект не
+        // должен попасть под снятие — оно считается именно от отметки.
+        continue;
+      }
+      await markActualityNudged(nudge.object_id);
+      aged++;
+    }
+  } catch (e) {
+    reasons[e instanceof Error ? e.message : 'актуальность не проверена'] =
+      (reasons['актуальность не проверена'] ?? 0) + 1;
+  }
+
   return Response.json({
     expired_mandates: expired,
     swept,
@@ -152,6 +213,10 @@ export async function GET(request: Request) {
     failed,
     nudged,
     nudge_failed: nudgeFailed,
+    abandoned_applications: abandoned,
+    hidden_unconfirmed: hidden,
+    actuality_nudged: aged,
+    actuality_failed: agedFailed,
     reasons,
   });
 }

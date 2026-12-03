@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { submitRequest, type RequestError } from './request-actions';
 import { useToast } from './Toaster';
 import { t, type Lang } from '@/lib/i18n';
@@ -51,8 +51,30 @@ export function RequestForm({
   // сразу, без лишнего шага у подавляющего большинства заявок.
   const [city, setCity] = useState('Бишкек');
   const [district, setDistrict] = useState('');
+
+  // Поля формы — в состоянии, а не в DOM.
+  //
+  // React 19 сбрасывает <form action={…}> ПОСЛЕ действия, чем бы оно ни
+  // кончилось. На отказе по бюджету это стирало всё: телефон, имя,
+  // пожелания, комнаты, тип жилья, галочку WhatsApp. Кнопка «подставить
+  // сумму» ставила её в пустую форму, и человеку надо было вводить
+  // заново — то есть проверка бюджета не начинала разговор о цене, а
+  // теряла заявку.
+  //
+  // Без JavaScript это по-прежнему обычные поля: value уходит в разметку
+  // начальным значением, и браузер даёт их править.
+  const [v, setV] = useState({
+    rooms: '', floor_pref: '', budget: '', currency: 'USD', address: '',
+    wishes: '', name: '', phone: '', whatsapp: false, consent: true,
+  });
+  const set = <K extends keyof typeof v>(k: K, value: (typeof v)[K]) =>
+    setV((prev) => ({ ...prev, [k]: value }));
   const [term, setTerm] = useState<{ min: string; max: string }>({ min: '', max: '' });
   const [rent, setRent] = useState(false);
+  // Что отдаёт собственник. Как и «снять/купить», в состоянии: на
+  // defaultChecked сброс формы вернул бы «продать», и заявка на сдачу
+  // ушла бы продажей.
+  const [offer, setOffer] = useState<'sale' | 'rent'>('sale');
 
   // Комнаты и срок спрашиваются не всегда: у склада комнат не считают, а
   // у покупки нет срока. Прятать лишнее важнее, чем показать всё: длинная
@@ -74,6 +96,37 @@ export function RequestForm({
   useEffect(() => {
     if (sent) showToast(d.reqSent, 'success');
   }, [sent, showToast, d.reqSent]);
+
+  // Отказ по бюджету СТОИТ НИЖЕ кнопки, то есть на телефоне за краем
+  // экрана: человек жмёт «отправить», ничего видимого не происходит, и
+  // он жмёт ещё раз. Поэтому к отказу прокручивает, а не надеется, что
+  // заметят. Фокус — туда же: иначе чтение с экрана останется на кнопке
+  // и о причине не скажет.
+  //
+  // Зависимость от result, а не от его разобранного кода: каждая отправка
+  // даёт новый объект, и повторный отказ с тем же кодом снова прокрутит.
+  const lowBudget = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result && !result.ok && result.code === 'LOW_BUDGET') {
+      lowBudget.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      lowBudget.current?.focus({ preventScroll: true });
+    }
+  }, [result]);
+
+  // Счётчик отправок — чтобы пересобрать списки и галочки после сброса.
+  //
+  // Сброс формы в React 19 чистит DOM, а управляемому полю React пишет в
+  // DOM только когда ЗНАЧЕНИЕ изменилось между отрисовками. У полей,
+  // которых человек не трогал, оно то же — и React оставляет вычищенный
+  // DOM. Текстовым полям он состояние возвращает, спискам и галочкам нет:
+  // проверено на боевом, после отказа квартира, комнаты и WhatsApp
+  // обнулялись, а телефон и пожелания оставались.
+  //
+  // Новый key пересобирает узел, и значение проставляется заново. Только
+  // этим полям: остальные и так целы, а лишняя пересборка стоила бы
+  // потерянного курсора.
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { if (result) setAttempt((n) => n + 1); }, [result]);
 
   if (result?.ok) {
     return (
@@ -130,18 +183,26 @@ export function RequestForm({
       {own ? (
         <fieldset className="seg" key="own">
           <legend>{d.reqOwnDeal}</legend>
-          <label><input type="radio" name="offer_deal" value="sale" defaultChecked />{d.reqSell}</label>
-          <label><input type="radio" name="offer_deal" value="rent" />{d.reqLet}</label>
+          <label>
+            <input type="radio" name="offer_deal" value="sale"
+                   checked={offer === 'sale'} onChange={() => setOffer('sale')} />
+            {d.reqSell}
+          </label>
+          <label>
+            <input type="radio" name="offer_deal" value="rent"
+                   checked={offer === 'rent'} onChange={() => setOffer('rent')} />
+            {d.reqLet}
+          </label>
         </fieldset>
       ) : (
         <fieldset className="seg" key="find">
           <legend>{d.reqDeal}</legend>
           <label>
-            <input type="radio" name="deal" value="buy" defaultChecked
+            <input type="radio" name="deal" value="buy" checked={!rent}
                    onChange={() => setRent(false)} />{d.reqBuy}
           </label>
           <label>
-            <input type="radio" name="deal" value="rent"
+            <input type="radio" name="deal" value="rent" checked={rent}
                    onChange={() => setRent(true)} />{d.reqRent}
           </label>
         </fieldset>
@@ -158,7 +219,7 @@ export function RequestForm({
               сразу понятно, что площадка знает про кабинеты, склады и
               коворкинг, а не только про квартиры. */}
           <label htmlFor="rq-type">{d.reqType}</label>
-          <select id="rq-type" name="space_type" defaultValue=""
+          <select id="rq-type" name="space_type" key={`t${attempt}`} value={space}
                   onChange={(e) => setSpace(e.target.value)}>
             <option value="">{d.anyKind}</option>
             {(['housing', 'commercial', 'workplace'] as const).map((group) => (
@@ -174,9 +235,28 @@ export function RequestForm({
             места их не считают. */}
         <div className="cell" hidden={!housingChosen}>
           <label htmlFor="rq-rooms">{d.reqRooms}</label>
-          <select id="rq-rooms" name="rooms" defaultValue="">
+          <select id="rq-rooms" name="rooms" key={`r${attempt}`} value={v.rooms}
+                  onChange={(e) => set('rooms', e.target.value)}>
             <option value="">{d.anyRooms}</option>
             {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+        {/* Этаж — ПОЖЕЛАНИЕ, а не номер: человек ищет жильё, а не называет
+            адрес. «Не первый и не последний» — ровно то, что он скажет
+            агенту по телефону, и спросить это дешевле, чем выяснять потом.
+
+            Спрашивается только у жилья и только у ищущего: у склада
+            этажи не выбирают, а собственник называет этаж своего объекта
+            в объявлении, а не в заявке. */}
+        <div className="cell" hidden={!housingChosen || own}>
+          <label htmlFor="rq-floor">{d.reqFloor}</label>
+          <select id="rq-floor" name="floor_pref" key={`f${attempt}`}
+                  value={v.floor_pref}
+                  onChange={(e) => set('floor_pref', e.target.value)}>
+            <option value="">{d.floorAny}</option>
+            <option value="not_first">{d.floorNotFirst}</option>
+            <option value="not_last">{d.floorNotLast}</option>
+            <option value="not_first_last">{d.floorNotFirstLast}</option>
           </select>
         </div>
         {/* Срок аренды. Только у аренды: у покупки срока нет.
@@ -269,8 +349,11 @@ export function RequestForm({
           <label htmlFor="rq-budget">{own ? d.reqPrice : d.reqBudget}</label>
           <div className="pair">
             <input id="rq-budget" name="budget" type="number" min={0} step={1000}
-                   inputMode="numeric" placeholder={d.priceHint} />
-            <select name="budget_currency" defaultValue="USD"
+                   inputMode="numeric" placeholder={d.priceHint}
+                   value={v.budget}
+                   onChange={(e) => set('budget', e.target.value)} />
+            <select name="budget_currency" key={`m${attempt}`} value={v.currency}
+                    onChange={(e) => set('currency', e.target.value)}
                     aria-label={own ? d.reqPrice : d.reqBudget}>
               <option value="USD">$</option>
               <option value="KGS">сом</option>
@@ -286,36 +369,46 @@ export function RequestForm({
         <div className="cell">
           <label htmlFor="rq-address">{d.reqAddress}</label>
           <input id="rq-address" name="address" type="text" maxLength={200}
-                 autoComplete="off" placeholder={d.reqAddressHint} />
+                 autoComplete="off" placeholder={d.reqAddressHint}
+                 value={v.address}
+                 onChange={(e) => set('address', e.target.value)} />
         </div>
       ) : null}
 
       <div className="cell">
         <label htmlFor="rq-wishes">{own ? d.reqOwnWishes : d.reqWishes}</label>
         <textarea id="rq-wishes" name="wishes" rows={3} maxLength={2000}
-                  placeholder={own ? d.reqOwnWishesHint : d.reqWishesHint} />
+                  placeholder={own ? d.reqOwnWishesHint : d.reqWishesHint}
+                  value={v.wishes}
+                  onChange={(e) => set('wishes', e.target.value)} />
       </div>
 
       <div className="reqgrid">
         <div className="cell">
           <label htmlFor="rq-name">{d.yourName}</label>
           <input id="rq-name" name="name" type="text" maxLength={120}
-                 autoComplete="name" placeholder={d.namePlaceholder} />
+                 autoComplete="name" placeholder={d.namePlaceholder}
+                 value={v.name}
+                 onChange={(e) => set('name', e.target.value)} />
         </div>
         <div className="cell">
           <label htmlFor="rq-phone">{d.phone} *</label>
           <input id="rq-phone" name="phone" type="tel" required
-                 autoComplete="tel" placeholder={d.phonePlaceholder} />
+                 autoComplete="tel" placeholder={d.phonePlaceholder}
+                 value={v.phone}
+                 onChange={(e) => set('phone', e.target.value)} />
         </div>
       </div>
 
       <label className="consent">
-        <input type="checkbox" name="whatsapp" />
+        <input type="checkbox" name="whatsapp" key={`w${attempt}`} checked={v.whatsapp}
+               onChange={(e) => set('whatsapp', e.target.checked)} />
         <span>{d.reqWhatsapp}</span>
       </label>
 
       <label className="consent">
-        <input type="checkbox" name="consent" defaultChecked />
+        <input type="checkbox" name="consent" key={`c${attempt}`} checked={v.consent}
+               onChange={(e) => set('consent', e.target.checked)} />
         <span>
           {d.reqConsent}
           <small>{d.reqConsentHint}</small>
@@ -331,20 +424,30 @@ export function RequestForm({
           кнопка, которая подставит порог. Человек не должен считать сам и
           не должен гадать, насколько он промахнулся. */}
       {error === 'LOW_BUDGET' && result?.floor ? (
-        <div className="low-budget">
+        <div className="low-budget" ref={lowBudget} tabIndex={-1}
+             role="alert" aria-live="assertive">
+          {/* Заголовок называет ИСХОД, а не только рынок: прежде блок
+              объяснял цены, но не говорил, что заявка не ушла, — человек
+              жал «отправить» и не понимал, случилось ли что-нибудь. */}
+          <strong>{d.reqLowBudgetHead(
+            publicMoney(lang, result.floor.amount, result.floor.currency),
+          )}</strong>
           <p>{d.reqLowBudget(
             publicMoney(lang, result.floor.amount, result.floor.currency),
             result.floor.basedOn,
           )}</p>
           <button
             type="button"
-            className="ghost"
+            className="fix-budget"
             onClick={() => {
-              const field = document.getElementById('rq-budget') as HTMLInputElement | null;
-              if (field && result.floor) {
-                field.value = String(result.floor.amount);
-                field.focus();
-              }
+              if (!result.floor) return;
+              // Через состояние, а не записью в DOM: поле управляемое, и
+              // запись мимо состояния React затёр бы на первом же вводе.
+              set('budget', String(result.floor.amount));
+              set('currency', result.floor.currency);
+              const field = document.getElementById('rq-budget');
+              field?.focus();
+              field?.scrollIntoView({ block: 'center', behavior: 'smooth' });
             }}
           >
             {d.reqUseFloor}

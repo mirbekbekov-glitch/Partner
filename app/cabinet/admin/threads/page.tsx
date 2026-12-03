@@ -1,0 +1,131 @@
+import { threadsCounts, threadsHistory, threadsQueue, threadsStatus } from '@/lib/db/threads';
+import { PER_DAY, PER_RUN, QUERIES } from '@/lib/threads/run';
+import { AUTHOR_COOLDOWN_DAYS } from '@/lib/db/threads';
+import { ConnectForm } from './ConnectForm';
+import { Controls } from './Controls';
+import { PostRow } from './PostRow';
+
+export const metadata = { title: 'Threads' };
+export const dynamic = 'force-dynamic';
+
+/**
+ * Threads: что нашли и что ответим.
+ *
+ * Страница устроена сверху вниз по порядку решений: сначала есть ли доступ,
+ * потом рычаги, потом очередь на проверку, потом журнал отправленного.
+ *
+ * Проверка «только админ» стоит и здесь, и в слое базы. Здесь — чтобы
+ * обычный агент не увидел кнопку, которая ему откажет; отказ перехватывается
+ * и показывается строкой, как на соседних админских страницах.
+ */
+export default async function ThreadsPage() {
+  let status;
+  let counts;
+  let queue;
+  let history;
+
+  try {
+    status = await threadsStatus();
+    counts = await threadsCounts();
+    queue = await threadsQueue();
+    history = await threadsHistory(20);
+  } catch (e) {
+    return (
+      <>
+        <h1>Threads</h1>
+        <p className="error">{e instanceof Error ? e.message : 'Страница недоступна.'}</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>Threads</h1>
+      <p className="sub">Посты о недвижимости и наши ответы под ними</p>
+
+      <div className="card stack">
+        <p className="row">
+          <span className="key">Аккаунт</span>
+          <span>{status.connected ? (status.username ? `@${status.username}` : status.user_id) : 'не подключён'}</span>
+        </p>
+        {status.connected ? (
+          <>
+            <p className="row">
+              <span className="key">Токен действует</span>
+              <span>
+                {status.expires_at?.slice(0, 10)}
+                {status.days_left !== null ? ` (осталось ${status.days_left} дн.)` : ''}
+              </span>
+            </p>
+            <p className="row">
+              <span className="key">Самостоятельная отправка</span>
+              <span>{status.autopost ? 'включена' : 'выключена'}</span>
+            </p>
+            <p className="row">
+              <span className="key">Ответов за сутки</span>
+              <span>{counts.repliedToday} из {PER_DAY}</span>
+            </p>
+          </>
+        ) : null}
+
+        {status.connected && status.days_left !== null && status.days_left <= 0 ? (
+          <p className="error">
+            Токен просрочен. Продлить его уже нельзя — заведите доступ заново,
+            иначе поиск и ответы работать не будут.
+          </p>
+        ) : null}
+
+        {status.connected ? (
+          <Controls autopost={status.autopost} queued={counts.queued} />
+        ) : (
+          <p className="key">
+            Пока доступ не подключён, прогон по расписанию ничего не делает и
+            никому не пишет: отчёт честно говорит «не подключён».
+          </p>
+        )}
+      </div>
+
+      <div className="card stack">
+        <p className="key">Доступ</p>
+        <ConnectForm connected={status.connected} />
+      </div>
+
+      <div className="card stack">
+        <p className="key">Как это работает</p>
+        <p>
+          Раз в сутки площадка ищет в Threads свежие посты по {QUERIES.length} запросам
+          на русском и кыргызском, разбирает их и складывает подходящие в
+          очередь. Подходящий пост — тот, где есть И объект (квартира, батир,
+          участок), И намерение (продаю, сатылат, сниму). Одного признака
+          недостаточно: «продаю Камри» и «квартира красивая» — не наши посты.
+        </p>
+        <p>
+          Ответ пишется на языке поста и зависит от того, что человеку нужно:
+          продавцу — покупатель, тому, кто ищет жильё, — варианты. В каждом
+          ответе две ссылки: заявка на сайте и группа в Telegram.
+        </p>
+        <p className="key">
+          Ограничения: до {PER_RUN} ответов за прогон, до {PER_DAY} в сутки, одному
+          автору не чаще раза в {AUTHOR_COOLDOWN_DAYS} дней. Площадка разрешает
+          больше — предел наш, потому что сотня ответов в час выглядит как
+          рассылка, и за это теряют аккаунт.
+        </p>
+      </div>
+
+      <h2>Очередь ({counts.queued})</h2>
+      {queue.length === 0 ? (
+        <p className="key">
+          Очередь пуста. Либо постов ещё не искали, либо все найденные уже
+          разобраны: мимо — {counts.skipped}, отвечено — {counts.replied}.
+        </p>
+      ) : (
+        queue.map((p) => <PostRow key={p.id} post={p} />)
+      )}
+
+      <h2>Отправленное ({counts.replied}{counts.failed ? `, сорвалось ${counts.failed}` : ''})</h2>
+      {history.length === 0
+        ? <p className="key">Ответов пока не было.</p>
+        : history.map((p) => <PostRow key={p.id} post={p} done />)}
+    </>
+  );
+}

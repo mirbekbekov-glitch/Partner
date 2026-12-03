@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Activity,
+  AtSign,
   Building2,
   Calculator,
   CheckCircle2,
@@ -152,6 +153,8 @@ export function CabinetSidebar({
               {link('/cabinet/admin/agents', 'Агенты', UserCog)}
               {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon)}
               {link('/cabinet/admin/telegram', 'Telegram', Send)}
+              {link('/cabinet/admin/threads', 'Threads', AtSign)}
+              {link('/cabinet/admin/health', 'Состояние', Activity)}
             </>
           ) : null}
         </nav>

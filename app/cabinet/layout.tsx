@@ -1,11 +1,13 @@
 import { redirect } from 'next/navigation';
 import { sessionAgent } from '@/lib/db/session';
 import { getAgent, listOrganizations } from '@/lib/db/agents';
+import { applicationGaps } from '@/lib/db/moderation';
 import { SignOutButton } from './SignOutButton';
 import { CabinetSidebar } from './CabinetSidebar';
 import { CabinetOuterLayout } from './CabinetOuterLayout';
 import './cabinet.css';
 import { ProfileForm } from './profile/ProfileForm';
+import { AvatarUpload } from './profile/AvatarUpload';
 
 /**
  * Гейт кабинета.
@@ -51,23 +53,60 @@ export default async function CabinetLayout({ children }: { children: React.Reac
 
   if (agent.status === 'pending') {
     const knownOrgs = (await listOrganizations()).map((o) => o.name);
+
+    // Чего не хватает в анкете. Пока не хватает — заявка админу НЕ ушла, и
+    // заголовок «отправлена» был бы неправдой: человек ждал бы ответа,
+    // которого никто не даст, потому что заявки никто не видел. Правило
+    // одно на весь проект и лежит в слое модерации.
+    const gaps = applicationGaps(agent);
+
     return (
       <Shell email={agent.email}>
-        <h1>Заявка на доступ отправлена</h1>
+        <h1>{gaps.length ? 'Заявка ещё не отправлена' : 'Заявка на доступ отправлена'}</h1>
         <div className="card">
-          <p>Кабинет откроется, когда администратор одобрит ваш аккаунт.</p>
-          <p className="key">Если одобрение уже получено — обновите страницу.</p>
+          {gaps.length ? (
+            <>
+              <p className="error">
+                В анкете не хватает: {gaps.join(', ')}. Пока этого нет,
+                администратор заявку не увидит.
+              </p>
+              <p className="key">
+                Телефон и профиль в сети нужны не для порядка: администратор
+                пускает в CRM незнакомого человека и должен убедиться, что
+                перед ним работающий риэлтор. Заполните анкету ниже и
+                сохраните — заявка уйдёт сама, в течение четверти часа.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>Кабинет откроется, когда администратор одобрит ваш аккаунт.</p>
+              <p className="key">Если одобрение уже получено — обновите страницу.</p>
+            </>
+          )}
         </div>
 
-        {/* Пока ждёт — пусть впишет имя: админ видит эту строку в списке
-            заявок и иначе не поймёт, кто её подал. */}
+        {/* Пока ждёт — пусть заполнит анкету: по ней админ и решает, кто
+            подал заявку и можно ли его пускать. */}
         <h2>Как вас записать</h2>
         <div className="card">
+          {/* Снимок обязателен наравне с телефоном и сетями: агента видит
+              клиент на карточке объекта, а админ по лицу решает быстрее,
+              чем по анкете. Чего не хватает, перечисляет applicationGaps —
+              одно правило на весь проект. Загрузка ожидающему разрешена:
+              её ворота пропускают всех, кроме заблокированных.
+
+              Отдельно от формы, как и на странице профиля: снимок уходит
+              в хранилище сразу, не дожидаясь «Сохранить». */}
+          <AvatarUpload
+            initial={agent.avatar_key ? `/photos/${agent.avatar_key}` : null}
+          />
+
           <ProfileForm
             fullName={agent.full_name}
             phone={agent.phone}
             whatsapp={agent.whatsapp === 1}
             telegramUser={agent.telegram_user}
+            instagram={agent.instagram}
             email={agent.email}
             organization={organization?.name ?? null}
             orgConfirmed={agent.org_confirmed === 1}
