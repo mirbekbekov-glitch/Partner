@@ -3,6 +3,7 @@ import {
 } from '@/lib/db/notifications';
 import { idleRequests, markRequestNudged } from '@/lib/db/requests';
 import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import { sweepAbandonedApplications } from '@/lib/db/moderation';
 import { sweepExpired } from '@/lib/db/session';
 import { expireMandates } from '@/lib/db/mandates';
 import { trackRequirements } from '@/lib/db/track';
@@ -142,6 +143,18 @@ export async function GET(request: Request) {
       (reasons['заявки не проверены'] ?? 0) + 1;
   }
 
+  // Брошенные заявки: человек вошёл, увидел анкету и не вернулся. Это не
+  // очередь на рассмотрение — админ их не видел ни разу, извещение по
+  // незаполненной анкете не уходит. Суточное расписание здесь потому, что
+  // спешить некуда: порог — месяц.
+  let abandoned = 0;
+  try {
+    abandoned = await sweepAbandonedApplications();
+  } catch (e) {
+    reasons[e instanceof Error ? e.message : 'брошенные заявки не убраны'] =
+      (reasons['брошенные заявки не убраны'] ?? 0) + 1;
+  }
+
   // Актуальность объявлений. Порядок здесь несущий: сперва СНЯТИЕ, потом
   // напоминания. Объект, доживший до снятия, уходит с витрины и в выборку
   // напоминаний уже не попадает — иначе агент получил бы в один прогон и
@@ -200,6 +213,7 @@ export async function GET(request: Request) {
     failed,
     nudged,
     nudge_failed: nudgeFailed,
+    abandoned_applications: abandoned,
     hidden_unconfirmed: hidden,
     actuality_nudged: aged,
     actuality_failed: agedFailed,

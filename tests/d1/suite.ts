@@ -78,6 +78,7 @@ import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/act
 import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
   applicationGaps, decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
+  sweepAbandonedApplications,
 } from '@/lib/db/moderation';
 import { siteHealth } from '@/lib/db/health';
 import { siteUrl } from '@/lib/site';
@@ -5635,6 +5636,82 @@ export default {
       (await getAgent(turnedDown))?.status === 'blocked');
     check('отклонённому писем не шлют',
       !outbox.some((letter) => letter.to === 'refused@example.kg'));
+
+    // --- Уборка брошенных заявок --------------------------------------
+    // Человек вошёл по почте, увидел анкету и не вернулся. Строка агента
+    // уже заведена — она создаётся при первом входе, — и лежит вечно.
+    // Админ её не видел ни разу: по незаполненной анкете извещение не
+    // уходит. Это мусор, а не очередь на рассмотрение.
+    const monthAgo = ago(40);
+
+    const quitter = await seedAgent(db, 'quitter');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(monthAgo, quitter).run();
+
+    // Заполнил анкету и ждёт решения админа — это НЕ брошенная заявка.
+    const waitingLong = await seedAgent(db, 'waiting-long');
+    await db.prepare(
+      `update agents set status = 'pending', created_at = ?, phone = ?,
+              telegram_user = ?, avatar_key = ? where id = ?`,
+    ).bind(monthAgo, '0555 00 00 01', 'waiting_kg', 'w.jpg', waitingLong).run();
+
+    // Анкета пуста, но админу о ней уже говорили: вопрос его, и
+    // расписание не вправе закрывать его молчанием.
+    const seenByAdmin = await seedAgent(db, 'seen-by-admin');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?,
+              pending_notified_at = ? where id = ?`,
+    ).bind(monthAgo, monthAgo, seenByAdmin).run();
+
+    // Бросил, но вчера: месяц ещё не прошёл.
+    const fresh2 = await seedAgent(db, 'fresh-quitter');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(ago(2), fresh2).run();
+
+    const swept = await sweepAbandonedApplications();
+    check('брошенная заявка убрана', (await getAgent(quitter)) === null);
+    check('убрана ровно одна', swept === 1, `убрано ${swept}`);
+    check('заполненная заявка ждёт админа, а не убирается',
+      (await getAgent(waitingLong))?.status === 'pending');
+    check('заявку, о которой админу сказали, расписание не закрывает',
+      (await getAgent(seenByAdmin))?.status === 'pending');
+    check('вчерашняя заявка не трогается',
+      (await getAgent(fresh2))?.status === 'pending');
+
+    // За кем записана работа — тот уже не брошенная заявка. Внешние ключи
+    // стоят на restrict, и такая строка не удалится; уборка остальных от
+    // этого ломаться не должна.
+    const withWork = await seedAgent(db, 'with-work');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(monthAgo, withWork).run();
+    await db.prepare(
+      `insert into objects (id, kind, deal_type, address, price_minor, currency,
+                            publication_state, actual_at,
+                            created_by_agent_id, created_at, updated_at)
+       values (?, 'flat', 'sale', 'Брошенная 1', 1000000, 'USD',
+               'draft', ?, ?, ?, ?)`,
+    ).bind(crypto.randomUUID(), monthAgo, withWork, monthAgo, monthAgo).run();
+
+    const another = await seedAgent(db, 'quitter-two');
+    await db.prepare(
+      `update agents set status = 'pending', full_name = email, created_at = ?
+        where id = ?`,
+    ).bind(monthAgo, another).run();
+
+    const sweptAgain = await sweepAbandonedApplications();
+    check('строка с записанной работой не удаляется',
+      (await getAgent(withWork))?.status === 'pending');
+    check('и не мешает убрать остальные',
+      sweptAgain === 1 && (await getAgent(another)) === null);
+
+    await db.prepare('delete from agents where id in (?, ?, ?)')
+      .bind(waitingLong, seenByAdmin, fresh2).run();
 
     // --- Нажатие, пришедшее обработчиком бота -------------------------
     const pressed: { method: string; body: Record<string, unknown> }[] = [];
