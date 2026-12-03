@@ -7,6 +7,7 @@ import { CabinetSidebar } from './CabinetSidebar';
 import { CabinetOuterLayout } from './CabinetOuterLayout';
 import './cabinet.css';
 import { ProfileForm } from './profile/ProfileForm';
+import { AvatarUpload } from './profile/AvatarUpload';
 
 /**
  * Гейт кабинета.
@@ -88,6 +89,18 @@ export default async function CabinetLayout({ children }: { children: React.Reac
             подал заявку и можно ли его пускать. */}
         <h2>Как вас записать</h2>
         <div className="card">
+          {/* Снимок здесь по той же причине, что и телефон с сетями: админ
+              пускает в CRM незнакомого человека и решает по тому, что
+              видит. Лицо отвечает на этот вопрос быстрее любой анкеты.
+              Загрузка ожидающему разрешена — её ворота пропускают всех,
+              кроме заблокированных.
+
+              Отдельно от формы, как и на странице профиля: снимок уходит
+              в хранилище сразу, не дожидаясь «Сохранить». */}
+          <AvatarUpload
+            initial={agent.avatar_key ? `/photos/${agent.avatar_key}` : null}
+          />
+
           <ProfileForm
             fullName={agent.full_name}
             phone={agent.phone}
