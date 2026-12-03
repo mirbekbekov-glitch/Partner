@@ -119,6 +119,7 @@ import { draftsFromCatalog, parseCsv } from '@/lib/catalog-csv';
 import { importCatalog, IMPORT_SOURCE } from '@/lib/db/catalog-import';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/errors';
 import { sendGroupMessage } from '@/lib/db/notify';
+import { agentMonths } from '@/lib/db/stats';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -5401,6 +5402,45 @@ export default {
     check('удалённого объекта больше нет', (await getObject(pausedObj.id)) === null);
     const afterDelete = (await objectList({ state: 'withdrawn', view: 'all' })).rows.map((r) => r.id);
     check('и из списка он пропал', !afterDelete.includes(pausedObj.id));
+
+    // --- Сравнение агентов ------------------------------------------------
+    // Сводка показывает заработок всех разом. Слой доступа разрешает видеть
+    // сделку только её сторонам, поэтому сводка обязана быть админской —
+    // иначе она обходит это правило с чёрного хода.
+    await loginAs(db, boris);
+    await throws('обычный агент сводку по агентам не получает',
+      () => agentMonths(6), Forbidden);
+
+    await loginAs(db, anna);
+    const stats = await agentMonths(6);
+    check('шесть месяцев, последний — текущий',
+      stats.months.length === 6 && stats.months[5] === new Date().toISOString().slice(0, 7),
+      stats.months.join(','));
+
+    const curIdx = 5;
+    const feeByAgent = new Map(stats.agents.map((a) => [a.id, a.fee[curIdx]]));
+    check('обе стороны закрытой сделки получили свою долю',
+      (feeByAgent.get(anna) ?? 0) > 0 && (feeByAgent.get(boris) ?? 0) > 0,
+      `анна ${feeByAgent.get(anna)}, борис ${feeByAgent.get(boris)}`);
+
+    // ГЛАВНОЕ. Агенту принадлежит ДОЛЯ, а не вся комиссия сделки. Припиши
+    // каждой стороне полную сумму — деньги агентства удвоятся, и отчёт
+    // станет врать ровно вдвое. Сверяем сумму розданного с тем, что
+    // в сделках и лежит.
+    const closedSum = await db.prepare(
+      `select coalesce(sum(commission_total_minor), 0) as s from deals
+        where status = 'closed' and strftime('%Y-%m', closed_at) = ?`,
+    ).bind(stats.months[curIdx]).first<{ s: number }>();
+    let handed = 0;
+    stats.agents.forEach((a) => { handed += a.fee[curIdx]; });
+    check('роздано ровно столько, сколько заработано — не вдвое',
+      Math.round(handed) === Math.round((closedSum?.s ?? 0) / 100),
+      `роздано ${Math.round(handed)}, в сделках ${Math.round((closedSum?.s ?? 0) / 100)}`);
+
+    // Объекты считаются по заведшему, и у Анны они в этом наборе есть.
+    const objByAgent = new Map(stats.agents.map((a) => [a.id, a.objects[curIdx]]));
+    check('объекты разложены по тем, кто их завёл',
+      (objByAgent.get(anna) ?? 0) > 0, `у Анны ${objByAgent.get(anna)}`);
 
     // --- Сообщение в группу ---------------------------------------------
     // Отправку видят сразу все, кто в группе, и отменить её нельзя. Поэтому
