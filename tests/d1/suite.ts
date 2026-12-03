@@ -71,14 +71,15 @@ import { stateLabel } from '@/lib/object-state';
 import { classifyPost, postLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
 import {
-  addPostByHand, connectThreads, markFailed, markReplied, queuedPosts, repliedLastDay,
+  addPostByHand, connectThreads, markFailed, markReplied, markUnclear, queuedPosts, repliedLastDay,
+  resolveUnclear,
   requeuePost, saveFoundPost, setThreadsAutopost, skipPost, threadsCounts,
   threadsStatus,
 } from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads,
 } from '@/lib/threads/run';
-import { authorizeUrl, readPostLink, SEARCH_SCOPE } from '@/lib/threads/api';
+import { authorizeUrl, readPostLink, samePostKey, searchThreads, SEARCH_SCOPE } from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
 import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
@@ -6627,6 +6628,101 @@ export default {
       }
       check('без текста и без ответа площадки — отказ, а не пустая строка в очереди',
         refused.includes('Object with ID'), refused);
+
+      // --- Неясный исход отправки -------------------------------------
+      //
+      // Площадка приняла заготовку ответа и замолчала. Ответ мог
+      // появиться под постом, а мог и нет: повтор поставил бы второй,
+      // поэтому из этого состояния дороги в очередь нет, пока человек не
+      // посмотрит пост глазами.
+      await saveFoundPost({
+        id: 'th-unclear', body: 'Продаю 3-комнатную квартиру в Бишкеке, 70000$',
+        author: 'seller_x', permalink: null, publishedAt: null,
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), {
+          status, headers: { 'content-type': 'application/json' },
+        });
+        // Заготовка создаётся, а подтверждение не приходит.
+        if (url.includes('/threads_publish')) return json({}, 200);
+        if (url.endsWith('/threads')) return json({ id: 'draft-1' });
+        return json({ id: '999', username: 'liberterra_kg' });
+      }) as typeof fetch;
+
+      const murky = await publishOne('th-unclear');
+      check('неясный исход не считается отправкой', typeof murky === 'string', JSON.stringify(murky));
+
+      const murkyRow = await db.prepare('select state from threads_posts where id = ?')
+        .bind('th-unclear').first<{ state: string }>();
+      check('и ложится в своё состояние, а не в failed',
+        murkyRow?.state === 'unclear', JSON.stringify(murkyRow));
+
+      let backRefused = '';
+      try {
+        await requeuePost('th-unclear');
+      } catch (e) {
+        backRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('вернуть такой пост в очередь нельзя', backRefused.length > 0, backRefused);
+
+      await resolveUnclear('th-unclear', false);
+      check('а после «ответа нет» — можно, и он снова в очереди',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-unclear').first<{ state: string }>())?.state === 'queued');
+
+      await markUnclear('th-unclear', 'снова неясно');
+      await resolveUnclear('th-unclear', true);
+      check('а после «ответ стоит» — считается отправленным',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-unclear').first<{ state: string }>())?.state === 'replied');
+
+      // --- Чужой аккаунт останавливает отправку ------------------------
+      //
+      // Токен живёт в базе и может оказаться выданным другому аккаунту.
+      // Ответ уходит неотменяемо и от чьего-то имени, поэтому перед
+      // отправкой спрашиваем площадку, кому принадлежит токен.
+      await saveFoundPost({
+        id: 'th-other', body: 'Сдаю квартиру в Бишкеке, 30000 сом',
+        author: 'landlord_x', permalink: null, publishedAt: null,
+      }, 'liberterra_kg');
+
+      globalThis.fetch = (async () => new Response(
+        JSON.stringify({ id: '999', username: 'кто-то-другой' }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof fetch;
+
+      const stopped = await publishOne('th-other');
+      check('отправка от чужого имени не состоится',
+        typeof stopped === 'string' && stopped.includes('кто-то-другой'), JSON.stringify(stopped));
+      check('и пост остаётся в очереди нетронутым',
+        (await db.prepare('select state from threads_posts where id = ?')
+          .bind('th-other').first<{ state: string }>())?.state === 'queued');
+
+      // --- Токен в заголовке, а не в адресе ---------------------------
+      let seenUrl = '';
+      let seenAuth = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        seenUrl = String(input instanceof Request ? input.url : input);
+        const h = new Headers(init?.headers);
+        seenAuth = h.get('authorization') ?? '';
+        return new Response(JSON.stringify({ data: [] }), {
+          status: 200, headers: { 'content-type': 'application/json' },
+        });
+      }) as typeof fetch;
+
+      await searchThreads('секрет-токен', 'квартира');
+      check('токен уходит заголовком', seenAuth === 'Bearer секрет-токен', seenAuth);
+      check('и его нет в адресе запроса', !seenUrl.includes('секрет-токен'), seenUrl);
+
+      // --- Один пост по разным ссылкам --------------------------------
+      check('threads.net и threads.com дают один ключ',
+        samePostKey('https://www.threads.net/@kto/post/AbC/') === samePostKey('https://threads.com/@kto/post/abc'),
+        samePostKey('https://www.threads.net/@kto/post/AbC/'));
+      check('метки перехода в ключ не попадают',
+        samePostKey('https://threads.com/@kto/post/abc?utm_source=x') === 'https://threads.com/@kto/post/abc');
+      check('не ссылка — пустой ключ', samePostKey('просто текст') === '');
 
       globalThis.fetch = before;
     }

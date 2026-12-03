@@ -2,7 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { requireAdmin } from '@/lib/db/session';
-import { addPostByHand, connectThreads, requeuePost, setThreadsAutopost, skipPost } from '@/lib/db/threads';
+import {
+  addPostByHand, connectThreads, requeuePost, resolveUnclear, setThreadsAutopost, skipPost,
+} from '@/lib/db/threads';
 import {
   checkRights, probeThreads, publishOne, publishQueued, scanThreads, type Right,
 } from '@/lib/threads/run';
@@ -211,6 +213,19 @@ export async function sendOne(id: string): Promise<Said> {
 
 export async function skipOne(id: string): Promise<{ error: string | null }> {
   const error = await attempt(() => skipPost(id));
+  revalidatePath(PATH);
+  return { error };
+}
+
+/**
+ * Разрешить неясный случай: человек посмотрел пост своими глазами.
+ *
+ * `appeared` — что он там увидел. Догадки у нас нет и быть не может:
+ * площадка на этот вопрос уже не ответила, иначе случай не был бы
+ * неясным.
+ */
+export async function resolveOne(id: string, appeared: boolean): Promise<{ error: string | null }> {
+  const error = await attempt(() => resolveUnclear(id, appeared));
   revalidatePath(PATH);
   return { error };
 }

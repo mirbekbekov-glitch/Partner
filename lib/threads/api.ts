@@ -54,8 +54,16 @@ export type FoundPost = {
   publishedAt: string | null;
 };
 
-/** Итог запроса: либо данные, либо причина отказа по-русски. */
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
+/**
+ * Итог запроса: либо данные, либо причина отказа по-русски.
+ *
+ * `unclear` ставится в одном случае — когда неизвестно, состоялось ли
+ * действие. Это не то же самое, что отказ: отказ можно повторить, а
+ * неизвестность повторять нельзя, иначе под постом окажется два ответа.
+ */
+export type Result<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; unclear?: boolean };
 
 function failed(e: unknown): string {
   return e instanceof Error ? e.message : 'сеть не ответила';
@@ -92,24 +100,49 @@ async function readJson<T>(response: Response): Promise<Result<T>> {
   return { ok: true, data: body as T };
 }
 
-async function get<T>(path: string, params: Record<string, string>): Promise<Result<T>> {
+/**
+ * Заголовки запроса. Токен идёт в `Authorization`, а не в адресе.
+ *
+ * Адреса оседают в журналах, у прокси и в сообщениях об ошибках, а токен
+ * Threads — это право писать от имени аккаунта шестьдесят дней. В
+ * заголовке он остаётся между нами и площадкой.
+ *
+ * Исключение — запросы самой выдачи и продления токена: там токен не
+ * удостоверяет запрос, а является его предметом, и площадка ждёт его
+ * параметром. Такие вызовы передают его в params осознанно.
+ */
+function headers(token?: string): Record<string, string> {
+  return token
+    ? { accept: 'application/json', authorization: `Bearer ${token}` }
+    : { accept: 'application/json' };
+}
+
+async function get<T>(
+  path: string,
+  params: Record<string, string>,
+  token?: string,
+): Promise<Result<T>> {
   const url = new URL(path.startsWith('http') ? path : `${API}${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
   try {
-    return await readJson<T>(await fetch(url, { headers: { accept: 'application/json' } }));
+    return await readJson<T>(await fetch(url, { headers: headers(token) }));
   } catch (e) {
     return { ok: false, error: failed(e) };
   }
 }
 
-async function post<T>(path: string, params: Record<string, string>): Promise<Result<T>> {
+async function post<T>(
+  path: string,
+  params: Record<string, string>,
+  token?: string,
+): Promise<Result<T>> {
   const form = new URLSearchParams(params);
 
   try {
     return await readJson<T>(await fetch(`${API}${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      headers: { ...headers(token), 'content-type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
     }));
   } catch (e) {
@@ -135,12 +168,11 @@ export async function searchThreads(
     search_mode: 'KEYWORD',
     fields: SEARCH_FIELDS,
     limit: String(opts.limit ?? 25),
-    access_token: token,
   };
   if (opts.since) params.since = opts.since;
 
   type Row = { id?: string; text?: string; username?: string; permalink?: string; timestamp?: string };
-  const r = await get<{ data?: Row[] }>('/keyword_search', params);
+  const r = await get<{ data?: Row[] }>('/keyword_search', params, token);
   if (!r.ok) return r;
 
   const rows = Array.isArray(r.data.data) ? r.data.data : [];
@@ -167,9 +199,7 @@ export async function searchThreads(
  */
 export async function fetchPost(token: string, id: string): Promise<Result<FoundPost>> {
   type Row = { id?: string; text?: string; username?: string; permalink?: string; timestamp?: string };
-  const r = await get<Row>(`/${encodeURIComponent(id)}`, {
-    fields: SEARCH_FIELDS, access_token: token,
-  });
+  const r = await get<Row>(`/${encodeURIComponent(id)}`, { fields: SEARCH_FIELDS }, token);
   if (!r.ok) return r;
 
   return {
@@ -182,6 +212,30 @@ export async function fetchPost(token: string, id: string): Promise<Result<Found
       publishedAt: typeof r.data.timestamp === 'string' ? r.data.timestamp : null,
     },
   };
+}
+
+/**
+ * Ссылка на пост, приведённая к одному виду.
+ *
+ * Один и тот же пост приходит разными ссылками: `threads.com` и
+ * `threads.net` — это одна площадка, к адресу цепляются метки перехода,
+ * в конце появляется и пропадает косая черта. Без приведения к общему
+ * виду один пост лёг бы в очередь дважды и получил бы два наших ответа.
+ *
+ * Возвращает пустую строку, если это вообще не ссылка.
+ */
+export function samePostKey(raw: string): string {
+  const text = raw.trim();
+  if (!text) return '';
+
+  try {
+    const url = new URL(text.startsWith('http') ? text : `https://${text}`);
+    const host = url.hostname.replace(/^www\./, '').replace(/^threads\.net$/, 'threads.com');
+    const path = url.pathname.replace(/\/+$/, '').toLowerCase();
+    return path ? `https://${host}${path}` : '';
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -234,7 +288,8 @@ export async function whoAmI(
 ): Promise<Result<{ id: string; username: string | null }>> {
   const r = await get<{ id?: string; username?: string }>(
     '/me',
-    { fields: 'id,username', access_token: token },
+    { fields: 'id,username' },
+    token,
   );
   if (!r.ok) return r;
   return {
@@ -254,7 +309,8 @@ export async function replyQuota(
   type Row = { reply_quota_usage?: number; reply_config?: { quota_total?: number } };
   const r = await get<{ data?: Row[] }>(
     `/${encodeURIComponent(userId)}/threads_publishing_limit`,
-    { fields: 'reply_quota_usage,reply_config', access_token: token },
+    { fields: 'reply_quota_usage,reply_config' },
+    token,
   );
   if (!r.ok) return r;
 
@@ -284,12 +340,11 @@ export async function replyToPost(
   text: string,
   pause: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
 ): Promise<Result<{ replyId: string }>> {
-  const container = await post<{ id?: string }>(`/${encodeURIComponent(userId)}/threads`, {
-    media_type: 'TEXT',
-    text,
-    reply_to_id: postId,
-    access_token: token,
-  });
+  const container = await post<{ id?: string }>(
+    `/${encodeURIComponent(userId)}/threads`,
+    { media_type: 'TEXT', text, reply_to_id: postId },
+    token,
+  );
   if (!container.ok) return container;
 
   const creationId = container.data.id;
@@ -301,16 +356,24 @@ export async function replyToPost(
 
   const published = await post<{ id?: string }>(
     `/${encodeURIComponent(userId)}/threads_publish`,
-    { creation_id: creationId, access_token: token },
+    { creation_id: creationId },
+    token,
   );
-  if (!published.ok) return published;
+  // Отказ на ВТОРОМ шаге неясен по своей природе: заготовка создана, и
+  // площадка могла её опубликовать до того, как оборвалась связь. Первый
+  // шаг таким не является — там публиковать ещё нечего.
+  if (!published.ok) return { ...published, unclear: true };
 
   const replyId = published.data.id;
   if (typeof replyId !== 'string' || !replyId) {
     // Опасный случай: заготовка создана, а подтверждения нет. Считаем
     // отправкой НЕ состоявшейся, но говорим об этом отдельно — если ответ
     // всё-таки появился, повтор создаст второй, и знать об этом надо.
-    return { ok: false, error: 'Threads принял публикацию, но не вернул id ответа — проверьте пост руками' };
+    return {
+      ok: false,
+      unclear: true,
+      error: 'Threads принял публикацию, но не вернул id ответа — неизвестно, появился ответ или нет',
+    };
   }
 
   return { ok: true, data: { replyId } };
