@@ -6011,7 +6011,41 @@ export default {
     check('на здоровой площадке жалоб нет',
       healthy.problems.length === 0, healthy.problems.join(' | '));
     check('и отчёт называет, что именно проверено',
-      healthy.checked.join(', ') === 'обработчик бота, каталог, курс Нацбанка');
+      healthy.checked.join(', ')
+        === 'обработчик бота, каталог, курс Нацбанка, заявки на месте');
+
+    // Пропажа принятых заявок. 3 декабря 2026 из шестнадцати принятых в
+    // таблице нашлись три: тринадцать строк исчезли мимо приложения —
+    // такого места в коде нет вовсе. Предотвратить это отсюда нельзя, у
+    // кого ключи Cloudflare, у того и прямой доступ; заметить — можно.
+    const lostId = crypto.randomUUID();
+    await db.prepare(
+      `insert into audit_log (entity_type, entity_id, action, actor_agent_id, diff, at)
+       values ('requests', ?, 'insert', null, '{}', ?)`,
+    ).bind(lostId, iso()).run();
+
+    const afterLoss = await siteHealth();
+    check('пропавшая заявка замечена',
+      afterLoss.problems.some((p) => p.includes('ПРОПАЛИ ПРИНЯТЫЕ ЗАЯВКИ')));
+    check('и тревога называет, сколько именно',
+      afterLoss.problems.some((p) => p.includes('1 шт.')));
+
+    // Старая пропажа не шумит вечно: она уже случилась, и повторять о ней
+    // каждое утро — то же, что ежедневное «всё хорошо».
+    await db.prepare(`update audit_log set at = ? where entity_id = ?`)
+      .bind(ago(30), lostId).run();
+    check('пропажа старше недели в тревогу не идёт',
+      !(await siteHealth()).problems.some((p) => p.includes('ПРОПАЛИ')));
+
+    // Заявка, которая на месте, тревоги не поднимает.
+    await db.prepare(`update audit_log set at = ? where entity_id = ?`)
+      .bind(iso(), lostId).run();
+    await db.prepare(
+      `insert into requests (id, phone, phone_normalized, status, created_at, updated_at)
+       values (?, '0555 00 00 09', '555000009', 'new', ?, ?)`,
+    ).bind(lostId, iso(), iso()).run();
+    check('вернувшаяся на место заявка тревогу снимает',
+      !(await siteHealth()).problems.some((p) => p.includes('ПРОПАЛИ')));
 
     // Обработчик сняли — та самая поломка 2 декабря.
     hookAnswers.url = '';
