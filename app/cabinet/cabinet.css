@@ -699,3 +699,49 @@ a.tbl-sub:hover { color: var(--accent); }
 .danger-row { margin-top: 18px; padding-top: 14px;
   border-top: 1px solid var(--line); align-items: baseline; }
 .danger-row .key { flex: 1 1 260px; }
+
+/* --- Сравнение агентов --------------------------------------------------- */
+/* Блок админский: обычный агент его не видит вовсе, и место под него не
+   резервируется. */
+.ag-card { margin: 22px 0; padding: 0; }
+.ag-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap;
+  padding: 16px 16px 0; }
+.ag-head h2 { margin: 0; font-size: 1.0625rem; }
+.ag-head .key { margin: 2px 0 0; }
+.ag-seg { margin-left: auto; display: inline-flex; background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--r-md); padding: 2px; }
+.ag-seg button { border: 0; background: none; cursor: pointer; font: inherit;
+  font-size: 0.8125rem; font-weight: 600; color: var(--muted);
+  padding: 4px 10px; border-radius: calc(var(--r-md) - 2px); white-space: nowrap; }
+.ag-seg button[aria-pressed='true'] { background: var(--sunk); color: var(--fg); }
+
+.ag-plot { position: relative; padding: 10px 8px 4px; }
+.ag-plot svg { display: block; width: 100%; height: auto; }
+.ag-empty { margin: 0; padding: 34px 16px; text-align: center; color: var(--muted);
+  font-size: 0.875rem; }
+
+/* Подсказка общая на все линии: при сравнении важно не одно значение, а
+   кто кого в этом месяце. */
+.ag-tip { position: absolute; top: 10px; transform: translateX(-50%);
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md);
+  box-shadow: 0 12px 32px -4px rgb(0 0 0 / 0.14); padding: 7px 10px;
+  pointer-events: none; display: flex; flex-direction: column; gap: 1px; z-index: 2; }
+.ag-tip-mo { font-size: 0.6875rem; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.ag-tip-row { display: flex; align-items: center; gap: 6px; font-size: 0.75rem;
+  white-space: nowrap; }
+.ag-tip-row i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.ag-tip-row b { margin-left: auto; padding-left: 10px; font-variant-numeric: tabular-nums; }
+
+/* Имя агента цветом не красится: подпись носит обычный цвет текста, а
+   принадлежность несёт кружок рядом. */
+.ag-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 2px 16px 14px;
+  font-size: 0.8125rem; color: var(--muted); }
+.ag-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px;
+  margin-right: 6px; vertical-align: -1px; }
+.ag-legend b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ag-note { padding: 0 16px 14px; margin: 0; }
+
+@media (max-width: 620px) {
+  .ag-seg { margin-left: 0; width: 100%; overflow-x: auto; }
+}

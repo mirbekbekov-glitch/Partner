@@ -3,7 +3,9 @@ import {
   cabinetCounters, myActivities, myActivityCounts, leadFeed, recentActivity,
 } from '@/lib/db/cabinet';
 import { KIND_RU } from '@/lib/activity-kinds';
+import { agentMonths, type AgentMonths } from '@/lib/db/stats';
 import { Counter } from './Counter';
+import { AgentChart } from './AgentChart';
 
 export const metadata = { title: 'Кабинет' };
 
@@ -44,6 +46,11 @@ export default async function CabinetHome() {
     leadFeed('new', 1),
     recentActivity(),
   ]);
+
+  // Отказ — обычный исход для не-админа, а не авария: ловим его и просто
+  // не показываем блок. Улетевшее исключение показало бы агенту пятисотку
+  // на его собственной главной.
+  const stats: AgentMonths | null = await agentMonths(6).catch(() => null);
 
   const tasks = [...overdueTasks.rows, ...dueTasks.rows].slice(0, 5);
   // Всего незакрытых — из базы, а не длина выжимки: «и ещё N» должно
@@ -130,6 +137,19 @@ export default async function CabinetHome() {
             <Link href="/cabinet/objects?state=draft">посмотреть черновики →</Link>
           </div>
         </div>
+      ) : null}
+
+      {/* Сравнение агентов — только админу, и это не оформление, а правило
+          доступа: сделку видят её стороны или админ (isDealParty), и сводка
+          по заработку всех разом обошла бы его стороной. Проверку делает
+          слой данных; здесь блок просто не запрашивается. */}
+      {stats ? (
+        <AgentChart
+          months={stats.months}
+          agents={stats.agents}
+          rate={stats.rate}
+          skipped={stats.skipped}
+        />
       ) : null}
 
       {/* Ниже плиток страница была пуста, и агент начинал день с экрана,
