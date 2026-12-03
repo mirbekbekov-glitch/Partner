@@ -7026,6 +7026,37 @@ export default {
       check('числовая ссылка даёт готовый id',
         readPostLink('https://www.threads.com/@someone/post/778899').id === '778899');
       check('голое число — тоже id', readPostLink('778899').id === '778899');
+      // Намерение — по тому слову, что в тексте раньше.
+      {
+        const office = classifyPost({
+          body: 'Ищу офис для нашей команды. Хотелось бы найти уютное место, где можно '
+            + 'спокойно работать, проводить встречи и снимать контент. Может, здесь есть '
+            + 'владельцы офисов или коворкингов?',
+          author: 'baya.main',
+        }, 'liberterra_kg');
+        check('«ищу офис» — это объявление, и это поиск помещения',
+          office.relevant && office.deal === 'rent_want' && office.kind === 'commercial',
+          JSON.stringify(office));
+
+        const sale = classifyPost({
+          body: 'Продаю 2-комнатную квартиру в Бишкеке, 55000$. Ищу серьёзного покупателя.',
+          author: 'seller',
+        }, 'liberterra_kg');
+        check('«продаю… ищу покупателя» остаётся продажей',
+          sale.relevant && sale.deal === 'sale', JSON.stringify(sale));
+
+        const buy = classifyPost({
+          body: 'Ищу купить дом в Бишкеке, рассмотрю варианты', author: 'buyer',
+        }, 'liberterra_kg');
+        check('«ищу купить» — покупка, а не поиск аренды',
+          buy.deal === 'buy', JSON.stringify(buy));
+
+        const job = classifyPost({
+          body: 'Ищу работу, рассмотрю предложения', author: 'someone',
+        }, 'liberterra_kg');
+        check('«ищу работу» объявлением о недвижимости не становится', !job.relevant);
+      }
+
       // Короткий код — то же число, записанное по шесть бит на знак.
       check('код из ссылки переводится в числовой id',
         postIdFromCode('DgfZb4aCCaw') === '4044062857556928176', String(postIdFromCode('DgfZb4aCCaw')));
@@ -7083,6 +7114,29 @@ export default {
       check('короткая ссылка, которая никуда не ведёт, даёт понятный отказ',
         shareFailed.includes('скопируйте адрес'), shareFailed);
 
+
+      // Пропущенный пост разбирается заново: разбор меняется, и вчерашнее
+      // «не объявление» не должно оставаться мёртвой строкой навсегда.
+      {
+        globalThis.fetch = (async () => new Response(JSON.stringify({
+          error: { message: 'Object with ID does not exist' },
+        }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+        const link = 'https://www.threads.com/@teamlead/post/DgfZb4aCCaw';
+        const first = await addPostByHand({ ref: link, body: 'Просто мысли о жизни' });
+        check('пост не об объявлении в очередь не идёт', first.state === 'skipped', JSON.stringify(first));
+
+        const second = await addPostByHand({ ref: link, body: 'Ищу офис для команды в Бишкеке' });
+        check('и разбирается заново, когда текст уточнили',
+          second.state === 'added', JSON.stringify(second));
+
+        const row = await db.prepare('select state, deal, kind, reply_text from threads_posts where id = ?')
+          .bind('4044062857556928176')
+          .first<{ state: string; deal: string; kind: string; reply_text: string }>();
+        check('и ложится в очередь как поиск помещения, с готовым ответом',
+          row?.state === 'queued' && row.deal === 'rent_want' && row.kind === 'commercial'
+          && Boolean(row.reply_text), JSON.stringify(row));
+      }
 
       // Площадка отказала в чужом посте: текст, вписанный руками, спасает дело.
       globalThis.fetch = (async () => new Response(JSON.stringify({
