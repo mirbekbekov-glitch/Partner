@@ -215,6 +215,56 @@ export async function fetchPost(token: string, id: string): Promise<Result<Found
 }
 
 /**
+ * Числовой id поста из короткого кода в ссылке.
+ *
+ * В адресе `threads.com/@автор/post/DgfZb4aCCaw` стоит не отдельное имя,
+ * а ТО ЖЕ САМОЕ число, которым пост зовётся в API, записанное своим
+ * алфавитом — по шесть бит на знак. Threads вырос из Instagram и
+ * унаследовал эту запись.
+ *
+ * Документацией это не обещано, поэтому полученный id — догадка, пусть и
+ * проверяемая: 11 знаков дают девятнадцатизначное число, как и выглядят
+ * настоящие id. Вызывающий обязан быть готов к отказу площадки и иметь
+ * запасной ход, а не считать перевод истиной.
+ */
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+export function postIdFromCode(code: string | null): string | null {
+  if (!code || code.length < 8 || code.length > 16) return null;
+
+  let n = 0n;
+  for (const ch of code) {
+    const i = CODE_ALPHABET.indexOf(ch);
+    if (i < 0) return null;
+    n = n * 64n + BigInt(i);
+  }
+  return n.toString();
+}
+
+/**
+ * Развернуть короткую ссылку «Поделиться».
+ *
+ * Кнопка «Поделиться» в Threads даёт адрес вида `threads.com/share/КОД`:
+ * ни автора, ни поста в нём не видно, это просто переадресация. Люди
+ * копируют именно её — она на виду, — поэтому разворачиваем сами: идём
+ * по адресу и смотрим, куда он привёл.
+ *
+ * Запрос идёт БЕЗ токена: это обычная страница, а не вызов API, и
+ * отдавать ей право писать от имени аккаунта незачем.
+ */
+export async function resolveShareLink(raw: string): Promise<Result<string>> {
+  try {
+    const r = await fetch(raw, { redirect: 'follow', headers: { accept: 'text/html' } });
+    if (!r.url || r.url === raw) {
+      return { ok: false, error: `Ссылка никуда не переадресовала (ответ ${r.status})` };
+    }
+    return { ok: true, data: r.url };
+  } catch (e) {
+    return { ok: false, error: failed(e) };
+  }
+}
+
+/**
  * Ссылка на пост, приведённая к одному виду.
  *
  * Один и тот же пост приходит разными ссылками: `threads.com` и

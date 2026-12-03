@@ -5,7 +5,10 @@ import { requireAdmin } from './session';
 import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
 import { replyFor } from '@/lib/threads/reply';
-import { exchangeToken, fetchPost, readPostLink, samePostKey, whoAmI } from '@/lib/threads/api';
+import {
+  exchangeToken, fetchPost, postIdFromCode, readPostLink, resolveShareLink, samePostKey,
+  whoAmI,
+} from '@/lib/threads/api';
 
 /**
  * Threads: хранение найденных постов, очереди ответов и доступа.
@@ -274,14 +277,32 @@ export async function addPostByHand(input: {
   const ref = input.ref.trim();
   if (!ref) throw new Invalid('Впишите ссылку на пост или его id.');
 
-  const link = readPostLink(ref);
+  let link = readPostLink(ref);
+  let full = ref;
+
+  // Короткая ссылка «Поделиться» ничего о посте не говорит — разворачиваем.
+  if (!link.id && !link.code && /^https?:\/\//i.test(ref)) {
+    const opened = await resolveShareLink(ref);
+    if (opened.ok) {
+      full = opened.data;
+      link = readPostLink(full);
+    }
+  }
+
   const id = link.id ?? link.code;
-  if (!id) throw new Invalid('Из этой ссылки не видно, какой это пост. Нужна ссылка вида threads.com/@автор/post/… или числовой id.');
+  if (!id) {
+    throw new Invalid(
+      'Из этой ссылки не видно, какой это пост. Откройте пост в Threads и '
+      + 'скопируйте адрес из строки браузера — он выглядит как '
+      + 'threads.com/@автор/post/… Короткая ссылка «Поделиться» тоже подойдёт, '
+      + 'если площадка даст её развернуть.',
+    );
+  }
 
   // Тот же пост, принесённый другой ссылкой, — это тот же пост. Ключ
   // сверяем ДО обращения к площадке: иначе один пост получил бы два
   // ответа только потому, что ссылку скопировали с другого домена.
-  const key = samePostKey(ref);
+  const key = samePostKey(full);
   if (key) {
     const known = await one<{ id: string }>(
       'select id from threads_posts where permalink = ?', key,
@@ -290,23 +311,31 @@ export async function addPostByHand(input: {
   }
 
   const typed = (input.body ?? '').trim();
-  const got = await fetchPost(account.access_token, id);
+
+  // Короткий код — это то же число, записанное иначе. Спрашиваем сперва
+  // числом: по коду площадка пост не отдаёт. Если перевод окажется
+  // неверным, остаётся сам код — и её отказ.
+  const numeric = link.id ?? postIdFromCode(link.code);
+  let got = numeric ? await fetchPost(account.access_token, numeric) : null;
+  if (!got?.ok && numeric !== id) got = await fetchPost(account.access_token, id);
 
   // Площадка отказала: чужой пост по id она открывает не всегда. Если
   // текст вписан руками — работаем с ним, иначе сказать нечего.
-  if (!got.ok && !typed) {
-    throw new Conflict(`Пост не прочитан. ${got.error} Впишите текст поста руками — тогда ответ составится по нему.`);
+  if (!got?.ok && !typed) {
+    throw new Conflict(`Пост не прочитан. ${got?.error ?? 'нечего спрашивать'} Впишите текст поста руками — тогда ответ составится по нему.`);
   }
 
-  const post = got.ok
+  const post = got?.ok
     ? { ...got.data, body: got.data.body || typed, permalink: samePostKey(got.data.permalink ?? '') || key || got.data.permalink }
-    : { id, body: typed, author: link.author, permalink: key || ref, publishedAt: null };
+    // Площадка молчит — кладём числовой id, если он получился: ответ
+    // привязывается к посту именно числом, а код она уже отвергла.
+    : { id: numeric ?? id, body: typed, author: link.author, permalink: key || full, publishedAt: null };
 
   const state = await saveFoundPost(post, account.username);
 
   // Честно говорим, если id остался непроверенным: ответ под таким постом
   // площадка может и не принять, и узнаем мы это только при отправке.
-  const note = got.ok ? null : `Текст взят из вашей записи: площадка пост не отдала (${got.error})`;
+  const note = got?.ok ? null : `Текст взят из вашей записи: площадка пост не отдала (${got?.error ?? 'пост не запрашивался'})`;
 
   return { state, id: post.id, note };
 }
