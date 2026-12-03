@@ -1,12 +1,12 @@
 import 'server-only';
 import {
-  SECTIONS, TOWNS, bumpedAt, dealerUrl, fetchSearchPage, parseListingPage,
-  parseSearchPage, searchUrl, type DealType, type MarketCard,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, fetchSearchPage, foundCount,
+  parseListingPage, parseSearchPage, searchUrl, type DealType, type MarketCard,
 } from './house-kg';
 import { AGENCY_HOUSE_KG_DEALER } from '@/lib/agency';
 import {
-  markGone, marketSize, ownersWithoutDate, saveCards, setListingPage,
-  type SectionReport,
+  markGone, marketSize, ownersWithoutDate, saveCards, saveFound,
+  setListingPage, type SectionReport,
 } from '@/lib/db/market';
 import { now } from '@/lib/db/sql';
 
@@ -247,11 +247,12 @@ export async function crawlSection(
   const report: SectionReport = {
     deal, kind, city, pages: 0, cards: 0,
     added: 0, updated: 0, priceChanged: 0, gone: 0,
-    exhausted: false, skipped: {},
+    exhausted: false, found: null, skipped: {},
   };
 
   const seen = new Set<string>();
   let exhausted = false;
+  let found: number | null = null;
 
   for (let page = 1; page <= PAGES_PER_SECTION; page++) {
     if (page > 1) await pause(PAUSE_MS);
@@ -260,6 +261,7 @@ export async function crawlSection(
     if (html === null) break;
 
     report.pages++;
+    found = foundCount(html) ?? found;
     const { cards, skipped } = parseSearchPage(html, deal);
     for (const [reason, n] of Object.entries(skipped)) {
       report.skipped[reason] = (report.skipped[reason] ?? 0) + n;
@@ -289,6 +291,15 @@ export async function crawlSection(
   // прочитанные пять страниц ничего не говорят про шестую. Теперь в
   // больших разделах пометки не бывает вовсе, а отвечает за неё
   // поимённая проверка, см. verifyGone().
+  // Размер раздела по словам площадки — для очереди глубокого чтения.
+  // Пишется здесь, потому что обход и так видит это число на первой
+  // странице: отдельного запроса не нужно, а размеры держатся свежими
+  // каждую ночь, и выросший раздел сам возвращается в очередь.
+  if (found !== null) {
+    await saveFound({ deal, kind, city }, found);
+    report.found = found;
+  }
+
   report.exhausted = exhausted;
   if (exhausted) {
     report.gone = await markGone(deal, kind, city, startedAt);

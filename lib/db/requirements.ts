@@ -21,6 +21,7 @@ export type RequirementRow = {
   deal_type: 'rent' | 'sale';
   budget_min_minor: number | null;
   budget_max_minor: number | null;
+  budget_currency: string;
   zones: string;
   rooms: string;
   kinds: string;
@@ -65,6 +66,18 @@ function cleanKinds(v: string[] | undefined): string[] {
   return [...new Set(v.filter((k) => k in KIND_LABEL))];
 }
 
+/**
+ * Валюта бюджета. Чужое значение — доллар, а не отказ.
+ *
+ * Причина та же, что у типов: кривое значение приходит опечаткой или
+ * старой ссылкой, и терять из-за него потребность незачем. А доллар
+ * здесь не произвольный выбор, а то, чем бюджет был всегда, пока
+ * колонки не существовало.
+ */
+function cleanCurrency(v: string | null | undefined): string {
+  return v === 'KGS' ? 'KGS' : 'USD';
+}
+
 /** Назначение вне словаря — не назначение, а мусор: лучше пусто. */
 function cleanPurpose(v: string | null | undefined): string | null {
   return v && v in PURPOSE_LABEL ? v : null;
@@ -94,6 +107,7 @@ export type NewRequirement = {
   client_phone?: string | null;
   budget_min_minor?: number | null;
   budget_max_minor?: number | null;
+  budget_currency?: string | null;
   zones?: string[];
   rooms?: number[];
   kinds?: string[];
@@ -196,7 +210,8 @@ async function requireOwnRequirement(id: string): Promise<RequirementRow> {
 }
 
 export type RequirementPatch = Partial<Pick<NewRequirement,
-  'budget_min_minor' | 'budget_max_minor' | 'zones' | 'rooms' | 'kinds'
+  'budget_min_minor' | 'budget_max_minor' | 'budget_currency'
+  | 'zones' | 'rooms' | 'kinds'
   | 'area_min' | 'area_max' | 'purpose'
   | 'deadline' | 'requirements_text'>> & {
   status?: RequirementRow['status'];
@@ -220,6 +235,9 @@ export async function updateRequirement(
   const next: Record<string, string | number | null> = {};
   if (patch.budget_min_minor !== undefined) next.budget_min_minor = patch.budget_min_minor;
   if (patch.budget_max_minor !== undefined) next.budget_max_minor = patch.budget_max_minor;
+  if (patch.budget_currency !== undefined) {
+    next.budget_currency = cleanCurrency(patch.budget_currency);
+  }
   if (patch.zones !== undefined)  next.zones = toJson(patch.zones);
   if (patch.rooms !== undefined)  next.rooms = toJson(patch.rooms);
   if (patch.kinds !== undefined)  next.kinds = toJson(cleanKinds(patch.kinds));

@@ -10,6 +10,11 @@ import { searchText } from './normalize';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
+import {
+  judge, nearNote, type Criterion, type MatchObject,
+  type Requirement as MatchRequirement,
+} from '../match/requirement';
+import { usdRate } from './fx';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -846,6 +851,7 @@ export type RequirementListItem = {
   deal_type: 'rent' | 'sale';
   budget_min: number | null;
   budget_max: number | null;
+  budget_currency: string;
   zones: string[];
   rooms: number[];
   kinds: string[];
@@ -906,7 +912,7 @@ export async function requirementList(query: {
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.area_min, r.area_max, r.purpose,
             r.deadline, r.status, r.created_at, r.updated_at,
             r.requirements_text,
@@ -957,7 +963,7 @@ export async function requirementCard(id: string) {
 
   const row = await one<{
     id: string; contact_id: string; deal_type: 'rent' | 'sale';
-    budget_min: number | null; budget_max: number | null;
+    budget_min: number | null; budget_max: number | null; budget_currency: string;
     zones: string; rooms: string; kinds: string; deadline: string | null;
     area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
@@ -967,7 +973,7 @@ export async function requirementCard(id: string) {
   }>(
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.deadline,
             r.area_min, r.area_max, r.purpose,
             r.requirements_text, r.agent_id,
@@ -1070,6 +1076,170 @@ export async function matchableObjects(dealType: string) {
       order by o.actual_at desc limit 200`,
     dealType,
   );
+}
+
+export type PickRow = {
+  id: string;
+  address: string;
+  zone: string | null;
+  kind: string;
+  rooms: number | null;
+  area: number | null;
+  price: number;
+  currency: string;
+  actual_at: string;
+  listing_agent_name: string | null;
+  /** Что сошлось, что мимо и о чём судить нечем. */
+  fits: Criterion[];
+  misses: Criterion[];
+  unknown: Criterion[];
+  near: Criterion[];
+  /** Чем именно промах, словами: «дороже на 8%». Пусто у полных совпадений. */
+  near_note: string;
+};
+
+export type Pick = {
+  /** Условия сошлись все до единого. */
+  exact: PickRow[];
+  /** Один промах, и тот рядом: дороже на десяток процентов, соседняя комнатность. */
+  close: PickRow[];
+  /** Сколько условий у потребности вообще задано. Ноль — подбирать не по чему. */
+  criteria: number;
+  /**
+   * Курса нет, а сомовые объекты есть: часть бюджетов непроверяема, и
+   * список неполон. Экран обязан это сказать, а не молчать.
+   */
+  rateMissing: boolean;
+  /** Сколько объектов вообще просмотрели, прежде чем отобрать. */
+  looked: number;
+};
+
+/** Сколько кандидатов разбираем. Весь каталог в память не поднимаем. */
+const PICK_LOOK = 400;
+
+/** Сколько показываем в каждом из двух списков. */
+const PICK_SHOW = 8;
+
+/**
+ * Автоподбор под потребность: что предложить и почему.
+ *
+ * Раньше кнопка подбора давала выпадающий список из двухсот объектов
+ * того же типа сделки — без бюджета, района и комнат, — и выбирал
+ * агент глазами. Это не подбор, это каталог в другой обёртке.
+ *
+ * Отбор идёт тем же разбором (judge), что и отслеживание, поэтому
+ * подбор и трек не могут разойтись в оценке одного объекта. Отличие
+ * одно: трек отвечает да/нет, а здесь показываются ещё и те, что мимо,
+ * но рядом, — с явной подписью, чем именно мимо.
+ *
+ * Показываются только ПОЛНЫЕ совпадения и промахи «рядом». Объект,
+ * мимо по двум условиям, не показывается вовсе: список, в котором надо
+ * отсеивать глазами, ничем не лучше прежнего выпадающего.
+ */
+export async function pickForRequirement(requirementId: string): Promise<Pick | null> {
+  await asker();
+
+  const r = await one<{
+    deal_type: 'rent' | 'sale';
+    budget_min_minor: number | null; budget_max_minor: number | null;
+    budget_currency: string;
+    zones: string; rooms: string; kinds: string;
+    area_min: number | null; area_max: number | null;
+  }>(
+    `select deal_type, budget_min_minor, budget_max_minor, budget_currency,
+            zones, rooms, kinds, area_min, area_max
+       from requirements where id = ?`,
+    requirementId,
+  );
+  if (!r) return null;
+
+  const req: MatchRequirement = {
+    deal_type: r.deal_type,
+    budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
+    budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+    budgetCurrency: r.budget_currency,
+    zones: jsonArray<string>(r.zones),
+    rooms: jsonArray<number>(r.rooms),
+    kinds: jsonArray<string>(r.kinds),
+    areaMin: r.area_min,
+    areaMax: r.area_max,
+  };
+
+  const criteria =
+    (req.budgetMin !== null || req.budgetMax !== null ? 1 : 0)
+    + (req.zones.length ? 1 : 0)
+    + (req.rooms.length ? 1 : 0)
+    + (req.kinds.length ? 1 : 0)
+    + (req.areaMin !== null || req.areaMax !== null ? 1 : 0);
+
+  // Ни одного условия — подбирать не по чему, и выдавать весь каталог
+  // под видом подбора было бы обманом. Пусть экран попросит заполнить.
+  if (criteria === 0) {
+    return { exact: [], close: [], criteria: 0, rateMissing: false, looked: 0 };
+  }
+
+  // Уже подобранное не предлагаем заново: оно и так на этой же странице,
+  // выше, со своим статусом.
+  const rows = await all<{
+    id: string; address: string; zone: string | null; kind: string;
+    rooms: number | null; area: number | null; price: number; currency: string;
+    actual_at: string; listing_agent_name: string | null;
+  }>(
+    `select o.id, o.address, o.zone, o.kind, o.rooms, o.area,
+            o.price_minor / 100.0 as price, o.currency, o.actual_at,
+            ag.full_name as listing_agent_name
+       from objects o
+       left join agents ag on ag.id = o.created_by_agent_id
+      where o.deal_type = ?1
+        and o.publication_state <> 'withdrawn'
+        and not exists (select 1 from matches m
+                         where m.object_id = o.id and m.requirement_id = ?2)
+      order by o.actual_at desc
+      limit ${PICK_LOOK}`,
+    r.deal_type, requirementId,
+  );
+
+  const rate = (await usdRate())?.som_per_unit ?? null;
+
+  const exact: PickRow[] = [];
+  const close: PickRow[] = [];
+  let rateMissing = false;
+
+  for (const o of rows) {
+    if (rate === null && o.currency !== 'USD') rateMissing = true;
+
+    const obj: MatchObject = {
+      deal_type: r.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+      rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
+    };
+    const v = judge(req, obj, rate);
+    const row: PickRow = {
+      ...o, ...v,
+      near_note: v.near.length === 1 ? nearNote(req, obj, rate, v.near[0]) : '',
+    };
+
+    // Неясность — не совпадение: объект без площади не выдаём за
+    // подходящий по площади. Но и в «рядом» ему не место: «рядом» это
+    // известный промах, а не незнание.
+    if (v.misses.length === 0 && v.unknown.length === 0) exact.push(row);
+    else if (v.misses.length === 1 && v.near.length === 1 && v.unknown.length === 0) {
+      close.push(row);
+    }
+  }
+
+  // Внутри каждой кучки — свежие впереди: цена и фотографии у давнего
+  // объявления чаще всего уже не те.
+  const byFresh = (a: PickRow, b: PickRow) => b.actual_at.localeCompare(a.actual_at);
+  exact.sort(byFresh);
+  close.sort(byFresh);
+
+  return {
+    exact: exact.slice(0, PICK_SHOW),
+    close: close.slice(0, PICK_SHOW),
+    criteria,
+    rateMissing,
+    looked: rows.length,
+  };
 }
 
 // ---------------------------------------------------------------------------

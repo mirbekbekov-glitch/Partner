@@ -1,7 +1,7 @@
 import 'server-only';
 import {
-  SECTIONS, TOWNS, bumpedAt, fetchSearchPage, parseSearchPage, searchUrl,
-  type DealType, type Kind, type MarketCard,
+  PAGE_SIZE, SECTIONS, TOWNS, bumpedAt, fetchSearchPage, foundCount,
+  parseSearchPage, searchUrl, type DealType, type Kind, type MarketCard,
 } from './house-kg';
 import { cursors, saveCards, saveCursor, type Cursor } from '@/lib/db/market';
 
@@ -42,16 +42,31 @@ import { cursors, saveCards, saveCursor, type Cursor } from '@/lib/db/market';
  * только поимённая проверка (lib/market/gone.ts), которая спрашивает
  * площадку про конкретное объявление и получает ответ, а не догадку.
  *
- * ЧЕГО ЭТО НЕ ЛЕЧИТ. Полный обход бишкекских квартир — это 690 страниц,
- * то есть при нынешней порции около двух с половиной недель. Значит
- * глубокие строки будут старше свежих, и цена у них может быть
- * устаревшей. Оценка от этого честнее не становится автоматически:
- * рынок, собранный за три недели, — это рынок трёх недель, а не
- * сегодняшнего дня. Зато это рынок, а не его первая страница.
+ * ЧЕГО ЭТО НЕ ЛЕЧИТ. Глубокие строки будут старше свежих, и цена у них
+ * может быть устаревшей: её обновит только следующий круг. Рынок,
+ * собранный за сутки обхода, — это рынок последних суток, а не этой
+ * минуты. Зато это рынок, а не его первая страница.
  */
 
-/** Сколько страниц читаем за одну порцию. */
-export const DEEP_PAGES_PER_RUN = 10;
+/**
+ * Сколько страниц читаем за одну порцию.
+ *
+ * Двадцать пять — это около двух минут работы: страница отдаётся за
+ * секунду с небольшим плюс своя пауза. Вместе с поимённой проверкой
+ * (двенадцать запросов) частый прогон занимает минуты три из пятнадцати,
+ * то есть запас до следующего прогона остаётся вчетверо.
+ *
+ * ЧТО ЭТО ЗНАЧИТ ДЛЯ ПЛОЩАДКИ: тридцать семь запросов в четверть часа,
+ * то есть один запрос в двадцать четыре секунды в среднем. Для раздела,
+ * где 13 600 объявлений, это немного, но и не пустяк — наращивать дальше
+ * без нужды не стоит.
+ *
+ * ЧТО ЭТО ЗНАЧИТ ДЛЯ СРОКА: непрочитанной глубины во всех бишкекских
+ * разделах около 1100 страниц. При порции в десять страниц полный круг
+ * занимал примерно сутки с небольшим, при двадцати пяти — около
+ * одиннадцати часов.
+ */
+export const DEEP_PAGES_PER_RUN = 25;
 
 /**
  * Через сколько часов можно читать заново раздел, уже дочитанный до
@@ -113,21 +128,60 @@ export type DeepReport = {
   priceChanged: number;
   /** Раздел дочитан до конца — закладка вернулась к началу. */
   swept: boolean;
+  /** Объявлений в разделе по словам площадки. null — не увидели. */
+  found: number | null;
   /** Отброшено разбором, с причинами. */
   skipped: Record<string, number>;
 };
 
+/** Сколько страниц в разделе, если площадка назвала число объявлений. */
+export function pagesOf(found: number): number {
+  return Math.ceil(found / PAGE_SIZE);
+}
+
+/**
+ * Сколько страниц в разделе ещё не прочитано.
+ *
+ * Неизвестный размер — это не ноль и не бесконечность, а «надо
+ * посмотреть»: такой раздел встаёт в очередь первым. Отсюда и
+ * Number.MAX_SAFE_INTEGER: не оценка глубины, а признак неизвестности.
+ */
+export function depthLeft(row: Cursor): number {
+  if (row.found === null) return Number.MAX_SAFE_INTEGER;
+  return pagesOf(row.found) - row.nextPage + 1;
+}
+
 /**
  * Какой раздел читать следующим.
  *
- * ПРАВИЛО: сначала те, которых не читали ни разу, затем — кого дольше
- * всех не читали. Разделы, дочитанные до конца недавно, пропускаются
- * целиком: перечитывать село, кончающееся на второй странице, каждые
- * четверть часа значит не читать Бишкек никогда.
+ * ПРАВИЛО: тот, где НЕПРОЧИТАННЫХ СТРАНИЦ БОЛЬШЕ ВСЕГО. Не «самый
+ * большой» и не «по списку».
  *
- * Отдельной чистой функцией, потому что это и есть всё решение: по какому
- * признаку выбирать и кого пропускать. Проверять его надо на списке
- * закладок, а не на живой площадке.
+ * Почему не по списку, как было сначала: первые четыре порции ушли по
+ * порядку из кода, и две из них достались комнатам — 22 и 33 объявления,
+ * то есть по две страницы. Глубины там нет вовсе: чтение начинается с
+ * шестой страницы, а раздел кончается на второй. Полчаса работы ушло на
+ * то, чтобы дважды убедиться, что читать нечего, пока бишкекские квартиры
+ * с их 13 600 объявлениями ждали очереди.
+ *
+ * Почему не «самый большой раздел»: тогда квартиры забрали бы все порции
+ * на две недели подряд, а остальное не тронулось бы вовсе. Остаток же
+ * убывает по мере чтения, и очередь сама переходит к следующему, когда у
+ * того непрочитанного стало больше. Все разделы при таком правиле
+ * заканчиваются примерно одновременно — то есть глубина появляется везде
+ * раньше, чем при любом другом порядке.
+ *
+ * ЧЕГО ЧИТАТЬ НЕ НАДО: раздел, у которого непрочитанных страниц не
+ * осталось. Он не «дочитан» в смысле пометок — он просто короче, чем
+ * окно ночного обхода, и глубокой части у него нет. Размер обновляет
+ * ночной обход каждую ночь, так что выросший раздел вернётся в очередь
+ * сам.
+ *
+ * Дочитанные до конца разделы ждут свои сутки — на случай, когда размер
+ * наврал или объявления добавились между порциями.
+ *
+ * Отдельной чистой функцией, потому что это и есть всё решение. Проверять
+ * его надо на списке закладок, а не на живой площадке.
  */
 export function pickDue(
   sections: Section[],
@@ -138,17 +192,27 @@ export function pickDue(
     `${s.deal}|${s.kind}|${s.city}`;
   const known = new Map(rows.map((r) => [key(r), r]));
 
-  const fresh = sections.find((s) => !known.has(key(s)));
-  if (fresh) return fresh;
+  let best: { section: Section; left: number; readAt: string } | null = null;
 
-  let best: { section: Section; readAt: string } | null = null;
   for (const section of sections) {
     const row = known.get(key(section));
-    if (!row) continue;
-    // Дочитанный до конца раздел ждёт своих суток. Никогда не дочитанный
-    // (sweptAt === null) не ждёт ничего: он и есть глубина.
-    if (row.sweptAt !== null && row.sweptAt >= sweptBefore) continue;
-    if (!best || row.readAt < best.readAt) best = { section, readAt: row.readAt };
+
+    // Раздела нет в закладках — про него не известно ничего, даже
+    // размера. Такой смотрим первым.
+    const left = row ? depthLeft(row) : Number.MAX_SAFE_INTEGER;
+    if (left <= 0) continue;
+
+    if (row?.sweptAt !== undefined && row?.sweptAt !== null
+      && row.sweptAt >= sweptBefore) continue;
+
+    const readAt = row?.readAt ?? '';
+    // Больше непрочитанного — вперёд; при равенстве вперёд идёт тот, кого
+    // дольше не читали, иначе на равных остатках очередь застряла бы на
+    // первом по списку.
+    if (!best || left > best.left
+      || (left === best.left && readAt < best.readAt)) {
+      best = { section, left, readAt };
+    }
   }
 
   return best?.section ?? null;
@@ -165,7 +229,8 @@ export function pickDue(
 export async function crawlDeep(limitPages: number): Promise<DeepReport> {
   const report: DeepReport = {
     section: null, fromPage: 0, pages: 0, cards: 0,
-    added: 0, updated: 0, priceChanged: 0, swept: false, skipped: {},
+    added: 0, updated: 0, priceChanged: 0, swept: false, found: null,
+    skipped: {},
   };
 
   const sweptBefore =
@@ -186,6 +251,7 @@ export async function crawlDeep(limitPages: number): Promise<DeepReport> {
   const seen = new Set<string>();
   let lastIds = row?.lastIds ?? '';
   let swept = false;
+  let found: number | null = null;
 
   for (let i = 0; i < limitPages; i++) {
     await pause(PAUSE_MS);
@@ -196,6 +262,9 @@ export async function crawlDeep(limitPages: number): Promise<DeepReport> {
     if (html === null) break;
 
     report.pages++;
+    // Размер раздела площадка печатает на каждой странице выдачи, в том
+    // числе глубокой: берём его заодно, без отдельного запроса.
+    found = foundCount(html) ?? found;
     const { cards, skipped } = parseSearchPage(html, section.deal);
     for (const [reason, n] of Object.entries(skipped)) {
       report.skipped[reason] = (report.skipped[reason] ?? 0) + n;
@@ -227,6 +296,7 @@ export async function crawlDeep(limitPages: number): Promise<DeepReport> {
   }
 
   report.swept = swept;
+  report.found = found;
   // Дочитанный раздел начинается заново с шестой страницы — первые пять
   // и так читает ночной обход. Отпечаток при этом стирается: на новом
   // круге сверять не с чем.
@@ -234,6 +304,7 @@ export async function crawlDeep(limitPages: number): Promise<DeepReport> {
     nextPage: swept ? FIRST_DEEP_PAGE : page,
     lastIds: swept ? '' : lastIds,
     sweptAt: swept ? new Date().toISOString() : null,
+    found,
   });
 
   return report;
