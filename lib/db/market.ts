@@ -308,6 +308,63 @@ export async function touchSeen(id: string): Promise<void> {
   await run(`update market_listings set last_seen_at = ? where id = ?`, now(), id);
 }
 
+/** Закладка глубокого чтения одного раздела. */
+export type Cursor = {
+  deal: DealType;
+  kind: Kind;
+  city: string;
+  /** С какой страницы продолжать. */
+  nextPage: number;
+  /** Отпечаток последней прочитанной страницы: sourceId через запятую. */
+  lastIds: string;
+  /** Когда раздел последний раз дочитали до конца. */
+  sweptAt: string | null;
+  /** Когда разделу последний раз уделяли внимание. */
+  readAt: string;
+};
+
+/** Все закладки: какой раздел читать следующим, решает lib/market/deep.ts. */
+export async function cursors(): Promise<Cursor[]> {
+  const rows = await all<{
+    deal_type: DealType; kind: Kind; city: string; next_page: number;
+    last_ids: string; swept_at: string | null; read_at: string;
+  }>(
+    `select deal_type, kind, city, next_page, last_ids, swept_at, read_at
+       from market_cursors where source = ?`,
+    HOUSE_KG,
+  );
+  return rows.map((r) => ({
+    deal: r.deal_type, kind: r.kind, city: r.city, nextPage: r.next_page,
+    lastIds: r.last_ids, sweptAt: r.swept_at, readAt: r.read_at,
+  }));
+}
+
+/**
+ * Передвинуть закладку.
+ *
+ * Пишется ВСЕГДА, даже когда порция ничего не прочитала: иначе раздел,
+ * на котором площадка молчит, выбирался бы следующим бесконечно, а
+ * остальные не читались бы никогда.
+ */
+export async function saveCursor(
+  key: { deal: DealType; kind: Kind; city: string },
+  next: { nextPage: number; lastIds: string; sweptAt: string | null },
+): Promise<void> {
+  const at = now();
+  await run(
+    `insert into market_cursors
+       (source, deal_type, kind, city, next_page, last_ids, swept_at, read_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict (source, deal_type, kind, city) do update
+        set next_page = excluded.next_page,
+            last_ids  = excluded.last_ids,
+            swept_at  = coalesce(excluded.swept_at, market_cursors.swept_at),
+            read_at   = excluded.read_at`,
+    HOUSE_KG, key.deal, key.kind, key.city,
+    next.nextPage, next.lastIds, next.sweptAt, at,
+  );
+}
+
 /** Сколько объявлений в индексе сейчас — для отчёта прогона. */
 export async function marketSize(): Promise<{ live: number; gone: number }> {
   const rows = await all<{ gone: number; n: number }>(

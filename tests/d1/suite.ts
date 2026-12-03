@@ -30,8 +30,8 @@ import { createRequirement, updateRequirement } from '@/lib/db/requirements';
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
-  idleRequests, markRequestNudged, markUnclaimedNudged, requestCounts, requestFeed,
-  submitRequest, takeRequest, unclaimedRequests,
+  convertRequest, idleRequests, markRequestNudged, markUnclaimedNudged,
+  requestCounts, requestFeed, submitRequest, takeRequest, unclaimedRequests,
 } from '@/lib/db/requests';
 import {
   catalogAgent, catalogAgentById, catalogAgents, catalogCities, catalogCount,
@@ -102,7 +102,8 @@ import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
-  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
+  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
+  requirementCard, requirementList,
 } from '@/lib/db/cabinet';
 import {
   approveAgent, blockAgent, clearMyOrganization, confirmAgentOrganization,
@@ -142,6 +143,10 @@ import {
 } from '@/lib/db/market';
 import { crawlSection } from '@/lib/market/crawl';
 import { STALE_DAYS } from '@/lib/market/gone';
+import {
+  FIRST_DEEP_PAGE, allSections, crawlDeep, pickDue, type Section,
+} from '@/lib/market/deep';
+import { cursors, saveCursor } from '@/lib/db/market';
 import { addressOverlap, resemble, resembleAll } from '@/lib/market/duplicate';
 import {
   exportState, lastPull, markExported, recordPull, takeNewPullers,
@@ -4875,6 +4880,152 @@ export default {
     await db.prepare('delete from market_listings where city = ?')
       .bind(GONE_CITY).run();
 
+    // -----------------------------------------------------------------
+    // Глубокое чтение разделов: закладка, очередь, конец раздела
+    //
+    // Ночной обход берёт пять страниц из примерно 690 в бишкекских
+    // квартирах. Глубина набирается порциями, и всё решение — это две
+    // вещи: какой раздел читать следующим и где кончается раздел.
+    // -----------------------------------------------------------------
+
+    check('разделов столько же, сколько видов на города',
+      allSections().length === 36
+      && allSections().every((x) => x.path !== '' && x.town > 0),
+      `разделов ${allSections().length}`);
+
+    const sec = (deal: 'sale' | 'rent', kind: string, city: string): Section =>
+      ({ deal, kind: kind as Section['kind'], city, path: 'p', town: 1 });
+    const three = [sec('sale', 'flat', 'А'), sec('sale', 'flat', 'Б'), sec('sale', 'flat', 'В')];
+    const cur = (city: string, readAt: string, sweptAt: string | null) => ({
+      deal: 'sale' as const, kind: 'flat' as const, city,
+      nextPage: 6, lastIds: '', sweptAt, readAt,
+    });
+
+    check('никогда не читанный раздел идёт первым',
+      pickDue(three, [cur('А', '2026-12-03T00:00:00Z', null)], '2026-12-02T00:00:00Z')
+        ?.city === 'Б', 'Б ни разу не читали');
+
+    check('из читанных берётся тот, кого дольше всех не читали',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null),
+        cur('Б', '2026-12-01T00:00:00Z', null),
+        cur('В', '2026-12-02T00:00:00Z', null),
+      ], '2026-11-30T00:00:00Z')?.city === 'Б', 'у Б самая старая дата чтения');
+
+    // Дочитанное до конца село ждёт сутки. Без этого очередь крутилась бы
+    // по коротким разделам и до Бишкека не доходила бы никогда.
+    check('недавно дочитанный раздел пропускается',
+      pickDue(three, [
+        cur('А', '2026-12-03T00:00:00Z', null),
+        cur('Б', '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z'),
+        cur('В', '2026-12-02T00:00:00Z', null),
+      ], '2026-12-02T00:00:00Z')?.city === 'В',
+      'Б дочитан час назад, следующий — В');
+
+    check('когда все дочитаны недавно, читать нечего',
+      pickDue(three, three.map((x) => cur(x.city, '2026-12-01T00:00:00Z', '2026-12-03T00:00:00Z')),
+        '2026-12-02T00:00:00Z') === null, 'ждём сутки, а не читаем по кругу');
+
+    // Живой проход по подменённой площадке: раздел из двух глубоких
+    // страниц, за которыми она отдаёт последнюю снова.
+    const DEEP_CITY = 'Тест-Глубина';
+    const deepFetch = globalThis.fetch;
+    const deepAsked: number[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const page = Number(url.match(/[?&]page=(\d+)/)?.[1] ?? '1');
+      deepAsked.push(page);
+      // Шестая и седьмая — свои, дальше площадка повторяет седьмую.
+      const shown = Math.min(page, 7);
+      return new Response(
+        houseKgPage
+          .replace(/\/details\/([^"?#]+)/g, `/details/d${shown}-$1`)
+          .replaceAll('Бишкек', DEEP_CITY),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    // Закладки ставим всем разделам, кроме одного: он и будет выбран.
+    const pickMe = allSections()[0];
+    for (const section of allSections().slice(1)) {
+      await saveCursor(section, { nextPage: 6, lastIds: '', sweptAt: null });
+    }
+
+    const deepFirst = await crawlDeep(10);
+    check('порция читает с шестой страницы, а не с первой',
+      deepFirst.fromPage === FIRST_DEEP_PAGE && deepAsked[0] === FIRST_DEEP_PAGE,
+      `с ${deepFirst.fromPage}, спросили ${deepAsked[0]}`);
+    check('выбран раздел без закладки',
+      deepFirst.section?.deal === pickMe.deal
+      && deepFirst.section?.kind === pickMe.kind
+      && deepFirst.section?.city === pickMe.city,
+      JSON.stringify(deepFirst.section));
+    check('повтор последней страницы кончает раздел, а не читается вечно',
+      deepFirst.swept === true && deepFirst.pages === 3 && deepFirst.cards === 6,
+      `до конца ${deepFirst.swept}, страниц ${deepFirst.pages}`
+      + `, карточек ${deepFirst.cards}`);
+    check('глубокие объявления попали в индекс',
+      deepFirst.added === 6, `заведено ${deepFirst.added}`);
+
+    const sweptRow = (await cursors()).find((c) => c.deal === pickMe.deal
+      && c.kind === pickMe.kind && c.city === pickMe.city);
+    check('дочитанный раздел начинается заново с шестой, отпечаток стёрт',
+      sweptRow?.nextPage === FIRST_DEEP_PAGE && sweptRow?.lastIds === ''
+      && sweptRow?.sweptAt !== null,
+      JSON.stringify(sweptRow));
+
+    // Тот же конец раздела, но на границе порций — ЭТО И ЕСТЬ ТО, ЗАЧЕМ
+    // ОТПЕЧАТОК ЗАВЕДЁН. Прошлая порция кончилась на седьмой странице;
+    // новая начинается с восьмой, и площадка отдаёт ей седьмую снова.
+    // Внутри порции сравнивать не с чем — только с отпечатком.
+    const page7 = parseSearchPage(
+      houseKgPage.replace(/\/details\/([^"?#]+)/g, '/details/d7-$1')
+        .replaceAll('Бишкек', DEEP_CITY),
+      pickMe.deal,
+    ).cards.map((c) => c.sourceId).join(',');
+    // Состояние ставим запросом, а не saveCursor(): тот нарочно НЕ
+    // забывает прошлую дату «дочитан до конца», а здесь нужен раздел в
+    // середине обхода, которого ждать сутки не надо.
+    await db.prepare(
+      `update market_cursors set next_page = 8, last_ids = ?, swept_at = null
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(page7, pickMe.deal, pickMe.kind, pickMe.city).run();
+    await db.prepare(
+      `update market_cursors set swept_at = ?
+        where not (deal_type = ? and kind = ? and city = ?)`,
+    ).bind(new Date().toISOString(), pickMe.deal, pickMe.kind, pickMe.city).run();
+    const deepBorder = await crawlDeep(10);
+    check('повтор на границе порций кончает раздел по отпечатку',
+      deepBorder.section?.city === pickMe.city && deepBorder.fromPage === 8
+      && deepBorder.swept === true && deepBorder.pages === 1
+      && deepBorder.cards === 0,
+      `с ${deepBorder.fromPage}, страниц ${deepBorder.pages}`
+      + `, карточек ${deepBorder.cards}, до конца ${deepBorder.swept}`);
+
+    // Молчание площадки: закладка обязана остаться на месте, а не
+    // объявить раздел дочитанным.
+    await db.prepare(
+      `update market_cursors set next_page = 40, last_ids = 'x', swept_at = null,
+              read_at = '2026-01-01T00:00:00Z'
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(pickMe.deal, pickMe.kind, pickMe.city).run();
+    globalThis.fetch = (async () => new Response('', { status: 503 })) as typeof fetch;
+    const deepSilent = await crawlDeep(10);
+    const silentRow = (await cursors()).find((c) => c.deal === deepSilent.section?.deal
+      && c.kind === deepSilent.section?.kind && c.city === deepSilent.section?.city);
+    check('молчание площадки не двигает закладку и не кончает раздел',
+      deepSilent.pages === 0 && deepSilent.swept === false
+      && silentRow?.nextPage === deepSilent.fromPage,
+      `страниц ${deepSilent.pages}, закладка ${silentRow?.nextPage}`
+      + ` против ${deepSilent.fromPage}`);
+    check('но внимание разделу зачтено — очередь идёт дальше',
+      silentRow !== undefined && silentRow.readAt > '2026-12-03',
+      `дата чтения ${silentRow?.readAt}`);
+
+    globalThis.fetch = deepFetch;
+    await db.prepare('delete from market_listings where city = ?').bind(DEEP_CITY).run();
+    await db.prepare('delete from market_cursors').run();
+
 
     // -----------------------------------------------------------------
     // Оценка по сопоставимым
@@ -8022,6 +8173,138 @@ export default {
       check('не ссылка — пустой ключ', samePostKey('просто текст') === '');
 
       globalThis.fetch = before;
+    }
+
+
+    // -----------------------------------------------------------------
+    // Параметры потребности: площадь, тип недвижимости, назначение
+    //
+    // Эти три поля заводятся ради отбора: по свободному тексту
+    // отфильтровать нельзя, и автоподбору было нечем сравнивать
+    // потребность с объектом. Значит проверяем именно то, от чего отбор
+    // зависит: что значения доходят до базы целыми, что чужое значение
+    // не записывается (по нему подбор молча не нашёл бы ничего) и что
+    // перевёрнутые границы не проходят.
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+
+      const client = await createContact({
+        name: 'Параметров Клиент', phone: '0555 93 94 95',
+      });
+
+      const need = await createRequirement({
+        contact_id: client.id, deal_type: 'sale',
+        kinds: ['house', 'townhouse'],
+        area_min: 120, area_max: 180,
+        purpose: 'live',
+      });
+
+      check('типы недвижимости возвращаются массивом, а не строкой JSON',
+        Array.isArray(need.kinds) && need.kinds.length === 2
+          && need.kinds.includes('house') && need.kinds.includes('townhouse'),
+        JSON.stringify(need.kinds));
+
+      check('площадь и назначение сохраняются',
+        need.area_min === 120 && need.area_max === 180 && need.purpose === 'live',
+        `${need.area_min}–${need.area_max} ${need.purpose}`);
+
+      // Карточка — отдельный запрос со своим списком колонок: он уже
+      // однажды отставал от таблицы, и поля пропадали именно на экране.
+      const card = await requirementCard(need.id);
+      check('карточка отдаёт те же параметры, что и запись',
+        card?.area_min === 120 && card?.purpose === 'live'
+          && (card?.kinds ?? []).includes('townhouse'),
+        JSON.stringify({ a: card?.area_min, p: card?.purpose, k: card?.kinds }));
+
+      // Чужой код — не отказ, а пусто: он приходит опечаткой или старой
+      // ссылкой, и терять из-за него потребность незачем. Но и записать
+      // его нельзя: подбор по нему не нашёл бы ничего и промолчал.
+      const junk = await createRequirement({
+        contact_id: client.id, deal_type: 'sale',
+        kinds: ['office', 'flat', 'flat'],
+        purpose: 'что-нибудь',
+      });
+      check('тип вне словаря объектов отбрасывается, а остальные остаются',
+        junk.kinds.length === 1 && junk.kinds[0] === 'flat',
+        JSON.stringify(junk.kinds));
+      check('назначение вне словаря даёт пусто, а не выдуманное значение',
+        junk.purpose === null, String(junk.purpose));
+
+      // Границы наоборот. Отказом, а не молчаливой перестановкой: это
+      // агент, он увидит ошибку и поправит, а переставить его числа
+      // местами значило бы решить за него.
+      let areaRefused = '';
+      try {
+        await createRequirement({
+          contact_id: client.id, deal_type: 'sale',
+          area_min: 200, area_max: 100,
+        });
+      } catch (e) {
+        areaRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('площадь «от 200 до 100» не создаётся',
+        areaRefused.includes('площади'), areaRefused || 'прошло без отказа');
+
+      // Правка ОДНОЙ границы обязана считаться с той, что уже в базе:
+      // иначе «от 300» поверх «до 180» прошло бы молча.
+      let patchRefused = '';
+      try {
+        await updateRequirement(need.id, { area_min: 300 });
+      } catch (e) {
+        patchRefused = e instanceof Error ? e.message : String(e);
+      }
+      check('и правка одной границы сверяется с другой, уже записанной',
+        patchRefused.includes('площади'), patchRefused || 'прошло без отказа');
+
+      const kept = await requirementCard(need.id);
+      check('после отказа прежняя площадь осталась нетронутой',
+        kept?.area_min === 120 && kept?.area_max === 180,
+        `${kept?.area_min}–${kept?.area_max}`);
+
+      // Снять тип совсем — это пустой массив, и он должен записаться:
+      // «подойдёт любой» — такой же осмысленный ответ, как список.
+      const cleared = await updateRequirement(need.id, { kinds: [] });
+      check('пустой список типов записывается, а не игнорируется',
+        cleared.kinds.length === 0, JSON.stringify(cleared.kinds));
+    }
+
+    // -----------------------------------------------------------------
+    // Заявка с сайта → потребность: тип и поиск
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+
+      const requestId = await submitRequest({
+        phone: '0555 93 94 96', name: 'Переносов Клиент',
+        deal: 'buy', housing_type: 'house', rooms: 4,
+        budget_minor: 90_000_00, budget_currency: 'USD',
+        wishes: 'ТЁПЛЫЙ гараж и Чүй рядом',
+      });
+      await takeRequest(requestId);
+      await convertRequest(requestId);
+
+      const row = await db.prepare(
+        'select requirement_id from requests where id = ?',
+      ).bind(requestId).first<{ requirement_id: string }>();
+      const moved = row?.requirement_id
+        ? await requirementCard(row.requirement_id) : null;
+
+      check('перенос заявки заполняет тип недвижимости',
+        (moved?.kinds ?? []).length === 1 && moved?.kinds[0] === 'house',
+        JSON.stringify(moved?.kinds));
+
+      // Поисковая колонка заполнялась только через форму кабинета, и
+      // потребность, пришедшая с сайта, не находилась по своим же
+      // пожеланиям — а это самый частый способ её завести.
+      check('и поисковую колонку: потребность с сайта находится по пожеланиям',
+        (await requirementList({ q: 'тёплый' })).rows
+          .some((r) => r.id === row?.requirement_id),
+        `искали «тёплый», id ${row?.requirement_id}`);
+
+      check('кыргызская буква в пожеланиях тоже сведена',
+        (await requirementList({ q: 'чуй' })).rows
+          .some((r) => r.id === row?.requirement_id));
     }
 
 
