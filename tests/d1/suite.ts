@@ -6556,10 +6556,12 @@ export default {
       check('адрес возврата с косой чертой на конце', CALLBACK_PATH.endsWith('/'), CALLBACK_PATH);
       check('и обмен кода отдаёт площадке тот же адрес',
         sentRedirect.endsWith(CALLBACK_PATH), sentRedirect);
-      check('и проходит три шага: код, долгий токен, профиль',
+      // Профиль спрашивается через `/me`: id из выдачи токена площадка
+      // у себя не всегда находит, а «тот, чей токен» — находит всегда.
+      check('и проходит три шага: код, долгий токен, профиль через /me',
         steps.some((u) => u.endsWith('/oauth/access_token'))
         && steps.some((u) => u.endsWith('/access_token') && !u.includes('oauth'))
-        && steps.some((u) => u.endsWith('/999')), steps.join(' ;; '));
+        && steps.some((u) => u.endsWith('/me')), steps.join(' ;; '));
 
       const stored = await db.prepare('select user_id, username from threads_account where singleton = 1')
         .first<{ user_id: string; username: string }>();
