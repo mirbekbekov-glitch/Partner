@@ -8519,6 +8519,75 @@ export default {
         `${somNeed?.budget_max} ${somNeed?.budget_currency}`);
     }
 
+    // -----------------------------------------------------------------
+    // Доска потребностей
+    //
+    // Доска переставляет состояния тем же слоем доступа, что и форма, —
+    // и главное здесь в том, чего она НЕ умеет: «в сделке» руками не
+    // ставится, и чужую потребность не двигают.
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+
+      const boardClient = await createContact({
+        name: 'Досков Клиент', phone: '0555 71 72 73',
+      });
+      const boardNeed = await createRequirement({
+        contact_id: boardClient.id, deal_type: 'sale',
+        budget_max_minor: 70_000_00, zones: ['Джал'],
+      });
+
+      check('новая потребность начинает в колонке «новая»',
+        boardNeed.status === 'new', boardNeed.status);
+
+      const qualified = await updateRequirement(boardNeed.id, { status: 'qualified' });
+      check('переставляется в «квалифицирована»',
+        qualified.status === 'qualified', qualified.status);
+      const inShowings = await updateRequirement(boardNeed.id, { status: 'in_showings' });
+      check('и в «в показах»', inShowings.status === 'in_showings', inShowings.status);
+
+      // Инвариант 2: сделка не бывает без подбора и мандата, поэтому
+      // «в сделке» ставится созданием сделки, а не броском карточки.
+      // Доска такую колонку целью и не делает, но отказ живёт в данных.
+      await throws('«в сделке» доской не ставится',
+        () => updateRequirement(boardNeed.id, { status: 'in_deal' }), Invalid);
+
+      // Чужую потребность не двигают: доля комиссии идёт тому, кто ведёт
+      // клиента, и переставлять его воронку со стороны нельзя.
+      await loginAs(db, boris);
+      await throws('чужую потребность доской не двигают',
+        () => updateRequirement(boardNeed.id, { status: 'new' }), Forbidden);
+
+      const asBoris = (await requirementList({ open: true })).rows
+        .find((r) => r.id === boardNeed.id);
+      check('и кнопок ему не покажут: can_act выключен',
+        asBoris?.can_act === false, String(asBoris?.can_act));
+
+      await loginAs(db, anna);
+      const asAnna = (await requirementList({ open: true })).rows
+        .find((r) => r.id === boardNeed.id);
+      check('ведущему агенту — показывают',
+        asAnna?.can_act === true, String(asAnna?.can_act));
+
+      // Админ ведёт любую: слой доступа ему это позволяет, и доска не
+      // должна показывать ему мёртвые кнопки.
+      const boardAdmin = await seedAgent(db, 'board-admin', 'admin');
+      await loginAs(db, boardAdmin);
+      const asAdmin = (await requirementList({ open: true })).rows
+        .find((r) => r.id === boardNeed.id);
+      check('админу — тоже', asAdmin?.can_act === true, String(asAdmin?.can_act));
+
+      // Закрытые и отвалившиеся на доске не нужны: причину броском не
+      // называют, и колонки им не положено.
+      await loginAs(db, anna);
+      await updateRequirement(boardNeed.id, { status: 'lost', closed_reason: 'передумал' });
+      const open = (await requirementList({ open: true })).rows;
+      check('отвал с доски уходит',
+        !open.some((r) => r.id === boardNeed.id), String(open.length));
+      check('а в таблице остаётся',
+        (await requirementList()).rows.some((r) => r.id === boardNeed.id));
+    }
+
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

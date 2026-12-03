@@ -123,3 +123,29 @@ export async function toggleTracked(formData: FormData): Promise<void> {
   await setRequirementTracked(id, on);
   revalidatePath(`/cabinet/requirements/${id}`);
 }
+
+/**
+ * Передвинуть потребность по доске.
+ *
+ * Отдельным действием, а не общей правкой: доска знает только id и
+ * колонку, а общая правка переписала бы всю потребность тем, что лежит в
+ * форме, — то есть пустотой.
+ *
+ * Куда двигать можно, решает слой доступа: «в сделке» он выставить не
+ * даст (инвариант 2 — это состояние ставится созданием сделки), и доска
+ * такую колонку целью не делает. Но проверка остаётся в данных, а не в
+ * том, что кнопки не видно.
+ */
+export async function moveRequirement(formData: FormData): Promise<FormResult> {
+  const id = String(formData.get('id') ?? '');
+  const status = String(formData.get('status') ?? '');
+
+  const error = await attempt(() => editRequirement(id, {
+    status: status as Parameters<typeof editRequirement>[1]['status'],
+  }));
+
+  revalidatePath('/cabinet/requirements');
+  revalidatePath(`/cabinet/requirements/${id}`);
+  revalidatePath('/cabinet');
+  return { error };
+}

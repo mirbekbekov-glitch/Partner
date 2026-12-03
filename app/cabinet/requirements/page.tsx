@@ -5,10 +5,14 @@ import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
 import { KIND_LABEL, areaText } from '@/lib/request-labels';
+import { RequirementBoard } from './Board';
 
 export const metadata = { title: 'Потребности' };
 
 const BASE = '/cabinet/requirements';
+
+/** Доска показывает состояния целиком, поэтому берёт больше страницы. */
+const BOARD_SIZE = 200;
 
 
 const STATUS_RU: Record<string, string> = {
@@ -25,7 +29,9 @@ export default async function RequirementsList({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const f = parseFilters(await searchParams);
+  const sp = await searchParams;
+  const f = parseFilters(sp);
+  const board = (Array.isArray(sp.view) ? sp.view[0] : sp.view) === 'board';
   // Чужие потребности видны — это нормально, подбор объекта чужому клиенту
   // полезен. Закрыто имя клиента: его открывает инвариант 4, и решает это
   // запрос, а не страница.
@@ -34,9 +40,15 @@ export default async function RequirementsList({
   let error: string | null = null;
 
   try {
+    // Доска показывает состояния целиком: страница с половиной
+    // потребностей вводила бы в заблуждение — колонка выглядела бы
+    // короче, чем она есть. Фильтры при этом работают и на ней: доска
+    // по району — обычное дело.
     ({ rows, total } = await requirementList({
-      status: f.status, deal: f.deal, zone: f.zone, q: f.q,
-      sort: f.sort, dir: f.dir, page: f.page,
+      status: board ? null : f.status, deal: f.deal, zone: f.zone, q: f.q,
+      open: board,
+      sort: f.sort, dir: f.dir,
+      page: board ? 1 : f.page, perPage: board ? BOARD_SIZE : null,
     }));
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить потребности.';
@@ -95,12 +107,32 @@ export default async function RequirementsList({
         ) : null}
       </form>
 
+      {/* Переключатель вида. Доска и таблица отвечают на разные
+          вопросы: «где кто застрял» и «сравнить построчно», — и разводить
+          их по двум пунктам меню незачем. */}
+      <div className="tabs-row">
+        <Link href={BASE} className="chip" aria-current={!board ? 'true' : undefined}>
+          Таблицей
+        </Link>
+        <Link href={`${BASE}?view=board`} className="chip"
+              aria-current={board ? 'true' : undefined}>
+          Доской
+        </Link>
+      </div>
+
       {rows.length === 0 ? (
         <p className="empty">
-          {total === 0 && !f.deal && !f.status && !f.zone && !f.q
-            ? 'Потребностей пока нет.'
-            : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
+          {total > 0 || f.deal || f.status || f.zone || f.q
+            ? 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'
+            : board
+              // Доска не врёт про пустоту: закрытых и отвалившихся на ней
+              // нет, и «потребностей нет» было бы неправдой, пока они
+              // лежат в таблице.
+              ? 'В работе ничего нет. Закрытые и отвалившиеся видны таблицей.'
+              : 'Потребностей пока нет.'}
         </p>
+      ) : board ? (
+        <RequirementBoard rows={rows} />
       ) : (
         <div className="tbl-wrap">
           <table className="tbl">
@@ -163,7 +195,8 @@ export default async function RequirementsList({
         </div>
       )}
 
-      <Pager base={BASE} filters={f} total={total} />
+      {/* На доске страниц нет: она показывает состояния целиком. */}
+      {board ? null : <Pager base={BASE} filters={f} total={total} />}
     </>
   );
 }

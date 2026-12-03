@@ -867,6 +867,8 @@ export type RequirementListItem = {
   agent_name: string | null;
   client_name: string | null;
   mine: boolean;
+  /** Можно ли менять статус: ведущий агент или админ. */
+  can_act: boolean;
   matches_count: number;
   /** Состоявшиеся показы: подборы, доведённые до showing_done. */
   showings_count: number;
@@ -880,6 +882,8 @@ export async function requirementList(query: {
   zone?: string | null;
   q?: string | null;
   mine?: boolean;
+  /** Только живые: закрытые и отвалившиеся не в счёт. Для доски. */
+  open?: boolean;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;
@@ -893,6 +897,9 @@ export async function requirementList(query: {
   let n = 1;
 
   if (query.status) { where.push(`r.status = ?${++n}`); params.push(query.status); }
+  // Доска показывает работу, а не архив: закрытая потребность и отвал
+  // колонки себе не заслужили, и место в выборке занимать не должны.
+  if (query.open)   { where.push("r.status not in ('closed', 'lost')"); }
   if (query.deal)   { where.push(`r.deal_type = ?${++n}`); params.push(query.deal); }
 
   // Район — внутри JSON-массива зон. like по тексту массива: зон у
@@ -907,9 +914,12 @@ export async function requirementList(query: {
 
   if (query.mine) where.push('r.agent_id = ?1');
 
-  const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
-    zones: string; rooms: string; kinds: string; mine: number; total_count: number;
-  }>(
+  const rows = await all<
+    Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine' | 'can_act'> & {
+      zones: string; rooms: string; kinds: string;
+      mine: number; can_act: number; total_count: number;
+    }
+  >(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
@@ -918,6 +928,10 @@ export async function requirementList(query: {
             r.requirements_text,
             r.agent_id, ag.full_name as agent_name,
             (r.agent_id = ?1) as mine,
+            -- Доску двигает тот, кому слой доступа это и так позволит:
+            -- ведущий агент или админ. Кнопка, которая заведомо откажет,
+            -- была бы обманом.
+            (${me.admin ? '?1 = ?1' : '(r.agent_id = ?1)'}) as can_act,
             -- Имя клиента — только тому, кому инвариант 4 его открывает.
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
@@ -952,6 +966,7 @@ export async function requirementList(query: {
       rooms: jsonArray<number>(r.rooms),
       kinds: jsonArray<string>(r.kinds),
       mine: r.mine === 1,
+      can_act: r.can_act === 1,
     })),
   };
 }
