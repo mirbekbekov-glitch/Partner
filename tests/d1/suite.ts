@@ -99,7 +99,7 @@ import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
-  dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
+  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList, requirementList,
 } from '@/lib/db/cabinet';
 import {
   approveAgent, blockAgent, clearMyOrganization, confirmAgentOrganization,
@@ -141,6 +141,8 @@ import {
   exportState, lastPull, markExported, recordPull, takeNewPullers,
 } from '@/lib/db/feed-log';
 import { HOUSE_SOURCE, importOwnListings } from '@/lib/db/house-import';
+import { specOf, validateAsk } from '@/lib/ask/intent';
+import { answerAsk } from '@/lib/db/ask';
 import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
@@ -5537,6 +5539,106 @@ export default {
     check('подбор по настоящему каталогу находит двушку в Асанбае',
       picked.exact.length === 1 && picked.exact[0].object.id === 'pick-flat-1',
       JSON.stringify(picked.exact.map((x) => x.object.id)));
+
+    // -----------------------------------------------------------------
+    // Вопрос по базе: разбор темы и подсчёт ответа
+    // -----------------------------------------------------------------
+    //
+    // Тему вопроса выбирает модель, но граница доверия — validateAsk:
+    // сюда приходит сырой JSON, отсюда выходит только AskSpec. Числа
+    // модель не называет, их считает answerAsk по теме.
+
+    check('тема из списка принимается',
+      validateAsk({ topic: 'objects' })?.topic === 'objects');
+
+    check('выдуманная тема отбрасывается целиком',
+      validateAsk({ topic: 'комиссии-за-вторник' }) === null);
+
+    // Это и есть главное: тема по умолчанию ответила бы НЕ на тот вопрос
+    // правильным числом, и его унесли бы клиенту.
+    check('без темы ответа нет, а не тема по умолчанию',
+      validateAsk({ deal: 'rent', feedGapsOnly: true }) === null);
+
+    check('условия разбираются',
+      JSON.stringify(validateAsk({
+        topic: 'objects', deal: 'rent', state: 'draft',
+        zone: 'Асанбай', text: 'Киевская', feedGapsOnly: true,
+      })) === JSON.stringify({
+        topic: 'objects', deal: 'rent', state: 'draft',
+        zone: 'Асанбай', text: 'Киевская', feedGapsOnly: true,
+      }),
+      JSON.stringify(validateAsk({
+        topic: 'objects', deal: 'rent', state: 'draft',
+        zone: 'Асанбай', text: 'Киевская', feedGapsOnly: true,
+      })));
+
+    check('выдуманное состояние отбрасывается, тема остаётся',
+      validateAsk({ topic: 'objects', state: 'почти-продан' })?.state === null);
+
+    check('выдуманная сделка отбрасывается',
+      validateAsk({ topic: 'objects', deal: 'обмен' })?.deal === null);
+
+    check('длинный район обрезается, а не отбрасывает весь разбор',
+      validateAsk({ topic: 'objects', zone: 'я'.repeat(200) })?.zone?.length === 60);
+
+    check('не объект — разбора нет',
+      validateAsk('objects') === null && validateAsk(null) === null);
+
+    check('признак выгрузки только строгим true',
+      validateAsk({ topic: 'objects', feedGapsOnly: 'да' })?.feedGapsOnly === false);
+
+    // --- ответ считает база, а не модель -----------------------------
+    await loginAs(db, anna);
+
+    const askObjects = await answerAsk(specOf('objects'));
+    // Тем же запросом и с той же страницей: страница по умолчанию
+    // отдаёт 20 строк, а помощник — до 200, и сравнивать надо сравнимое.
+    const annaCount = (await objectList({ view: 'active', perPage: 200 })).rows.length;
+    check('ответ об объектах совпадает со списком объектов',
+      askObjects.facts.find((f) => f.label === 'Найдено')?.value
+        === new Intl.NumberFormat('ru-RU').format(annaCount),
+      JSON.stringify({ ответ: askObjects.facts, список: annaCount }));
+
+    const askSummary = await answerAsk(specOf('summary'));
+    const annaCounters = await cabinetCounters();
+    check('сводка совпадает со счётчиками главной',
+      askSummary.facts.find((f) => f.label === 'Объектов')?.value
+        === new Intl.NumberFormat('ru-RU').format(annaCounters?.objects ?? 0),
+      JSON.stringify({ ответ: askSummary.facts[0], счётчик: annaCounters?.objects }));
+
+    const askDeals = await answerAsk(specOf('deals'));
+    const askDealCounts = await dealCounts();
+    check('сделки совпадают с их счётчиком',
+      askDeals.facts.find((f) => f.label === 'В работе')?.value
+        === new Intl.NumberFormat('ru-RU').format(askDealCounts.open));
+
+    // Спрошенное состояние открывает архив: иначе «сколько снятых»
+    // честно отвечало бы нулём, потому что рабочий срез архив прячет.
+    const withdrawnSpec = { ...specOf('objects'), state: 'withdrawn' as const };
+    const askWithdrawn = await answerAsk(withdrawnSpec);
+    const withdrawnRows = (await objectList({ state: 'withdrawn', view: 'all' })).rows.length;
+    check('вопрос о снятых смотрит в архив',
+      askWithdrawn.facts.find((f) => f.label === 'Найдено')?.value
+        === new Intl.NumberFormat('ru-RU').format(withdrawnRows),
+      JSON.stringify({ ответ: askWithdrawn.facts, архив: withdrawnRows }));
+
+    // Вопрос про выгрузку отбирает только опубликованные с пробелами.
+    const askGaps = await answerAsk({ ...specOf('objects'), feedGapsOnly: true });
+    check('про house.kg показываются только опубликованные с пробелами',
+      askGaps.objects.every((o) =>
+        o.publication_state === 'published' && o.feed_gaps.length > 0),
+      JSON.stringify(askGaps.objects.map((o) => [o.publication_state, o.feed_gaps])));
+
+    // Итоги по агентам — только админу, и это отказ, а не пустая сводка.
+    await loginAs(db, vera);
+    await db.prepare(`update agents set status = 'approved' where id = ?`).bind(vera).run();
+    await loginAs(db, vera);
+    const askMonths = await answerAsk(specOf('months'));
+    check('итоги по агентам обычному агенту не считаются',
+      askMonths.facts.length === 0 && (askMonths.note ?? '').includes('админ'),
+      JSON.stringify(askMonths));
+
+    await loginAs(db, anna);
 
 
     // -----------------------------------------------------------------

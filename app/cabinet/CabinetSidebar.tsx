@@ -20,6 +20,7 @@ import {
   LayoutDashboard,
   Store,
   Menu,
+  MessageCircleQuestion,
   Send,
   Target,
   User,
@@ -48,6 +49,7 @@ const ITEMS = [
   { href: '/cabinet/leads', label: 'По объектам', icon: Activity },
   { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
   { href: '/cabinet/pick', label: 'Подбор', icon: Search },
+  { href: '/cabinet/ask', label: 'Вопрос по базе', icon: MessageCircleQuestion },
   { href: '/cabinet/assistant', label: 'Оценка', icon: Calculator },
   { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall },
 ] as const;
