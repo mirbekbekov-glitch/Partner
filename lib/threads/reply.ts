@@ -43,6 +43,7 @@
 import type { PostDeal, PostKind, PostLang } from './classify';
 import { TELEGRAM_GROUP } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
+import { postTag } from './tag';
 
 /** Предел Threads на текст — 500 символов. Свой ниже: место под ссылки. */
 export const MAX_REPLY = 480;
@@ -192,9 +193,13 @@ export function variantOf(postId: string, count: number): number {
 /**
  * Ссылка на заявку. Язык в адресе тот же, что и язык ответа: кыргызский
  * ответ не должен открывать русскую страницу.
+ *
+ * Метка поста — в адресе: по ней потом видно, с какого поста пришла
+ * заявка. Она короткая и стоит последней, чтобы ссылку было не страшно
+ * читать: `…/ru/request?from=th-k3x9qa`.
  */
-function formUrl(lang: PostLang): string {
-  return siteUrl(`/${lang === 'ky' ? 'ky' : 'ru'}/request`);
+function formUrl(lang: PostLang, postId: string): string {
+  return siteUrl(`/${lang === 'ky' ? 'ky' : 'ru'}/request?from=th-${postTag(postId)}`);
 }
 
 /** Готовый текст ответа. */
@@ -210,7 +215,7 @@ export function replyFor(
   const variants = table[post.deal] ?? table.unknown;
   const body = variants[variantOf(post.id, variants.length)];
 
-  const text = body({ form: formUrl(post.lang), group: TELEGRAM_GROUP.url });
+  const text = body({ form: formUrl(post.lang, post.id), group: TELEGRAM_GROUP.url });
 
   // Обрезка — последняя защита, а не рабочий путь: заготовки короче
   // предела, и тест это проверяет. Но ссылка на сайт зависит от домена, а

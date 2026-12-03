@@ -31,6 +31,7 @@ export function PostRow({ post, done }: {
     reason: string | null;
     replied_at: string | null;
     by_hand?: number;
+    tag?: string | null;
   };
   done?: boolean;
 }) {
@@ -108,6 +109,10 @@ export function PostRow({ post, done }: {
           {post.kind ? ` · ${KIND[post.kind] ?? post.kind}` : ''} · {post.lang === 'ky' ? 'кыргызский' : 'русский'}
           {done ? '' : ` · вес ${post.score}`}
         </span>
+        {/* Метка поста: по ней в ленте заявок видно, с какого поста
+            пришёл человек. Без неё метка в заявке была бы кодом без
+            хозяина. */}
+        {post.tag ? <span className="key">метка th-{post.tag}</span> : null}
         {post.permalink
           ? <a href={post.permalink} target="_blank" rel="noreferrer">Открыть пост</a>
           : null}

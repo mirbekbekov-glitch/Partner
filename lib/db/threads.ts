@@ -5,6 +5,7 @@ import { requireAdmin } from './session';
 import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
 import { MAX_REPLY, replyFor } from '@/lib/threads/reply';
+import { postTag } from '@/lib/threads/tag';
 import {
   exchangeToken, fetchPost, readPostLink, resolveShareLink, samePostKey,
   whoAmI,
@@ -59,6 +60,7 @@ export type QueuedPost = {
   replied_at: string | null;
   attempts: number;
   by_hand: number;
+  tag: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -244,12 +246,12 @@ export async function saveFoundPost(
   const changed = await run(
     `insert into threads_posts
        (id, permalink, author, body, published_at, found_at,
-        lang, deal, kind, score, state, reason, reply_text, attempts, by_hand)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        lang, deal, kind, score, state, reason, reply_text, attempts, by_hand, tag)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
      on conflict (id) do nothing`,
     post.id, post.permalink, post.author, post.body, post.publishedAt, now(),
     verdict.lang, verdict.deal, verdict.kind, verdict.score, state, verdict.reason, replyText,
-    byHand ? 1 : 0,
+    byHand ? 1 : 0, postTag(post.id),
   );
 
   if (changed === 0) return 'known';
@@ -283,10 +285,10 @@ async function reclassifySkipped(
   await run(
     `update threads_posts
         set body = ?, state = 'queued', lang = ?, deal = ?, kind = ?, score = ?,
-            reason = null, reply_text = ?
+            reason = null, reply_text = ?, tag = coalesce(tag, ?)
       where id = ? and state = 'skipped'`,
     text, verdict.lang, verdict.deal, verdict.kind, verdict.score,
-    replyFor({ id, lang: verdict.lang, deal: verdict.deal, kind: verdict.kind }), id,
+    replyFor({ id, lang: verdict.lang, deal: verdict.deal, kind: verdict.kind }), postTag(id), id,
   );
   return 'added';
 }

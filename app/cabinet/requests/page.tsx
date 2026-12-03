@@ -35,6 +35,8 @@ type Row = {
   name: string | null;
   phone: string | null;
   wishes: string | null;
+  /** Откуда пришла заявка: метка из ссылки, например `th-k3x9qa`. */
+  source: string | null;
   public_consent_flag: boolean;
   overdue: boolean;
   response_minutes: number;
@@ -178,6 +180,16 @@ export default async function Requests({
                         с объектом это будущий мандат, а не подбор. */}
                     {r.offer_deal ? <span className="tag">собственник</span> : null}
                     {r.address ? <span className="tbl-sub">{r.address}</span> : null}
+                    {/* Откуда пришла заявка. Показываем только когда есть
+                        метка: у заявок с сайта источник пуст, и строка
+                        «источник: —» в каждой карточке была бы шумом. */}
+                    {r.source ? (
+                      <span className="tbl-sub">
+                        {r.source.startsWith('th-')
+                          ? `из Threads · метка ${r.source}`
+                          : `источник: ${r.source}`}
+                      </span>
+                    ) : null}
                     {r.contact_id ? (
                       <span className="tbl-sub">
                         <Link href={`/cabinet/contacts/${r.contact_id}`}>
