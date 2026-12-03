@@ -26,6 +26,10 @@ const TABS: [DealScope, string][] = [
 /** Доска показывает этапы целиком, поэтому берёт больше одной страницы. */
 const BOARD_SIZE = 200;
 
+/** Одна строка на два вида: разойдясь, они обещали бы разное об одном. */
+const NO_DEALS =
+  'Сделок пока нет. Сделка начинается с подбора — на карточке объекта или потребности.';
+
 export const DEAL_STATUS_RU: Record<string, string> = {
   deposit: 'аванс',
   documents: 'документы',
@@ -43,7 +47,6 @@ export default async function DealsList({
 }) {
   const sp = await searchParams;
   const f = parseFilters(sp);
-  const view = (Array.isArray(sp.view) ? sp.view[0] : sp.view) === 'board' ? 'board' : 'table';
   // Сделку видят только её стороны: предикат стоит в запросе. Суммы до
   // закрытия индикативны и считаются на лету, после закрытия отдаются
   // зафиксированные — записывать индикативные нельзя, записанные означали
@@ -53,7 +56,16 @@ export default async function DealsList({
   let counts = { open: 0, done: 0 };
   let error: string | null = null;
 
-  const board = view === 'board';
+  // Доска — вид по умолчанию: сделку ведут по этапам, и первое, что
+  // нужно увидеть, открыв раздел, — где какая стоит. Список отвечает на
+  // другой вопрос: «покажи все подряд», и за ним идут нарочно.
+  //
+  // Признак — отсутствие вкладки, а не отдельный параметр вида. Вкладка
+  // уже протаскивается через ссылки сортировки и страниц; свой параметр
+  // пришлось бы протаскивать рядом, и он терялся бы на первой же
+  // сортировке, выбрасывая человека обратно на доску.
+  const board = !f.tab;
+
   // Доска показывает этапы целиком: завершённых на ней нет, а идущие
   // нужны все сразу — колонка с половиной сделок вводила бы в заблуждение.
   const tab: DealScope = board
@@ -82,33 +94,41 @@ export default async function DealsList({
 
       <div className="tabs-row">
         {/* Вкладки списка и переключатель вида — один ряд: это один выбор
-            «что показать», и разводить его по двум местам незачем. */}
+            «что показать», и разводить его по двум местам незачем.
+
+            Доска стоит первой, потому что она и открывается: подсвеченный
+            пункт в конце ряда читался бы как «что-то выбрали за меня». */}
+        <Link href={BASE} className="chip"
+              aria-current={board ? 'true' : undefined}>
+          Доской
+        </Link>
         {TABS.map(([v, label]) => (
           <Link
             key={v}
-            href={v === 'open' ? BASE : `${BASE}?tab=${v}`}
+            href={`${BASE}?tab=${v}`}
             className="chip"
             aria-current={!board && tab === v ? 'true' : undefined}
           >
             {label} {counts[v]}
           </Link>
         ))}
-        <Link href={`${BASE}?view=board`} className="chip"
-              aria-current={board ? 'true' : undefined}>
-          Доской
-        </Link>
       </div>
 
       {error ? <p className="error">{error}</p> : null}
 
-      {rows.length === 0 ? (
+      {/* Доска рисуется и пустой: четыре колонки сами говорят, через какие
+          этапы идёт сделка, а это ровно то, чего не знает человек, у
+          которого сделок ещё нет. Подсказка про подбор встаёт над ней, а
+          не вместо неё. */}
+      {board ? (
+        <>
+          {counts.open + counts.done === 0 ? <p className="empty">{NO_DEALS}</p> : null}
+          <Board rows={rows} />
+        </>
+      ) : rows.length === 0 ? (
         <p className="empty">
-          {counts.open + counts.done === 0
-            ? 'Сделок пока нет. Сделка начинается с подбора — на карточке объекта или потребности.'
-            : 'В этой вкладке пусто.'}
+          {counts.open + counts.done === 0 ? NO_DEALS : 'В этой вкладке пусто.'}
         </p>
-      ) : board ? (
-        <Board rows={rows} />
       ) : (
         <DealTable rows={rows} f={f} />
       )}
