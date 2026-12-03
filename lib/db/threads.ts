@@ -6,7 +6,8 @@ import { Conflict, Invalid } from './errors';
 import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
 import { replyFor } from '@/lib/threads/reply';
 import {
-  exchangeToken, fetchPost, readPostLink, resolveShareLink, samePostKey, whoAmI,
+  exchangeToken, fetchPost, postIdFromCode, readPostLink, resolveShareLink, samePostKey,
+  whoAmI,
 } from '@/lib/threads/api';
 
 /**
@@ -310,23 +311,31 @@ export async function addPostByHand(input: {
   }
 
   const typed = (input.body ?? '').trim();
-  const got = await fetchPost(account.access_token, id);
+
+  // Короткий код — это то же число, записанное иначе. Спрашиваем сперва
+  // числом: по коду площадка пост не отдаёт. Если перевод окажется
+  // неверным, остаётся сам код — и её отказ.
+  const numeric = link.id ?? postIdFromCode(link.code);
+  let got = numeric ? await fetchPost(account.access_token, numeric) : null;
+  if (!got?.ok && numeric !== id) got = await fetchPost(account.access_token, id);
 
   // Площадка отказала: чужой пост по id она открывает не всегда. Если
   // текст вписан руками — работаем с ним, иначе сказать нечего.
-  if (!got.ok && !typed) {
-    throw new Conflict(`Пост не прочитан. ${got.error} Впишите текст поста руками — тогда ответ составится по нему.`);
+  if (!got?.ok && !typed) {
+    throw new Conflict(`Пост не прочитан. ${got?.error ?? 'нечего спрашивать'} Впишите текст поста руками — тогда ответ составится по нему.`);
   }
 
-  const post = got.ok
+  const post = got?.ok
     ? { ...got.data, body: got.data.body || typed, permalink: samePostKey(got.data.permalink ?? '') || key || got.data.permalink }
-    : { id, body: typed, author: link.author, permalink: key || full, publishedAt: null };
+    // Площадка молчит — кладём числовой id, если он получился: ответ
+    // привязывается к посту именно числом, а код она уже отвергла.
+    : { id: numeric ?? id, body: typed, author: link.author, permalink: key || full, publishedAt: null };
 
   const state = await saveFoundPost(post, account.username);
 
   // Честно говорим, если id остался непроверенным: ответ под таким постом
   // площадка может и не принять, и узнаем мы это только при отправке.
-  const note = got.ok ? null : `Текст взят из вашей записи: площадка пост не отдала (${got.error})`;
+  const note = got?.ok ? null : `Текст взят из вашей записи: площадка пост не отдала (${got?.error ?? 'пост не запрашивался'})`;
 
   return { state, id: post.id, note };
 }
