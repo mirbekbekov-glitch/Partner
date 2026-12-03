@@ -626,6 +626,17 @@ export type ListingPage = {
   postedAt: string | null;
   latitude: number | null;
   longitude: number | null;
+  /**
+   * Текст объявления и адреса снимков — для переноса СВОИХ объявлений в
+   * каталог. Индексу рынка они не нужны: по чужому тексту он ничего не
+   * считает, а чужие снимки нам не принадлежат.
+   *
+   * Поэтому и поля отдельные: обход рынка их просто не читает, а перенос
+   * без них завёл бы карточку без описания и без фотографий — то есть
+   * ровно такую, которую площадка потом не примет.
+   */
+  description: string | null;
+  images: string[];
 };
 
 /**
@@ -646,7 +657,10 @@ export type ListingPage = {
  * человек.
  */
 export function parseListingPage(html: string): ListingPage {
-  const empty: ListingPage = { postedAt: null, latitude: null, longitude: null };
+  const empty: ListingPage = {
+    postedAt: null, latitude: null, longitude: null,
+    description: null, images: [],
+  };
 
   for (const m of html.matchAll(/type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
     let data: unknown;
@@ -659,6 +673,8 @@ export function parseListingPage(html: string): ListingPage {
     const node = data as {
       '@type'?: string;
       datePosted?: string;
+      description?: unknown;
+      image?: unknown;
       about?: { geo?: { latitude?: number; longitude?: number } };
     };
     if (node['@type'] !== 'RealEstateListing') continue;
@@ -673,6 +689,18 @@ export function parseListingPage(html: string): ListingPage {
       postedAt: posted ? new Date(`${posted}+06:00`).toISOString() : null,
       latitude: typeof geo?.latitude === 'number' ? geo.latitude : null,
       longitude: typeof geo?.longitude === 'number' ? geo.longitude : null,
+      description: typeof node.description === 'string'
+        // Площадка отдаёт текст с переводами строк вида \r\n. Оставляем
+        // \n: карточка показывает текст как есть, и \r в ней превращался
+        // бы в лишнюю пустую строку между каждыми двумя.
+        ? node.description.replace(/\r\n?/g, '\n').trim() || null
+        : null,
+      // Только то, что похоже на адрес снимка. Разметку заполняет чужая
+      // сторона, и подставлять в <img> что попало оттуда нельзя.
+      images: Array.isArray(node.image)
+        ? node.image.filter((u): u is string =>
+          typeof u === 'string' && /^https:\/\/[^\s"']+$/.test(u))
+        : [],
     };
   }
 
