@@ -1,18 +1,21 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
-  activityFeed, matchableObjects, requirementCard, requirementMatches,
+  activityFeed, matchableObjects, pickForRequirement, requirementCard,
+  requirementMatches,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
+import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
+import { KIND_LABEL, PURPOSE_LABEL, areaText } from '@/lib/request-labels';
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
@@ -32,13 +35,14 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const me = await currentAgent();
   const canTrack = me?.id === requirement.agent_id || me?.role === 'admin';
 
-  const [matches, objects, colleagues, activities] = await Promise.all([
+  const [matches, objects, colleagues, activities, pick] = await Promise.all([
     requirementMatches(id),
     // Объекты того же направления: подбор аренды к покупке бессмыслен, и
     // слой доступа такой подбор всё равно отклонит.
     matchableObjects(requirement.deal_type),
     approvedColleagues(),
     activityFeed('requirement', id),
+    pickForRequirement(id),
   ]);
 
 
@@ -63,10 +67,19 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       <h1>
         Потребность: {requirement.deal_type === 'sale' ? 'покупка' : 'аренда'}
       </h1>
+      {/* Условия одной строкой, в том же порядке, в каком их называет
+          клиент: сколько денег, где, что именно, какого размера. */}
       <p className="sub">
-        {money(requirement.budget_min)} – {money(requirement.budget_max)}
-        {requirement.zones?.length ? ` · ${requirement.zones.join(', ')}` : ''}
-        {requirement.rooms?.length ? ` · ${requirement.rooms.join(', ')} комн.` : ''}
+        {[
+          `${money(requirement.budget_min, requirement.budget_currency)}`
+            + ` – ${money(requirement.budget_max, requirement.budget_currency)}`,
+          requirement.zones?.length ? requirement.zones.join(', ') : '',
+          requirement.kinds?.length
+            ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ')
+            : '',
+          requirement.rooms?.length ? `${requirement.rooms.join(', ')} комн.` : '',
+          areaText(requirement.area_min, requirement.area_max),
+        ].filter(Boolean).join(' · ')}
       </p>
 
       <div className="card">
@@ -75,6 +88,12 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           <ContactCell name={clientName} />
           <span className="key">Статус</span>
           <span className="tag">{requirement.status}</span>
+          {requirement.purpose ? (
+            <>
+              <span className="key">Для чего</span>
+              <span>{PURPOSE_LABEL[requirement.purpose] ?? requirement.purpose}</span>
+            </>
+          ) : null}
           {requirement.deadline ? (
             <>
               <span className="key">Срок</span>
@@ -218,7 +237,24 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         colleagues={(colleagues ?? []) as Colleague[]}
       />
 
-      <h2>Создать подбор</h2>
+      {/* Что предлагает платформа — ПЕРЕД ручным выбором: это и есть
+          работа, ради которой заводились условия потребности. Ручной
+          список оставлен ниже: подбор знает только то, что записано, а
+          агент помнит разговор. */}
+      <h2>Что подходит</h2>
+      {pick ? (
+        <PickList
+          requirementId={requirement.id}
+          exact={pick.exact as unknown as PickCard[]}
+          close={pick.close as unknown as PickCard[]}
+          criteria={pick.criteria}
+          rateMissing={pick.rateMissing}
+          looked={pick.looked}
+          back={`/cabinet/requirements/${requirement.id}`}
+        />
+      ) : null}
+
+      <h2>Подобрать вручную</h2>
       <CreateMatchForm
         fixed="requirement"
         fixedValue={requirement.id}

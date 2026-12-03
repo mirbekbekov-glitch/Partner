@@ -4,6 +4,7 @@ import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-para
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
+import { KIND_LABEL, areaText } from '@/lib/request-labels';
 
 export const metadata = { title: 'Потребности' };
 
@@ -121,7 +122,9 @@ export default async function RequirementsList({
                 <tr key={r.id}>
                   <td className="num" data-l="Бюджет">
                     <Link className="tbl-main" href={`/cabinet/requirements/${r.id}`}>
-                      {money(r.budget_min)} – {money(r.budget_max)}
+                      {money(r.budget_min, r.budget_currency)}
+                      {' – '}
+                      {money(r.budget_max, r.budget_currency)}
                     </Link>
                   </td>
                   <td data-l="Сделка">{r.deal_type === 'sale' ? 'покупка' : 'аренда'}</td>
@@ -138,7 +141,11 @@ export default async function RequirementsList({
                   <td data-l="Что ищет">
                     {[
                       r.zones?.length ? r.zones.join(', ') : null,
+                      r.kinds?.length
+                        ? r.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ')
+                        : null,
                       r.rooms?.length ? `${r.rooms.join(', ')} комн.` : null,
+                      areaText(r.area_min, r.area_max) || null,
                     ].filter(Boolean).join(' · ') || '—'}
                     {r.requirements_text ? (
                       <span className="tbl-sub">{r.requirements_text}</span>

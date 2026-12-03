@@ -33,6 +33,23 @@ const list = (v: FormDataEntryValue | null) =>
 const numbers = (v: FormDataEntryValue | null) =>
   list(v).map((x) => Number.parseInt(x, 10)).filter((n) => Number.isFinite(n));
 
+/**
+ * Площадь в метрах. Ноль и минус — это «не указано», а не площадь:
+ * CHECK в базе их всё равно не примет, и падать на них формой незачем.
+ */
+const area = (v: FormDataEntryValue | null) => {
+  const n = num(v);
+  return n !== null && n > 0 ? n : null;
+};
+
+/**
+ * Типы недвижимости — галочки, то есть НЕСКОЛЬКО значений одного имени.
+ * getAll, а не get: get вернул бы только первую, и «дом или таунхаус»
+ * молча превратилось бы в «дом».
+ */
+const checks = (fd: FormData, name: string) =>
+  fd.getAll(name).map((v) => String(v).trim()).filter(Boolean);
+
 export async function createRequirement(formData: FormData): Promise<FormResult> {
   let id: string;
 
@@ -44,8 +61,13 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
       client_phone: str(formData.get('client_phone')),
       budget_min_minor: money(formData.get('budget_min')),
       budget_max_minor: money(formData.get('budget_max')),
+      budget_currency: str(formData.get('budget_currency')),
       zones: list(formData.get('zones')),
       rooms: numbers(formData.get('rooms')),
+      kinds: checks(formData, 'kinds'),
+      area_min: area(formData.get('area_min')),
+      area_max: area(formData.get('area_max')),
+      purpose: str(formData.get('purpose')),
       deadline: str(formData.get('deadline')),
       requirements_text: str(formData.get('requirements_text')),
     });
@@ -65,8 +87,13 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
   const error = await attempt(() => editRequirement(id, {
     budget_min_minor: money(formData.get('budget_min')),
     budget_max_minor: money(formData.get('budget_max')),
+    budget_currency: str(formData.get('budget_currency')),
     zones: list(formData.get('zones')),
     rooms: numbers(formData.get('rooms')),
+    kinds: checks(formData, 'kinds'),
+    area_min: area(formData.get('area_min')),
+    area_max: area(formData.get('area_max')),
+    purpose: str(formData.get('purpose')),
     deadline: str(formData.get('deadline')),
     requirements_text: str(formData.get('requirements_text')),
     status: (str(formData.get('status')) ?? undefined) as 'new' | undefined,

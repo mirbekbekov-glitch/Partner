@@ -1,9 +1,9 @@
 import 'server-only';
 import {
-  markFailed, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
+  markFailed, markUnclear, markReplied, queuedPost, queuedPosts, repliedLastDay, saveFoundPost,
   storeRefreshedToken, threadsAccount,
 } from '@/lib/db/threads';
-import { refreshToken, replyQuota, replyToPost, searchThreads } from './api';
+import { refreshToken, replyQuota, replyToPost, searchThreads, whoAmI } from './api';
 
 /**
  * Прогон по Threads: найти посты о недвижимости и ответить под ними.
@@ -56,12 +56,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * ищет по ключевым словам, и «недвижимость Бишкек» не находит пост
  * «батир сатылат, Восток-5» — у них нет ни одного общего слова.
  *
- * Кыргызских запросов столько же, сколько русских, и это не вежливость: в
- * Threads кыргызскоязычных объявлений о жилье не меньше, а конкуренции за
- * ответ под ними заметно меньше.
- *
- * Суточный предел поиска — 2200 запросов на аккаунт. Здесь их четырнадцать
- * за прогон, то есть запас стократный: расширять список можно свободно.
+ * Суточный предел поиска — 2200 запросов на аккаунт, а здесь их меньше
+ * тридцати за прогон: запас почти стократный, и расширять список можно
+ * свободно. Дорого стоит не запрос, а ОТВЕТ, и его пределы отдельные.
  */
 export const QUERIES = [
   // Русский
@@ -74,12 +71,33 @@ export const QUERIES = [
   'аренда квартиры Бишкек',
   'недвижимость Бишкек',
   'ищу квартиру Бишкек',
-  // Кыргызский
+  // Кыргызский. Запросов здесь больше, чем русских, и намеренно:
+  // кыргызский пост русским запросом не находится вовсе — у них нет ни
+  // одного общего слова, — а объявлений о жилье на кыргызском в Threads
+  // не меньше, зато ответов под ними почти никто не пишет.
+  //
+  // По запросу на каждое намерение и каждый вид объекта: «батир сатылат»
+  // («квартира продаётся») и «батир сатам» («продаю квартиру») — два
+  // разных написания одного объявления, и человек пишет то, которое
+  // привычно ему, а не нам.
   'батир сатылат',
+  'батир сатам',
+  'батир сатып алам',
   'батир арендага берилет',
+  'батир ижарага берилет',
   'батир керек Бишкек',
+  'батир издеп жатам',
+  'күнүмдүк батир Бишкек',
   'үй сатылат',
+  'үй сатып алам',
+  'үй арендага берилет',
   'жер сатылат',
+  'жер участок сатылат',
+  'бөлмө арендага берилет',
+  'дүкөн арендага берилет',
+  'офис арендага берилет',
+  'кыймылсыз мүлк Бишкек',
+  'батир сатылат Ош',
 ];
 
 export type ScanReport = {
@@ -125,6 +143,32 @@ function pause(ms: number): Promise<void> {
  * Отказы собираются в отчёт — молчаливый пропуск превратил бы «нет права
  * на поиск» в «сегодня никто ничего не писал».
  */
+/**
+ * Тот ли это аккаунт.
+ *
+ * Токен живёт в базе и обновляется расписанием; подключить можно другой
+ * аккаунт, а старые строки очереди останутся прежними. Ответ уходит
+ * НЕОТМЕНЯЕМО и от чьего-то имени, поэтому перед поиском и перед
+ * отправкой спрашиваем площадку, кому принадлежит токен, и сверяем с
+ * тем, что записано. Несовпадение — остановка, а не предупреждение.
+ *
+ * Пока ник в базе не записан (старое подключение), сверять не с чем:
+ * тогда пропускаем, но запоминать это как «проверено» не следует.
+ */
+async function wrongAccount(
+  account: { access_token: string; user_id: string; username: string | null },
+): Promise<string | null> {
+  if (!account.username) return null;
+
+  const who = await whoAmI(account.access_token);
+  if (!who.ok) return `аккаунт не подтверждён: ${who.error}`;
+
+  if (who.data.username && who.data.username !== account.username) {
+    return `токен принадлежит @${who.data.username}, а в кабинете записан @${account.username}`;
+  }
+  return null;
+}
+
 export async function scanThreads(): Promise<ScanReport> {
   const startedAt = new Date().toISOString();
   const report: ScanReport = {
@@ -133,6 +177,9 @@ export async function scanThreads(): Promise<ScanReport> {
 
   const account = await threadsAccount();
   if (!account) return { ...report, notConnected: true };
+
+  const wrong = await wrongAccount(account);
+  if (wrong) return { ...report, errors: [wrong] };
 
   const since = String(Math.floor((Date.now() - WINDOW_DAYS * DAY_MS) / 1000));
 
@@ -179,6 +226,9 @@ export async function publishQueued(
     return { ...report, held: 'самостоятельная отправка выключена в кабинете' };
   }
 
+  const wrong = await wrongAccount(account);
+  if (wrong) return { ...report, held: wrong };
+
   // Суточный предел спрашиваем у самой площадки, а не считаем по своей
   // базе: ответы могли уйти и мимо нас (руками из приложения), и упереться
   // в чужой предел посреди очереди — значит получить отказ на каждом
@@ -214,6 +264,17 @@ export async function publishQueued(
       continue;
     }
 
+    // Неизвестный исход — не отказ: повторять его нельзя, и прогон
+    // останавливается сразу. Пока человек не посмотрит пост глазами, мы
+    // не знаем, появился наш ответ под ним или нет.
+    if (sent.unclear) {
+      await markUnclear(post.id, sent.error);
+      report.failed++;
+      if (!report.errors.includes(sent.error)) report.errors.push(sent.error);
+      report.held = `прогон остановлен: неясный исход отправки. ${sent.error}`;
+      break;
+    }
+
     await markFailed(post.id, sent.error);
     report.failed++;
     if (!report.errors.includes(sent.error)) report.errors.push(sent.error);
@@ -231,6 +292,118 @@ export async function publishQueued(
   return report;
 }
 
+/** Одно право: что проверяли, вышло ли, и что ответила площадка. */
+export type Right = {
+  name: string;
+  /** Зачем оно нужно — чтобы по списку было видно, что отвалится без него. */
+  why: string;
+  ok: boolean;
+  detail: string;
+};
+
+/**
+ * Проверка прав токена: три запроса, по одному на каждое право.
+ *
+ * Зачем списком, а не по одному. Права выдаются при ВЫДАЧЕ токена, и
+ * выбрать их надо все сразу; забытое право молчит до того дня, когда в
+ * него упрётся работа. Так и вышло на боевом 3 декабря 2026: поиск
+ * ответил «Application does not have permission for this action», и
+ * тогда же стало ясно, что про остальные два права мы не знаем ничего.
+ *
+ * Проверка ТОЛЬКО ЧИТАЕТ. Право на публикацию проверяется запросом о
+ * суточных пределах, а не пробным ответом под чужим постом: пробный
+ * ответ нельзя отменить, а предел отвечает на тот же вопрос — пустит ли
+ * площадка нас писать.
+ */
+export async function checkRights(): Promise<Right[]> {
+  const account = await threadsAccount();
+  if (!account) {
+    return [{
+      name: 'Аккаунт', why: 'без него не работает ничего',
+      ok: false, detail: 'Аккаунт Threads не подключён.',
+    }];
+  }
+
+  const rights: Right[] = [];
+
+  const who = await whoAmI(account.access_token, account.user_id);
+  rights.push({
+    name: 'threads_basic',
+    why: 'читать свой профиль; нужно для всех остальных вызовов',
+    ok: who.ok,
+    detail: who.ok ? `аккаунт @${who.data.username ?? account.user_id}` : who.error,
+  });
+
+  const quota = await replyQuota(account.access_token, account.user_id);
+  rights.push({
+    name: 'threads_content_publish + threads_manage_replies',
+    why: 'писать ответы под постами; без них очередь никогда не уйдёт',
+    ok: quota.ok,
+    detail: quota.ok
+      ? `ответов за сутки использовано ${quota.data.used}${quota.data.cap !== null ? ` из ${quota.data.cap}` : ''}`
+      : quota.error,
+  });
+
+  const search = await searchThreads(account.access_token, 'квартира', { limit: 1 });
+  rights.push({
+    name: 'threads_keyword_search',
+    why: 'искать чужие посты; без него очередь всегда пуста',
+    ok: search.ok,
+    detail: search.ok
+      ? `поиск ответил, постов в пробной выдаче: ${search.data.length}`
+      : search.error,
+  });
+
+  return rights;
+}
+
+/**
+ * Проверка поиска: что площадка отвечает на один запрос прямо сейчас.
+ *
+ * Нужна для одного вопроса, на который иначе нельзя ответить: «выдача
+ * пустая потому, что право на поиск не одобрено, или потому, что никто
+ * ничего не писал?» Оба случая выглядят одинаково — ноль постов и ни
+ * одной ошибки.
+ *
+ * Различить их можно так: поискать слово из СВОЕГО поста. Без одобрения
+ * поиск ищет только по постам самого аккаунта — значит свои найдутся, а
+ * чужие нет, и это ответ. Если не найдётся даже своё, дело не в
+ * одобрении, а в запросе или в самом токене.
+ *
+ * Ничего не сохраняет и никому не пишет: только читает и показывает.
+ */
+export async function probeThreads(query: string): Promise<{
+  count: number;
+  authors: string[];
+  mineOnly: boolean;
+  window: string;
+  error: string | null;
+}> {
+  const empty = { count: 0, authors: [], mineOnly: false, window: `${WINDOW_DAYS} дн.` };
+
+  const account = await threadsAccount();
+  if (!account) return { ...empty, error: 'Аккаунт Threads не подключён.' };
+
+  const found = await searchThreads(account.access_token, query, { limit: 10 });
+  if (!found.ok) return { ...empty, error: found.error };
+
+  const authors = [...new Set(found.data.map((p) => p.author ?? 'без автора'))];
+  const ours = (account.username ?? '').toLowerCase();
+
+  return {
+    count: found.data.length,
+    authors,
+    // Все найденные — наши собственные: признак того, что право на поиск
+    // по публичным постам ещё не одобрено.
+    mineOnly: found.data.length > 0 && authors.every((a) => a.toLowerCase() === ours),
+    // Проверка смотрит БЕЗ ограничения по времени, в отличие от прогона:
+    // «за три дня никто не писал» — тоже объяснение пустоты, и его надо
+    // снять, прежде чем винить одобрение.
+    window: 'без ограничения по времени',
+    error: null,
+  };
+}
+
 /** Один ответ по нажатию в кабинете. Проверку прав делает слой базы. */
 export async function publishOne(id: string): Promise<{ replyId: string } | string> {
   const account = await threadsAccount();
@@ -241,11 +414,29 @@ export async function publishOne(id: string): Promise<{ replyId: string } | stri
   if (post.state !== 'queued') return 'Этот пост уже не в очереди.';
   if (!post.reply_text) return 'У поста нет заготовленного ответа.';
 
+  // Пост, добавленный ссылкой: его id площадка своим не признаёт, и
+  // отправка кончится отказом. Отказываем здесь, до обращения наружу:
+  // человеку нужен не английский ответ площадки, а то, что ему делать.
+  if (post.by_hand) {
+    return 'Этот пост добавлен ссылкой, и площадка не даёт отвечать на него через API. '
+      + 'Откройте пост, скопируйте готовый текст и отправьте ответ сами — '
+      + 'а потом отметьте его в кабинете как отвеченный.';
+  }
+
+  // Та же сверка, что и перед прогоном: ответ уходит от имени аккаунта,
+  // и аккаунт должен быть тем, который записан в кабинете.
+  const wrong = await wrongAccount(account);
+  if (wrong) return `Отправка остановлена: ${wrong}`;
+
   const sent = await replyToPost(
     account.access_token, account.user_id, post.id, post.reply_text,
   );
 
   if (!sent.ok) {
+    if (sent.unclear) {
+      await markUnclear(post.id, sent.error);
+      return `${sent.error}. Откройте пост и скажите в кабинете, появился ли ответ.`;
+    }
     await markFailed(post.id, sent.error);
     return sent.error;
   }

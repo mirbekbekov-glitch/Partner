@@ -225,6 +225,19 @@ export default async function ObjectsList({
                         <span className="warn">договор не подтверждён</span>
                       </span>
                     ) : null}
+                    {/* Не уйдёт на house.kg. Только у опубликованного:
+                        у черновика пробелы — это ещё не заполненная
+                        карточка, и говорить о выгрузке рано. Чего именно
+                        не хватает, видно в title и на карточке: в строку
+                        списка перечень не влезает, а оборванный на
+                        половине слова хуже отсутствующего. */}
+                    {o.publication_state === 'published' && o.feed_gaps.length > 0 ? (
+                      <span className="tbl-note">
+                        <span className="warn" title={`Не хватает: ${o.feed_gaps.join(', ')}`}>
+                          не уйдёт на house.kg
+                        </span>
+                      </span>
+                    ) : null}
                   </td>
                   <td className="num" data-l="Цена">{money(o.price, o.currency)}</td>
                   <td className="num" data-l="Комиссия">

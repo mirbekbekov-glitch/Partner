@@ -9,6 +9,12 @@ import { contactVisible, dealParty, objectEditable } from './visibility';
 import { searchText } from './normalize';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
+import { missingFields, type FeedCandidate } from '../mhouse-feed';
+import {
+  judge, nearNote, type Criterion, type MatchObject,
+  type Requirement as MatchRequirement,
+} from '../match/requirement';
+import { usdRate } from './fx';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -300,6 +306,15 @@ export type ObjectListItem = {
   partner_amount: number | null;
   /** Названный процент от сделки. Пусто — половина комиссии, по старому правилу. */
   partner_rate: number | null;
+  /**
+   * Чего не хватает объявлению для house.kg. Пусто — уйдёт.
+   *
+   * Готовым списком, а не полутора десятками колонок, из которых он
+   * считается: списку они нужны только ради этой строки, и вынеси их
+   * наружу — счёт пробелов разошёлся бы со счётом карточки и фида.
+   * Считает тот же missingFields, которым строится сам фид.
+   */
+  feed_gaps: string[];
 };
 
 export type ObjectSource = 'mine' | 'org' | 'others' | 'all';
@@ -391,7 +406,12 @@ export async function objectList(query: {
   if (query.agentId) { where.push(`${responsible} = ${next()}`); params.push(query.agentId); }
 
   const rows = await all<
-    Omit<ObjectListItem, 'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos'> & {
+    Omit<ObjectListItem,
+      'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos' | 'feed_gaps'>
+    // Поля площадки приходят из запроса ровно тем составом, который
+    // спрашивает missingFields: ссылкой на FeedCandidate, а не копией
+    // списка — копия разошлась бы с ним при первой же новой проверке.
+    & Omit<FeedCandidate, 'photos'> & {
       can_edit: number; contract_confirmed: number | null;
       price_minor: number; commission_rule: string | null; partner_rate: number | null;
       total_count: number;
@@ -432,6 +452,13 @@ export async function objectList(query: {
               where oo.object_id = o.id and oo.role = 'owner'
               limit 1) as owner_phone,
             o.photos,
+            -- Поля площадки: нужны не списку, а подсчёту пробелов в
+            -- строке «не уйдёт на house.kg». Наружу из objectList они не
+            -- выходят — только их итог, feed_gaps.
+            o.subkind, o.term_days_min, o.term_days_max, o.description,
+            o.floors_total, o.latitude, o.longitude, o.region,
+            o.building_type, o.serie, o.land_area, o.rental_term,
+            o.commercial_type, o.room_location, o.parking_type,
             (${editable.sql}) as can_edit,
             (select count(*) from leads l
               where l.object_id = o.id and l.status = 'new') as leads_new,
@@ -480,6 +507,10 @@ export async function objectList(query: {
       { priceMinor: r.price_minor, rate: r.partner_rate },
     ).closing),
     partner_rate: r.partner_rate,
+    // Пробелы для house.kg — тем же missingFields, которым строится фид и
+    // которым карточка объекта показывает строку «Выгрузка». Снимки ему
+    // нужны разобранными, а не строкой из D1.
+    feed_gaps: missingFields({ ...r, photos: jsonArray<string>(r.photos) }),
     })),
   };
 }
@@ -820,8 +851,13 @@ export type RequirementListItem = {
   deal_type: 'rent' | 'sale';
   budget_min: number | null;
   budget_max: number | null;
+  budget_currency: string;
   zones: string[];
   rooms: number[];
+  kinds: string[];
+  area_min: number | null;
+  area_max: number | null;
+  purpose: string | null;
   deadline: string | null;
   status: string;
   created_at: string;
@@ -871,13 +907,14 @@ export async function requirementList(query: {
 
   if (query.mine) where.push('r.agent_id = ?1');
 
-  const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'mine'> & {
-    zones: string; rooms: string; mine: number; total_count: number;
+  const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
+    zones: string; rooms: string; kinds: string; mine: number; total_count: number;
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
-            r.zones, r.rooms, r.deadline, r.status, r.created_at, r.updated_at,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
+            r.zones, r.rooms, r.kinds, r.area_min, r.area_max, r.purpose,
+            r.deadline, r.status, r.created_at, r.updated_at,
             r.requirements_text,
             r.agent_id, ag.full_name as agent_name,
             (r.agent_id = ?1) as mine,
@@ -913,6 +950,7 @@ export async function requirementList(query: {
       ...r,
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
+      kinds: jsonArray<string>(r.kinds),
       mine: r.mine === 1,
     })),
   };
@@ -925,8 +963,9 @@ export async function requirementCard(id: string) {
 
   const row = await one<{
     id: string; contact_id: string; deal_type: 'rent' | 'sale';
-    budget_min: number | null; budget_max: number | null;
-    zones: string; rooms: string; deadline: string | null;
+    budget_min: number | null; budget_max: number | null; budget_currency: string;
+    zones: string; rooms: string; kinds: string; deadline: string | null;
+    area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; agent_name: string | null;
@@ -934,8 +973,10 @@ export async function requirementCard(id: string) {
   }>(
     `select r.id, r.contact_id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
-            r.zones, r.rooms, r.deadline, r.requirements_text, r.agent_id,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
+            r.zones, r.rooms, r.kinds, r.deadline,
+            r.area_min, r.area_max, r.purpose,
+            r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
             r.tracked, r.tracked_checked_at,
             ag.full_name as agent_name,
@@ -951,6 +992,7 @@ export async function requirementCard(id: string) {
     ...row,
     zones: jsonArray<string>(row.zones),
     rooms: jsonArray<number>(row.rooms),
+    kinds: jsonArray<string>(row.kinds),
   };
 }
 
@@ -1034,6 +1076,170 @@ export async function matchableObjects(dealType: string) {
       order by o.actual_at desc limit 200`,
     dealType,
   );
+}
+
+export type PickRow = {
+  id: string;
+  address: string;
+  zone: string | null;
+  kind: string;
+  rooms: number | null;
+  area: number | null;
+  price: number;
+  currency: string;
+  actual_at: string;
+  listing_agent_name: string | null;
+  /** Что сошлось, что мимо и о чём судить нечем. */
+  fits: Criterion[];
+  misses: Criterion[];
+  unknown: Criterion[];
+  near: Criterion[];
+  /** Чем именно промах, словами: «дороже на 8%». Пусто у полных совпадений. */
+  near_note: string;
+};
+
+export type Pick = {
+  /** Условия сошлись все до единого. */
+  exact: PickRow[];
+  /** Один промах, и тот рядом: дороже на десяток процентов, соседняя комнатность. */
+  close: PickRow[];
+  /** Сколько условий у потребности вообще задано. Ноль — подбирать не по чему. */
+  criteria: number;
+  /**
+   * Курса нет, а сомовые объекты есть: часть бюджетов непроверяема, и
+   * список неполон. Экран обязан это сказать, а не молчать.
+   */
+  rateMissing: boolean;
+  /** Сколько объектов вообще просмотрели, прежде чем отобрать. */
+  looked: number;
+};
+
+/** Сколько кандидатов разбираем. Весь каталог в память не поднимаем. */
+const PICK_LOOK = 400;
+
+/** Сколько показываем в каждом из двух списков. */
+const PICK_SHOW = 8;
+
+/**
+ * Автоподбор под потребность: что предложить и почему.
+ *
+ * Раньше кнопка подбора давала выпадающий список из двухсот объектов
+ * того же типа сделки — без бюджета, района и комнат, — и выбирал
+ * агент глазами. Это не подбор, это каталог в другой обёртке.
+ *
+ * Отбор идёт тем же разбором (judge), что и отслеживание, поэтому
+ * подбор и трек не могут разойтись в оценке одного объекта. Отличие
+ * одно: трек отвечает да/нет, а здесь показываются ещё и те, что мимо,
+ * но рядом, — с явной подписью, чем именно мимо.
+ *
+ * Показываются только ПОЛНЫЕ совпадения и промахи «рядом». Объект,
+ * мимо по двум условиям, не показывается вовсе: список, в котором надо
+ * отсеивать глазами, ничем не лучше прежнего выпадающего.
+ */
+export async function pickForRequirement(requirementId: string): Promise<Pick | null> {
+  await asker();
+
+  const r = await one<{
+    deal_type: 'rent' | 'sale';
+    budget_min_minor: number | null; budget_max_minor: number | null;
+    budget_currency: string;
+    zones: string; rooms: string; kinds: string;
+    area_min: number | null; area_max: number | null;
+  }>(
+    `select deal_type, budget_min_minor, budget_max_minor, budget_currency,
+            zones, rooms, kinds, area_min, area_max
+       from requirements where id = ?`,
+    requirementId,
+  );
+  if (!r) return null;
+
+  const req: MatchRequirement = {
+    deal_type: r.deal_type,
+    budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
+    budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+    budgetCurrency: r.budget_currency,
+    zones: jsonArray<string>(r.zones),
+    rooms: jsonArray<number>(r.rooms),
+    kinds: jsonArray<string>(r.kinds),
+    areaMin: r.area_min,
+    areaMax: r.area_max,
+  };
+
+  const criteria =
+    (req.budgetMin !== null || req.budgetMax !== null ? 1 : 0)
+    + (req.zones.length ? 1 : 0)
+    + (req.rooms.length ? 1 : 0)
+    + (req.kinds.length ? 1 : 0)
+    + (req.areaMin !== null || req.areaMax !== null ? 1 : 0);
+
+  // Ни одного условия — подбирать не по чему, и выдавать весь каталог
+  // под видом подбора было бы обманом. Пусть экран попросит заполнить.
+  if (criteria === 0) {
+    return { exact: [], close: [], criteria: 0, rateMissing: false, looked: 0 };
+  }
+
+  // Уже подобранное не предлагаем заново: оно и так на этой же странице,
+  // выше, со своим статусом.
+  const rows = await all<{
+    id: string; address: string; zone: string | null; kind: string;
+    rooms: number | null; area: number | null; price: number; currency: string;
+    actual_at: string; listing_agent_name: string | null;
+  }>(
+    `select o.id, o.address, o.zone, o.kind, o.rooms, o.area,
+            o.price_minor / 100.0 as price, o.currency, o.actual_at,
+            ag.full_name as listing_agent_name
+       from objects o
+       left join agents ag on ag.id = o.created_by_agent_id
+      where o.deal_type = ?1
+        and o.publication_state <> 'withdrawn'
+        and not exists (select 1 from matches m
+                         where m.object_id = o.id and m.requirement_id = ?2)
+      order by o.actual_at desc
+      limit ${PICK_LOOK}`,
+    r.deal_type, requirementId,
+  );
+
+  const rate = (await usdRate())?.som_per_unit ?? null;
+
+  const exact: PickRow[] = [];
+  const close: PickRow[] = [];
+  let rateMissing = false;
+
+  for (const o of rows) {
+    if (rate === null && o.currency !== 'USD') rateMissing = true;
+
+    const obj: MatchObject = {
+      deal_type: r.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+      rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
+    };
+    const v = judge(req, obj, rate);
+    const row: PickRow = {
+      ...o, ...v,
+      near_note: v.near.length === 1 ? nearNote(req, obj, rate, v.near[0]) : '',
+    };
+
+    // Неясность — не совпадение: объект без площади не выдаём за
+    // подходящий по площади. Но и в «рядом» ему не место: «рядом» это
+    // известный промах, а не незнание.
+    if (v.misses.length === 0 && v.unknown.length === 0) exact.push(row);
+    else if (v.misses.length === 1 && v.near.length === 1 && v.unknown.length === 0) {
+      close.push(row);
+    }
+  }
+
+  // Внутри каждой кучки — свежие впереди: цена и фотографии у давнего
+  // объявления чаще всего уже не те.
+  const byFresh = (a: PickRow, b: PickRow) => b.actual_at.localeCompare(a.actual_at);
+  exact.sort(byFresh);
+  close.sort(byFresh);
+
+  return {
+    exact: exact.slice(0, PICK_SHOW),
+    close: close.slice(0, PICK_SHOW),
+    criteria,
+    rateMissing,
+    looked: rows.length,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1592,7 +1798,14 @@ export type PickItem = {
  */
 export async function pickCandidates(
   deal: 'rent' | 'sale' | null,
-  kind: string | null,
+  /**
+   * Виды, по которым искать. Один — названный агентом; несколько — те,
+   * что разрешает режим подбора (lib/match/mode.ts); пусто или null —
+   * любой. Список, а не одно значение, потому что режим «Коммерция»
+   * это помещения И паркинги, а «Загородная» — дома, таунхаусы и
+   * участки: выбирать из них один за агента было бы угадыванием.
+   */
+  kind: string | string[] | null,
 ): Promise<PickItem[]> {
   await asker();
 
@@ -1602,7 +1815,11 @@ export async function pickCandidates(
   const next = () => `?${++n}`;
 
   if (deal) { where.push(`o.deal_type = ${next()}`); params.push(deal); }
-  if (kind) { where.push(`o.kind = ${next()}`); params.push(kind); }
+  const kinds = kind === null ? [] : typeof kind === 'string' ? [kind] : kind;
+  if (kinds.length > 0) {
+    where.push(`o.kind in (${kinds.map(() => next()).join(', ')})`);
+    params.push(...kinds);
+  }
 
   const responsible = `coalesce(
     (select m.listing_agent_id from mandates m

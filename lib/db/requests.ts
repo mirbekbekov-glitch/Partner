@@ -2,7 +2,7 @@ import 'server-only';
 import { all, batch, flag, newId, now, one, run, stmt } from './sql';
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
-import { normalizeName, normalizePhone } from './normalize';
+import { normalizeName, normalizePhone, searchText } from './normalize';
 import { coarseOf, isSpaceType, termRange } from '../space-types';
 import { isFloorPref } from '../request-labels';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from './errors';
@@ -535,15 +535,31 @@ export async function convertRequest(requestId: string): Promise<string> {
       JSON.stringify(row.deal === 'rent' ? ['tenant'] : ['buyer']), at, at,
     ),
     stmt(
+      // Тип недвижимости переносится ОГРУБЛЁННЫМ (housing_type, а не
+      // space_type): в потребности словарь объектов из семи значений, и
+      // «офис» в него не влезает — он остаётся в тексте пожеланий.
+      // Площадь заявка не спрашивает вовсе, поэтому её здесь и нет:
+      // выдумывать границы за человека нельзя.
+      //
+      // search_text заполняется здесь же. Без него потребность,
+      // пришедшая с сайта, не находилась поиском по своим же пожеланиям —
+      // а это самый частый способ её завести.
+      //
+      // Валюта переносится вместе с суммой. Раньше она терялась, и
+      // сомовый бюджет приезжал долларовым: «до 90 000 сом» становилось
+      // «до 90 000 долларов», а подбор предлагал дворцы.
       `insert into requirements (id, contact_id, deal_type, budget_max_minor,
-                                 zones, rooms, requirements_text, agent_id,
-                                 status, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
+                                 budget_currency, zones, rooms, kinds,
+                                 requirements_text, agent_id, status, search_text,
+                                 created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
       requirementId, contactId, row.deal === 'rent' ? 'rent' : 'sale',
       row.budget_minor,
+      row.budget_currency === 'KGS' ? 'KGS' : 'USD',
       JSON.stringify(districtName ? [districtName] : []),
       JSON.stringify(row.rooms ? [row.rooms] : []),
-      row.wishes, row.agent_id ?? agent.id, at, at,
+      JSON.stringify(row.housing_type ? [row.housing_type] : []),
+      row.wishes, row.agent_id ?? agent.id, searchText(row.wishes), at, at,
     ),
     stmt(
       `update requests set contact_id = ?, requirement_id = ?, updated_at = ?

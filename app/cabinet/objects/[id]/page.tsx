@@ -42,6 +42,21 @@ const zonesOf = (v: string | null): string[] => {
 const when = (v: string | null) =>
   v == null ? '—' : new Date(v).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
+/**
+ * Чем назвался забравший фид — в скобках после даты.
+ *
+ * Имя обрезается: строка User-Agent бывает длиной в полэкрана, а узнаётся
+ * забравший по её началу. Обрезаем по знакам, а не по словам: версия
+ * браузера рубится в любом месте без потери смысла.
+ *
+ * Имени нет — и скобок нет: пустые скобки читались бы как поломка.
+ */
+const puller = (agent: string | null) => {
+  const name = agent?.trim();
+  if (!name) return '';
+  return ` (${name.length > 40 ? `${name.slice(0, 39)}…` : name})`;
+};
+
 export default async function ObjectCard({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Право на удаление — у админа. Кнопку прячем от остальных, но решает
@@ -148,10 +163,17 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           )}
         </div>
         {/* Что произошло с выгрузкой на самом деле. Строка выше говорит,
-            ГОДИТСЯ ли объект; эта — УХОДИЛ ли он и забирала ли площадка
+            ГОДИТСЯ ли объект; эта — УХОДИЛ ли он и забирал ли кто-нибудь
             файл. До этого кабинет не знал ни того ни другого, и ответить
             «наше объявление уже на house.kg?» можно было только сходив
-            туда руками. */}
+            туда руками.
+
+            «ЗАБИРАЛИ», А НЕ «ПЛОЩАДКА ЗАБИРАЛА». Фид открыт всем, и
+            приходят по нему не только площадки: 3 декабря 2026 владелец
+            отправил ссылку в WhatsApp, мессенджер пошёл строить превью —
+            и эта строка объявила, что фид забрала площадка, которая не
+            приходила ни разу. Теперь рядом стоит имя забравшего, и
+            решает человек, а не наша догадка. */}
         {exported ? (
           <div className="row" style={{ marginTop: 8 }}>
             <span className="key">MHouse</span>
@@ -160,26 +182,28 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                 в выгрузке с{' '}
                 {new Date(exported.exportedAt).toLocaleDateString('ru-RU')}
                 {exported.lastPullAt
-                  ? ` · площадка забирала фид ${when(exported.lastPullAt)}`
-                  : ' · но фид площадка ещё ни разу не забирала'}
+                  ? ` · фид забирали ${when(exported.lastPullAt)}${puller(exported.lastPullAgent)}`
+                  : ' · но фид ещё ни разу никто не забирал'}
               </span>
             ) : exported.lastPullAt ? (
               <span className="tbl-note">
-                в выгрузку не уходил; фид площадка забирала {when(exported.lastPullAt)}
+                в выгрузку не уходил; фид забирали {when(exported.lastPullAt)}
+                {puller(exported.lastPullAgent)}
               </span>
             ) : (
               <span className="tbl-note">
-                фид площадка ещё ни разу не забирала — ссылку ей, возможно,
-                не передавали
+                фид ещё ни разу никто не забирал — ссылку площадке,
+                возможно, не передавали
               </span>
             )}
           </div>
         ) : null}
         {exported?.exportedAt && exported.status === 'exported' ? (
           <p className="tbl-note" style={{ marginTop: 4 }}>
-            Это значит «объект ушёл в файл и площадка файл забрала», а не
+            Это значит «объект ушёл в файл и файл кто-то забрал», а не
             «объявление опубликовано»: публикацию подтверждает только сама
-            площадка, а она нам ничего не сообщает.
+            площадка, а она нам ничего не сообщает. Забравший назван так,
+            как назвался сам, — проверить это мы не можем.
           </p>
         ) : null}
         {object.publication_state === 'published' && !inFeed(object.kind) ? (

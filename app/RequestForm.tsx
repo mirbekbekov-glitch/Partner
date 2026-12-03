@@ -34,7 +34,7 @@ export type RequestSide = 'find' | 'own';
  * человек, и он должен видеть, что именно решает.
  */
 export function RequestForm({
-  lang, cities, districtsByCity, side: initial = 'find',
+  lang, cities, districtsByCity, side: initial = 'find', source = null,
 }: {
   lang: Lang;
   /** Города по областям: область — это группа в списке, не отдельное поле. */
@@ -43,6 +43,8 @@ export function RequestForm({
   districtsByCity: Record<string, string[]>;
   /** С какой стороны страница открылась: ссылка в шапке ведёт на «own». */
   side?: RequestSide;
+  /** Откуда пришёл человек: метка из адреса, например `th-k3x9qa`. */
+  source?: string | null;
 }) {
   const d = t(lang);
   const [side, setSide] = useState<RequestSide>(initial);
@@ -169,6 +171,11 @@ export function RequestForm({
 
   return (
     <form className="reqform" action={action}>
+      {/* Откуда пришёл человек. Скрытое поле, а не чтение адреса на
+          сервере: форма отправляется и без JavaScript, и метка должна
+          доехать в обоих случаях. Значение уже проверено страницей. */}
+      {source ? <input type="hidden" name="source" value={source} /> : null}
+
       <div className="honeypot" aria-hidden="true">
         <label htmlFor="rq-website">{d.honeypotLabel}</label>
         <input id="rq-website" name="website" type="text" tabIndex={-1} autoComplete="off" />

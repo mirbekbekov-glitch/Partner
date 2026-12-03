@@ -626,6 +626,17 @@ export type ListingPage = {
   postedAt: string | null;
   latitude: number | null;
   longitude: number | null;
+  /**
+   * Текст объявления и адреса снимков — для переноса СВОИХ объявлений в
+   * каталог. Индексу рынка они не нужны: по чужому тексту он ничего не
+   * считает, а чужие снимки нам не принадлежат.
+   *
+   * Поэтому и поля отдельные: обход рынка их просто не читает, а перенос
+   * без них завёл бы карточку без описания и без фотографий — то есть
+   * ровно такую, которую площадка потом не примет.
+   */
+  description: string | null;
+  images: string[];
 };
 
 /**
@@ -646,7 +657,10 @@ export type ListingPage = {
  * человек.
  */
 export function parseListingPage(html: string): ListingPage {
-  const empty: ListingPage = { postedAt: null, latitude: null, longitude: null };
+  const empty: ListingPage = {
+    postedAt: null, latitude: null, longitude: null,
+    description: null, images: [],
+  };
 
   for (const m of html.matchAll(/type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
     let data: unknown;
@@ -659,6 +673,8 @@ export function parseListingPage(html: string): ListingPage {
     const node = data as {
       '@type'?: string;
       datePosted?: string;
+      description?: unknown;
+      image?: unknown;
       about?: { geo?: { latitude?: number; longitude?: number } };
     };
     if (node['@type'] !== 'RealEstateListing') continue;
@@ -673,8 +689,109 @@ export function parseListingPage(html: string): ListingPage {
       postedAt: posted ? new Date(`${posted}+06:00`).toISOString() : null,
       latitude: typeof geo?.latitude === 'number' ? geo.latitude : null,
       longitude: typeof geo?.longitude === 'number' ? geo.longitude : null,
+      description: typeof node.description === 'string'
+        // Площадка отдаёт текст с переводами строк вида \r\n. Оставляем
+        // \n: карточка показывает текст как есть, и \r в ней превращался
+        // бы в лишнюю пустую строку между каждыми двумя.
+        ? node.description.replace(/\r\n?/g, '\n').trim() || null
+        : null,
+      // Только то, что похоже на адрес снимка. Разметку заполняет чужая
+      // сторона, и подставлять в <img> что попало оттуда нельзя.
+      images: Array.isArray(node.image)
+        ? node.image.filter((u): u is string =>
+          typeof u === 'string' && /^https:\/\/[^\s"']+$/.test(u))
+        : [],
     };
   }
 
   return empty;
+}
+
+/** Что площадка отвечает про отдельное объявление. */
+export type ListingStatus = 'live' | 'gone' | 'unknown';
+
+/**
+ * Жива ли страница объявления.
+ *
+ * ЗАЧЕМ СПРАШИВАТЬ ПОИМЁННО. Отсутствие объявления в выдаче поиска
+ * доказывает только одно: его нет на прочитанных страницах. Выдача
+ * отсортирована по свежести, мы читаем пять страниц, и объявление,
+ * которое просто сползло на шестую, из выдачи «исчезает», оставаясь
+ * живым. Страница самого объявления на этот вопрос отвечает прямо.
+ *
+ * ТРИ ОТВЕТА, А НЕ ДВА. 404 и 410 — это «площадка говорит, что
+ * объявления больше нет». Таймаут, 403 и 500 не говорят ничего, и
+ * путать их с удалением нельзя: сутки чужих неполадок иначе вычистили бы
+ * индекс. Неизвестность возвращается как неизвестность, и объявление
+ * просто останется в очереди на следующую ночь.
+ */
+export async function fetchListingStatus(url: string): Promise<ListingStatus> {
+  try {
+    const response = await fetch(url, {
+      headers: {
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+          + '(KHTML, like Gecko) Chrome/140.0 Safari/537.36',
+        'accept-language': 'ru,ru-RU;q=0.9',
+      },
+      redirect: 'follow',
+    });
+    const html = response.ok ? await response.text() : '';
+    return listingVerdict(response.status, html);
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Что считать ответом «объявления больше нет».
+ *
+ * Отдельно от запроса, потому что здесь вся тонкость, и она проверена на
+ * живых адресах 3 декабря 2026:
+ *
+ *   • несуществующий адрес → 404;
+ *   • СНЯТОЕ объявление → 200 и страница поиска вместо него. Снятое
+ *     объявление отдаёт двести, и отличить его можно только по
+ *     содержимому: разметки ld+json RealEstateListing на подменённой
+ *     странице нет. Это тот же признак, из которого берётся дата
+ *     публикации, то есть не догадка, а то, что площадка печатает для
+ *     поисковиков сама;
+ *   • живое → 200 и разметка на месте.
+ *
+ * Если бы здесь проверялся только код ответа, снятые объявления навсегда
+ * оставались бы живыми — и ровно их цены стояли бы в медиане.
+ */
+export function listingVerdict(status: number, html: string): ListingStatus {
+  if (status === 404 || status === 410) return 'gone';
+  // Всё прочее не-200 — чужая неполадка, а не ответ про объявление.
+  if (status < 200 || status >= 300) return 'unknown';
+  return html.includes('RealEstateListing') ? 'live' : 'gone';
+}
+
+/** Сколько объявлений в разделе по словам самой площадки. */
+export const PAGE_SIZE = 20;
+
+/**
+ * Число объявлений в разделе: «Найдено 13 635 объявлений».
+ *
+ * ЗАЧЕМ. Глубокое чтение идёт порциями, и порядок разделов в очереди
+ * решает, где глубина наберётся раньше. Считать размер раздела по своему
+ * же индексу нельзя: получится круг — что больше прочитано, то и выглядит
+ * большим, и то получает ещё. Площадка печатает размер сама, на каждой
+ * странице выдачи, включая глубокие. Значит отдельного запроса не нужно.
+ *
+ * РАЗДЕЛИТЕЛЬ ТЫСЯЧ — НЕРАЗРЫВНЫЙ ПРОБЕЛ (U+00A0), проверено на живой
+ * странице: в разметке стоит «13 635». Поэтому из найденного
+ * выбрасывается всё, кроме цифр, а не только обычные пробелы.
+ *
+ * ЦИФРА ПОСЛЕ «Найдено» ОБЯЗАТЕЛЬНА. На той же странице лежат заготовки
+ * переводов вида «Найдено {count} объявлений», и без этого требования
+ * разбор принял бы заготовку за ответ.
+ */
+export function foundCount(html: string): number | null {
+  const m = html.match(/Найдено\s*(\d[\d   ]*)\s*объявлен/);
+  if (!m) return null;
+  const digits = m[1].replace(/\D/g, '');
+  if (digits === '') return null;
+  return Number(digits);
 }

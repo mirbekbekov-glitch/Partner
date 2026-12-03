@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { requireAgent } from '@/lib/db/session';
 import { estimate, marketCities, marketUpdatedAt, type ValueSpec } from '@/lib/db/market';
-import { awayFromMarket } from '@/lib/market/valuation';
+import { awayFromMarket, type Comparable } from '@/lib/market/valuation';
+import { freshness } from '@/lib/market/freshness';
+import HistoryAside from '../HistoryAside';
+import { recordAsk } from '@/lib/db/assistant-history';
 import { formatMinor } from '@/lib/db/money';
 
 export const metadata = { title: 'Оценка' };
@@ -52,13 +55,33 @@ function m2(value: number): string {
 }
 
 /** «Поднято 4 дня назад» — факт с карточки, без выдуманной оценки свежести. */
-function ago(at: string | null): string {
-  if (!at) return 'срок не указан';
-  const days = Math.floor((Date.now() - Date.parse(at)) / (24 * 3600_000));
-  if (!Number.isFinite(days)) return 'срок не указан';
-  if (days <= 0) return 'поднято сегодня';
-  if (days === 1) return 'поднято вчера';
-  return `поднято ${days} дн. назад`;
+/**
+ * Признаки свежести у аналога.
+ *
+ * Не одно «поднято N дн. назад», как было, а все названные признаки:
+ * агент идёт с этой таблицей к собственнику, и «висит 118 дн., цена
+ * снижалась на 6%» — это довод, который он повторит вслух.
+ */
+function Freshness({ c }: { c: Comparable }) {
+  const marks = freshness(
+    {
+      postedAt: c.postedAt, firstSeenAt: c.firstSeenAt, bumpedAt: c.bumpedAt,
+      dropPercent: c.dropPercent, risePercent: c.risePercent,
+    },
+    Date.now(),
+  );
+  return (
+    <>
+      {marks.map((m, i) => (
+        <span key={m.text}>
+          {i > 0 ? ' · ' : ''}
+          <span className={m.tone === 'good' ? 'ok' : m.tone === 'warn' ? 'warn' : undefined}>
+            {m.text}
+          </span>
+        </span>
+      ))}
+    </>
+  );
 }
 
 const SELLER_RU: Record<string, string> = {
@@ -93,8 +116,35 @@ export default async function AssistantPage({
     deal, kind, city, zone, rooms, area, currency, period,
   });
 
+  // В историю попадает только посчитанная оценка. Условия оценки
+  // задаются не фразой, а полями, поэтому «вопросом» здесь становится
+  // их сводка — ровно то, что агент прочитает в списке сбоку и узнает.
+  if (result?.valuation) {
+    const search = new URLSearchParams(
+      Object.entries(sp)
+        .filter((e): e is [string, string] => typeof e[1] === 'string'),
+    );
+    try {
+      await recordAsk({
+        surface: 'value',
+        phrase: [
+          `${area} м²`,
+          rooms ? `${rooms}-комн.` : null,
+          KINDS.find(([k]) => k === kind)?.[1] ?? kind,
+          deal === 'rent' ? 'аренда' : 'продажа',
+          zone,
+        ].filter(Boolean).join(', '),
+        extra: city,
+        href: `/cabinet/assistant?${search.toString()}`,
+      });
+    } catch (e) {
+      console.error('recordAsk value:', e);
+    }
+  }
+
   return (
-    <>
+    <div className="with-hist">
+      <div>
       <h1>Оценка по сопоставимым</h1>
 
       <p className="tbl-note">
@@ -248,7 +298,7 @@ export default async function AssistantPage({
                       <td>{m2(c.area)} м²{c.rooms ? `, ${c.rooms}-комн.` : ''}</td>
                       <td>{c.address ?? '—'}</td>
                       <td>{SELLER_RU[c.sellerKind]}</td>
-                      <td>{ago(c.bumpedAt)}</td>
+                      <td><Freshness c={c} /></td>
                       <td>
                         <Link className="crm-link-out" href={c.url} target="_blank"
                           rel="noopener noreferrer nofollow">
@@ -262,6 +312,9 @@ export default async function AssistantPage({
           </table>
         </>
       ) : null}
-    </>
+      </div>
+
+      <HistoryAside surface="value" title="Прошлые оценки" />
+    </div>
   );
 }

@@ -51,8 +51,16 @@ export type SectionReport = {
   updated: number;
   /** У скольких цена отличалась от прошлой. */
   priceChanged: number;
-  /** Перестало попадаться в выдаче в этом прогоне. */
+  /** Помечено исчезнувшими в этом прогоне. */
   gone: number;
+  /**
+   * Раздел прочитан до конца — то есть отсутствие в нём объявления
+   * что-то значит. В больших разделах всегда false: пять страниц из
+   * нескольких сотен ничего не доказывают.
+   */
+  exhausted: boolean;
+  /** Объявлений в разделе по словам площадки. null — не увидели. */
+  found: number | null;
   /** Отброшено разбором, с причинами. */
   skipped: Record<string, number>;
 };
@@ -155,9 +163,9 @@ export async function saveCards(
         priceChanged++;
         statements.push(stmt(
           `insert into market_prices
-             (id, listing_id, price_usd_minor, price_kgs_minor, seen_at)
-           values (?, ?, ?, ?, ?)`,
-          newId(), was.id, usdMinor, kgsMinor, at,
+             (id, listing_id, price_usd_minor, price_kgs_minor, rent_period, seen_at)
+           values (?, ?, ?, ?, ?, ?)`,
+          newId(), was.id, usdMinor, kgsMinor, card.period, at,
         ));
       }
       continue;
@@ -189,9 +197,9 @@ export async function saveCards(
     // будущее снижение станет не с чем.
     statements.push(stmt(
       `insert into market_prices
-         (id, listing_id, price_usd_minor, price_kgs_minor, seen_at)
-       values (?, ?, ?, ?, ?)`,
-      newId(), id, usdMinor, kgsMinor, at,
+         (id, listing_id, price_usd_minor, price_kgs_minor, rent_period, seen_at)
+       values (?, ?, ?, ?, ?, ?)`,
+      newId(), id, usdMinor, kgsMinor, card.period, at,
     ));
   }
 
@@ -213,6 +221,14 @@ export async function saveCards(
  *
  * Снимается пометка сама: если объявление снова попадётся в выдаче,
  * обновление ставит gone_at = null.
+ *
+ * ЗВАТЬ ТОЛЬКО ПОСЛЕ ПОЛНОСТЬЮ ПРОЧИТАННОГО РАЗДЕЛА. Основание здесь —
+ * «в разделе больше нет», и оно верно лишь тогда, когда раздел прочитан
+ * до конца. Если прочитаны пять страниц из тридцати, эта функция
+ * объявит мёртвыми двадцать пять страниц живого рынка: ровно это и
+ * происходило до 3 декабря 2026, см. lib/market/crawl.ts. Для
+ * недочитанных разделов ответ даёт не выдача, а сама страница
+ * объявления — staleListings() и confirmGone().
  */
 export async function markGone(
   deal: DealType,
@@ -237,6 +253,161 @@ export async function markGone(
     await batch(statements.slice(i, i + 100));
   }
   return rows.length;
+}
+
+/**
+ * Объявления, про которые пора спросить площадку поимённо.
+ *
+ * ЗАЧЕМ ОЧЕРЕДЬ. Пометка «исчезло» по отсутствию в выдаче работает
+ * только там, где выдача прочитана целиком. В Бишкеке она не прочитана:
+ * мы берём пять страниц из нескольких сотен, и всё, что глубже, из
+ * выдачи «пропадает», оставаясь живым. Поимённая проверка — это
+ * единственное доказательство, которое у нас есть, и очередь нужна,
+ * чтобы раскладывать её по ночам: запросов столько же, сколько строк.
+ *
+ * ПОРЯДОК: кого дольше всех не видели — тот первый. Такая строка самая
+ * подозрительная и одновременно самая вредная для оценки: если
+ * объявление и правда снято месяц назад, его цена всё это время стоит в
+ * медиане как действующая.
+ */
+export async function staleListings(
+  limit: number,
+  before: string,
+): Promise<Array<{ id: string; url: string }>> {
+  return all<{ id: string; url: string }>(
+    `select id, url from market_listings
+      where source = ? and gone_at is null and last_seen_at < ?
+      order by last_seen_at asc
+      limit ?`,
+    HOUSE_KG, before, limit,
+  );
+}
+
+/**
+ * Площадка сказала, что объявления больше нет.
+ *
+ * Отдельно от markGone(), потому что это другое основание: не «не
+ * попалось в выдаче», а «спросили прямо, и страницы нет».
+ */
+export async function confirmGone(id: string): Promise<void> {
+  await run(`update market_listings set gone_at = ? where id = ?`, now(), id);
+}
+
+/**
+ * Объявление живо: страница на месте.
+ *
+ * Дата последней встречи обновляется, хотя в выдаче объявление и не
+ * попадалось: встреча — это «мы знаем, что оно есть», а не «оно было на
+ * первых пяти страницах». Иначе одна и та же строка вставала бы в начало
+ * очереди каждую ночь и съедала бы её целиком.
+ *
+ * Цена при этом НЕ обновляется: страница объявления читается ради одного
+ * вопроса, а цену мы берём из выдачи, где её разбор проверен тестами.
+ * Значит у глубокой строки цена может быть устаревшей — и это честнее,
+ * чем разобрать её вторым, непроверенным способом.
+ */
+export async function touchSeen(id: string): Promise<void> {
+  await run(`update market_listings set last_seen_at = ? where id = ?`, now(), id);
+}
+
+/** Закладка глубокого чтения одного раздела. */
+export type Cursor = {
+  deal: DealType;
+  kind: Kind;
+  city: string;
+  /** С какой страницы продолжать. */
+  nextPage: number;
+  /** Отпечаток последней прочитанной страницы: sourceId через запятую. */
+  lastIds: string;
+  /** Когда раздел последний раз дочитали до конца. */
+  sweptAt: string | null;
+  /** Когда разделу последний раз уделяли внимание. */
+  readAt: string;
+  /** Объявлений в разделе по словам площадки. null — не спрашивали. */
+  found: number | null;
+};
+
+/**
+ * Дата «глубокой порции не было ни разу».
+ *
+ * Строкой, а не null, нарочно: поле участвует в сортировке очереди, и
+ * пустая дата сортировалась бы по-разному в разных местах. Эта
+ * сортируется раньше любой настоящей, и читается как то, чем является.
+ */
+export const NEVER_READ = '1970-01-01T00:00:00.000Z';
+
+/** Все закладки: какой раздел читать следующим, решает lib/market/deep.ts. */
+export async function cursors(): Promise<Cursor[]> {
+  const rows = await all<{
+    deal_type: DealType; kind: Kind; city: string; next_page: number;
+    last_ids: string; swept_at: string | null; read_at: string;
+    found: number | null;
+  }>(
+    `select deal_type, kind, city, next_page, last_ids, swept_at, read_at, found
+       from market_cursors where source = ?`,
+    HOUSE_KG,
+  );
+  return rows.map((r) => ({
+    deal: r.deal_type, kind: r.kind, city: r.city, nextPage: r.next_page,
+    lastIds: r.last_ids, sweptAt: r.swept_at, readAt: r.read_at,
+    found: r.found,
+  }));
+}
+
+/**
+ * Записать размер раздела, не трогая закладку.
+ *
+ * Зовётся из ночного обхода: он читает первую страницу каждого раздела и
+ * всё равно видит «Найдено N объявлений». Значит размеры держатся
+ * свежими без единого лишнего запроса, и выросший раздел снова получает
+ * глубину.
+ *
+ * Новая строка заводится с датой NEVER_READ: размер известен, а глубокой
+ * порции не было — в очереди такой раздел должен идти впереди читанных.
+ */
+export async function saveFound(
+  key: { deal: DealType; kind: Kind; city: string },
+  found: number,
+): Promise<void> {
+  await run(
+    `insert into market_cursors
+       (source, deal_type, kind, city, next_page, last_ids, swept_at, read_at, found)
+     values (?, ?, ?, ?, ?, '', null, ?, ?)
+     on conflict (source, deal_type, kind, city) do update
+        set found = excluded.found`,
+    HOUSE_KG, key.deal, key.kind, key.city, 6, NEVER_READ, found,
+  );
+}
+
+/**
+ * Передвинуть закладку.
+ *
+ * Пишется ВСЕГДА, даже когда порция ничего не прочитала: иначе раздел,
+ * на котором площадка молчит, выбирался бы следующим бесконечно, а
+ * остальные не читались бы никогда.
+ */
+export async function saveCursor(
+  key: { deal: DealType; kind: Kind; city: string },
+  next: {
+    nextPage: number; lastIds: string; sweptAt: string | null;
+    /** Размер раздела, если порция его видела. null — оставить прежний. */
+    found?: number | null;
+  },
+): Promise<void> {
+  const at = now();
+  await run(
+    `insert into market_cursors
+       (source, deal_type, kind, city, next_page, last_ids, swept_at, read_at, found)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict (source, deal_type, kind, city) do update
+        set next_page = excluded.next_page,
+            last_ids  = excluded.last_ids,
+            swept_at  = coalesce(excluded.swept_at, market_cursors.swept_at),
+            read_at   = excluded.read_at,
+            found     = coalesce(excluded.found, market_cursors.found)`,
+    HOUSE_KG, key.deal, key.kind, key.city,
+    next.nextPage, next.lastIds, next.sweptAt, at, next.found ?? null,
+  );
 }
 
 /** Сколько объявлений в индексе сейчас — для отчёта прогона. */
@@ -301,6 +472,8 @@ type Row = {
   address: string | null;
   seller_kind: 'owner' | 'agency' | 'unknown';
   bumped_at: string | null;
+  posted_at: string | null;
+  first_seen_at: string | null;
   search_text: string;
 };
 
@@ -338,6 +511,107 @@ function priceIn(row: Row, currency: 'USD' | 'KGS', rate: number | null): number
 }
 
 /**
+ * История цены для показанных аналогов.
+ *
+ * Только для них: выборка бывает в полтысячи строк, а в таблице стоит
+ * десяток, и остальным история цены не нужна ни для медианы, ни для
+ * вывода. Один запрос на пачку, а не запрос на строку.
+ *
+ * Сравнивается ПЕРВАЯ известная цена с последней, а не соседние шаги:
+ * агенту важно, на сколько продавец уже уступил от своей начальной
+ * цены, — это и есть довод в разговоре. Промежуточные колебания сюда не
+ * попадают нарочно: «снижалась на 7%» проверяемо, «снижалась трижды» без
+ * сумм ничего не говорит.
+ *
+ * СРАВНИВАЕТСЯ ОДНО С ОДНИМ, И ЭТО НЕ ПЕДАНТИЗМ. Цена в истории лежит в
+ * двух валютах, и у аренды почти всегда названа только сомовая. Если
+ * площадка в какой-то день начала отдавать по объявлению доллар вместо
+ * сома, наивное «доллар, а если его нет — сом» сравнило бы сомы с
+ * долларами и объявило бы падение на 98% там, где цена не менялась.
+ * Поэтому валюта должна совпадать на обоих концах, иначе признак
+ * молчит. На живой базе таких объявлений сейчас ноль, и проверка стоит,
+ * чтобы их появление не превратилось в довод для собственника.
+ *
+ * СМЕНА ВАЛЮТЫ У САМОГО ОБЪЯВЛЕНИЯ — тоже не изменение цены. Найдено на
+ * живой базе: дом в аренду записан как 3 503 600 сом, через два дня —
+ * 40 000 сом. Это не скидка в 98%, а хозяин переключил на house.kg
+ * валюту: отношение равно курсу доллара. Такое отношение к цене
+ * отношения не имеет, и мы о нём молчим.
+ *
+ * СРОК АРЕНДЫ должен совпадать тоже: «63 000 в месяц» и «2 200 в сутки»
+ * это не падение на 97%. У строк, записанных до того, как срок стал
+ * сохраняться в историю, он пуст — такие считаем сравнимыми, потому что
+ * иначе признак замолчал бы на всей нынешней базе, а курсовая проверка
+ * выше ловит худший случай и здесь.
+ *
+ * Строки лалафо история не получает: у неё своя таблица цен, и пока
+ * признак свежести по ней просто молчит о цене, а не врёт о ней.
+ */
+async function withPriceTrend(
+  used: Comparable[],
+  rate: number | null,
+): Promise<Comparable[]> {
+  if (used.length === 0) return used;
+
+  type Point = {
+    usd: number | null; kgs: number | null; period: string | null;
+  };
+  const first = new Map<string, Point>();
+  const last = new Map<string, Point>();
+  const ids = used.map((c) => c.id);
+
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const rows = await all<{
+      listing_id: string; usd: number | null; kgs: number | null;
+      rent_period: string | null;
+    }>(
+      `select listing_id, price_usd_minor as usd, price_kgs_minor as kgs, rent_period
+         from market_prices
+        where listing_id in (${chunk.map(() => '?').join(', ')})
+        order by seen_at`,
+      ...chunk,
+    );
+    for (const r of rows) {
+      const point: Point = { usd: r.usd, kgs: r.kgs, period: r.rent_period };
+      if (!first.has(r.listing_id)) first.set(r.listing_id, point);
+      last.set(r.listing_id, point);
+    }
+  }
+
+  return used.map((c) => {
+    const was = first.get(c.id);
+    const now = last.get(c.id);
+    if (!was || !now) return c;
+
+    // Срок аренды сменился — цены несравнимы.
+    if (was.period !== null && now.period !== null && was.period !== now.period) return c;
+
+    // Одна валюта на обоих концах, иначе молчим.
+    let from: number | null = null;
+    let to: number | null = null;
+    if (was.usd !== null && now.usd !== null) { from = was.usd; to = now.usd; }
+    else if (was.usd === null && now.usd === null) { from = was.kgs; to = now.kgs; }
+    if (from === null || to === null || from <= 0 || to <= 0 || from === to) return c;
+
+    // Отношение, равное курсу, — это переключённая валюта, а не скидка.
+    if (rate && rate > 1) {
+      const ratio = from > to ? from / to : to / from;
+      if (Math.abs(ratio - rate) / rate < 0.05) return c;
+    }
+
+    const percent = Math.round((Math.abs(to - from) / from) * 100);
+    // Меньше процента — это округление площадки или скачок курса, а не
+    // решение продавца: называть такое изменением цены значило бы дать
+    // агенту довод, который рассыплется при первой проверке.
+    if (percent < 1) return c;
+    return to < from
+      ? { ...c, dropPercent: percent }
+      : { ...c, risePercent: percent };
+  });
+}
+
+/**
  * Оценка объекта по сопоставимым.
  *
  * Выборка сужается ЛЕСТНИЦЕЙ: сперва тот же район и та же комнатность,
@@ -356,7 +630,7 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
 
   const houseRows = await all<Row>(
     `select id, url, price_usd_minor, price_kgs_minor, area, rooms, address,
-            seller_kind, bumped_at, search_text
+            seller_kind, bumped_at, posted_at, first_seen_at, search_text
        from market_listings
       where source = ? and deal_type = ? and kind = ? and city = ?
         and gone_at is null and area is not null and last_seen_at >= ?
@@ -384,6 +658,13 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
       address: row.address,
       sellerKind: row.seller_kind,
       bumpedAt: row.bumped_at,
+      // «—» означает «на страницу ходили, даты там нет»: такую дату
+      // считать публикацией нельзя, иначе объявление окажется поданным
+      // в начале эпохи.
+      postedAt: row.posted_at === '—' ? null : row.posted_at,
+      firstSeenAt: row.first_seen_at,
+      dropPercent: 0,
+      risePercent: 0,
     });
   }
 
@@ -412,7 +693,10 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
   for (const step of ladder) {
     const picked = pool.filter(step.pick);
     const valuation = valuate(picked, spec.area, step.widening);
-    if (valuation) return { valuation, reason: null, rate, pool: pool.length };
+    if (valuation) {
+      valuation.used = await withPriceTrend(valuation.used, rate);
+      return { valuation, reason: null, rate, pool: pool.length };
+    }
   }
 
   return { valuation: null, reason: 'мало похожих', rate, pool: pool.length };

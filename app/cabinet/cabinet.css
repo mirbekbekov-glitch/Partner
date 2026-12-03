@@ -96,6 +96,13 @@ form.stack.card { max-width: 880px; }
 .crm-side-title { font-weight: 800; letter-spacing: .01em; font-size: 1.0625rem; }
 
 .crm-nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; }
+/* Группа меню: сама колонка, иначе внутренние пункты легли бы в строку
+   рядом друг с другом — nav раскладывает уже не ссылки, а группы. */
+.crm-nav-group { display: flex; flex-direction: column; gap: 2px; }
+/* У заголовка группы margin-top отделяет её от предыдущей; первый пункт
+   («Кабинет») заголовка не имеет, и лишнего отступа сверху не появляется. */
+.crm-nav-group .crm-nav-sep:first-child { margin-top: 10px; }
+.crm-nav-group:first-child .crm-nav-sep:first-child { margin-top: 0; }
 .crm-nav-sep {
   margin: 14px 10px 4px;
   font-size: 0.8125rem;
@@ -769,4 +776,147 @@ a.tbl-sub:hover { color: var(--accent); }
 
 @media (max-width: 620px) {
   .ag-seg { margin-left: 0; width: 100%; overflow-x: auto; }
+}
+
+/* --- Чипы-подсказки ----------------------------------------------------- */
+/* Следующий шаг кнопкой, а не угадыванием: приём взят у LeoHubs. Это
+   обычные ссылки с вопросом в адресе, поэтому работают без скриптов и
+   открываются в новой вкладке, как любая ссылка. Выглядят кнопками, но
+   кнопками не являются нарочно: чип ничего не меняет в базе, он только
+   задаёт вопрос, и ссылка про это честнее. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+.chip {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--sunk);
+  color: var(--fg);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Выбранный режим подбора. Не только цветом: цвет один из способов, а
+   не единственный — рядом стоит aria-current, и обводка видна тем, кто
+   цвет различает плохо. */
+.chip-on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* --- История обращений сбоку -------------------------------------------- */
+/* Колонка справа, а не слева: слева уже стоит меню кабинета, и вторая
+   колонка там отодвинула бы сам ответ от края, по которому его читают.
+   На узком экране история уходит ПОД ответ — не над ним: пришли сюда за
+   ответом, а не за списком прошлых вопросов. */
+.with-hist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  align-items: start;
+}
+.with-hist > .hist { position: sticky; top: 16px; }
+
+@media (max-width: 1100px) {
+  .with-hist { grid-template-columns: minmax(0, 1fr); }
+  .with-hist > .hist { position: static; order: 2; }
+}
+
+.hist {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 12px 14px;
+}
+.hist-head { margin: 0 0 8px; font-size: 0.9375rem; }
+.hist-list { list-style: none; margin: 0; padding: 0; }
+.hist-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'phrase x' 'note x';
+  gap: 0 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.hist-item > a { grid-area: phrase; }
+.hist-item > .tbl-note { grid-area: note; }
+.hist-item > form { grid-area: x; align-self: center; }
+/* Крестик без рамки и фона: это не действие страницы, а мелкая уборка в
+   своём же списке, и выглядеть кнопкой наравне с «Подобрать» он не должен. */
+.hist-x {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.125rem;
+  line-height: 1;
+  padding: 2px 6px;
+}
+.hist-x:hover { color: var(--fg); }
+.hist-foot { margin-top: 10px; }
+
+/* Кусок договора рядом с найденным пунктом. Моноширинным и с переносом
+   по словам: в договоре попадаются длинные номера и подчёркивания, и без
+   переноса они растягивают карточку за край экрана. */
+.quote {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  background: var(--sunk);
+  border-radius: 0 6px 6px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Автоподбор под потребность.
+   -------------------------------------------------------------------
+   Карточка варианта и подписи «почему предложено». */
+.pick-card { padding: 10px 12px; margin-bottom: 8px; }
+
+.pick-why {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 8px;
+}
+
+/* Основание, по которому объект попал в список. Рамкой, а не заливкой:
+   этих меток у варианта бывает пять, и пять заливок рядом кричат громче,
+   чем адрес и цена, ради которых карточку и открывают. */
+.pick-fit,
+.pick-near {
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Сошлось — спокойным цветом согласия. */
+.pick-fit {
+  border-color: color-mix(in oklab, var(--ok-fg) 45%, var(--line));
+  color: var(--ok-fg);
+}
+
+/* Мимо, но рядом — цветом предупреждения: это оговорка, а не отказ,
+   и путать её с совпадением нельзя. */
+.pick-near {
+  border-color: color-mix(in oklab, var(--warn-fg) 50%, var(--line));
+  color: var(--warn-fg);
+  white-space: normal;
 }

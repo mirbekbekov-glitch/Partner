@@ -20,6 +20,8 @@ import {
   LayoutDashboard,
   Store,
   Menu,
+  MessageCircleQuestion,
+  FileCheck2,
   Send,
   Target,
   User,
@@ -37,19 +39,80 @@ import {
  * Выход приходит готовым элементом через `footer` — серверное действие
  * остаётся на сервере.
  */
-const ITEMS = [
-  { href: '/cabinet', label: 'Кабинет', icon: LayoutDashboard, exact: true },
-  { href: '/cabinet/contacts', label: 'Контакты', icon: Users },
-  { href: '/cabinet/objects', label: 'Объекты', icon: Building2 },
-  { href: '/cabinet/closed', label: 'Завершённые', icon: CheckCircle2 },
-  { href: '/cabinet/requirements', label: 'Потребности', icon: Target },
-  { href: '/cabinet/deals', label: 'Сделки', icon: Handshake },
-  { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
-  { href: '/cabinet/leads', label: 'По объектам', icon: Activity },
-  { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
-  { href: '/cabinet/pick', label: 'Подбор', icon: Search },
-  { href: '/cabinet/assistant', label: 'Оценка', icon: Calculator },
-  { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall },
+/**
+ * Меню сгруппировано, а не сложено в столбик из двенадцати строк.
+ *
+ * Плоский список не говорил, что к чему относится: «Потребности» лежали
+ * между «Завершёнными» и «Сделками», и выходило, будто всё это про сделки.
+ * Половина правды в этом была — завершённые объекты и закрытые сделки
+ * действительно звучали одинаково, — но потребность сделке не подчинена:
+ * это другая сторона рынка, и до сделки доживает меньшинство.
+ *
+ * Группы отвечают на разные вопросы. ВОРОНКА — «что у нас есть и куда оно
+ * движется», в порядке самого движения: объект и потребность сходятся в
+ * подборе, подбор превращается в сделку. ВХОДЯЩЕЕ — «кто к нам пришёл»,
+ * снаружи и без нашего участия. РАБОТА — «что делать руками».
+ * ИНСТРУМЕНТЫ — то, что отвечает на вопрос, а не хранит записи: кому
+ * звонить, сколько это стоит, сколько у нас чего.
+ *
+ * hint — не украшение: два раздела назывались «Заявки» (в меню «По
+ * объектам» вёл на страницу с заголовком «Заявки»), и по названию их было
+ * не различить. Подсказка говорит, чем именно они отличаются.
+ */
+const GROUPS = [
+  {
+    title: null,
+    items: [
+      { href: '/cabinet', label: 'Кабинет', icon: LayoutDashboard, exact: true,
+        hint: 'Сводка дня: что просрочено, что пришло, что сделано' },
+    ],
+  },
+  {
+    title: 'Воронка',
+    items: [
+      { href: '/cabinet/objects', label: 'Объекты', icon: Building2,
+        hint: 'Что продаём и сдаём. Архив скрыт, достаётся фильтром' },
+      { href: '/cabinet/requirements', label: 'Потребности', icon: Target,
+        hint: 'Что ищут клиенты — вторая сторона рынка' },
+      { href: '/cabinet/pick', label: 'Подбор', icon: Search,
+        hint: 'Свести объект с потребностью. Отсюда рождается сделка' },
+      { href: '/cabinet/deals', label: 'Сделки', icon: Handshake,
+        hint: 'Доска по этапам: аванс, документы, подписание, расчёт' },
+      { href: '/cabinet/closed', label: 'Завершённые', icon: CheckCircle2,
+        hint: 'Объекты, по которым сделка закончилась: продано или сдано' },
+    ],
+  },
+  {
+    title: 'Входящее',
+    items: [
+      { href: '/cabinet/leads', label: 'По объектам', icon: Activity,
+        hint: 'Обращения с карточки конкретного объявления на сайте' },
+      { href: '/cabinet/requests', label: 'Заявки клиентов', icon: Inbox,
+        hint: 'Обращения с общей формы «что вы ищете», без привязки к объекту' },
+    ],
+  },
+  {
+    title: 'Работа',
+    items: [
+      { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck,
+        hint: 'Звонки и показы. Висят на объекте, потребности или сделке' },
+      { href: '/cabinet/contacts', label: 'Контакты', icon: Users,
+        hint: 'Люди: клиенты, собственники, партнёры' },
+      { href: '/cabinet/contract', label: 'Договор', icon: FileCheck2,
+        hint: 'Проверка договора до подписания: каких пунктов в нём нет' },
+    ],
+  },
+  {
+    title: 'Инструменты',
+    items: [
+      { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall,
+        hint: 'Кому из хозяев есть смысл звонить: висит давно и дешевеет' },
+      { href: '/cabinet/assistant', label: 'Оценка', icon: Calculator,
+        hint: 'Цена по сопоставимым объявлениям' },
+      { href: '/cabinet/ask', label: 'Вопрос по базе', icon: MessageCircleQuestion,
+        hint: 'Спросить словами — ответ считается запросами кабинета' },
+    ],
+  },
 ] as const;
 
 export function CabinetSidebar({
@@ -100,11 +163,18 @@ export function CabinetSidebar({
   const isActive = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname === href || pathname.startsWith(href + '/');
 
-  const link = (href: string, label: string, Icon: typeof FileText, exact?: boolean) => (
+  const link = (
+    href: string,
+    label: string,
+    Icon: typeof FileText,
+    exact?: boolean,
+    hint?: string,
+  ) => (
     <Link
       key={href}
       href={href}
       className="crm-link"
+      title={hint}
       aria-current={isActive(href, exact) ? 'page' : undefined}
     >
       <Icon size={18} aria-hidden="true" />
@@ -146,15 +216,27 @@ export function CabinetSidebar({
         </div>
 
         <nav className="crm-nav" aria-label="Разделы кабинета">
-          {ITEMS.map((i) => link(i.href, i.label, i.icon, 'exact' in i ? i.exact : false))}
+          {GROUPS.map((g) => (
+            <div key={g.title ?? 'top'} className="crm-nav-group">
+              {g.title ? <span className="crm-nav-sep">{g.title}</span> : null}
+              {g.items.map((i) =>
+                link(i.href, i.label, i.icon, 'exact' in i ? i.exact : false, i.hint),
+              )}
+            </div>
+          ))}
           {isAdmin ? (
             <>
               <span className="crm-nav-sep">Администратор</span>
-              {link('/cabinet/admin/agents', 'Агенты', UserCog)}
-              {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon)}
-              {link('/cabinet/admin/telegram', 'Telegram', Send)}
-              {link('/cabinet/admin/threads', 'Threads', AtSign)}
-              {link('/cabinet/admin/health', 'Состояние', Activity)}
+              {link('/cabinet/admin/agents', 'Агенты', UserCog, false,
+                'Кто работает: доступ, роли, показатели')}
+              {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon, false,
+                'Пересборка превью фотографий')}
+              {link('/cabinet/admin/telegram', 'Telegram', Send, false,
+                'Связь с группой: проверка и сообщение')}
+              {link('/cabinet/admin/threads', 'Threads', AtSign, false,
+                'Публикации объектов в Threads')}
+              {link('/cabinet/admin/health', 'Состояние', Activity, false,
+                'Здоровье системы: база, хранилище, очереди')}
             </>
           ) : null}
         </nav>
