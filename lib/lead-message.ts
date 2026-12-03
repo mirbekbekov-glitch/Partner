@@ -40,7 +40,22 @@ export type Lead = {
   floorPref?: string | null;
   wishes: string | null;
   whatsapp: boolean;
+  /** Откуда пришёл: метка из ссылки, например `th-k3x9qa`. Пусто — сайт. */
+  source?: string | null;
 };
+
+/**
+ * Откуда пришёл человек — одной строкой для группы.
+ *
+ * Метка `th-…` ставится в ссылке, которая уходит в ответе под постом в
+ * Threads. Агент в группе видит не загадочный код, а слова: «из Threads»
+ * — и саму метку, по которой в кабинете находится пост.
+ */
+function origin(source: string | null | undefined): string {
+  const v = (source ?? '').trim();
+  if (!v) return 'сайт liberterra.kg';
+  return v.startsWith('th-') ? `из Threads, метка ${v}` : `источник ${v}`;
+}
 
 /** Заголовок: что человеку нужно. По нему карточку опознают в ленте. */
 function heading(lead: Lead): string {
@@ -117,7 +132,7 @@ export function buildLeadMessage(lead: Lead, bot?: string | null): string {
     `💰 Бюджет: ${money(lead)}`,
     `📝 Пожелания: ${lead.wishes || 'Не указано'}`,
     `📞 Контакт: ${lead.phone}${lead.whatsapp ? ' ✅ WhatsApp' : ''}`,
-    `👤 Оставил: ${lead.name || 'Без имени'} · сайт liberterra.kg`,
+    `👤 Оставил: ${lead.name || 'Без имени'} · ${origin(lead.source)}`,
     handle ? `🔍 ${AGENCY_NAME} | @${handle}` : `🔍 ${AGENCY_NAME}`,
   ].join('\n');
 }
