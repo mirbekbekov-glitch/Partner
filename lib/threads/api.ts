@@ -158,20 +158,31 @@ export async function searchThreads(
   };
 }
 
-/** Кто мы: ник аккаунта, которому принадлежит токен. */
+/**
+ * Кто мы: ник аккаунта, которому принадлежит токен.
+ *
+ * Спрашиваем через `/me`, а не по числовому id. Id, который площадка
+ * называет при выдаче токена, не всегда тот же, по которому аккаунт
+ * открывается в API: на такой запрос приходит «Object with ID … does
+ * not exist», хотя токен рабочий. `/me` же означает «тот, чей токен», и
+ * площадка сама решает, кого показать.
+ *
+ * Названный id остаётся запасным ответом — на случай, если в выдаче его
+ * не окажется.
+ */
 export async function whoAmI(
   token: string,
-  userId: string,
+  userId?: string,
 ): Promise<Result<{ id: string; username: string | null }>> {
   const r = await get<{ id?: string; username?: string }>(
-    `/${encodeURIComponent(userId)}`,
+    '/me',
     { fields: 'id,username', access_token: token },
   );
   if (!r.ok) return r;
   return {
     ok: true,
     data: {
-      id: typeof r.data.id === 'string' ? r.data.id : userId,
+      id: typeof r.data.id === 'string' ? r.data.id : (userId ?? ''),
       username: typeof r.data.username === 'string' ? r.data.username : null,
     },
   };
