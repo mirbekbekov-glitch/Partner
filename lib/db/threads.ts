@@ -1,0 +1,386 @@
+import 'server-only';
+import { all, batch, now, one, run, stmt } from './sql';
+import { auditStmt } from './audit';
+import { requireAdmin } from './session';
+import { Conflict, Invalid } from './errors';
+import { classifyPost, type PostDeal, type PostLang } from '@/lib/threads/classify';
+import { replyFor } from '@/lib/threads/reply';
+import { exchangeToken, whoAmI } from '@/lib/threads/api';
+
+/**
+ * Threads: хранение найденных постов, очереди ответов и доступа.
+ *
+ * Весь слой устроен вокруг одного свойства: ОТВЕТ ПОД ЧУЖИМ ПОСТОМ
+ * НЕОТМЕНЯЕМ. Из этого всё остальное:
+ *
+ *   — найденное сначала ложится как `queued`, а не отправляется;
+ *   — id поста Threads служит первичным ключом, поэтому второй ответ под
+ *     тем же постом невозможен, даже если два прогона пойдут разом;
+ *   — отправка переводит строку в `replied` ОДНИМ запросом с условием
+ *     «если ещё queued»: кто успел первым, тот и отправляет.
+ */
+
+/** Сколько дней не трогаем автора после ответа ему. */
+export const AUTHOR_COOLDOWN_DAYS = 14;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ThreadsState = 'queued' | 'replied' | 'skipped' | 'failed';
+
+export type QueuedPost = {
+  id: string;
+  permalink: string | null;
+  author: string | null;
+  body: string;
+  published_at: string | null;
+  found_at: string;
+  lang: PostLang;
+  deal: PostDeal;
+  kind: string | null;
+  score: number;
+  reply_text: string | null;
+  state: ThreadsState;
+  reason: string | null;
+  reply_id: string | null;
+  replied_at: string | null;
+  attempts: number;
+};
+
+// ---------------------------------------------------------------------------
+// Доступ к Threads
+// ---------------------------------------------------------------------------
+
+export type ThreadsAccount = {
+  user_id: string;
+  username: string | null;
+  access_token: string;
+  expires_at: string;
+  refreshed_at: string | null;
+  updated_at: string;
+  autopost: number;
+};
+
+/**
+ * Запись доступа целиком, с токеном. Только для своего же кода: наружу
+ * (в страницы и действия) уходит `threadsStatus()` без токена.
+ */
+export async function threadsAccount(): Promise<ThreadsAccount | null> {
+  return one<ThreadsAccount>('select * from threads_account where singleton = 1');
+}
+
+export type ThreadsStatus = {
+  connected: boolean;
+  user_id: string | null;
+  username: string | null;
+  expires_at: string | null;
+  /** Сколько дней осталось токену. Отрицательное — просрочен. */
+  days_left: number | null;
+  autopost: boolean;
+};
+
+/** Состояние доступа для кабинета. Токен не отдаётся никогда. */
+export async function threadsStatus(): Promise<ThreadsStatus> {
+  await requireAdmin();
+  const row = await threadsAccount();
+
+  if (!row) {
+    return {
+      connected: false, user_id: null, username: null,
+      expires_at: null, days_left: null, autopost: false,
+    };
+  }
+
+  const left = Math.floor((Date.parse(row.expires_at) - Date.now()) / DAY_MS);
+  return {
+    connected: true,
+    user_id: row.user_id,
+    username: row.username,
+    expires_at: row.expires_at,
+    days_left: Number.isFinite(left) ? left : null,
+    autopost: row.autopost === 1,
+  };
+}
+
+/**
+ * Завести или заменить доступ.
+ *
+ * Токен ПРОВЕРЯЕТСЯ до записи: спрашиваем у Threads, кому он принадлежит.
+ * Непроверенный токен лёг бы в базу молча, а узнали бы мы об этом через
+ * сутки по пустому отчёту расписания.
+ *
+ * `appSecret` нужен только для обмена часового токена на долгий и НЕ
+ * СОХРАНЯЕТСЯ: он даёт власть над приложением целиком, а нужен один раз.
+ */
+export async function connectThreads(input: {
+  userId: string;
+  token: string;
+  appSecret?: string | null;
+}): Promise<{ username: string | null; expires_at: string }> {
+  const admin = await requireAdmin();
+
+  const userId = input.userId.trim();
+  const given = input.token.trim();
+  const secret = input.appSecret?.trim() || null;
+
+  if (!userId) throw new Invalid('Впишите id аккаунта Threads.');
+  if (!given) throw new Invalid('Впишите токен доступа.');
+
+  let token = given;
+  let ttlMs = 60 * DAY_MS;
+
+  if (secret) {
+    const exchanged = await exchangeToken(given, secret);
+    if (!exchanged.ok) throw new Conflict(`Обмен токена не удался. ${exchanged.error}`);
+    token = exchanged.data.token;
+    ttlMs = exchanged.data.expiresIn * 1000;
+  }
+
+  const who = await whoAmI(token, userId);
+  if (!who.ok) throw new Conflict(`Токен не принят. ${who.error}`);
+
+  const at = now();
+  const expires = new Date(Date.now() + ttlMs).toISOString();
+
+  await batch([
+    stmt(
+      `insert into threads_account
+         (singleton, user_id, username, access_token, expires_at, refreshed_at, updated_at, autopost)
+       values (1, ?, ?, ?, ?, null, ?, coalesce((select autopost from threads_account where singleton = 1), 0))
+       on conflict (singleton) do update set
+         user_id = excluded.user_id,
+         username = excluded.username,
+         access_token = excluded.access_token,
+         expires_at = excluded.expires_at,
+         refreshed_at = null,
+         updated_at = excluded.updated_at`,
+      who.data.id, who.data.username, token, expires, at,
+    ),
+    // В журнал — кто подключил и к какому аккаунту. Токена в журнале нет:
+    // журнал читают, а токен — доступ к публикации от имени аккаунта.
+    auditStmt('threads_account', who.data.id, 'update', admin.id, {
+      username: who.data.username, expires_at: expires, exchanged: Boolean(secret),
+    }),
+  ]);
+
+  return { username: who.data.username, expires_at: expires };
+}
+
+/** Продление токена расписанием. Пишет только токен и сроки. */
+export async function storeRefreshedToken(token: string, expiresInSec: number): Promise<void> {
+  const at = now();
+  await run(
+    `update threads_account
+        set access_token = ?, expires_at = ?, refreshed_at = ?, updated_at = ?
+      where singleton = 1`,
+    token, new Date(Date.now() + expiresInSec * 1000).toISOString(), at, at,
+  );
+}
+
+/**
+ * Включить или выключить самостоятельную отправку.
+ *
+ * Отдельным действием, а не настройкой в коде: включение означает, что
+ * площадка начнёт писать людям без участия человека, и у такого
+ * переключателя должен быть и видимый рычаг, и след в журнале.
+ */
+export async function setThreadsAutopost(on: boolean): Promise<void> {
+  const admin = await requireAdmin();
+  const row = await threadsAccount();
+  if (!row) throw new Conflict('Сначала подключите аккаунт Threads.');
+
+  await batch([
+    stmt('update threads_account set autopost = ?, updated_at = ? where singleton = 1',
+      on ? 1 : 0, now()),
+    auditStmt('threads_account', row.user_id, 'update', admin.id, {
+      autopost: { from: row.autopost === 1, to: on },
+    }),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Найденные посты
+// ---------------------------------------------------------------------------
+
+/**
+ * Положить найденный пост.
+ *
+ * Разбор здесь, а не у вызывающего: в базу обязан ложиться пост вместе с
+ * решением и готовым текстом ответа — то, что человек прочитает в
+ * кабинете, и то, что уйдёт под пост, должно быть одной строкой.
+ *
+ * `insert ... on conflict do nothing`: уже известный пост не
+ * переписывается. Иначе повторный прогон затёр бы «пропущен вручную»
+ * обратно в «ждёт отправки», и пропущенный пост получил бы ответ.
+ */
+export async function saveFoundPost(
+  post: { id: string; body: string; author: string | null; permalink: string | null; publishedAt: string | null },
+  ourUsername: string | null,
+): Promise<'added' | 'known' | 'skipped'> {
+  const verdict = classifyPost({ body: post.body, author: post.author }, ourUsername);
+
+  const state: ThreadsState = verdict.relevant ? 'queued' : 'skipped';
+  const replyText = verdict.relevant
+    ? replyFor({ id: post.id, lang: verdict.lang, deal: verdict.deal })
+    : null;
+
+  const changed = await run(
+    `insert into threads_posts
+       (id, permalink, author, body, published_at, found_at,
+        lang, deal, kind, score, state, reason, reply_text, attempts)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+     on conflict (id) do nothing`,
+    post.id, post.permalink, post.author, post.body, post.publishedAt, now(),
+    verdict.lang, verdict.deal, verdict.kind, verdict.score, state, verdict.reason, replyText,
+  );
+
+  if (changed === 0) return 'known';
+  return verdict.relevant ? 'added' : 'skipped';
+}
+
+/**
+ * Очередь на отправку.
+ *
+ * Авторы, которым отвечали недавно, отсекаются ЗАПРОСОМ, а не проверкой в
+ * коде: проверка в коде работает на той выборке, которую уже взяли, и
+ * двадцать постов одного человека заняли бы всю очередь, а ушёл бы один.
+ */
+export async function queuedPosts(limit: number): Promise<QueuedPost[]> {
+  const since = new Date(Date.now() - AUTHOR_COOLDOWN_DAYS * DAY_MS).toISOString();
+
+  return all<QueuedPost>(
+    `select * from threads_posts p
+      where p.state = 'queued'
+        and p.reply_text is not null
+        and not exists (
+          select 1 from threads_posts q
+           where q.author is not null and q.author = p.author
+             and q.replied_at is not null and q.replied_at >= ?
+        )
+      order by p.score desc, p.found_at desc
+      limit ?`,
+    since, limit,
+  );
+}
+
+/**
+ * Пометить отправленным.
+ *
+ * Условие «если ещё queued» в самом запросе: иначе два прогона, начавшие
+ * отправку одновременно, записали бы два ответа под один пост. Ответ
+ * одного из них уже ушёл, и это нельзя отменить, но вторым мы хотя бы не
+ * пишем в базу неправду.
+ */
+export async function markReplied(id: string, replyId: string): Promise<boolean> {
+  const at = now();
+  const changed = await run(
+    `update threads_posts
+        set state = 'replied', reply_id = ?, replied_at = ?, reason = null,
+            attempts = attempts + 1
+      where id = ? and state = 'queued'`,
+    replyId, at, id,
+  );
+  return changed > 0;
+}
+
+/**
+ * Пометить сорвавшимся.
+ *
+ * Строка остаётся в `failed`, а не возвращается в очередь: отказ площадки
+ * чаще всего постоянный (нет права, не то поле, пост удалён), и
+ * бесконечные попытки в таком случае только тратят суточный предел.
+ * Вернуть в очередь можно руками из кабинета.
+ */
+export async function markFailed(id: string, error: string): Promise<void> {
+  await run(
+    `update threads_posts
+        set state = 'failed', reason = ?, attempts = attempts + 1
+      where id = ?`,
+    error.slice(0, 500), id,
+  );
+}
+
+/** Снять с очереди руками. */
+export async function skipPost(id: string, reason = 'снят вручную'): Promise<void> {
+  const admin = await requireAdmin();
+  const changed = await run(
+    `update threads_posts set state = 'skipped', reason = ? where id = ? and state in ('queued', 'failed')`,
+    reason, id,
+  );
+  if (changed === 0) throw new Conflict('Пост уже не в очереди.');
+  await batch([auditStmt('threads_posts', id, 'update', admin.id, { state: 'skipped' })]);
+}
+
+/** Вернуть в очередь то, что сорвалось или было снято. */
+export async function requeuePost(id: string): Promise<void> {
+  const admin = await requireAdmin();
+  const changed = await run(
+    `update threads_posts set state = 'queued', reason = null
+      where id = ? and state in ('skipped', 'failed') and reply_text is not null`,
+    id,
+  );
+  if (changed === 0) throw new Conflict('Этот пост вернуть в очередь нельзя.');
+  await batch([auditStmt('threads_posts', id, 'update', admin.id, { state: 'queued' })]);
+}
+
+/**
+ * Сколько ответов мы отправили за последние сутки.
+ *
+ * По своей базе, а не по счётчику площадки: свой суточный предел мы
+ * держим сами и заметно ниже чужого, а чужой счётчик о нашем ничего не
+ * знает.
+ */
+export async function repliedLastDay(): Promise<number> {
+  const row = await one<{ n: number }>(
+    `select count(*) as n from threads_posts where replied_at >= ?`,
+    new Date(Date.now() - DAY_MS).toISOString(),
+  );
+  return row?.n ?? 0;
+}
+
+/** Строка очереди по id — для ручной отправки. */
+export async function queuedPost(id: string): Promise<QueuedPost | null> {
+  return one<QueuedPost>('select * from threads_posts where id = ?', id);
+}
+
+// ---------------------------------------------------------------------------
+// Кабинет
+// ---------------------------------------------------------------------------
+
+export type ThreadsCounts = Record<ThreadsState, number> & { repliedToday: number };
+
+export async function threadsCounts(): Promise<ThreadsCounts> {
+  await requireAdmin();
+
+  const rows = await all<{ state: ThreadsState; n: number }>(
+    'select state, count(*) as n from threads_posts group by state',
+  );
+  const today = await one<{ n: number }>(
+    `select count(*) as n from threads_posts where replied_at >= ?`,
+    new Date(Date.now() - DAY_MS).toISOString(),
+  );
+
+  const counts: ThreadsCounts = {
+    queued: 0, replied: 0, skipped: 0, failed: 0,
+    repliedToday: today?.n ?? 0,
+  };
+  for (const r of rows) counts[r.state] = r.n;
+  return counts;
+}
+
+/** Очередь для показа: с выдержкой по автору, как при отправке. */
+export async function threadsQueue(limit = 40): Promise<QueuedPost[]> {
+  await requireAdmin();
+  return queuedPosts(limit);
+}
+
+/** Что уже отправлено и что сорвалось — журнал для кабинета. */
+export async function threadsHistory(limit = 40): Promise<QueuedPost[]> {
+  await requireAdmin();
+  return all<QueuedPost>(
+    `select * from threads_posts
+      where state in ('replied', 'failed')
+      order by coalesce(replied_at, found_at) desc
+      limit ?`,
+    limit,
+  );
+}
