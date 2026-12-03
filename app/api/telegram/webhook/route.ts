@@ -200,7 +200,12 @@ async function handleCallback(callback: Callback): Promise<void> {
           ? `✅ ${done.name} — одобрен.`
           : `🚫 ${done.name} — отклонён.`,
         `Решил: ${done.by}`,
-      ].join('\n'));
+        // Молчать об этом нельзя: админ уверен, что человеку сообщили.
+        done.mail_failed
+          ? `⚠️ Письмо об открытии доступа НЕ ушло: ${done.mail_failed}. `
+            + 'Человек об одобрении не знает — скажите ему сами.'
+          : null,
+      ].filter(Boolean).join('\n'));
     }
   } catch (e) {
     // Причина нужна нажавшему: «вопрос уже закрыт» и «вы не админ»

@@ -5570,10 +5570,24 @@ export default {
     check('после отказов новичок всё ещё ждёт',
       (await getAgent(rookie))?.status === 'pending');
 
+    outbox.length = 0;
     const decided = await decideAgent(rookie, MOD_TG, 'approve');
     check('админ одобряет новичка кнопкой', (await getAgent(rookie))?.status === 'approved');
     check('итог называет и новичка, и решившего',
       decided.name === 'rookie' && decided.by === 'moderator');
+
+    // Одобрение без письма — тайна: на экране ожидающего написано лишь
+    // «обновите страницу», и человек может ждать сутками, не зная, что
+    // его пустили.
+    const welcome = outbox.find((letter) => letter.to === 'rookie@example.kg');
+    check('одобренному уходит письмо', Boolean(welcome));
+    check('в письме сказано, что доступ открыт, и куда идти',
+      String(welcome?.subject).includes('открыт')
+      && String(welcome?.text).includes('/login'));
+    check('ссылки со входом внутри нет: вход выдаётся только по запросу',
+      !String(welcome?.text).includes('token='));
+    check('неудача письма не отменяет одобрения',
+      decided.mail_failed === null && (await getAgent(rookie))?.status === 'approved');
 
     // Повтор. Второй админ нажмёт по тем же кнопкам, не зная, что вопрос
     // закрыт: решение не должно переигрываться.
@@ -5597,9 +5611,12 @@ export default {
     const turnedDown = await seedAgent(db, 'refused');
     await db.prepare("update agents set status = 'pending' where id = ?")
       .bind(turnedDown).run();
+    outbox.length = 0;
     await decideAgent(turnedDown, MOD_TG, 'reject');
     check('отклонённый заблокирован, а не стёрт',
       (await getAgent(turnedDown))?.status === 'blocked');
+    check('отклонённому писем не шлют',
+      !outbox.some((letter) => letter.to === 'refused@example.kg'));
 
     // --- Нажатие, пришедшее обработчиком бота -------------------------
     const pressed: { method: string; body: Record<string, unknown> }[] = [];

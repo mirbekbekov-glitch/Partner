@@ -2,6 +2,7 @@ import 'server-only';
 import { all, batch, now, one, run, stmt } from './sql';
 import { auditStmt } from './audit';
 import { Forbidden, NotFound } from './errors';
+import { tellAgentApproved } from './agents';
 
 /**
  * Модерация новичков из Telegram: кто ждёт одобрения и кто вправе решать.
@@ -143,6 +144,15 @@ export type DecisionResult = {
   /** Имя решившего: второй админ должен видеть, кто закрыл вопрос. */
   by: string;
   decision: Decision;
+  /**
+   * Почему письмо об одобрении не ушло, если не ушло.
+   *
+   * Говорим об этом админу прямо в чате: он нажал «Одобрить» и считает,
+   * что человек уже знает. Если письмо не дошло, знать об этом должен
+   * хотя бы тот, кто решал, — иначе одобренный продолжит ждать, а все
+   * будут уверены, что ему сказали.
+   */
+  mail_failed: string | null;
 };
 
 /**
@@ -190,5 +200,15 @@ export async function decideAgent(
     }),
   ]);
 
-  return { name: target.full_name, by: admin.full_name, decision };
+  // Письмо ПОСЛЕ записи: доступ уже открыт, и неудачная отправка его не
+  // отменяет. Отклонённому не пишем — отказ молчанием мягче, а главное,
+  // писать «вам отказано» человеку, который, возможно, ошибся адресом,
+  // незачем.
+  const mailFailed = decision === 'approve'
+    ? await tellAgentApproved(await one<{ email: string | null; full_name: string }>(
+        'select email, full_name from agents where id = ?', agentId,
+      ) ?? { email: null, full_name: target.full_name })
+    : null;
+
+  return { name: target.full_name, by: admin.full_name, decision, mail_failed: mailFailed };
 }
