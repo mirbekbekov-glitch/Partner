@@ -249,6 +249,53 @@ export async function publishQueued(
   return report;
 }
 
+/**
+ * Проверка поиска: что площадка отвечает на один запрос прямо сейчас.
+ *
+ * Нужна для одного вопроса, на который иначе нельзя ответить: «выдача
+ * пустая потому, что право на поиск не одобрено, или потому, что никто
+ * ничего не писал?» Оба случая выглядят одинаково — ноль постов и ни
+ * одной ошибки.
+ *
+ * Различить их можно так: поискать слово из СВОЕГО поста. Без одобрения
+ * поиск ищет только по постам самого аккаунта — значит свои найдутся, а
+ * чужие нет, и это ответ. Если не найдётся даже своё, дело не в
+ * одобрении, а в запросе или в самом токене.
+ *
+ * Ничего не сохраняет и никому не пишет: только читает и показывает.
+ */
+export async function probeThreads(query: string): Promise<{
+  count: number;
+  authors: string[];
+  mineOnly: boolean;
+  window: string;
+  error: string | null;
+}> {
+  const empty = { count: 0, authors: [], mineOnly: false, window: `${WINDOW_DAYS} дн.` };
+
+  const account = await threadsAccount();
+  if (!account) return { ...empty, error: 'Аккаунт Threads не подключён.' };
+
+  const found = await searchThreads(account.access_token, query, { limit: 10 });
+  if (!found.ok) return { ...empty, error: found.error };
+
+  const authors = [...new Set(found.data.map((p) => p.author ?? 'без автора'))];
+  const ours = (account.username ?? '').toLowerCase();
+
+  return {
+    count: found.data.length,
+    authors,
+    // Все найденные — наши собственные: признак того, что право на поиск
+    // по публичным постам ещё не одобрено.
+    mineOnly: found.data.length > 0 && authors.every((a) => a.toLowerCase() === ours),
+    // Проверка смотрит БЕЗ ограничения по времени, в отличие от прогона:
+    // «за три дня никто не писал» — тоже объяснение пустоты, и его надо
+    // снять, прежде чем винить одобрение.
+    window: 'без ограничения по времени',
+    error: null,
+  };
+}
+
 /** Один ответ по нажатию в кабинете. Проверку прав делает слой базы. */
 export async function publishOne(id: string): Promise<{ replyId: string } | string> {
   const account = await threadsAccount();
