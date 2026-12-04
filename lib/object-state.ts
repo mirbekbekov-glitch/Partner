@@ -84,3 +84,28 @@ export function stateLabel(
   const tail = reasonLabel(reason, dealType);
   return tail ? `${base} · ${tail}` : base;
 }
+
+/**
+ * Этапы работы с объектом до договора.
+ *
+ * Отдельно от publication_state: тот отвечает «видно ли объект на сайте»,
+ * а это — «на чём стоит работа с собственником». Объект может быть
+ * опубликован и при этом вестись без договора, и наоборот.
+ *
+ * Действуют, пока у объекта нет активного мандата. Появился — этап доски
+ * определяет мандат, и колонка берётся оттуда. Набор держит код, а не
+ * CHECK в базе: причина записана в миграции 0041.
+ */
+export const INTAKE_STAGES = ['new', 'calling', 'inspection', 'lost'] as const;
+
+export type IntakeStage = (typeof INTAKE_STAGES)[number];
+
+export const INTAKE_RU: Record<IntakeStage, string> = {
+  new: 'новый объект',
+  calling: 'обзвон',
+  inspection: 'осмотр и оценка',
+  lost: 'потерян',
+};
+
+export const isIntakeStage = (v: unknown): v is IntakeStage =>
+  typeof v === 'string' && (INTAKE_STAGES as readonly string[]).includes(v);

@@ -19,8 +19,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
-  confirmActual, createObject, deleteObject, getObject, publishObject,
-  restoreObject, updateObject, withdrawObject,
+  confirmActual, createObject, deleteObject, getObject, publishObject, restoreObject, setObjectIntakeStage, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
   createMandate, expireMandates, setMandateTerms, terminateMandate,
@@ -105,7 +104,7 @@ import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
   dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
-  requirementCard, requirementList,
+  requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
 import {
   approveAgent, blockAgent, clearMyOrganization, confirmAgentOrganization,
@@ -8598,6 +8597,49 @@ export default {
       check('сомовая заявка становится сомовой потребностью',
         somNeed?.budget_currency === 'KGS' && somNeed?.budget_max === 8_700_000,
         `${somNeed?.budget_max} ${somNeed?.budget_currency}`);
+    }
+
+    // -----------------------------------------------------------------
+    // Воронка предложения: этап объекта и мандат как единый источник
+    // -----------------------------------------------------------------
+    {
+      const flat = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Воронка Предложения 1',
+        price_minor: 50_000_00, owner_name: 'Собственник Воронки',
+        owner_phone: '0700 90 80 70',
+      });
+      check('объект заводится на первом этапе',
+        (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'new');
+
+      await setObjectIntakeStage(flat.id, 'calling');
+      await setObjectIntakeStage(flat.id, 'inspection');
+      check('этап до договора двигается',
+        (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'inspection');
+
+      await throws('чужой этап отклонён',
+        () => setObjectIntakeStage(flat.id, 'bogus' as never), Invalid);
+      await throws('потеря без причины отклонена',
+        () => setObjectIntakeStage(flat.id, 'lost'), Invalid);
+
+      // Мандат старше этапа объекта: с ним колонку определяет договор.
+      const held = await createMandate({ object_id: flat.id, kind: 'non_exclusive' });
+      check('без подтверждения договора — «без договора»',
+        (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'no_contract');
+
+      await throws('при активном мандате этап руками не ставится',
+        () => setObjectIntakeStage(flat.id, 'calling'), Conflict);
+
+      await db.prepare('update mandates set contract_confirmed = 1 where id = ?')
+        .bind(held.id).run();
+      check('подтверждённый договор поднимает этап',
+        (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'contract');
+
+      const counts = await supplyStageCounts('rent');
+      check('счёт по этапам считает тот же разбор',
+        (counts.contract ?? 0) >= 1, JSON.stringify(counts));
+
+      check('объект продажи в аренду не попадает',
+        !(await supplyList('sale')).some((o) => o.id === flat.id));
     }
 
 

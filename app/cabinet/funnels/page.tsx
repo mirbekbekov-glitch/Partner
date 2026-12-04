@@ -1,39 +1,45 @@
 import Link from 'next/link';
 import {
-  requirementList, requirementStageCounts, type RequirementListItem,
+  requirementList, requirementStageCounts, supplyList, supplyStageCounts,
+  type RequirementListItem, type SupplyListItem,
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
+import { SupplyBoard } from './SupplyBoard';
 
 export const metadata = { title: 'Воронки' };
 
 const BASE = '/cabinet/funnels';
 
 /**
- * Воронки спроса.
+ * Четыре воронки — те же, по которым работа идёт на деле.
  *
- * Снять и купить — разная работа и разные деньги, поэтому две доски, а
- * не одна с признаком в карточке: смешанная заставляла бы каждый раз
- * отделять одно от другого глазами.
+ * Спрос и предложение разведены не ради симметрии: это разные стороны
+ * рынка и разная работа. В спросе ведут клиента до подбора, в
+ * предложении — собственника до договора. Смешанная доска заставляла бы
+ * каждый раз отделять одно от другого глазами.
  *
- * Предложения (сдать, продать) здесь пока нет: у мандата в схеме всего
- * четыре состояния, и этапов «осмотр» и «без договора» среди них нет.
- * Показать их доской — значит придумать этапы, которых база не знает.
+ * Порядок повторяет привычный по Битриксу: снять, сдать, купить, продать.
  */
-const FUNNELS: [FunnelKey, string][] = [
-  ['rent', 'Снять в аренду'],
-  ['sale', 'Покупка'],
-];
+const FUNNELS = [
+  { key: 'rent_in', label: 'Снять в аренду', side: 'demand', deal: 'rent' },
+  { key: 'rent_out', label: 'Сдать в аренду', side: 'supply', deal: 'rent' },
+  { key: 'buy', label: 'Покупка', side: 'demand', deal: 'sale' },
+  { key: 'sell', label: 'Продажа', side: 'supply', deal: 'sale' },
+] as const;
 
-type FunnelKey = 'rent' | 'sale';
+type FunnelKey = (typeof FUNNELS)[number]['key'];
 
 /** Доска держит этапы целиком, поэтому берёт больше одной страницы. */
 const BOARD_SIZE = 200;
 
-/** Этапы, которых на доске нет: у них своя подпись под ней. */
-const DONE: [string, string][] = [
-  ['closed', 'закрыто'],
-  ['lost', 'потеряно'],
-];
+/** Этапы вне доски: у каждой стороны свои. */
+const DONE = {
+  demand: [['closed', 'закрыто'], ['lost', 'потеряно']],
+  supply: [['done', 'сдано или продано'], ['lost', 'потеряно']],
+} as const;
+
+const sum = (c: Record<string, number>) =>
+  Object.values(c).reduce((a, b) => a + b, 0);
 
 export default async function Funnels({
   searchParams,
@@ -41,80 +47,92 @@ export default async function Funnels({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const asked = typeof sp.deal === 'string' ? sp.deal : null;
-  const funnel: FunnelKey = asked === 'sale' ? 'sale' : 'rent';
+  const asked = typeof sp.f === 'string' ? sp.f : null;
+  const current = FUNNELS.find((f) => f.key === asked) ?? FUNNELS[0];
 
-  let rows: RequirementListItem[] = [];
+  let demandRows: RequirementListItem[] = [];
+  let supplyRows: SupplyListItem[] = [];
   let total = 0;
   let counts: Record<string, number> = {};
-  let perFunnel: Record<FunnelKey, Record<string, number>> = { rent: {}, sale: {} };
+  let tallies: Record<FunnelKey, number> = {
+    rent_in: 0, rent_out: 0, buy: 0, sell: 0,
+  };
   let error: string | null = null;
 
   try {
-    const [listed, stages, rent, sale] = await Promise.all([
-      requirementList({ deal: funnel, perPage: BOARD_SIZE, sort: 'status' }),
-      requirementStageCounts(funnel),
-      requirementStageCounts('rent'),
-      requirementStageCounts('sale'),
+    // Подписи вкладок считаются всегда: воронка, в которую не заходили,
+    // обязана сказать, сколько в ней работы, иначе её не откроют.
+    const [tabs, board] = await Promise.all([
+      Promise.all(FUNNELS.map((f) => (f.side === 'demand'
+        ? requirementStageCounts(f.deal)
+        : supplyStageCounts(f.deal)))),
+      current.side === 'demand'
+        ? requirementList({ deal: current.deal, perPage: BOARD_SIZE, sort: 'status' })
+        : supplyList(current.deal, BOARD_SIZE),
     ]);
-    rows = listed.rows;
-    total = listed.total;
-    counts = stages;
-    perFunnel = { rent, sale };
+
+    FUNNELS.forEach((f, i) => { tallies[f.key] = sum(tabs[i]); });
+    counts = tabs[FUNNELS.indexOf(current)];
+
+    if (current.side === 'demand') {
+      const page = board as Awaited<ReturnType<typeof requirementList>>;
+      demandRows = page.rows;
+      total = page.total;
+    } else {
+      supplyRows = board as SupplyListItem[];
+      total = supplyRows.length;
+    }
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить воронки.';
   }
 
-  const sum = (c: Record<string, number>) =>
-    Object.values(c).reduce((a, b) => a + b, 0);
+  const more = current.side === 'demand'
+    ? '/cabinet/requirements'
+    : '/cabinet/objects';
 
   return (
     <>
       <h1>Воронки</h1>
       <p className="sub">
-        Потребность идёт по этапам до подбора, из которого рождается сделка.
-        Перетащите карточку или воспользуйтесь кнопками на ней.
+        Спрос идёт до подбора, из которого рождается сделка. Предложение — до
+        договора с собственником. Перетащите карточку или нажмите кнопку на ней.
       </p>
 
-      {/* Воронка своим рядом, над доской: она отвечает «чей спрос», а не
-          «как показать». */}
       <nav className="tabs" aria-label="Воронка">
-        {FUNNELS.map(([key, label]) => (
+        {FUNNELS.map((f) => (
           <Link
-            key={key}
-            href={key === 'rent' ? BASE : `${BASE}?deal=${key}`}
+            key={f.key}
+            href={f.key === FUNNELS[0].key ? BASE : `${BASE}?f=${f.key}`}
             className="tab"
-            aria-current={funnel === key ? 'page' : undefined}
+            aria-current={current.key === f.key ? 'page' : undefined}
           >
-            {label} <span className="key">{sum(perFunnel[key])}</span>
+            {f.label} <span className="key">{tallies[f.key]}</span>
           </Link>
         ))}
       </nav>
 
       {error ? <p className="error">{error}</p> : null}
 
-      {!error && total > BOARD_SIZE ? (
+      {!error && total >= BOARD_SIZE ? (
         <p className="sub">
-          На доске первые {BOARD_SIZE} из {total}. Остальные — в разделе{' '}
-          <Link href={`/cabinet/requirements?deal=${funnel}`}>Потребности</Link>.
+          На доске первые {BOARD_SIZE}. Остальные — в разделе{' '}
+          <Link href={more}>{current.side === 'demand' ? 'Потребности' : 'Объекты'}</Link>.
         </p>
       ) : null}
 
-      <Board rows={rows} />
+      {current.side === 'demand'
+        ? <Board rows={demandRows} />
+        : <SupplyBoard rows={supplyRows} />}
 
       {/* Завершённые этапы на доске не показываются, но молчать о них
           нельзя: иначе воронка выглядит пустее, чем была работа. */}
       <p className="sub">
-        {DONE.map(([key, label], i) => (
+        {DONE[current.side].map(([key, label], i) => (
           <span key={key}>
             {i ? ' · ' : null}
             {label}: {counts[key] ?? 0}
           </span>
         ))}
-        {' · '}
-        <Link href={`/cabinet/requirements?deal=${funnel}&status=lost`}>
-          разобрать потерянные
-        </Link>
       </p>
     </>
   );

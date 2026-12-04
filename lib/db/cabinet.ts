@@ -1938,3 +1938,109 @@ export async function requirementStageCounts(
   for (const r of rows) counts[r.status] = r.n;
   return counts;
 }
+
+export type SupplyStage =
+  | 'new' | 'calling' | 'inspection' | 'no_contract' | 'contract' | 'done' | 'lost';
+
+export type SupplyListItem = {
+  id: string;
+  address: string;
+  deal_type: 'rent' | 'sale';
+  kind: string;
+  zone: string | null;
+  rooms: number | null;
+  area: number | null;
+  price: number;
+  currency: string;
+  stage: SupplyStage;
+  publication_state: string;
+  intake_lost_reason: string | null;
+  owner_name: string | null;
+  agent_id: string;
+  agent_name: string | null;
+  mine: boolean;
+  /** Есть активный мандат: этап дальше ставит он, а не доска. */
+  has_mandate: boolean;
+  updated_at: string;
+};
+
+/**
+ * Этап объекта в воронке предложения — одним выражением, в запросе.
+ *
+ * Мандат старше этапа объекта: пока его нет, работу описывает
+ * intake_stage, а появился — состояние договора. Считать это в коде
+ * значило бы тянуть мандаты отдельной выборкой и складывать их с
+ * объектами на странице, то есть делать руками то, что соединение
+ * делает одним проходом.
+ */
+const SUPPLY_STAGE = `
+  case
+    when m_done.id is not null then 'done'
+    when m.id is not null and m.contract_confirmed = 1 then 'contract'
+    when m.id is not null then 'no_contract'
+    else o.intake_stage
+  end`;
+
+const SUPPLY_JOIN = `
+  left join mandates m
+    on m.object_id = o.id and m.status = 'active'
+  left join mandates m_done
+    on m_done.object_id = o.id and m_done.status = 'closed_by_deal'`;
+
+/** Доска предложения: объекты одного направления со своим этапом. */
+export async function supplyList(
+  deal: 'rent' | 'sale',
+  limit = 200,
+): Promise<SupplyListItem[]> {
+  const me = await asker();
+  const rows = await all<Omit<SupplyListItem, 'mine' | 'has_mandate'>
+    & { mine: number; has_mandate: number }>(
+    `select o.id, o.address, o.deal_type, o.kind, o.zone, o.rooms, o.area,
+            o.price_minor / 100.0 as price, o.currency,
+            ${SUPPLY_STAGE} as stage,
+            o.publication_state, o.intake_lost_reason, o.updated_at,
+            o.created_by_agent_id as agent_id,
+            ag.full_name as agent_name,
+            (o.created_by_agent_id = ?1) as mine,
+            (m.id is not null) as has_mandate,
+            -- Собственник показывается по тем же правилам, что и везде:
+            -- имя контакта открыто тому, кто ведёт объект.
+            (select c.name from object_ownerships ow
+               join contacts c on c.id = ow.contact_id
+              where ow.object_id = o.id and ow.role = 'owner'
+              limit 1) as owner_name
+       from objects o
+       ${SUPPLY_JOIN}
+       left join agents ag on ag.id = o.created_by_agent_id
+      where o.deal_type = ?2
+        and o.publication_state <> 'withdrawn'
+      order by o.updated_at desc
+      limit ?3`,
+    me.id, deal, limit,
+  );
+
+  return rows.map((r) => ({
+    ...r,
+    mine: r.mine === 1,
+    has_mandate: r.has_mandate === 1,
+  }));
+}
+
+/** Сколько объектов на каждом этапе — считает база, а не страница. */
+export async function supplyStageCounts(
+  deal: 'rent' | 'sale',
+): Promise<Record<string, number>> {
+  await asker();
+  const rows = await all<{ stage: string; n: number }>(
+    `select ${SUPPLY_STAGE} as stage, count(*) as n
+       from objects o
+       ${SUPPLY_JOIN}
+      where o.deal_type = ?1
+        and o.publication_state <> 'withdrawn'
+      group by stage`,
+    deal,
+  );
+  const counts: Record<string, number> = {};
+  for (const r of rows) counts[r.stage] = r.n;
+  return counts;
+}

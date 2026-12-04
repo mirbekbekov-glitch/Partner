@@ -6,7 +6,7 @@ import { requireAdmin, requireAgent } from './session';
 import { canEditObject } from './access';
 import { normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
-import { isWithdrawReason } from '../object-state';
+import { isIntakeStage, isWithdrawReason, type IntakeStage } from '../object-state';
 import { deleteAllPhotos } from './photos';
 
 /**
@@ -790,3 +790,60 @@ function blank(value: string | null | undefined): string | null {
 }
 
 export { all };
+
+/**
+ * Этап работы с собственником до договора.
+ *
+ * Ставится только пока активного мандата нет. Появился мандат — этап
+ * воронки определяет он (без договора / договор подписан), и правка
+ * колонки объекта создала бы второй источник того же факта.
+ *
+ * Потеря требует причины — иначе «потеряно» это число, из которого
+ * ничего не следует. Тот же порядок, что у срыва сделки.
+ *
+ * Пишет только intake_*: инварианты публикации и актуальности здесь ни
+ * при чём, и трогать их незачем.
+ */
+export async function setObjectIntakeStage(
+  id: string,
+  stage: IntakeStage,
+  reason?: string | null,
+): Promise<IntakeStage> {
+  const agent = await requireAgent();
+
+  if (!isIntakeStage(stage)) throw new Invalid('Неизвестный этап работы с объектом');
+
+  const lost = stage === 'lost';
+  const why = (reason ?? '').trim();
+  if (lost && why === '') throw new Invalid('Укажите причину отказа');
+
+  if (!(await canEditObject(id))) {
+    throw new Forbidden(
+      'Менять этап может тот, кто завёл объект, listing-агент активного '
+      + 'мандата или админ',
+    );
+  }
+
+  const object = await one<{ id: string; intake_stage: string }>(
+    'select id, intake_stage from objects where id = ?', id,
+  );
+  if (!object) throw new NotFound('Объект не найден');
+
+  const mandate = await activeMandateId(id);
+  if (mandate) {
+    throw new Conflict(
+      'У объекта есть активный мандат: этап до договора уже пройден',
+    );
+  }
+
+  const at = now();
+  await batch([
+    stmt('update objects set intake_stage = ?, intake_lost_reason = ?, updated_at = ? where id = ?',
+      stage, lost ? why : null, at, id),
+    auditStmt('objects', id, 'update', agent.id, {
+      intake_stage: { from: object.intake_stage, to: stage },
+    }),
+  ]);
+
+  return stage;
+}
