@@ -16,6 +16,8 @@ import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db
 import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login';
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
+import { ownerNote, parseOwners } from '@/lib/owner-import';
+import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
@@ -8640,6 +8642,83 @@ export default {
 
       check('объект продажи в аренду не попадает',
         !(await supplyList('sale')).some((o) => o.id === flat.id));
+    }
+
+    // -----------------------------------------------------------------
+    // Перенос собственников из Битрикса: разбор и запись
+    // -----------------------------------------------------------------
+    {
+      const deals = [
+        { id: '1', title: '86 кв.м Логвиненко/Фрунзе', contactId: 'c1' },
+        { id: '2', title: '3х ком кв Киевская/Советская', contactId: 'c1' },
+        { id: '3', title: '160 кв.м Чуй/Турусбекова', contactId: 'c2' },
+        { id: '4', title: 'Офис № 10 ololoErkindik', contactId: 'c3' },
+        { id: '5', title: 'Север (4 этаж) БЦ Victory', contactId: 'c3' },
+        { id: '6', title: '50 кв.м Асанбай', contactId: 'c4' },
+        { id: '7', title: 'Объект без контакта', contactId: null },
+        { id: '8', title: '70 кв.м Матросова', contactId: 'c5' },
+      ];
+      const contacts = new Map([
+        ['c1', { id: 'c1', name: 'Майрам эже', phone: '0700 81 17 60' }],
+        ['c2', { id: 'c2', name: 'Без имени', phone: '+996555712210' }],
+        ['c3', { id: 'c3', name: 'Сергей', phone: '705212442' }],
+        ['c4', { id: 'c4', name: 'Автоконтакт 0500402350', phone: '' }],
+        ['c5', { id: 'c5', name: '996779979493', phone: '0779979493' }],
+      ]);
+      const parsed = parseOwners(deals, contacts);
+      const byPhone = (p: string) => parsed.owners.find((o) => o.phone === p);
+
+      check('собственник склеивается по телефону, объекты копятся',
+        byPhone('700811760')?.titles.length === 2,
+        JSON.stringify(parsed.owners.map((o) => [o.phone, o.titles.length])));
+      check('разные записи телефона дают один ключ',
+        byPhone('555712210') !== undefined);
+      check('безымянный с номером получает имя из номера',
+        byPhone('555712210')?.name === 'Собственник 0555 712 210',
+        byPhone('555712210')?.name);
+      check('номер вместо имени тоже считается безымянным',
+        byPhone('779979493')?.name.startsWith('Собственник') === true,
+        byPhone('779979493')?.name);
+      check('площади компании в справочник не идут',
+        byPhone('705212442') === undefined && parsed.skippedInternal === 1);
+      check('автоконтакт без телефона опознать нечем',
+        parsed.skippedUnidentified === 1);
+      check('сделка без контакта считается отдельно',
+        parsed.skippedNoContact === 1);
+      check('заметка перечисляет объекты',
+        ownerNote(['А', 'Б']).includes('• А') && ownerNote([]).includes('не указаны'));
+
+      const admin = await adminAgentId();
+      check('администратор для переноса найден', typeof admin === 'string' && admin.length > 0);
+      if (!admin) throw Error('нет администратора: дальше переносить некому');
+
+      const before = await db.prepare('select count(*) as n from contacts')
+        .first<{ n: number }>();
+      const first = await importOwners(parsed.owners, admin, 'тест переноса');
+      check('перенос создал всех разобранных',
+        first.created === parsed.owners.length, JSON.stringify(first));
+
+      const after = await db.prepare('select count(*) as n from contacts')
+        .first<{ n: number }>();
+      check('контактов стало больше ровно на столько же',
+        (after?.n ?? 0) - (before?.n ?? 0) === first.created);
+
+      const saved = await db.prepare(
+        `select c.name, c.note, c.roles, p.phone_normalized
+           from contacts c left join contact_phones p on p.contact_id = c.id
+          where c.source = 'тест переноса' and p.phone_normalized = '700811760'`,
+      ).first<{ name: string; note: string; roles: string; phone_normalized: string }>();
+      check('у записи проставлены роль, телефон и заметка',
+        saved?.name === 'Майрам эже' && saved?.roles === '["owner"]'
+        && (saved?.note ?? '').includes('Логвиненко'),
+        JSON.stringify(saved));
+
+      // Главное свойство: повтор не плодит дублей и не падает на
+      // уникальном индексе телефона.
+      const second = await importOwners(parsed.owners, admin, 'тест переноса');
+      check('повторный перенос ничего не создаёт',
+        second.created === 0 && second.alreadyKnown === first.created,
+        JSON.stringify(second));
     }
 
 
