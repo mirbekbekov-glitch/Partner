@@ -1912,3 +1912,29 @@ export async function cabinetRate(): Promise<number | null> {
   );
   return row?.som_per_unit ?? null;
 }
+
+/**
+ * Этапы воронки спроса и сколько потребностей на каждом.
+ *
+ * Считает база, а не страница: на доску берётся ограниченное число
+ * карточек, и счёт по ним занижал бы колонку ровно тогда, когда она
+ * переполнена — то есть когда число важнее всего.
+ *
+ * Завершённые этапы (closed, lost) сюда входят: доска их не показывает,
+ * но подпись воронки обязана говорить, сколько работы вообще было.
+ */
+export async function requirementStageCounts(
+  deal?: 'rent' | 'sale' | null,
+): Promise<Record<string, number>> {
+  await asker();
+  const rows = await all<{ status: string; n: number }>(
+    `select status, count(*) as n
+       from requirements
+      where (?1 is null or deal_type = ?1)
+      group by status`,
+    deal ?? null,
+  );
+  const counts: Record<string, number> = {};
+  for (const r of rows) counts[r.status] = r.n;
+  return counts;
+}
