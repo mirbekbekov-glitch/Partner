@@ -1,0 +1,263 @@
+'use client';
+
+import { useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { moveRequirement, type MovableStage } from './actions';
+import type { RequirementListItem } from '@/lib/db/cabinet';
+import { money } from '@/lib/list-params';
+
+/**
+ * Доска воронки спроса: потребности по этапам.
+ *
+ * Взаимодействие повторяет доску сделок намеренно — это один жест в
+ * одном кабинете, и расходиться им незачем. Захват на Pointer Events, а
+ * не на HTML5 drag-and-drop: тот не срабатывает на тач-экранах вовсе.
+ * Пальцем карточка берётся за ручку ⠿, иначе колонку нельзя прокрутить.
+ *
+ * «В сделке» — колонка только на чтение. Этот этап ставится созданием
+ * сделки из подбора (инвариант 2): перетащи его человек рукой, мандат и
+ * подбор разошлись бы со сделкой. Показываем, но не даём бросить.
+ *
+ * Завершённых этапов на доске нет: закрытие и потеря требуют причины, а
+ * перетаскиванием её не спросишь. Для них открывается карточка.
+ */
+const STAGES: { key: MovableStage; title: string }[] = [
+  { key: 'new', title: 'Новая' },
+  { key: 'qualified', title: 'Квалифицирована' },
+  { key: 'in_showings', title: 'Показы' },
+];
+
+/** Та же колонка, но бросать в неё нельзя. */
+const LOCKED = { key: 'in_deal', title: 'В сделке' } as const;
+
+const isMovable = (s: string): s is MovableStage =>
+  STAGES.some((x) => x.key === s);
+
+/**
+ * Итог колонки — по валютам, через разделитель.
+ *
+ * Складывается верхняя граница бюджета: это то, на что потребность
+ * рассчитана, и именно её сравнивают с ценой объекта. Нижняя сказала бы
+ * про колонку меньше, чем в ней есть.
+ *
+ * Пусто — прочерк, а не ноль: ноль утверждал бы, что бюджета нет, тогда
+ * как его просто не указали.
+ */
+function columnSum(cards: RequirementListItem[]): string {
+  const by = new Map<string, number>();
+  for (const r of cards) {
+    if (r.budget_max == null) continue;
+    by.set(r.budget_currency, (by.get(r.budget_currency) ?? 0) + r.budget_max);
+  }
+  if (by.size === 0) return '—';
+  return [...by].map(([cur, sum]) => money(sum, cur)).join(' · ');
+}
+
+/** Бюджет карточки: вилка, одна граница или прочерк. */
+function budget(r: RequirementListItem): string {
+  const { budget_min: lo, budget_max: hi, budget_currency: cur } = r;
+  if (lo != null && hi != null) return `${money(lo, cur)} — ${money(hi, cur)}`;
+  if (hi != null) return `до ${money(hi, cur)}`;
+  if (lo != null) return `от ${money(lo, cur)}`;
+  return 'бюджет не указан';
+}
+
+type Drag = {
+  id: string;
+  from: MovableStage;
+  el: HTMLElement;
+  dx: number;
+  dy: number;
+  w: number;
+  x0: number;
+  y0: number;
+  started: boolean;
+};
+
+export function Board({ rows }: { rows: RequirementListItem[] }) {
+  const [pending, startTransition] = useTransition();
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [over, setOver] = useState<MovableStage | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const drag = useRef<Drag | null>(null);
+  // Перетаскивание кончается кликом по той же точке: без этого отпускание
+  // карточки над ссылкой уводило бы на страницу потребности.
+  const justDragged = useRef(false);
+
+  const move = (id: string, status: MovableStage) => {
+    setError(null);
+    setMoving(id);
+    const fd = new FormData();
+    fd.set('id', id);
+    fd.set('status', status);
+    startTransition(async () => {
+      const result = await moveRequirement(fd);
+      setMoving(null);
+      if (result.error) setError(result.error);
+    });
+  };
+
+  const stageUnder = (x: number, y: number): MovableStage | null => {
+    const el = document.elementFromPoint(x, y);
+    const col = el instanceof Element ? el.closest('[data-stage]') : null;
+    const key = col?.getAttribute('data-stage');
+    return key && isMovable(key) ? key : null;
+  };
+
+  const onPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    r: RequirementListItem,
+  ) => {
+    if (!r.mine || pending || !isMovable(r.status)) return;
+    if (e.button) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('button') || t.closest('a')) return;
+    if (e.pointerType === 'touch' && !t.closest('[data-grip]')) return;
+
+    const el = e.currentTarget;
+    const box = el.getBoundingClientRect();
+    drag.current = {
+      id: r.id, from: r.status, el, w: box.width,
+      dx: e.clientX - box.left, dy: e.clientY - box.top,
+      x0: e.clientX, y0: e.clientY, started: false,
+    };
+    // В обёртке: исключение отсюда оставило бы карточку приклеенной к курсору.
+    try { el.setPointerCapture(e.pointerId); } catch { /* обойдёмся без захвата */ }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const g = drag.current;
+    if (!g) return;
+    if (!g.started) {
+      // Порог: иначе обычное нажатие считалось бы перетаскиванием.
+      if (Math.abs(e.clientX - g.x0) + Math.abs(e.clientY - g.y0) < 6) return;
+      g.started = true;
+      g.el.style.width = `${g.w}px`;
+      setDragging(g.id);
+    }
+    e.preventDefault();
+    g.el.style.left = `${e.clientX - g.dx}px`;
+    g.el.style.top = `${e.clientY - g.dy}px`;
+    setOver(stageUnder(e.clientX, e.clientY));
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const g = drag.current;
+    if (!g) return;
+    drag.current = null;
+    if (!g.started) { setDragging(null); setOver(null); return; }
+
+    g.el.style.width = '';
+    g.el.style.left = '';
+    g.el.style.top = '';
+    justDragged.current = true;
+    setDragging(null);
+    setOver(null);
+
+    // Отпустили мимо колонки — карточка возвращается, а не теряется.
+    const to = stageUnder(e.clientX, e.clientY);
+    if (to && to !== g.from) move(g.id, to);
+  };
+
+  const card = (r: RequirementListItem, movable: boolean) => (
+    <article
+      key={r.id}
+      className="board-card"
+      data-grab={movable && r.mine && !pending ? 'true' : undefined}
+      data-dragging={dragging === r.id ? 'true' : undefined}
+      data-busy={moving === r.id ? 'true' : undefined}
+      onPointerDown={movable ? (e) => onPointerDown(e, r) : undefined}
+      onPointerMove={movable ? onPointerMove : undefined}
+      onPointerUp={movable ? endDrag : undefined}
+      onPointerCancel={movable ? endDrag : undefined}
+      onClickCapture={(e) => {
+        if (!justDragged.current) return;
+        justDragged.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      <p className="board-title-row">
+        {movable && r.mine ? (
+          <span className="board-grip" data-grip aria-hidden="true">⠿</span>
+        ) : null}
+        <Link className="board-title" href={`/cabinet/requirements/${r.id}`}>
+          {r.client_name ?? <span className="hidden-contact">клиент скрыт</span>}
+        </Link>
+      </p>
+
+      <p className="board-money">{budget(r)}</p>
+
+      <p className="key board-line">
+        {r.deal_type === 'sale' ? 'покупка' : 'аренда'}
+        {r.zones.length ? ` · ${r.zones.join(', ')}` : null}
+        {r.rooms.length ? ` · ${r.rooms.join(', ')} комн.` : null}
+      </p>
+
+      {/* Подборы и показы — то, по чему видно, ведут потребность или она
+          просто лежит. Этап этого не говорит: «показы» без единого
+          состоявшегося показа выглядят как работа, а её не было. */}
+      <p className="key board-line">
+        подборов {r.matches_count} · показов {r.showings_count}
+        {r.deals_count ? ` · сделок ${r.deals_count}` : null}
+      </p>
+
+      {movable && r.mine ? (
+        <div className="board-move">
+          {STAGES.filter((s) => s.key !== r.status).map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              className="ghost"
+              disabled={pending}
+              onClick={() => move(r.id, s.key)}
+              title={`Перенести в «${s.title}»`}
+            >
+              {s.title}
+            </button>
+          ))}
+        </div>
+      ) : movable ? (
+        <p className="key board-line">потребность коллеги</p>
+      ) : (
+        <p className="key board-line">этап ставит сделка</p>
+      )}
+    </article>
+  );
+
+  const column = (
+    key: string,
+    title: string,
+    cards: RequirementListItem[],
+    movable: boolean,
+  ) => (
+    <section
+      key={key}
+      className="board-col"
+      data-stage={movable ? key : undefined}
+      data-over={over === key ? 'true' : undefined}
+    >
+      <h3 className="board-head">
+        {title} <span className="key">{cards.length}</span>
+      </h3>
+      <p className="board-sum">{columnSum(cards)}</p>
+      {cards.length === 0
+        ? <p className="board-empty">пусто</p>
+        : cards.map((r) => card(r, movable))}
+    </section>
+  );
+
+  return (
+    <>
+      {error ? <p className="error">{error}</p> : null}
+
+      <div className="board">
+        {STAGES.map((s) =>
+          column(s.key, s.title, rows.filter((r) => r.status === s.key), true))}
+        {column(LOCKED.key, LOCKED.title,
+          rows.filter((r) => r.status === LOCKED.key), false)}
+      </div>
+    </>
+  );
+}
