@@ -57,7 +57,7 @@ export default async function ClosedObjects({
         </span>
       </div>
       <p className="sub">
-        Сделок {total}. Пауза и расторгнутый мандат сюда не попадают — они
+        Сделок {total}. Пауза и расторгнутый договор сюда не попадают — они
         в архиве рабочего списка.
       </p>
 

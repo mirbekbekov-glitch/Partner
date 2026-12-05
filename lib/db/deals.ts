@@ -85,13 +85,13 @@ export async function createDealFromMatch(matchId: string): Promise<DealRow> {
 
   const mandateId = await activeMandateId(match.object_id);
   if (!mandateId) {
-    throw new Conflict('У объекта нет активного мандата, сделка невозможна');
+    throw new Conflict('У объекта нет договора, сделка невозможна');
   }
 
   const mandate = await one<{ listing_agent_id: string }>(
     'select listing_agent_id from mandates where id = ?', mandateId,
   );
-  if (!mandate) throw new NotFound('Мандат не найден');
+  if (!mandate) throw new NotFound('Договор не найден');
 
   const id = newId();
   const at = now();
@@ -184,7 +184,7 @@ export async function closeDeal(
       where o.id = ?`,
     before.mandate_id, before.object_id,
   );
-  if (!context) throw new NotFound('Объект или мандат сделки не найден');
+  if (!context) throw new NotFound('Объект или договор сделки не найден');
 
   const total = commissionTotal(context.deal_type, finalPriceMinor,
     parseRule(context.commission_rule));

@@ -218,7 +218,7 @@ export default async function ObjectsList({
                         объект нельзя опубликовать. */}
                     {!o.mandate_id ? (
                       <span className="tbl-note">
-                        <span className="warn">без мандата</span>
+                        <span className="warn">без договора</span>
                       </span>
                     ) : o.contract_confirmed === false ? (
                       <span className="tbl-note">

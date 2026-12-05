@@ -66,7 +66,7 @@ function RoleRow({
 
       {!row.active_mandate_id ? (
         <div className="row" style={{ marginTop: 6 }}>
-          <span className="warn">нет активного мандата — объект нельзя опубликовать</span>
+          <span className="warn">нет договора — объект нельзя опубликовать</span>
         </div>
       ) : row.contract_confirmed === false ? (
         <div className="row" style={{ marginTop: 6 }}>

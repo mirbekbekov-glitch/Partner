@@ -66,7 +66,7 @@ export function reasonLabel(reason: string, dealType: 'rent' | 'sale'): string |
   if (!isWithdrawReason(reason)) return null;
   if (reason === 'paused') return 'пауза';
   if (reason === 'unconfirmed') return 'не подтверждён';
-  if (reason === 'mandate_ended') return 'расторгнут мандат';
+  if (reason === 'mandate_ended') return 'расторгнут договор';
   const verb = dealType === 'sale' ? 'продано' : 'сдано';
   if (reason === 'closed_by_us') return `${verb} нами`;
   if (reason === 'closed_by_owner') return `${verb} собственником`;

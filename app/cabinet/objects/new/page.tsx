@@ -12,7 +12,7 @@ export default async function NewObjectPage() {
     <div className="crm-form-page">
       <h1>Новый объект</h1>
       <p className="sub">
-        Объект, собственник и мандат заводятся одной операцией: если что-то не
+        Объект, собственник и договор заводятся одной операцией: если что-то не
         пройдёт проверку, не создастся ничего.
       </p>
       <div className="card">

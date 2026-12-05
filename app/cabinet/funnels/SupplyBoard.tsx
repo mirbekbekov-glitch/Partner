@@ -25,8 +25,8 @@ const STAGES: { key: MovableIntake; title: string }[] = [
 ];
 
 const LOCKED: { key: string; title: string; note: string }[] = [
-  { key: 'no_contract', title: 'Без договора', note: 'ставит мандат' },
-  { key: 'contract', title: 'Договор подписан', note: 'ставит мандат' },
+  { key: 'no_contract', title: 'Договор не подтверждён', note: 'ставит договор' },
+  { key: 'contract', title: 'Договор подтверждён', note: 'ставит договор' },
 ];
 
 const isMovable = (s: string): s is MovableIntake =>
@@ -198,10 +198,10 @@ export function SupplyBoard({ rows }: { rows: SupplyListItem[] }) {
         </div>
       ) : movable ? (
         <p className="key board-line">
-          {o.has_mandate ? 'этап ставит мандат' : 'объект коллеги'}
+          {o.has_mandate ? 'этап ставит договор' : 'объект коллеги'}
         </p>
       ) : (
-        <p className="key board-line">этап ставит мандат</p>
+        <p className="key board-line">этап ставит договор</p>
       )}
     </article>
   );

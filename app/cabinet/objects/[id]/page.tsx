@@ -214,7 +214,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           </p>
         ) : null}
         <div className="row" style={{ marginTop: 8 }}>
-          <span className="key">Мандат</span>
+          <span className="key">Договор</span>
           {mandate ? (
             <>
               <span className="tag">{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}</span>
@@ -243,7 +243,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </span>
             </>
           ) : (
-            <span className="warn">активного мандата нет — объект нельзя опубликовать</span>
+            <span className="warn">договора нет — объект нельзя опубликовать</span>
           )}
         </div>
         {/* Условия комиссии — свёрнутой формой под мандатом: их называют
@@ -304,7 +304,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               idValue={object.id}
               colleagues={(colleagues ?? []) as Colleague[]}
               what="объект"
-              warning="Объект и активный мандат перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
+              warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
             />
           </div>
         </>
