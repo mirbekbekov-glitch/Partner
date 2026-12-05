@@ -8,6 +8,13 @@ import { Conflict, Forbidden, Invalid, NotFound } from './errors';
 /**
  * Мандаты — вторая половина инварианта 1.
  *
+ * НА ЭКРАНЕ ЭТО «ДОГОВОР», а в схеме, коде и тестах — мандат. Расхождение
+ * намеренное: «мандат» агентам незнаком, а переименовать таблицу значило бы
+ * тронуть миграции, индекс инварианта 1 и половину тестов ради одного слова.
+ * Правило простое: в строках, которые читает человек, — «договор»; в именах
+ * таблиц, колонок и функций — mandate. Правя одну сторону, не «чините»
+ * другую.
+ *
  * Первую держит схема: частичный уникальный индекс не даёт завести второй
  * активный договор на объект. Вторую держит этот модуль: как только мандат
  * перестаёт быть активным, объект уходит из каталога — иначе в каталоге
@@ -139,14 +146,14 @@ export async function createMandate(input: NewMandate): Promise<MandateRow> {
 
   if (await activeMandateId(input.object_id)) {
     throw new Conflict(
-      'У объекта уже есть активный мандат. Сначала расторгните действующий договор.',
+      'У объекта уже есть договор. Сначала расторгните действующий.',
     );
   }
 
   // Мандат нельзя активировать со сроком, который уже прошёл: иначе объект
   // публикуется договором, которого нет.
   if (input.valid_to && input.valid_to < today()) {
-    throw new Invalid(`Мандат нельзя заключить со сроком до ${input.valid_to}`);
+    throw new Invalid(`Договор нельзя заключить со сроком до ${input.valid_to}`);
   }
 
   const id = newId();
@@ -175,7 +182,7 @@ export async function createMandate(input: NewMandate): Promise<MandateRow> {
   ]);
 
   const row = await one<MandateRow>('select * from mandates where id = ?', id);
-  if (!row) throw new NotFound('Мандат не сохранился');
+  if (!row) throw new NotFound('Договор не сохранился');
   return row;
 }
 
@@ -194,7 +201,7 @@ export async function terminateMandate(
     'select * from mandates where id = ?', mandateId,
   );
   if (!mandate || mandate.status !== 'active') {
-    throw new NotFound('Активный мандат не найден');
+    throw new NotFound('Действующий договор не найден');
   }
 
   if (mandate.listing_agent_id !== agent.id && !(await isAdmin())) {
@@ -216,7 +223,7 @@ export async function terminateMandate(
   ]);
 
   const row = await one<MandateRow>('select * from mandates where id = ?', mandateId);
-  if (!row) throw new NotFound('Мандат не найден');
+  if (!row) throw new NotFound('Договор не найден');
   return row;
 }
 
@@ -242,7 +249,7 @@ export async function setMandateTerms(
     'select * from mandates where id = ?', mandateId,
   );
   if (!mandate || mandate.status !== 'active') {
-    throw new NotFound('Активный мандат не найден');
+    throw new NotFound('Действующий договор не найден');
   }
 
   if (mandate.listing_agent_id !== agent.id && !(await isAdmin())) {
@@ -267,7 +274,7 @@ export async function setMandateTerms(
   ]);
 
   const row = await one<MandateRow>('select * from mandates where id = ?', mandateId);
-  if (!row) throw new NotFound('Мандат не найден');
+  if (!row) throw new NotFound('Договор не найден');
   return row;
 }
 

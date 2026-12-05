@@ -51,7 +51,7 @@ export async function transferObject(formData: FormData): Promise<TransferResult
       done:
         `Объект «${r.address}» передан.`
         + (r.mandate_moved
-          ? ' Мандат переехал вместе с ним, а с ним и доля listing-агента.'
+          ? ' Договор переехал вместе с ним, а с ним и доля listing-агента.'
           : ''),
     };
   } catch (e) {

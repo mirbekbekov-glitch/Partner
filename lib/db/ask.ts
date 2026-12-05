@@ -69,7 +69,7 @@ export async function answerAsk(spec: AskSpec): Promise<AskAnswer> {
       facts: [
         { label: 'Объектов', value: n(c?.objects) },
         { label: 'Из них опубликовано', value: n(c?.published) },
-        { label: 'Без активного мандата', value: n(c?.need_mandate) },
+        { label: 'Без договора', value: n(c?.need_mandate) },
         { label: 'Контактов', value: n(c?.contacts) },
         { label: 'Открытых заявок', value: n(c?.open_requirements) },
         { label: 'Сделок в работе', value: n(c?.open_deals) },

@@ -129,7 +129,7 @@ export default async function CabinetHome() {
           <div className="row">
             <span className="warn">требует внимания</span>
             <span>
-              Объектов без активного мандата: <strong>{needMandate}</strong>. Опубликовать
+              Объектов без договора: <strong>{needMandate}</strong>. Опубликовать
               их нельзя, пока договор с собственником не заключён.
             </span>
           </div>

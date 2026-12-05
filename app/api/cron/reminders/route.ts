@@ -45,7 +45,7 @@ export async function GET(request: Request) {
     expired = await expireMandates();
   } catch (e) {
     return Response.json(
-      { error: e instanceof Error ? e.message : 'ошибка гашения мандатов' },
+      { error: e instanceof Error ? e.message : 'ошибка гашения договоров' },
       { status: 500 },
     );
   }

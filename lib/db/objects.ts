@@ -370,7 +370,7 @@ export async function updateObject(id: string, patch: ObjectPatch): Promise<Obje
   if (!(await canEditObject(id))) {
     throw new Forbidden(
       'Редактировать объект может тот, кто его завёл, listing-агент активного '
-      + 'мандата или администратор',
+      + 'договора или администратор',
     );
   }
 
@@ -482,7 +482,7 @@ export async function publishObject(id: string): Promise<ObjectView> {
 
   if (!(await canEditObject(id))) {
     throw new Forbidden(
-      'Публикует объект тот, кто его завёл, listing-агент активного мандата или админ',
+      'Публикует объект тот, кто его завёл, listing-агент договора или админ',
     );
   }
 
@@ -491,7 +491,7 @@ export async function publishObject(id: string): Promise<ObjectView> {
 
   if (!(await activeMandateId(id))) {
     throw new Conflict(
-      'Объект нельзя опубликовать без активного мандата. '
+      'Объект нельзя опубликовать без договора. '
       + 'Заключите договор с собственником, затем публикуйте.',
     );
   }
@@ -540,7 +540,7 @@ export async function withdrawObject(
   if (!(await canEditObject(id))) {
     throw new Forbidden(
       'Снять объект с публикации может тот, кто его завёл, '
-      + 'listing-агент активного мандата или админ',
+      + 'listing-агент договора или админ',
     );
   }
 
@@ -596,7 +596,7 @@ export async function restoreObject(id: string): Promise<ObjectView> {
   if (!(await canEditObject(id))) {
     throw new Forbidden(
       'Восстановить объект может тот, кто его завёл, '
-      + 'listing-агент активного мандата или админ',
+      + 'listing-агент договора или админ',
     );
   }
 
@@ -638,7 +638,7 @@ export async function confirmActual(id: string): Promise<string> {
   if (!(await canEditObject(id))) {
     throw new Forbidden(
       'Подтвердить актуальность может тот, кто завёл объект, '
-      + 'listing-агент активного мандата или админ',
+      + 'listing-агент договора или админ',
     );
   }
 
@@ -683,7 +683,7 @@ export async function transferObject(
   if (!(await canEditObject(objectId))) {
     throw new Forbidden(
       'Передать объект может тот, кто его завёл, listing-агент активного '
-      + 'мандата или админ',
+      + 'договора или админ',
     );
   }
 
@@ -820,7 +820,7 @@ export async function setObjectIntakeStage(
   if (!(await canEditObject(id))) {
     throw new Forbidden(
       'Менять этап может тот, кто завёл объект, listing-агент активного '
-      + 'мандата или админ',
+      + 'договора или админ',
     );
   }
 
@@ -832,7 +832,7 @@ export async function setObjectIntakeStage(
   const mandate = await activeMandateId(id);
   if (mandate) {
     throw new Conflict(
-      'У объекта есть активный мандат: этап до договора уже пройден',
+      'У объекта уже есть договор: этап до него пройден',
     );
   }
 
