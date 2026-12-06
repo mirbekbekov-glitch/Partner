@@ -141,7 +141,7 @@ export function Board(
     if (!mayMove(r) || pending || !isMovable(r.stage)) return;
     if (e.button) return;
     const t = e.target as HTMLElement;
-    if (t.closest('button') || t.closest('a')) return;
+    if (t.closest('button') || t.closest('a') || t.closest('select, label')) return;
     if (e.pointerType === 'touch' && !t.closest('[data-grip]')) return;
 
     const el = e.currentTarget;
@@ -247,21 +247,24 @@ export function Board(
         ведёт {r.agent_name ?? '—'} · с {new Date(r.origin_at ?? r.created_at).toLocaleDateString('ru-RU')}
       </p>
 
+      {/* ЭТАП — одним списком, а не рядом кнопок. Пока этапов было три,
+          на карточке стояли две кнопки; с этапами из Битрикса их стало
+          пять-шесть, и они забивали карточку, которую только что
+          расчистили. Перетаскивание никуда не делось, список — для тех,
+          кому удобнее выбрать, и для телефона. */}
       {movable && mayMove(r) ? (
-        <div className="board-move">
-          {STAGES.filter((s) => s.key !== r.stage).map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              className="ghost"
-              disabled={pending}
-              onClick={() => move(r.id, s.key)}
-              title={`Перенести в «${s.title}»`}
-            >
-              {s.title}
-            </button>
-          ))}
-        </div>
+        <label className="board-stage">
+          <span className="key">этап</span>
+          <select
+            value={r.stage}
+            disabled={pending}
+            onChange={(e) => move(r.id, e.target.value)}
+          >
+            {STAGES.map((s) => (
+              <option key={s.key} value={s.key}>{s.title}</option>
+            ))}
+          </select>
+        </label>
       ) : movable ? (
         <p className="key board-line">потребность коллеги</p>
       ) : (
