@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { stateLabel } from '@/lib/object-state';
+import { StageBar, type Stage } from '../../StageBar';
+import { moveObjectStage } from '../../funnels/supply-actions';
 import { KIND_LABEL, areaText } from '@/lib/request-labels';
 import { notFound } from 'next/navigation';
 import {
-  activeMandateOf, activityFeed, objectCard, objectMatches, openRequirements,
+  activeMandateOf, activityFeed, objectCard, objectMatches, objectPeople, openRequirements,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { canEditObject } from '@/lib/db/access';
@@ -26,6 +28,23 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
+
+/** Этапы объекта — те же, что колонки доски предложения. */
+const OBJECT_STAGES: Stage[] = [
+  { key: 'new', title: 'Новый объект', movable: true },
+  { key: 'calling', title: 'Обзвон', movable: true },
+  { key: 'inspection', title: 'Осмотр и оценка', movable: true },
+  { key: 'no_contract', title: 'Договор не подтверждён', movable: false },
+  { key: 'contract', title: 'Договор подтверждён', movable: false },
+];
+
+/** Кем контакт приходится объекту. */
+const ROLE_RU: Record<string, string> = {
+  owner: 'собственник',
+  co_owner: 'совладелец',
+  proxy: 'по доверенности',
+  contact_person: 'контактное лицо',
+};
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
@@ -82,7 +101,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   const me = await currentAgent();
   const isAdmin = me?.role === 'admin';
 
-  const [object, matches, requirements, mandate, canEdit, colleagues, activities] =
+  const [object, matches, requirements, mandate, canEdit, colleagues, activities, people] =
     await Promise.all([
       objectCard(id),
       objectMatches(id),
@@ -95,6 +114,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       canEditObject(id),
       approvedColleagues(),
       activityFeed('object', id),
+      objectPeople(id),
     ]);
 
   if (!object) notFound();
@@ -157,6 +177,17 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
     ? awayFromMarket(Math.round(object.price * 100), priced.valuation)
     : null;
 
+  // Этап объекта: пока договора нет — этап работы с собственником, а
+  // появился — состояние договора. Та же формула, что у доски.
+  const objectStage = mandate
+    ? (mandate.contract_confirmed ? 'contract' : 'no_contract')
+    : object.intake_stage;
+  const objectOff = object.publication_state === 'withdrawn'
+    ? `Объект завершён: ${stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}`
+    : object.intake_stage === 'lost' && !mandate
+      ? `Объект потерян${object.intake_lost_reason ? `: ${object.intake_lost_reason}` : ''}`
+      : null;
+
   // Только заполненное: прочерк на месте этажа выглядел бы как данные.
   const objectFacts = [
     { label: 'Площадь', value: object.area ? `${object.area} м²` : '' },
@@ -191,7 +222,22 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         {object.deal_type === 'rent' ? <span className="obj-per"> в месяц</span> : null}
       </p>
 
-      <div className="req-head">
+      <StageBar
+        stages={OBJECT_STAGES}
+        current={objectStage}
+        offLabel={objectOff}
+        id={object.id}
+        field="stage"
+        action={moveObjectStage}
+        canMove={canEdit === true && !mandate}
+      />
+
+      {/* ДВЕ КОЛОНКИ, как в карточке Битрикса: слева то, что за объект и
+          кто за ним стоит, справа — что с ним делали и что сделать
+          дальше. Лента дел раньше лежала в самом низу, под подборами, и
+          до неё не доходили: «что нужно сделать» должно стоять рядом с
+          объектом, а не после всего остального. */}
+      <div className="card-split">
         <div>
           {object.photos.length > 0 ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -213,41 +259,57 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               объявление не примет площадка и не поймёт коллега.
             </p>
           )}
+
+          {/* ВСЕ ЛЮДИ ОБЪЕКТА, каждый со своим телефоном. Чужой контакт
+              виден строкой «скрыт»: он есть, но вам не положен
+              (инвариант 4), и заводить его второй раз не нужно. */}
+          <div className="req-client" style={{ marginTop: 16 }}>
+            <span className="key">Контакты объекта</span>
+            {people.length === 0 ? (
+              <p className="req-client-name"><span className="warn">не привязан ни один</span></p>
+            ) : (
+              <ul className="people">
+                {people.map((m, i) => (
+                  <li key={m.contact_id ?? `hidden-${i}`}>
+                    <div>
+                      <span className="people-role">{ROLE_RU[m.role] ?? m.role}</span>
+                      {m.contact_id ? (
+                        <Link className="people-name" href={`/cabinet/contacts/${m.contact_id}`}>
+                          {m.name}
+                        </Link>
+                      ) : (
+                        <ContactCell name={null} />
+                      )}
+                    </div>
+                    {m.phone ? (
+                      <a className="btn" href={`tel:${m.phone}`}>{m.phone}</a>
+                    ) : m.contact_id ? (
+                      <span className="tbl-note">нет телефона</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="key" style={{ marginTop: 12 }}>
+              Ведёт {object.responsible_name ?? '—'}
+              {object.created_by_name
+                && object.created_by_name !== object.responsible_name
+                ? ` · завёл ${object.created_by_name}` : ''}
+            </p>
+          </div>
         </div>
 
-        {/* Собственник — под инвариантом 4. «Скрыт» и «не привязан» —
-            разные состояния: первое значит, что контакт есть, но вам не
-            положен; второе — что объект ни с кем не связан и связать его
-            можно и нужно. */}
-        <div className="req-client">
-          <span className="key">Собственник</span>
-          {object.owner_contact_id ? (
-            <>
-              <p className="req-client-name">
-                <Link href={`/cabinet/contacts/${object.owner_contact_id}`}>
-                  {object.owner_name}
-                </Link>
-              </p>
-              {object.owner_phone ? (
-                <a className="btn" href={`tel:${object.owner_phone}`}>
-                  Позвонить {object.owner_phone}
-                </a>
-              ) : <p className="tbl-note">телефон не записан</p>}
-            </>
-          ) : object.has_owner ? (
-            <p className="req-client-name"><ContactCell name={null} /></p>
-          ) : (
-            <p className="req-client-name"><span className="warn">не привязан</span></p>
-          )}
-          <p className="key" style={{ marginTop: 12 }}>
-            Ведёт {object.responsible_name ?? '—'}
-            {object.created_by_name
-              && object.created_by_name !== object.responsible_name
-              ? ` · завёл ${object.created_by_name}` : ''}
-          </p>
+        <div>
+          <Activities
+            entityType="object"
+            entityId={object.id}
+            rows={(activities ?? []) as ActivityRow[]}
+            colleagues={(colleagues ?? []) as Colleague[]}
+          />
         </div>
       </div>
 
+      <h2>Публикация и договор</h2>
       <div className="card">
         <div className="row">
           <span className="key">Публикация</span>
@@ -594,13 +656,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           </div>
         ))
       )}
-
-      <Activities
-        entityType="object"
-        entityId={object.id}
-        rows={(activities ?? []) as ActivityRow[]}
-        colleagues={(colleagues ?? []) as Colleague[]}
-      />
 
       <h2>Создать подбор</h2>
       <CreateMatchForm

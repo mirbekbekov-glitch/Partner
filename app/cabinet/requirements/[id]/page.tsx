@@ -18,6 +18,17 @@ import { toggleTracked } from '../form-actions';
 import {
   KIND_LABEL, PURPOSE_LABEL, REQ_STATUS_RU, areaText, splitRequirementText,
 } from '@/lib/request-labels';
+import { StageBar, type Stage } from '../../StageBar';
+import { moveRequirement } from '../../funnels/actions';
+
+/** Этапы заявки — те же, что колонки доски спроса. */
+const REQ_STAGES: Stage[] = [
+  { key: 'new', title: 'Новая', movable: true },
+  { key: 'qualified', title: 'Квалифицирована', movable: true },
+  { key: 'in_showings', title: 'Показы', movable: true },
+  { key: 'in_deal', title: 'В сделке', movable: false },
+  { key: 'closed', title: 'Закрыта', movable: false },
+];
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
@@ -106,38 +117,64 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         {wish || facts.map((f) => f.value).join(' · ') || 'Пожелания не записаны'}
       </h1>
 
-      <div className="req-head">
-        <dl className="req-facts">
-          {facts.length === 0 ? (
-            <p className="tbl-note">
-              Параметры не заполнены: ни вида, ни площади, ни бюджета.
-              Заполните — и заявка начнёт находиться фильтрами и подбором.
-            </p>
-          ) : facts.map((f) => (
-            <div key={f.label}>
-              <dt>{f.label}</dt>
-              <dd>{f.value}</dd>
-            </div>
-          ))}
-        </dl>
+      <StageBar
+        stages={REQ_STAGES}
+        current={requirement.status}
+        offLabel={requirement.status === 'lost'
+          ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
+          : null}
+        id={requirement.id}
+        field="status"
+        action={moveRequirement}
+        canMove={canTrack}
+      />
 
-        <div className="req-client">
-          <span className="key">Клиент</span>
-          <p className="req-client-name"><ContactCell name={clientName} /></p>
-          {requirement.client_phone ? (
-            <a className="btn" href={`tel:${requirement.client_phone}`}>
-              Позвонить {requirement.client_phone}
-            </a>
-          ) : clientName ? (
-            <p className="tbl-note">телефон не записан</p>
-          ) : null}
-          <p className="key" style={{ marginTop: 12 }}>
-            Ведёт {requirement.agent_name ?? '—'}
-          </p>
+      {/* ДВЕ КОЛОНКИ: слева что ищет клиент и как с ним связаться, справа
+          лента дел с полем «что нужно сделать». Раньше лента стояла под
+          подборами, в самом низу. */}
+      <div className="card-split">
+        <div>
+          <dl className="req-facts">
+            {facts.length === 0 ? (
+              <p className="tbl-note">
+                Параметры не заполнены: ни вида, ни площади, ни бюджета.
+                Заполните — и заявка начнёт находиться фильтрами и подбором.
+              </p>
+            ) : facts.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="req-client" style={{ marginTop: 16 }}>
+            <span className="key">Клиент</span>
+            <p className="req-client-name"><ContactCell name={clientName} /></p>
+            {requirement.client_phone ? (
+              <a className="btn" href={`tel:${requirement.client_phone}`}>
+                Позвонить {requirement.client_phone}
+              </a>
+            ) : clientName ? (
+              <p className="tbl-note">телефон не записан</p>
+            ) : null}
+            <p className="key" style={{ marginTop: 12 }}>
+              Ведёт {requirement.agent_name ?? '—'}
+            </p>
+          </div>
+
+          {source ? <p className="tbl-note req-source" style={{ marginTop: 12 }}>{source}</p> : null}
+        </div>
+
+        <div>
+          <Activities
+            entityType="requirement"
+            entityId={requirement.id}
+            rows={(activities ?? []) as ActivityRow[]}
+            colleagues={(colleagues ?? []) as Colleague[]}
+          />
         </div>
       </div>
-
-      {source ? <p className="tbl-note req-source">{source}</p> : null}
 
       {/* Отслеживание заявки.
           Заявка — «живой запрос»: включённое отслеживание заводит агенту
@@ -259,13 +296,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           </div>
         ))
       )}
-
-      <Activities
-        entityType="requirement"
-        entityId={requirement.id}
-        rows={(activities ?? []) as ActivityRow[]}
-        colleagues={(colleagues ?? []) as Colleague[]}
-      />
 
       {/* Что предлагает платформа — ПЕРЕД ручным выбором: это и есть
           работа, ради которой заводились условия потребности. Ручной

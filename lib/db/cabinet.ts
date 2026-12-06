@@ -777,6 +777,7 @@ export async function objectCard(id: string) {
     // объект»: собственник и тот, кто его ведёт.
     owner_contact_id: string | null; owner_name: string | null;
     owner_phone: string | null; has_owner: number;
+    intake_stage: string; intake_lost_reason: string | null;
     created_by_name: string | null; responsible_name: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
@@ -789,6 +790,7 @@ export async function objectCard(id: string) {
             o.house_number, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
             o.build_year, o.panoramas, o.photo_edits,
+            o.intake_stage, o.intake_lost_reason,
             (select case when ${visible.sql} then c.id end
                from object_ownerships ow
                join contacts c on c.id = ow.contact_id
@@ -836,6 +838,40 @@ export async function objectCard(id: string) {
     panoramas: panoramasFrom(row.panoramas),
     edits: editsFrom(row.photo_edits),
   };
+}
+
+/**
+ * ВСЕ ЛЮДИ ОБЪЕКТА — не только собственник.
+ *
+ * У объекта бывает несколько контактов: собственник, совладелец, тот,
+ * кто действует по доверенности, контактное лицо вроде председателя ТСЖ
+ * или мамы собственника. Карточка показывала одного, и до остальных
+ * надо было идти в контакты. Схема их хранила с самого начала.
+ *
+ * Имя и телефон — под инвариантом 4, у каждого контакта отдельно: чужой
+ * контакт попадает в список строкой «скрыт», чтобы было видно, что он
+ * есть, и никто не завёл его вторым.
+ */
+export async function objectPeople(objectId: string) {
+  const me = await asker();
+  const visible = contactVisible('c', me.id, me.admin);
+  return all<{
+    role: string; contact_id: string | null; name: string | null; phone: string | null;
+  }>(
+    `select ow.role,
+            case when ${visible.sql} then c.id end as contact_id,
+            case when ${visible.sql} then c.name end as name,
+            case when ${visible.sql} then
+              (select cp.phone from contact_phones cp
+                where cp.contact_id = c.id
+                order by cp.is_primary desc limit 1) end as phone
+       from object_ownerships ow
+       join contacts c on c.id = ow.contact_id
+      where ow.object_id = ?2
+      order by case ow.role when 'owner' then 0 when 'co_owner' then 1
+                            when 'proxy' then 2 else 3 end, c.name`,
+    me.id, objectId,
+  );
 }
 
 /** Активный мандат объекта — для блока договора на карточке. */

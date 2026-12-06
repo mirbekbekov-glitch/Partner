@@ -171,7 +171,7 @@ import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
 } from '@/lib/match/query';
-import { cabinetRate, pickCandidates, pickForRequirement } from '@/lib/db/cabinet';
+import { cabinetRate, objectPeople, pickCandidates, pickForRequirement } from '@/lib/db/cabinet';
 import {
   judge, nearNote, objectMatchesRequirement, type Requirement as MatchReq,
 } from '@/lib/match/requirement';
@@ -709,6 +709,23 @@ export default {
       && borisView?.owner_contact_id === null);
     check('но видно, что собственник есть, а не «не привязан»',
       borisView?.has_owner === 1);
+    await loginAs(db, anna);
+
+    /* Все люди объекта, а не один собственник. Контактное лицо —
+       отдельная строка со своим телефоном; чужому агенту каждый контакт
+       приходит строкой «скрыт», а не пропадает: иначе он завёл бы его
+       второй раз. */
+    const tszh = await createContact({ name: 'Председатель ТСЖ', phone: '0555 12 12 12' });
+    await setObjectOwnership(annaFlat.id, tszh.id, 'contact_person');
+    const annaPeople = await objectPeople(annaFlat.id);
+    check('карточка объекта видит всех его людей',
+      annaPeople.length === 2
+      && annaPeople[0].role === 'owner'
+      && annaPeople.some((m) => m.role === 'contact_person' && m.phone !== null));
+    await loginAs(db, boris);
+    const borisPeople = await objectPeople(annaFlat.id);
+    check('чужому — те же две строки, но без имён и телефонов',
+      borisPeople.length === 2 && borisPeople.every((m) => m.name === null && m.phone === null));
     await loginAs(db, anna);
 
     // -----------------------------------------------------------------
