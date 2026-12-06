@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { stateLabel } from '@/lib/object-state';
+import { KIND_LABEL, areaText } from '@/lib/request-labels';
 import { notFound } from 'next/navigation';
 import {
   activeMandateOf, activityFeed, objectCard, objectMatches, openRequirements,
@@ -103,12 +104,26 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
   const options = requirements
     .filter((r) => r.deal_type === object.deal_type && !alreadyMatched.has(r.id))
-    .map((r) => ({
-      id: r.id,
-      label: `${money(r.budget_min, object.currency)} – ${money(r.budget_max, object.currency)}${
-        zonesOf(r.zones).length ? ` · ${zonesOf(r.zones).join(', ')}` : ''
-      }`,
-    }));
+    /* ПОДПИСЬ ВАРИАНТА. Собиралась из одного бюджета — а он пуст у
+       подавляющего большинства потребностей, и список превращался в две
+       сотни строк «— – —», одинаковых и потому бесполезных.
+       Теперь первым идёт имя клиента: по нему потребность и узнают.
+       Пустые части выпадают, чтобы не плодить разделители вокруг
+       пустоты. */
+    .map((r) => {
+      const budget = r.budget_min != null || r.budget_max != null
+        ? `${money(r.budget_min, object.currency)} – ${money(r.budget_max, object.currency)}`
+        : null;
+      const kinds = zonesOf(r.kinds)
+        .map((k) => KIND_LABEL[k] ?? k).join(', ');
+      const label = [
+        r.client_name ?? 'клиент скрыт',
+        [kinds || null, areaText(r.area_min, r.area_max)].filter(Boolean).join(', ') || null,
+        zonesOf(r.zones).join(', ') || null,
+        budget,
+      ].filter(Boolean).join(' · ');
+      return { id: r.id, label };
+    });
 
   const feedGaps = missingFields(object);
 

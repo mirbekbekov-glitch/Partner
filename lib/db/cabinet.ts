@@ -899,19 +899,32 @@ export async function objectMatches(objectId: string) {
 
 /** Открытые потребности — для кнопки «создать подбор». */
 export async function openRequirements(dealType?: string | null) {
-  await asker();
-  const params: Params = [];
+  const me = await asker();
+  const visible = contactVisible('c', me.id, me.admin);
+  const params: Params = [me.id];
   let filter = '';
-  if (dealType) { filter = 'and r.deal_type = ?1'; params.push(dealType); }
+  if (dealType) { filter = 'and r.deal_type = ?2'; params.push(dealType); }
 
+  /* ЧЕМ ПОДПИСАН ВАРИАНТ В СПИСКЕ ПОДБОРА.
+     Подпись собиралась из одного бюджета, а бюджет не заполнен у 1292
+     потребностей из 1343: в списке было двести строк «— – —», и выбрать
+     из них было нельзя. Поэтому отсюда уходят ещё имя клиента, вид и
+     площадь — то, по чему потребность узнают.
+
+     Имя — за тем же предикатом, что и везде: инвариант 4 не делает
+     исключения для выпадающего списка. */
   return all<{
     id: string; deal_type: string; budget_min: number | null;
-    budget_max: number | null; zones: string;
+    budget_max: number | null; zones: string; kinds: string;
+    area_min: number | null; area_max: number | null;
+    client_name: string | null;
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
             r.budget_max_minor / 100.0 as budget_max,
-            r.zones
+            r.zones, r.kinds, r.area_min, r.area_max,
+            (select case when ${visible.sql} then c.name end
+               from contacts c where c.id = r.contact_id) as client_name
        from requirements r
       where r.status not in ('closed', 'lost') ${filter}
       order by r.created_at desc limit 200`,
