@@ -104,7 +104,7 @@ import { siteHealth } from '@/lib/db/health';
 import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
-  activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
+  activeMandateOf, cabinetCounters, contactCard, contactDuplicates, contactList, contactObjects,
   dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
@@ -9006,6 +9006,106 @@ export default {
       check('повторный перенос ничего не создаёт',
         second.created === 0 && second.alreadyKnown === first.created,
         JSON.stringify(second));
+    }
+
+    // -----------------------------------------------------------------
+    // Одно агентство: собственников видят все его агенты
+    // -----------------------------------------------------------------
+    // Объект ведёт один агент, собственника когда-то записал другой — и
+    // ведущий видел «скрыт» у объекта, который сам продаёт. Собственник
+    // открыт агентам того же агентства; клиент остаётся личным.
+    {
+      const colA = await seedAgent(db, 'agency-colleague-a');
+      const colB = await seedAgent(db, 'agency-colleague-b');
+      const outsider = await seedAgent(db, 'agency-outsider');
+      const orgAdmin = await seedAgent(db, 'agency-admin', 'admin');
+
+      await loginAs(db, colA);
+      const agencyFlat = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Агентство, объект коллеги А',
+        price_minor: 500_00, owner_name: 'Хозяин Агентства', owner_phone: '0700 41 41 41',
+      });
+      const clientOfA = await createContact({
+        name: 'Клиент Коллеги', phone: '0700 42 42 42', roles: ['tenant'],
+      });
+      const ownerOfA = (await objectCard(agencyFlat.id))?.owner_contact_id ?? '';
+
+      const hiddenFor = async (who: string) => {
+        await loginAs(db, who);
+        const card = await objectCard(agencyFlat.id);
+        return card?.owner_name === null && card?.owner_phone === null
+          && (await contactPhones(ownerOfA)).length === 0;
+      };
+
+      check('пока агентства нет, собственник коллеги скрыт', await hiddenFor(colB));
+
+      // Заявить агентство мало: его заявляет сам агент, и без подтверждения
+      // админа любой вписал бы чужое название и прочёл всю базу.
+      await loginAs(db, colA);
+      await setMyOrganization('Одно агентство');
+      await loginAs(db, colB);
+      await setMyOrganization('Одно агентство');
+      check('оба заявили агентство, но не подтверждены — скрыт', await hiddenFor(colB));
+
+      await loginAs(db, orgAdmin);
+      await confirmAgentOrganization(colA, true);
+      check('подтверждён только тот, кто ведёт контакт, — скрыт', await hiddenFor(colB));
+
+      await loginAs(db, orgAdmin);
+      await confirmAgentOrganization(colA, false);
+      await confirmAgentOrganization(colB, true);
+      check('подтверждён только смотрящий — скрыт', await hiddenFor(colB));
+
+      await loginAs(db, orgAdmin);
+      await confirmAgentOrganization(colA, true);
+
+      await loginAs(db, colB);
+      const shared = await objectCard(agencyFlat.id);
+      check('агент того же агентства видит собственника и номер',
+        shared?.owner_name === 'Хозяин Агентства' && shared?.owner_phone != null,
+        JSON.stringify({ n: shared?.owner_name, p: shared?.owner_phone }));
+      check('и в людях объекта',
+        (await objectPeople(agencyFlat.id)).some((m) => m.name === 'Хозяин Агентства' && m.phone !== null));
+      check('и телефоны на карточке контакта',
+        (await contactPhones(ownerOfA)).length === 1 && (await contactCard(ownerOfA)) !== null);
+      const lookup = await findContactByPhone('0700 41 41 41');
+      check('и находит его по номеру, а не заводит второй раз',
+        lookup.visible === true && lookup.contact_id === ownerOfA);
+      const listed = (await contactList('хозяин агентства')).rows.find((c) => c.id === ownerOfA);
+      check('в списке контактов он есть и помечен как чужой',
+        listed !== undefined && listed.mine === false, JSON.stringify(listed ?? null));
+
+      // Открыто чтение, а не правка.
+      await throws('править собственника коллеги нельзя',
+        () => updateContact(ownerOfA, { name: 'Переименован' }), Forbidden);
+
+      // Клиент — личный: за него агенты одного агентства конкурируют.
+      check('клиент коллеги остаётся закрытым',
+        (await findContactByPhone('0700 42 42 42')).visible === false
+        && (await contactCard(clientOfA.id)) === null
+        && (await contactPhones(clientOfA.id)).length === 0);
+
+      // Собственника коллеги можно привязать к своему объекту — раньше
+      // здесь был отказ «номер уже записан у коллеги».
+      const flatOfB = await createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Агентство, объект коллеги Б',
+        price_minor: 90_000_00,
+      });
+      const linkedAgency = await addObjectContact(flatOfB.id, {
+        name: 'как угодно', phone: '0700 41 41 41', role: 'owner',
+      });
+      check('собственник коллеги привязывается к своему объекту без второй записи',
+        !linkedAgency.created && linkedAgency.contact_id === ownerOfA);
+
+      check('агент со стороны по-прежнему не видит', await hiddenFor(outsider));
+
+      // Частные агенты — это отсутствие агентства, а не одно общее.
+      const loner = await seedAgent(db, 'agency-loner');
+      check('двое без агентства друг друга не видят', await hiddenFor(loner));
+
+      await loginAs(db, colB);
+      await clearMyOrganization();
+      check('ушёл из агентства — собственники коллег снова закрыты', await hiddenFor(colB));
     }
 
 

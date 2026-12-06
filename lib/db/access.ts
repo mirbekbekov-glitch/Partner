@@ -1,6 +1,7 @@
 import 'server-only';
 import { one } from './sql';
 import { currentAgent, isAdmin } from './session';
+import { contactVisible } from './visibility';
 
 /**
  * Кому что видно и что править — инвариант 4 и права на объект.
@@ -16,11 +17,13 @@ import { currentAgent, isAdmin } from './session';
 
 /**
  * Телефон контакта виден: тому, кто привёл контакт; агентам внутри активной
- * сделки, где этот контакт — собственник объекта или клиент; админу.
+ * сделки, где этот контакт — собственник объекта или клиент; агентам того
+ * же агентства, если контакт — собственник; админу.
  *
- * Перенос app.can_see_contact() один в один, включая состав случаев: сузить
- * его нельзя, не отобрав доступ у участника идущей сделки, а расширить —
- * значит сломать инвариант 4.
+ * Условие НЕ переписано здесь второй раз, а взято из contactVisible():
+ * раньше это были две копии одного правила, и новое основание — «одно
+ * агентство» — пришлось бы вносить в обе. Разойдись они, список показывал
+ * бы контакт, а карточка его телефон не отдавала, или наоборот.
  */
 export async function canSeeContact(contactId: string): Promise<boolean> {
   if (await isAdmin()) return true;
@@ -28,25 +31,10 @@ export async function canSeeContact(contactId: string): Promise<boolean> {
   const agent = await currentAgent();
   if (!agent) return false;
 
+  const visible = contactVisible('c', agent.id, false);
   const hit = await one<{ ok: number }>(
-    `select 1 as ok where
-       exists (select 1 from contacts c
-                where c.id = ?1 and c.owner_agent_id = ?2)
-       -- участник активной сделки, где контакт — собственник объекта
-       or exists (select 1
-                    from deals d
-                    join object_ownerships oo on oo.object_id = d.object_id
-                   where oo.contact_id = ?1
-                     and d.status not in ('closed', 'failed')
-                     and ?2 in (d.listing_agent_id, d.closing_agent_id))
-       -- участник активной сделки, где контакт — клиент
-       or exists (select 1
-                    from deals d
-                    join requirements r on r.id = d.requirement_id
-                   where r.contact_id = ?1
-                     and d.status not in ('closed', 'failed')
-                     and ?2 in (d.listing_agent_id, d.closing_agent_id))`,
-    contactId, agent.id,
+    `select 1 as ok from contacts c where c.id = ?2 and ${visible.sql}`,
+    agent.id, contactId,
   );
 
   return hit !== null;
