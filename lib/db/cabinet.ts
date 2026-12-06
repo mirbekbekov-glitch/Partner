@@ -957,6 +957,8 @@ export type RequirementListItem = {
   agent_name: string | null;
   client_name: string | null;
   client_phone: string | null;
+  /** Когда заявка появилась: у перенесённых — дата из Битрикса, у своих — null. */
+  origin_at: string | null;
   mine: boolean;
   matches_count: number;
   /** Состоявшиеся показы: подборы, доведённые до showing_done. */
@@ -1132,6 +1134,7 @@ export async function requirementList(query: {
             r.deadline, r.status, r.created_at, r.updated_at,
             r.requirements_text,
             r.agent_id, ag.full_name as agent_name,
+            r.origin_at,
             (r.agent_id = ?1) as mine,
             -- Имя клиента — только тому, кому инвариант 4 его открывает.
             (select case when ${visible.sql} then c.name end
@@ -1162,6 +1165,10 @@ export async function requirementList(query: {
         matches: 'matches_count',
         showings: 'showings_count',
         deadline: 'r.deadline',
+        // Сортируем по той же величине, что и показываем: у перенесённых
+        // заявок created_at — день импорта, один на всех, и сортировка по
+        // нему перемешала бы позапрошлогодние с сегодняшними.
+        origin: 'coalesce(r.origin_at, r.created_at)',
       }, 'r.updated_at desc', query.sort, query.dir)}
       ${limitOffset(query.page, query.perPage)}`,
     ...params,
