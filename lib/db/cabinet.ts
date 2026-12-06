@@ -1144,6 +1144,8 @@ export async function requirementList(query: {
   areaTo?: number | null;
   rooms?: number | null;
   mine?: boolean;
+  /** Кто ведёт заявку. */
+  agentId?: string | null;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;
@@ -1236,6 +1238,7 @@ export async function requirementList(query: {
   }
 
   if (query.mine) where.push('r.agent_id = ?1');
+  if (query.agentId) { where.push(`r.agent_id = ${mark()}`); params.push(query.agentId); }
 
   const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
     zones: string; rooms: string; kinds: string; mine: number; total_count: number;
@@ -2362,10 +2365,23 @@ const SUPPLY_JOIN = `
     on m_done.object_id = o.id and m_done.status = 'closed_by_deal'`;
 
 /** Доска предложения: объекты одного направления со своим этапом. */
+/** Отбор на доске предложения — те же поля, что в списке объектов. */
+export type SupplyFilter = {
+  kinds?: string[] | null;
+  priceFrom?: number | null;
+  priceTo?: number | null;
+  cur?: 'KGS' | 'USD';
+  areaFrom?: number | null;
+  areaTo?: number | null;
+  rooms?: number | null;
+  agentId?: string | null;
+};
+
 export async function supplyList(
   deal: 'rent' | 'sale',
   limit = 200,
   q?: string | null,
+  filter: SupplyFilter = {},
 ): Promise<SupplyListItem[]> {
   const me = await asker();
 
@@ -2374,7 +2390,7 @@ export async function supplyList(
      четвёртого и приклеивается к where отдельной строкой. */
   let n = 3;
   let search = '';
-  const extra: string[] = [];
+  const extra: (string | number)[] = [];
   if (q?.trim()) {
     const pv = contactVisible('pc', me.id, me.admin);
     const found = personSearch(
@@ -2389,6 +2405,27 @@ export async function supplyList(
     search = ` and ${found.sql}`;
     extra.push(...found.params);
   }
+
+  /* Числа и виды — тем же порядком, что в списке объектов: цена сравнивается
+     в своей валюте, вид у объекта один. Ведущий — та же формула, что в
+     колонке «ведёт» ниже. */
+  const add = (sql: string, ...v: (string | number)[]) => {
+    search += ` and ${sql.replace(/\$\$/g, () => `?${++n}`)}`;
+    extra.push(...v);
+  };
+  if (filter.kinds) {
+    if (filter.kinds.length === 0) search += ' and o.kind is null';
+    else add(`o.kind in (${filter.kinds.map(() => '$$').join(', ')})`, ...filter.kinds);
+  }
+  if (filter.priceFrom != null || filter.priceTo != null) {
+    add('o.currency = $$', filter.cur ?? 'KGS');
+    if (filter.priceFrom != null) add('o.price_minor >= $$', Math.round(filter.priceFrom * 100));
+    if (filter.priceTo != null) add('o.price_minor <= $$', Math.round(filter.priceTo * 100));
+  }
+  if (filter.areaFrom != null) add('o.area >= $$', filter.areaFrom);
+  if (filter.areaTo != null) add('o.area <= $$', filter.areaTo);
+  if (filter.rooms != null) add('o.rooms = $$', filter.rooms);
+  if (filter.agentId) add('coalesce(m.listing_agent_id, o.created_by_agent_id) = $$', filter.agentId);
 
   const rows = await all<Omit<SupplyListItem, 'mine' | 'has_mandate'>
     & { mine: number; has_mandate: number }>(

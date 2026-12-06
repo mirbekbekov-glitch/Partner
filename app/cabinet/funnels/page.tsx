@@ -5,7 +5,9 @@ import {
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
 import { SupplyBoard } from './SupplyBoard';
-import { DEMAND_LOCKED, DEMAND_STAGES } from '@/lib/request-labels';
+import { DEMAND_LOCKED, DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
+import { parseFilters } from '@/lib/list-params';
+import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 
 export const metadata = { title: 'Воронки' };
@@ -63,10 +65,20 @@ export default async function Funnels({
   const asked = typeof sp.f === 'string' ? sp.f : null;
   const current = FUNNELS.find((f) => f.key === asked) ?? FUNNELS[0];
   const q = (typeof sp.q === 'string' ? sp.q : '').trim();
+  /* Отбор по полям — те же параметры адреса, что в списках потребностей и
+     объектов (bmin, bmax, cur, amin, amax, rooms, kind), чтобы ссылку с
+     доски можно было открыть списком и наоборот. Бюджет спроса и цена
+     предложения — одни и те же поля: и то и другое «сколько денег». */
+  const f = parseFilters(sp);
+  const agentId = typeof sp.agent === 'string' && sp.agent ? sp.agent : null;
+  const kinds = kindsOf(f.kind);
+  const filtered = Boolean(q || f.kind || f.budgetFrom != null || f.budgetTo != null
+    || f.areaFrom != null || f.areaTo != null || f.rooms != null || agentId);
   // Админ двигает карточки коллег: так разрешает слой доступа, и доска
   // не должна быть строже него.
   const me = await currentAgent();
   const isAdmin = me?.role === 'admin';
+  const colleagues = await approvedColleagues().catch(() => []);
 
   let demandRows: RequirementListItem[] = [];
   let supplyRows: SupplyListItem[] = [];
@@ -91,8 +103,13 @@ export default async function Funnels({
           ...DEMAND_LOCKED.filter((s) => s.key === 'in_deal').map((s) => s.key),
         ].map((stage) => requirementList({
           deal: current.deal, stage, perPage: PER_COLUMN, q,
+          kinds, budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
+          areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms, agentId,
         })))
-        : supplyList(current.deal, BOARD_SIZE, q),
+        : supplyList(current.deal, BOARD_SIZE, q, {
+          kinds, priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
+          areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms, agentId,
+        }),
     ]);
 
     FUNNELS.forEach((f, i) => { tallies[f.key] = sum(tabs[i]); });
@@ -103,9 +120,20 @@ export default async function Funnels({
       demandRows = pages.flatMap((pg) => pg.rows);
       total = pages.reduce((a, pg) => a + pg.total, 0);
       truncated = pages.some((pg) => pg.total > pg.rows.length);
+      // При отборе заголовок колонки говорит, сколько НАЙДЕНО в этапе, а не
+      // сколько в нём всего: иначе «Новая 125» над тремя карточками.
+      if (filtered) {
+        const keys = [...DEMAND_STAGES[current.deal].map((s) => s.key), 'in_deal'];
+        counts = { ...counts, ...Object.fromEntries(keys.map((k, i) => [k, pages[i].total])) };
+      }
     } else {
       supplyRows = board as SupplyListItem[];
       total = supplyRows.length;
+      if (filtered) {
+        const found: Record<string, number> = {};
+        for (const r of supplyRows) found[r.stage] = (found[r.stage] ?? 0) + 1;
+        counts = { ...counts, ...found };
+      }
     }
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить воронки.';
@@ -142,19 +170,67 @@ export default async function Funnels({
             defaultValue={q}
           />
         </label>
+        {/* Числа — своими полями, как в списках: «600» в строке поиска не
+            отличить от площади и номера дома. У спроса это бюджет клиента,
+            у предложения — цена объекта. */}
+        <label className="fld">
+          <span>{current.side === 'demand' ? 'Бюджет от' : 'Цена от'}</span>
+          <input name="bmin" type="number" min="0" step="any" defaultValue={f.budgetFrom ?? ''} />
+        </label>
+        <label className="fld">
+          <span>до</span>
+          <input name="bmax" type="number" min="0" step="any" defaultValue={f.budgetTo ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Валюта</span>
+          <select name="cur" defaultValue={f.cur}>
+            <option value="KGS">сом</option>
+            <option value="USD">$</option>
+          </select>
+        </label>
+        <label className="fld">
+          <span>Площадь от, м²</span>
+          <input name="amin" type="number" min="0" step="any" defaultValue={f.areaFrom ?? ''} />
+        </label>
+        <label className="fld">
+          <span>до, м²</span>
+          <input name="amax" type="number" min="0" step="any" defaultValue={f.areaTo ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Комнат</span>
+          <input name="rooms" type="number" min="0" step="1" defaultValue={f.rooms ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Тип недвижимости</span>
+          <select name="kind" defaultValue={f.kind ?? ''}>
+            <option value="">любой</option>
+            {KIND_FILTER.map((k) => (
+              <option key={k.key} value={k.key}>{k.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="fld">
+          <span>Ведёт</span>
+          <select name="agent" defaultValue={agentId ?? ''}>
+            <option value="">все</option>
+            {me ? <option value={me.id}>я</option> : null}
+            {colleagues.map((a) => (
+              <option key={a.id} value={a.id}>{a.full_name}</option>
+            ))}
+          </select>
+        </label>
         <button type="submit">Найти</button>
-        {q ? (
+        {filtered ? (
           <a className="btn ghostlink" href={`/cabinet/funnels?f=${current.key}`}>
             Сбросить
           </a>
         ) : null}
       </form>
 
-      {q ? (
+      {filtered ? (
         <p className="sub">
-          Найдено {total}. Счётчики на вкладках и в колонках считают всю
-          воронку, а не найденное: иначе поиск выглядел бы как исчезновение
-          работы.
+          Найдено {total}. В колонках — сколько найдено в этапе; на вкладках —
+          вся воронка.
         </p>
       ) : null}
 
