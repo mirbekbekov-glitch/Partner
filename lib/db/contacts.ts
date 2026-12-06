@@ -3,7 +3,7 @@ import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson } from './sq
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canEditObject, canSeeContact } from './access';
-import { normalizePhone, searchText } from './normalize';
+import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
 
 /**
@@ -177,7 +177,7 @@ export async function createContact(input: NewContact): Promise<ContactView> {
       `insert into contact_phones (id, contact_id, phone, phone_normalized,
                                    is_primary, created_at)
        values (?, ?, ?, ?, 1, ?)`,
-      newId(), id, phone, normalizePhone(phone), at,
+      newId(), id, canonicalPhone(phone), normalizePhone(phone), at,
     ));
   }
 
@@ -282,7 +282,7 @@ export async function addPhone(
     `insert into contact_phones (id, contact_id, phone, phone_normalized,
                                  is_primary, label, created_at)
      values (?, ?, ?, ?, ?, ?, ?)`,
-    id, contactId, text, normalized, flag(primary), blank(options.label), at,
+    id, contactId, canonicalPhone(text), normalized, flag(primary), blank(options.label), at,
   ));
   writes.push(auditStmt('contact_phones', id, 'insert', agent.id, { contact_id: contactId }));
 

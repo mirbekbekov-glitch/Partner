@@ -2,7 +2,7 @@ import 'server-only';
 import { all, batch, flag, newId, now, one, run, stmt } from './sql';
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
-import { normalizeName, normalizePhone, searchText } from './normalize';
+import { normalizeName, canonicalPhone, normalizePhone, searchText } from './normalize';
 import { coarseOf, isSpaceType, termRange } from '../space-types';
 import { isFloorPref } from '../request-labels';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from './errors';
@@ -268,7 +268,7 @@ export async function submitRequest(input: NewRequest): Promise<string> {
       id, deal, offer, address, coarse, rooms, floorPref,
       space, termMin, termMax,
       city, districtId, districtOther, budget,
-      currency === 'KGS' ? 'KGS' : 'USD', wishes, name, phone, normalized,
+      currency === 'KGS' ? 'KGS' : 'USD', wishes, name, canonicalPhone(phone), normalized,
       flag(input.consent ?? false), flag(input.whatsapp_on_phone ?? false),
       (input.source ?? '').trim() || null, at, at,
     ),

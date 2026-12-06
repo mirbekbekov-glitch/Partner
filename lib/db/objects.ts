@@ -4,7 +4,7 @@ import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson } from './sq
 import { auditStmt, diffOf } from './audit';
 import { requireAdmin, requireAgent } from './session';
 import { canEditObject } from './access';
-import { normalizePhone, searchText } from './normalize';
+import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
 import { isIntakeStage, isWithdrawReason, type IntakeStage } from '../object-state';
 import { deleteAllPhotos } from './photos';
@@ -302,7 +302,7 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
         `insert into contact_phones (id, contact_id, phone, phone_normalized,
                                      is_primary, created_at)
          values (?, ?, ?, ?, 1, ?)`,
-        newId(), contactId, phone, normalizePhone(phone), at,
+        newId(), contactId, canonicalPhone(phone), normalizePhone(phone), at,
       ));
     }
   }

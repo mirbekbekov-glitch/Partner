@@ -2,7 +2,7 @@ import 'server-only';
 import { batch, jsonArray, newId, now, one, stmt, toJson } from './sql';
 import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
-import { normalizePhone, searchText } from './normalize';
+import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Forbidden, Invalid, NotFound } from './errors';
 import { DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
 
@@ -149,7 +149,7 @@ export async function createRequirement(
         `insert into contact_phones (id, contact_id, phone, phone_normalized,
                                      is_primary, created_at)
          values (?, ?, ?, ?, 1, ?)`,
-        newId(), contactId, phone, normalizePhone(phone), at,
+        newId(), contactId, canonicalPhone(phone), normalizePhone(phone), at,
       ));
     }
   }
