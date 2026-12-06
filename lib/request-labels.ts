@@ -199,3 +199,65 @@ export const REQ_STATUS_TONE: Record<string, Tone> = {
 export const PUBLICATION_TONE: Record<string, Tone> = {
   published: 'ok', draft: 'warn', withdrawn: 'muted',
 };
+
+/**
+ * ЭТАПЫ СПРОСА — по образцу воронок Битрикса, откуда пришли заявки.
+ *
+ * Статус заявки в базе ограничен CHECK'ом из шести значений, и новое
+ * туда добавить можно только пересозданием таблицы, а с ней каскадом
+ * связаны подборы. Поэтому этап — отдельная колонка stage рядом со
+ * статусом, как этап работы с объектом рядом с мандатом (0041). Статус
+ * при этом остаётся грубым и верным: у каждого этапа есть свой базовый
+ * статус, и всё, что смотрит на статус (отслеживание, фильтры,
+ * инвариант 2), продолжает работать как раньше.
+ *
+ * Наборы у аренды и покупки различаются хвостом, как в Битриксе: у аренды
+ * «В ожидании», у покупки «Royalololo» — этап под проект Royal ololo.
+ */
+export type DemandStage = {
+  key: string;
+  title: string;
+  /** Статус в базе, который этот этап означает. */
+  status: 'new' | 'qualified' | 'in_showings';
+};
+
+const COMMON_STAGES: DemandStage[] = [
+  { key: 'new', title: 'Новая', status: 'new' },
+  { key: 'qualified', title: 'Квалифицирована', status: 'qualified' },
+  { key: 'kp_sent', title: 'КП отправлено', status: 'qualified' },
+  { key: 'showings', title: 'Показы', status: 'in_showings' },
+  { key: 'deciding', title: 'Принимают решение', status: 'in_showings' },
+];
+
+export const DEMAND_STAGES: Record<'rent' | 'sale', DemandStage[]> = {
+  rent: [...COMMON_STAGES, { key: 'waiting', title: 'В ожидании', status: 'in_showings' }],
+  sale: [...COMMON_STAGES, { key: 'royal', title: 'Royalololo', status: 'in_showings' }],
+};
+
+/** Этапы, которые ставит не щелчок, а сделка. */
+export const DEMAND_LOCKED: Array<{ key: string; title: string }> = [
+  { key: 'in_deal', title: 'В сделке' },
+  { key: 'closed', title: 'Закрыта' },
+];
+
+/** Где заявка на доске: этап, а если его нет — то, что следует из статуса. */
+export function demandStageOf(status: string, stage: string | null): string {
+  if (status === 'in_deal' || status === 'closed' || status === 'lost') return status;
+  if (stage) return stage;
+  return status === 'in_showings' ? 'showings' : status;
+}
+
+/** Название этапа для подписи; для статусов вне доски — их русское имя. */
+export function demandStageTitle(deal: 'rent' | 'sale', key: string): string {
+  return DEMAND_STAGES[deal].find((s) => s.key === key)?.title
+    ?? DEMAND_LOCKED.find((s) => s.key === key)?.title
+    ?? REQ_STATUS_RU[key] ?? key;
+}
+
+/** Тон метки этапа: новая — внимание, в работе — синий, сделка — зелёный. */
+export function demandStageTone(key: string): Tone {
+  if (key === 'new') return 'warn';
+  if (key === 'in_deal' || key === 'closed') return 'ok';
+  if (key === 'lost') return 'muted';
+  return 'info';
+}

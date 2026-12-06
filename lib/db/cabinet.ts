@@ -1050,6 +1050,8 @@ export type RequirementListItem = {
   client_phone: string | null;
   /** Когда заявка появилась: у перенесённых — дата из Битрикса, у своих — null. */
   origin_at: string | null;
+  /** Колонка доски: этап, а без него — то, что следует из статуса. */
+  stage: string;
   mine: boolean;
   matches_count: number;
   /** Состоявшиеся показы: подборы, доведённые до showing_done. */
@@ -1113,11 +1115,26 @@ function personSearch(
   };
 }
 
+/**
+ * Колонка доски спроса — одним выражением, в запросе.
+ *
+ * Та же формула, что demandStageOf в lib/request-labels.ts: сделка и
+ * её исход главнее этапа; без этапа колонка следует из статуса.
+ */
+const DEMAND_STAGE = (r: string) => `case
+    when ${r}.status in ('in_deal', 'closed', 'lost') then ${r}.status
+    when ${r}.stage is not null then ${r}.stage
+    when ${r}.status = 'in_showings' then 'showings'
+    else ${r}.status
+  end`;
+
 export async function requirementList(query: {
   status?: string | null;
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
+  /** Колонка доски: только заявки этого этапа. */
+  stage?: string | null;
   /** Виды недвижимости; пустой массив — «вид не указан». */
   kinds?: string[] | null;
   budgetFrom?: number | null;
@@ -1160,6 +1177,11 @@ export async function requirementList(query: {
     );
     where.push(found.sql);
     params.push(...found.params);
+  }
+
+  if (query.stage) {
+    where.push(`${DEMAND_STAGE('r')} = ${mark()}`);
+    params.push(query.stage);
   }
 
   /* ВИД НЕДВИЖИМОСТИ. Пустой массив значит «вида нет» — это отдельное
@@ -1225,7 +1247,7 @@ export async function requirementList(query: {
             r.deadline, r.status, r.created_at, r.updated_at,
             r.requirements_text,
             r.agent_id, ag.full_name as agent_name,
-            r.origin_at,
+            r.origin_at, ${DEMAND_STAGE('r')} as stage,
             (r.agent_id = ?1) as mine,
             -- Имя клиента — только тому, кому инвариант 4 его открывает.
             (select case when ${visible.sql} then c.name end
@@ -1295,7 +1317,7 @@ export async function requirementCard(id: string) {
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; client_phone: string | null;
-    agent_name: string | null; origin_at: string | null;
+    agent_name: string | null; origin_at: string | null; stage: string;
     tracked: number; tracked_checked_at: string | null;
   }>(
     `select r.id, r.contact_id, r.deal_type,
@@ -1306,6 +1328,7 @@ export async function requirementCard(id: string) {
             r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
             r.tracked, r.tracked_checked_at, r.origin_at,
+            ${DEMAND_STAGE('r')} as stage,
             ag.full_name as agent_name,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
@@ -2276,15 +2299,17 @@ export async function requirementStageCounts(
   deal?: 'rent' | 'sale' | null,
 ): Promise<Record<string, number>> {
   await asker();
-  const rows = await all<{ status: string; n: number }>(
-    `select status, count(*) as n
-       from requirements
-      where (?1 is null or deal_type = ?1)
-      group by status`,
+  // По колонке доски, а не по статусу: «КП отправлено» и
+  // «Квалифицирована» — один статус, но разные колонки.
+  const rows = await all<{ stage: string; n: number }>(
+    `select ${DEMAND_STAGE('r')} as stage, count(*) as n
+       from requirements r
+      where (?1 is null or r.deal_type = ?1)
+      group by 1`,
     deal ?? null,
   );
   const counts: Record<string, number> = {};
-  for (const r of rows) counts[r.status] = r.n;
+  for (const r of rows) counts[r.stage] = r.n;
   return counts;
 }
 

@@ -7,7 +7,7 @@ import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
 import {
-  KIND_LABEL, KIND_FILTER, REQ_STATUS_RU, REQ_STATUS_TONE, kindsOf, areaText,
+  KIND_LABEL, KIND_FILTER, REQ_STATUS_RU, demandStageTitle, demandStageTone, kindsOf, areaText,
 } from '@/lib/request-labels';
 
 export const metadata = { title: 'Потребности' };
@@ -220,7 +220,7 @@ export default async function RequirementsList({
                   </td>
                   <td data-l="Сделка">{r.deal_type === 'sale' ? 'покупка' : 'аренда'}</td>
                   <td data-l="Статус">
-                    <span className="tag" data-tone={REQ_STATUS_TONE[r.status]}>{STATUS_RU[r.status] ?? r.status}</span>
+                    <span className="tag" data-tone={demandStageTone(r.stage)}>{demandStageTitle(r.deal_type, r.stage)}</span>
                     {r.deals_count > 0 ? (
                       <span className="tbl-note"><span className="tag">в сделке</span></span>
                     ) : null}

@@ -27,7 +27,7 @@ import {
   createMandate, expireMandates, setMandateTerms, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
-import { createRequirement, updateRequirement } from '@/lib/db/requirements';
+import { createRequirement, setRequirementStage, updateRequirement } from '@/lib/db/requirements';
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
@@ -171,7 +171,9 @@ import { invitation, rank, type OwnerRow } from '@/lib/market/owners';
 import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
 } from '@/lib/match/query';
-import { cabinetRate, objectPeople, pickCandidates, pickForRequirement } from '@/lib/db/cabinet';
+import {
+  cabinetRate, objectPeople, pickCandidates, pickForRequirement, requirementStageCounts,
+} from '@/lib/db/cabinet';
 import {
   judge, nearNote, objectMatchesRequirement, type Requirement as MatchReq,
 } from '@/lib/match/requirement';
@@ -657,6 +659,45 @@ export default {
     const старые = (await requirementList({ sort: 'updated', dir: 'asc', perPage: 5 })).rows;
     check('порядок по изменению разворачивается направлением',
       свежие.length > 1 && старые.length > 1 && свежие[0].id !== старые[0].id);
+
+    /* ЭТАПЫ СПРОСА подробнее статуса. Этап и статус ставятся вместе:
+       всё, что смотрит на статус, обязано видеть верное значение. */
+    const stagedRent = await createRequirement({
+      contact_id: searchClient.id, deal_type: 'rent', requirements_text: 'этапы аренды',
+    });
+    const stagedSale = await createRequirement({
+      contact_id: searchClient.id, deal_type: 'sale', requirements_text: 'этапы покупки',
+    });
+
+    const kp = await setRequirementStage(stagedRent.id, 'kp_sent');
+    check('«КП отправлено» ставит этап и базовый статус «квалифицирована»',
+      kp.stage === 'kp_sent' && kp.status === 'qualified');
+    check('доска видит заявку в колонке «КП отправлено», а не «Квалифицирована»',
+      (await requirementList({ deal: 'rent', stage: 'kp_sent', perPage: 200 })).rows
+        .some((r) => r.id === stagedRent.id)
+      && !(await requirementList({ deal: 'rent', stage: 'qualified', perPage: 200 })).rows
+        .some((r) => r.id === stagedRent.id));
+    check('счётчик колонок различает этапы одного статуса',
+      ((await requirementStageCounts('rent')).kp_sent ?? 0) >= 1);
+
+    await throws('«Royalololo» у аренды не ставится',
+      () => setRequirementStage(stagedRent.id, 'royal'), Invalid);
+    const royal = await setRequirementStage(stagedSale.id, 'royal');
+    check('у покупки «Royalololo» — этап с базовым статусом «показы»',
+      royal.stage === 'royal' && royal.status === 'in_showings');
+    await throws('«В ожидании» у покупки не ставится',
+      () => setRequirementStage(stagedSale.id, 'waiting'), Invalid);
+    await throws('«в сделке» доской не ставится (инвариант 2)',
+      () => setRequirementStage(stagedSale.id, 'in_deal'), Invalid);
+
+    // Статус сменили мимо этапа — этап сбрасывается, колонка следует
+    // из статуса, а не застревает на «Принимают решение».
+    await setRequirementStage(stagedRent.id, 'deciding');
+    const reset = await updateRequirement(stagedRent.id, { status: 'new' });
+    check('смена статуса мимо этапа сбрасывает этап',
+      reset.stage === null
+      && (await requirementList({ deal: 'rent', stage: 'new', perPage: 200 })).rows
+        .some((r) => r.id === stagedRent.id));
 
     /* То же у объектов — для колонок, которым курс не нужен: дата заведения и площадь.
        Проверка про цену живёт ниже, рядом с курсом: без него сравнивать
