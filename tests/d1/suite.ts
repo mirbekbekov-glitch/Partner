@@ -54,7 +54,7 @@ import { feedXml, inFeed } from '@/lib/feed';
 import { mhouseOffers, mhouseXml, missingFields } from '@/lib/mhouse-feed';
 import { toCsv } from '@/lib/csv';
 import { convert, parseNbkr } from '@/lib/fx';
-import { contactLinks, phoneDigits } from '@/lib/contact-links';
+import { contactLinks, phoneDigits, phoneText, telHref } from '@/lib/contact-links';
 import { coarseOf, isSpaceType, OBJECT_TYPES, SPACE_TYPES } from '@/lib/space-types';
 import { cluster, middle, shortPrice } from '@/lib/map-cluster';
 import { OSM_TILES, pickTiles } from '@/lib/map-tiles';
@@ -104,7 +104,7 @@ import { siteHealth } from '@/lib/db/health';
 import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
-  activeMandateOf, cabinetCounters, contactDuplicates, contactList, contactObjects,
+  activeMandateOf, cabinetCounters, contactCard, contactDuplicates, contactList, contactObjects,
   dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
@@ -123,7 +123,7 @@ import {
 } from '@/lib/db/deals';
 import {
   addPhone, contactPhones, createContact, findContactByPhone,
-  mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
+  addObjectContact, mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
   updateContact,
 } from '@/lib/db/contacts';
 import { commissionShares, commissionTotal } from '@/lib/db/commission';
@@ -769,6 +769,41 @@ export default {
       borisPeople.length === 2 && borisPeople.every((m) => m.name === null && m.phone === null));
     await loginAs(db, anna);
 
+    /* Добавить человека к объекту с его карточки. У объектов с house.kg
+       номера собственника нет нигде, и вносить его приходится руками. */
+    const noOwner = await createObject({
+      kind: 'house', deal_type: 'sale', address: 'Карточка, без собственника',
+      price_minor: 100_000_00,
+    });
+    const firstOwner = await addObjectContact(noOwner.id, {
+      name: 'Собственник с карточки', phone: '0700 31 31 31', role: 'owner',
+    });
+    check('новый номер — новый контакт, привязан собственником',
+      firstOwner.created
+      && (await objectPeople(noOwner.id)).some((m) => m.contact_id === firstOwner.contact_id && m.role === 'owner'));
+
+    const noOwner2 = await createObject({
+      kind: 'house', deal_type: 'sale', address: 'Карточка, второй объект того же человека',
+      price_minor: 120_000_00,
+    });
+    const againOwner = await addObjectContact(noOwner2.id, {
+      name: 'как угодно', phone: '+996 700 313 131', role: 'owner',
+    });
+    check('тот же номер второй записи не заводит — привязывает существующий',
+      !againOwner.created && againOwner.contact_id === firstOwner.contact_id);
+
+    await loginAs(db, boris);
+    await throws('к чужому объекту добавить человека нельзя',
+      () => addObjectContact(noOwner.id, { name: 'Посторонний', phone: '0700 32 32 32', role: 'owner' }),
+      Forbidden);
+    const borisFlat = await createObject({
+      kind: 'flat', deal_type: 'rent', address: 'Карточка, объект Бориса', price_minor: 400_00,
+    });
+    await throws('номер, который записан у коллеги, не открывается и не привязывается',
+      () => addObjectContact(borisFlat.id, { name: 'Тот же', phone: '0700 31 31 31', role: 'owner' }),
+      Conflict);
+    await loginAs(db, anna);
+
     // -----------------------------------------------------------------
     // Числовые условия: бюджет пересечением, комнаты элементом массива
     // -----------------------------------------------------------------
@@ -951,6 +986,23 @@ export default {
 
     check('номер приводится к международному виду',
       phoneDigits('0700 11 22 33') === '996700112233');
+    // Номера собственников из Битрикса лежат девятью цифрами: «222991985».
+    // Ссылка tel:222991985 с телефона не дозванивается.
+    check('девять цифр из Битрикса звонятся через +996',
+      telHref('222991985') === 'tel:+996222991985', String(telHref('222991985')));
+    check('и читаются по-человечески',
+      phoneText('222991985') === '+996 222 99 19 85', String(phoneText('222991985')));
+    check('местный номер с нулём — тоже +996',
+      telHref('0555 12 34 56') === 'tel:+996555123456');
+    check('российский номер не превращается в кыргызский',
+      telHref('79607876980') === 'tel:+79607876980');
+    check('пустой номер ссылки не даёт', telHref(null) === undefined && telHref('12') === undefined);
+    {
+      const fmt = await createContact({ name: 'Формат номера', phone: '0709 11 22 99' });
+      const saved = await contactPhones(fmt.id);
+      check('новый номер хранится с кодом страны: +996709112299',
+        saved[0]?.phone === '+996709112299', String(saved[0]?.phone));
+    }
 
     // -----------------------------------------------------------------
     // Порог рынка: заявку ниже самого дешёвого объявления не принимаем
@@ -8960,6 +9012,106 @@ export default {
       check('повторный перенос ничего не создаёт',
         second.created === 0 && second.alreadyKnown === first.created,
         JSON.stringify(second));
+    }
+
+    // -----------------------------------------------------------------
+    // Одно агентство: собственников видят все его агенты
+    // -----------------------------------------------------------------
+    // Объект ведёт один агент, собственника когда-то записал другой — и
+    // ведущий видел «скрыт» у объекта, который сам продаёт. Собственник
+    // открыт агентам того же агентства; клиент остаётся личным.
+    {
+      const colA = await seedAgent(db, 'agency-colleague-a');
+      const colB = await seedAgent(db, 'agency-colleague-b');
+      const outsider = await seedAgent(db, 'agency-outsider');
+      const orgAdmin = await seedAgent(db, 'agency-admin', 'admin');
+
+      await loginAs(db, colA);
+      const agencyFlat = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Агентство, объект коллеги А',
+        price_minor: 500_00, owner_name: 'Хозяин Агентства', owner_phone: '0700 41 41 41',
+      });
+      const clientOfA = await createContact({
+        name: 'Клиент Коллеги', phone: '0700 42 42 42', roles: ['tenant'],
+      });
+      const ownerOfA = (await objectCard(agencyFlat.id))?.owner_contact_id ?? '';
+
+      const hiddenFor = async (who: string) => {
+        await loginAs(db, who);
+        const card = await objectCard(agencyFlat.id);
+        return card?.owner_name === null && card?.owner_phone === null
+          && (await contactPhones(ownerOfA)).length === 0;
+      };
+
+      check('пока агентства нет, собственник коллеги скрыт', await hiddenFor(colB));
+
+      // Заявить агентство мало: его заявляет сам агент, и без подтверждения
+      // админа любой вписал бы чужое название и прочёл всю базу.
+      await loginAs(db, colA);
+      await setMyOrganization('Одно агентство');
+      await loginAs(db, colB);
+      await setMyOrganization('Одно агентство');
+      check('оба заявили агентство, но не подтверждены — скрыт', await hiddenFor(colB));
+
+      await loginAs(db, orgAdmin);
+      await confirmAgentOrganization(colA, true);
+      check('подтверждён только тот, кто ведёт контакт, — скрыт', await hiddenFor(colB));
+
+      await loginAs(db, orgAdmin);
+      await confirmAgentOrganization(colA, false);
+      await confirmAgentOrganization(colB, true);
+      check('подтверждён только смотрящий — скрыт', await hiddenFor(colB));
+
+      await loginAs(db, orgAdmin);
+      await confirmAgentOrganization(colA, true);
+
+      await loginAs(db, colB);
+      const shared = await objectCard(agencyFlat.id);
+      check('агент того же агентства видит собственника и номер',
+        shared?.owner_name === 'Хозяин Агентства' && shared?.owner_phone != null,
+        JSON.stringify({ n: shared?.owner_name, p: shared?.owner_phone }));
+      check('и в людях объекта',
+        (await objectPeople(agencyFlat.id)).some((m) => m.name === 'Хозяин Агентства' && m.phone !== null));
+      check('и телефоны на карточке контакта',
+        (await contactPhones(ownerOfA)).length === 1 && (await contactCard(ownerOfA)) !== null);
+      const lookup = await findContactByPhone('0700 41 41 41');
+      check('и находит его по номеру, а не заводит второй раз',
+        lookup.visible === true && lookup.contact_id === ownerOfA);
+      const listed = (await contactList('хозяин агентства')).rows.find((c) => c.id === ownerOfA);
+      check('в списке контактов он есть и помечен как чужой',
+        listed !== undefined && listed.mine === false, JSON.stringify(listed ?? null));
+
+      // Открыто чтение, а не правка.
+      await throws('править собственника коллеги нельзя',
+        () => updateContact(ownerOfA, { name: 'Переименован' }), Forbidden);
+
+      // Клиент — личный: за него агенты одного агентства конкурируют.
+      check('клиент коллеги остаётся закрытым',
+        (await findContactByPhone('0700 42 42 42')).visible === false
+        && (await contactCard(clientOfA.id)) === null
+        && (await contactPhones(clientOfA.id)).length === 0);
+
+      // Собственника коллеги можно привязать к своему объекту — раньше
+      // здесь был отказ «номер уже записан у коллеги».
+      const flatOfB = await createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Агентство, объект коллеги Б',
+        price_minor: 90_000_00,
+      });
+      const linkedAgency = await addObjectContact(flatOfB.id, {
+        name: 'как угодно', phone: '0700 41 41 41', role: 'owner',
+      });
+      check('собственник коллеги привязывается к своему объекту без второй записи',
+        !linkedAgency.created && linkedAgency.contact_id === ownerOfA);
+
+      check('агент со стороны по-прежнему не видит', await hiddenFor(outsider));
+
+      // Частные агенты — это отсутствие агентства, а не одно общее.
+      const loner = await seedAgent(db, 'agency-loner');
+      check('двое без агентства друг друга не видят', await hiddenFor(loner));
+
+      await loginAs(db, colB);
+      await clearMyOrganization();
+      check('ушёл из агентства — собственники коллег снова закрыты', await hiddenFor(colB));
     }
 
 

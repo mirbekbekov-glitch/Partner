@@ -39,6 +39,19 @@ export function phoneDigits(phone: string | null | undefined): string | null {
   return digits.length >= 10 ? digits : null;
 }
 
+/**
+ * Ссылка «позвонить»: tel: с кодом страны.
+ *
+ * Номера собственников, перенесённые из Битрикса, лежат девятью цифрами —
+ * «222991985». Ссылка tel:222991985 с телефона не дозванивается: нет ни
+ * нуля, ни +996. Здесь номер сводится к международному виду, как для
+ * wa.me, — тогда звонок идёт и с кыргызской SIM, и из-за границы.
+ */
+export function telHref(phone: string | null | undefined): string | undefined {
+  const digits = phoneDigits(phone);
+  return digits ? `tel:+${digits}` : undefined;
+}
+
 /** Номер в том виде, в каком его читают: +996 700 11 22 33. */
 export function phoneText(phone: string | null | undefined): string | null {
   const digits = phoneDigits(phone);

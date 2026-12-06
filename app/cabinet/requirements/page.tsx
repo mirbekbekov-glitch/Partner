@@ -9,6 +9,7 @@ import { ZoneFilter } from '../ZoneFilter';
 import {
   KIND_LABEL, KIND_FILTER, REQ_STATUS_RU, demandStageTitle, demandStageTone, kindsOf, areaText,
 } from '@/lib/request-labels';
+import { phoneText, telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Потребности' };
 
@@ -233,8 +234,8 @@ export default async function RequirementsList({
                     {r.client_phone ? (
                       <>
                         <br />
-                        <a className="tbl-note" href={`tel:${r.client_phone}`}>
-                          {r.client_phone}
+                        <a className="tbl-note" href={telHref(r.client_phone)}>
+                          {phoneText(r.client_phone) ?? r.client_phone}
                         </a>
                       </>
                     ) : null}

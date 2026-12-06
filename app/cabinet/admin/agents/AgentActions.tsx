@@ -71,13 +71,17 @@ export function AgentActions({
   return (
     <div className="actions">
       {hasOrg && !orgConfirmed ? (
+        // Подтверждение — не только вывеска в каталоге: подтверждённые агенты
+        // одного агентства видят имена и телефоны собственников друг друга.
+        // Поэтому кнопка спрашивает, а не срабатывает с одного нажатия.
         <Button action={confirmAgentOrg} agentId={agentId} confirmed
-                label="Подтвердить агентство" />
+                label="Подтвердить агентство"
+                confirmText="Подтвердить, что агент работает в этом агентстве? Он увидит имена и телефоны собственников, записанных у коллег по агентству, а коллеги — его собственников. Клиенты остаются личными." />
       ) : null}
       {hasOrg && orgConfirmed ? (
         <Button action={confirmAgentOrg} agentId={agentId} confirmed={false}
                 label="Снять подтверждение"
-                confirmText="Снять подтверждение принадлежности к агентству?" />
+                confirmText="Снять подтверждение принадлежности к агентству? Агент перестанет видеть собственников коллег, а коллеги — его собственников." />
       ) : null}
       {certificateNo && !certificateConfirmed ? (
         <Button action={confirmAgentCert} agentId={agentId} confirmed

@@ -9,6 +9,7 @@ import { KIND_LABEL, type Tone } from '@/lib/request-labels';
 import { DealActions } from '../DealActions';
 import { DealProgress } from '../DealProgress';
 import { DEAL_STATUS_RU } from '../page';
+import { telHref, phoneText } from '@/lib/contact-links';
 
 export const metadata = { title: 'Сделка' };
 
@@ -134,7 +135,7 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
                   )}
                 </div>
                 {d.client_phone ? (
-                  <a className="btn" href={`tel:${d.client_phone}`}>{d.client_phone}</a>
+                  <a className="btn" href={telHref(d.client_phone)}>{phoneText(d.client_phone) ?? d.client_phone}</a>
                 ) : null}
               </li>
             </ul>
@@ -157,7 +158,7 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
                       )}
                     </div>
                     {m.phone ? (
-                      <a className="btn" href={`tel:${m.phone}`}>{m.phone}</a>
+                      <a className="btn" href={telHref(m.phone)}>{phoneText(m.phone) ?? m.phone}</a>
                     ) : null}
                   </li>
                 ))}

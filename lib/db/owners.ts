@@ -1,7 +1,7 @@
 import 'server-only';
 import { all, batch, newId, now, stmt, toJson } from './sql';
 import { auditStmt } from './audit';
-import { searchText } from './normalize';
+import { canonicalPhone, searchText } from './normalize';
 import { ownerNote, type OwnerDraft } from '../owner-import';
 
 export type ImportOutcome = {
@@ -62,7 +62,7 @@ export async function importOwners(
           `insert into contact_phones (id, contact_id, phone, phone_normalized,
                                        is_primary, created_at)
            values (?, ?, ?, ?, 1, ?)`,
-          newId(), id, owner.phone, owner.phone, at,
+          newId(), id, canonicalPhone(owner.phone), owner.phone, at,
         ));
       }
       created++;

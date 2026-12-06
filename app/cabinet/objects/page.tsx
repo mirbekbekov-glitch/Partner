@@ -14,6 +14,7 @@ import { Thumb } from '../Thumb';
 import { FlashToast } from '../FlashToast';
 import { firstPhoto } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
+import { telHref, phoneText } from '@/lib/contact-links';
 
 export const metadata = { title: 'Объекты' };
 
@@ -352,8 +353,8 @@ export default async function ObjectsList({
                         заставляет открывать карточку. Ссылкой — чтобы с
                         телефона звонок шёл нажатием. */}
                     {o.owner_phone ? (
-                      <a className="tbl-sub mono" href={`tel:${o.owner_phone.replace(/\s/g, '')}`}>
-                        {o.owner_phone}
+                      <a className="tbl-sub mono" href={telHref(o.owner_phone)}>
+                        {phoneText(o.owner_phone) ?? o.owner_phone}
                       </a>
                     ) : null}
                   </td>

@@ -6,6 +6,7 @@ import { KIND_RU } from '@/lib/activity-kinds';
 import { agentMonths, type AgentMonths } from '@/lib/db/stats';
 import { Counter } from './Counter';
 import { AgentChart } from './AgentChart';
+import { telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Кабинет' };
 
@@ -217,7 +218,7 @@ export default async function CabinetHome() {
                     <strong>{l.name}</strong>{' '}
                     {/* Телефон целиком и сразу: сюда дошли только те, кому он
                         положен, — выдача заявок ограничена объектами агента. */}
-                    <a href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}>{l.phone}</a>
+                    <a href={telHref(l.phone)}>{l.phone}</a>
                     {l.address ? (
                       <>
                         <span className="key"> · </span>

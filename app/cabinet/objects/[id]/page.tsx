@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { stateLabel } from '@/lib/object-state';
 import { StageBar, type Stage } from '../../StageBar';
+import { AddPerson } from '../AddPerson';
+import { addObjectPerson } from '../people-actions';
 import { moveObjectStage } from '../../funnels/supply-actions';
 import { KIND_LABEL, PUBLICATION_TONE, areaText } from '@/lib/request-labels';
 import { notFound } from 'next/navigation';
@@ -28,6 +30,7 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
+import { telHref, phoneText } from '@/lib/contact-links';
 
 /** Этапы объекта — те же, что колонки доски предложения. */
 const OBJECT_STAGES: Stage[] = [
@@ -268,7 +271,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           <div className="req-client" style={{ marginTop: 16 }}>
             <span className="key">Контакты объекта</span>
             {people.length === 0 ? (
-              <p className="req-client-name"><span className="warn">не привязан ни один</span></p>
+              <p className="req-client-name">
+                <span className="warn">номер собственника не записан</span>
+              </p>
             ) : (
               <ul className="people">
                 {people.map((m, i) => (
@@ -284,7 +289,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                       )}
                     </div>
                     {m.phone ? (
-                      <a className="btn" href={`tel:${m.phone}`}>{m.phone}</a>
+                      <a className="btn" href={telHref(m.phone)}>{phoneText(m.phone) ?? m.phone}</a>
                     ) : m.contact_id ? (
                       <span className="tbl-note">нет телефона</span>
                     ) : null}
@@ -292,6 +297,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                 ))}
               </ul>
             )}
+            {canEdit === true ? (
+              <AddPerson objectId={object.id} action={addObjectPerson} open={people.length === 0} />
+            ) : null}
             <p className="key" style={{ marginTop: 12 }}>
               Ведёт {object.responsible_name ?? '—'}
               {object.created_by_name
