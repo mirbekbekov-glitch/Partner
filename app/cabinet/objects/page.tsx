@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { RowLink } from '../RowLink';
 import { objectList, type ObjectListItem } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -51,6 +52,7 @@ export default async function ObjectsList({
   try {
     ({ rows, total } = await objectList({
       state: f.state, deal: f.deal, zone: f.zone, q: f.q,
+      kinds: kindsOf(f.kind),
       priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
       areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
       // Архив из рабочего списка убран: его становится больше живых
@@ -137,6 +139,19 @@ export default async function ObjectsList({
           <input name="rooms" type="number" min="0" step="1"
             defaultValue={f.rooms ?? ''} />
         </label>
+        {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
+            значение в базе: спрашивают именно так. «Не указан» —
+            отдельный пункт, потому что вида нет у многих записей, и
+            без него любой выбранный вид молча прятал бы их. */}
+        <label className="fld">
+          <span>Тип недвижимости</span>
+          <select name="kind" defaultValue={f.kind ?? ''}>
+            <option value="">любой</option>
+            {KIND_FILTER.map((k) => (
+              <option key={k.key} value={k.key}>{k.label}</option>
+            ))}
+          </select>
+        </label>
         <label className="fld">
           <span>Сделка</span>
           <select name="deal" defaultValue={f.deal ?? ''}>
@@ -186,7 +201,7 @@ export default async function ObjectsList({
         <button type="submit">Фильтр</button>
         {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null ? (
+          || f.rooms != null || f.kind ? (
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
       </form>
@@ -196,6 +211,7 @@ export default async function ObjectsList({
           {total === 0 && !f.deal && !f.state && !f.zone && !f.q
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
+            && !f.kind
             ? 'Объектов пока нет.'
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>

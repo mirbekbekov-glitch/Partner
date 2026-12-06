@@ -128,3 +128,31 @@ export function isFloorPref(value: string | null | undefined): boolean {
 export function floorLabel(value: string | null | undefined): string {
   return (value && FLOOR_LABEL[value]) || FLOOR_LABEL.any;
 }
+
+/**
+ * Виды недвижимости для фильтра — и что за каждым пунктом стоит.
+ *
+ * «Жилая» — не вид, а группа: в словаре её нет, но спрашивают именно
+ * так, потому что в Битриксе вид был крупнее нашего. Поэтому пункт
+ * раскрывается в четыре вида, а не ищет значение «residential»,
+ * которого в базе не существует.
+ *
+ * «Не указан» нужен не меньше остальных: вида нет у 612 заявок из 1343,
+ * и без этого пункта любой выбранный вид молча прятал бы половину
+ * базы — а так её можно найти и дозаполнить.
+ */
+export const KIND_FILTER: Array<{ key: string; label: string; kinds: string[] }> = [
+  { key: 'residential', label: 'жилая', kinds: ['flat', 'room', 'house', 'townhouse'] },
+  { key: 'flat', label: 'квартира', kinds: ['flat'] },
+  { key: 'room', label: 'комната', kinds: ['room'] },
+  { key: 'house', label: 'дом', kinds: ['house'] },
+  { key: 'townhouse', label: 'таунхаус', kinds: ['townhouse'] },
+  { key: 'land', label: 'участок', kinds: ['land'] },
+  { key: 'commercial', label: 'коммерческая', kinds: ['commercial'] },
+  { key: 'garage', label: 'гараж', kinds: ['garage'] },
+  { key: 'none', label: 'не указан', kinds: [] },
+];
+
+/** Виды за пунктом фильтра. Пустой массив у «не указан» — это не «любой». */
+export const kindsOf = (key: string | null): string[] | null =>
+  KIND_FILTER.find((k) => k.key === key)?.kinds ?? null;

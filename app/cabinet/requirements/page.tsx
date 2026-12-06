@@ -5,7 +5,7 @@ import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-para
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
-import { KIND_LABEL, areaText } from '@/lib/request-labels';
+import { KIND_LABEL, KIND_FILTER, kindsOf, areaText } from '@/lib/request-labels';
 
 export const metadata = { title: 'Потребности' };
 
@@ -37,6 +37,7 @@ export default async function RequirementsList({
   try {
     ({ rows, total } = await requirementList({
       status: f.status, deal: f.deal, zone: f.zone, q: f.q,
+      kinds: kindsOf(f.kind),
       budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
       areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
       sort: f.sort, dir: f.dir, page: f.page,
@@ -107,6 +108,19 @@ export default async function RequirementsList({
           <input name="rooms" type="number" min="0" step="1"
             defaultValue={f.rooms ?? ''} />
         </label>
+        {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
+            значение в базе: спрашивают именно так. «Не указан» —
+            отдельный пункт, потому что вида нет у многих записей, и
+            без него любой выбранный вид молча прятал бы их. */}
+        <label className="fld">
+          <span>Тип недвижимости</span>
+          <select name="kind" defaultValue={f.kind ?? ''}>
+            <option value="">любой</option>
+            {KIND_FILTER.map((k) => (
+              <option key={k.key} value={k.key}>{k.label}</option>
+            ))}
+          </select>
+        </label>
         <label className="fld">
           <span>Сделка</span>
           <select name="deal" defaultValue={f.deal ?? ''}>
@@ -139,7 +153,7 @@ export default async function RequirementsList({
         <button type="submit">Фильтр</button>
         {f.deal || f.status || f.zone || f.q || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null ? (
+          || f.rooms != null || f.kind ? (
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
         ) : null}
       </form>
@@ -149,6 +163,7 @@ export default async function RequirementsList({
           {total === 0 && !f.deal && !f.status && !f.zone && !f.q
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
+            && !f.kind
             ? 'Потребностей пока нет.'
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>
