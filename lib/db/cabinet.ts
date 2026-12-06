@@ -531,6 +531,12 @@ export async function objectList(query: {
         matches: 'matches_count',
         agent: 'responsible_sort',
         actual: 'o.actual_at',
+        // Колонки для видимого поля порядка. created — когда объект
+        // завели: у перенесённых с house.kg это день импорта, и внутри
+        // той пачки порядок произвольный, но отличить её от заведённых
+        // руками она позволяет. area просится рядом с фильтром площади.
+        created: 'o.created_at',
+        area: 'o.area',
       }, 'o.actual_at desc', query.sort, query.dir)}
       ${limitOffset(query.page, query.perPage)}`,
     ...params,

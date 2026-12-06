@@ -192,12 +192,28 @@ export default async function ObjectsList({
         </label>
         {/* Сортировка переживает фильтрацию: форма отправляется методом
             get, и всё, чего в ней нет, из адреса пропадает. */}
-        {f.sort ? (
-          <>
-            <input type="hidden" name="sort" value={f.sort} />
-            <input type="hidden" name="dir" value={f.dir} />
-          </>
-        ) : null}
+        {/* ПОРЯДОК — видимым полем, как в потребностях. Щелчок по
+            заголовку остался: оба способа пишут одни и те же два
+            параметра в адрес. Скрытыми полями их держать уже нельзя —
+            значение жило бы в двух местах сразу. */}
+        <label className="fld">
+          <span>Сортировать по</span>
+          <select name="sort" defaultValue={f.sort ?? 'actual'}>
+            <option value="actual">актуальности</option>
+            <option value="created">дате заведения</option>
+            <option value="price">цене</option>
+            <option value="area">площади</option>
+            <option value="matches">числу подборов</option>
+            <option value="address">адресу</option>
+          </select>
+        </label>
+        <label className="fld">
+          <span>Порядок</span>
+          <select name="dir" defaultValue={f.dir}>
+            <option value="desc">по убыванию: сначала новые</option>
+            <option value="asc">по возрастанию: сначала старые</option>
+          </select>
+        </label>
         <button type="submit">Фильтр</button>
         {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
