@@ -618,16 +618,26 @@ const AGENT_SELECT = `
  * Условие «агента вообще видно клиенту».
  *
  * Одобрен — иначе на сайте оказался бы человек, которому ещё не открыли
- * доступ, или тот, кого выставили за дверь. И у него есть хотя бы один
- * опубликованный объект: страница агента без объектов это страница, на
- * которой нечего делать, а в списке — пустое обещание.
+ * доступ, или тот, кого выставили за дверь. И ещё одно из двух:
+ *
+ *   — у него есть опубликованный объект, или
+ *   — админ подтвердил, что он работает в агентстве.
+ *
+ * Раньше было только первое, и агенты агентства без опубликованных
+ * объектов на сайте не выходили вовсе: клиент видел трёх человек из
+ * команды в шесть. Решение владельца (06.12.2026) — показывать всю
+ * команду. Подтверждение агентства здесь обязательно: агентство агент
+ * заявляет сам, и без проверки на сайт попал бы любой зарегистрированный.
  */
 const AGENT_VISIBLE = `
   ag.status = 'approved'
-  and exists (select 1 from mandates m
-                join objects o on o.id = m.object_id
-               where m.listing_agent_id = ag.id and m.status = 'active'
-                 and o.publication_state = 'published')`;
+  and (
+    exists (select 1 from mandates m
+              join objects o on o.id = m.object_id
+             where m.listing_agent_id = ag.id and m.status = 'active'
+               and o.publication_state = 'published')
+    or (ag.organization_id is not null and ag.org_confirmed = 1)
+  )`;
 
 /** Агенты, которых видно клиенту. */
 export async function catalogAgents(): Promise<CatalogAgentCard[]> {

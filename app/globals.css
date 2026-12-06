@@ -1684,6 +1684,9 @@ main:has(.auth) { max-width: none; padding: 0; }
 .agent-tile:hover { box-shadow: var(--sh-lg); transform: translateY(-2px); }
 .agent-tile b { font-size: 17px; letter-spacing: -.01em; margin-top: 4px; }
 .agent-tile .num { font-size: 13px; color: var(--muted); }
+/* Плитка — ссылка, и это должно быть видно без наведения: на телефоне наведения нет. */
+.agent-tile .agent-open { margin-top: auto; padding-top: 8px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.agent-tile { cursor: pointer; }
 .agent-tile .tag { margin-top: 4px; }
 .avatar-big { flex: 0 0 96px; width: 96px; height: 96px; }
 .avatar-big .initials { font-size: 28px; }

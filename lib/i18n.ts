@@ -93,6 +93,7 @@ type Dict = {
   agentsNav: string; agentsTitle: string; agentsLede: string;
   agentsEmpty: string; agentObjects: (n: number) => string;
   agentNotFound: string; toAgents: string; agentOf: string;
+  agentOpen: string; agentNoObjects: string;
   // Заявка
   viewObject: string; leadNote: string; yourName: string; phone: string;
   phoneNote: string; whenConvenient: string; sendRequest: string; sending: string;
@@ -238,6 +239,7 @@ const ru: Dict = {
       : 'объектов'} в каталоге`,
   agentNotFound: 'Такого агента на сайте нет',
   toAgents: '← Все агенты', agentOf: 'Объекты агента',
+  agentOpen: 'Смотреть объекты →', agentNoObjects: 'Опубликованных объектов пока нет. Позвоните агенту — он расскажет, что есть в работе.',
   notFound: 'Страница не найдена',
   notFoundLede: 'Такой страницы не существует или она была удалена.',
   notFoundLedeObject: 'Возможно, объект сняли с публикации или продали.',
@@ -412,6 +414,7 @@ const ky: Dict = {
   agentObjects: (n) => `каталогдо ${n} объект`,
   agentNotFound: 'Мындай агент сайтта жок',
   toAgents: '← Бардык агенттер', agentOf: 'Агенттин объекттери',
+  agentOpen: 'Объекттерди көрүү →', agentNoObjects: 'Азырынча жарыяланган объект жок. Агентке чалыңыз — иштеги варианттарды айтып берет.',
   notFound: 'Барак табылган жок',
   notFoundLede: 'Мындай барак жок же жок кылынган.',
   notFoundLedeObject: 'Объект жарыядан алынган же сатылган болушу мүмкүн.',
@@ -585,6 +588,7 @@ const en: Dict = {
   agentObjects: (n) => `${n} ${n === 1 ? 'listing' : 'listings'} in the catalogue`,
   agentNotFound: 'No such agent on this site',
   toAgents: '← All agents', agentOf: 'Listings of this agent',
+  agentOpen: 'See listings →', agentNoObjects: 'No published listings yet. Call the agent to hear what is in progress.',
   notFound: 'Page not found',
   notFoundLede: 'This page does not exist or has been removed.',
   notFoundLedeObject: 'The listing may have been withdrawn or sold.',
@@ -758,6 +762,7 @@ const zh: Dict = {
   agentObjects: (n) => `目录中有 ${n} 套房源`,
   agentNotFound: '本站没有这位经纪人',
   toAgents: '← 全部经纪人', agentOf: '该经纪人的房源',
+  agentOpen: '查看房源 →', agentNoObjects: '暂无已发布的房源。请致电经纪人了解在售情况。',
   notFound: '页面未找到',
   notFoundLede: '此页面不存在或已被删除。',
   notFoundLedeObject: '该房源可能已下架或已售出。',
