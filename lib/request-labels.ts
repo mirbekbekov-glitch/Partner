@@ -156,3 +156,46 @@ export const KIND_FILTER: Array<{ key: string; label: string; kinds: string[] }>
 /** Виды за пунктом фильтра. Пустой массив у «не указан» — это не «любой». */
 export const kindsOf = (key: string | null): string[] | null =>
   KIND_FILTER.find((k) => k.key === key)?.kinds ?? null;
+
+/** Статусы потребности по-русски. Один словарь на список и карточку:
+ *  карточка показывала сырое «new», потому что своего словаря у неё не было. */
+export const REQ_STATUS_RU: Record<string, string> = {
+  new: 'новая',
+  qualified: 'квалифицирована',
+  in_showings: 'в показах',
+  in_deal: 'в сделке',
+  closed: 'закрыта',
+  lost: 'отвал',
+};
+
+/**
+ * Текст пожеланий отдельно от справки о происхождении.
+ *
+ * При переносе из Битрикса к словам клиента дописан хвост «Из Битрикс24:
+ * воронка «…», стадия «…», заведена …». В карточке он сливался с самим
+ * запросом, и «массажный салон» терялся в служебной строке втрое длиннее.
+ */
+export function splitRequirementText(text: string | null): { wish: string; source: string } {
+  const full = (text ?? '').trim();
+  const at = full.indexOf('Из Битрикс24:');
+  if (at < 0) return { wish: full, source: '' };
+  return { wish: full.slice(0, at).trim(), source: full.slice(at).trim() };
+}
+
+export type Tone = 'info' | 'ok' | 'warn' | 'muted';
+
+/**
+ * Тон метки статуса заявки. Новая — янтарная: её ещё никто не
+ * разобрал, и это единственное состояние, которое требует действия
+ * прямо сейчас. В работе — синие, в сделке и закрытые — зелёные, отвал —
+ * серый, чтобы не спорил за внимание с живыми.
+ */
+export const REQ_STATUS_TONE: Record<string, Tone> = {
+  new: 'warn', qualified: 'info', in_showings: 'info',
+  in_deal: 'ok', closed: 'ok', lost: 'muted',
+};
+
+/** Тон публикации объекта: на сайте — зелёный, черновик — янтарный, снят — серый. */
+export const PUBLICATION_TONE: Record<string, Tone> = {
+  published: 'ok', draft: 'warn', withdrawn: 'muted',
+};

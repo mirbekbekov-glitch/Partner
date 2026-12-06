@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { KIND_LABEL } from '@/lib/request-labels';
 import { moveObjectStage, type MovableIntake } from './supply-actions';
 import type { SupplyListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
@@ -181,6 +182,7 @@ export function SupplyBoard(
             контактом. «Скрыт» отправляло агентов просить доступ там,
             где надо было завести владение. */}
         {o.owner_name ?? <span className="hidden-contact">собственник не привязан</span>}
+        {` · ${KIND_LABEL[o.kind] ?? o.kind}`}
         {o.zone ? ` · ${o.zone}` : null}
         {o.rooms ? ` · ${o.rooms} комн.` : null}
         {o.area ? ` · ${o.area} м²` : null}
@@ -193,8 +195,10 @@ export function SupplyBoard(
 
       {/* Публикация — отдельная ось от этапа: объект может вестись без
           договора и при этом висеть на сайте. Видно это только здесь. */}
-      <p className="key board-line">
-        {o.publication_state === 'published' ? 'опубликован' : 'не опубликован'}
+      <p className="board-line">
+        <span className="tag" data-tone={o.publication_state === 'published' ? 'ok' : 'warn'}>
+          {o.publication_state === 'published' ? 'на сайте' : 'не опубликован'}
+        </span>
       </p>
 
       {movable && canMove(o) ? (

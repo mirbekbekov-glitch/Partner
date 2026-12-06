@@ -1,14 +1,38 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { activityFeed, dealCard } from '@/lib/db/cabinet';
+import { activityFeed, dealCard, objectPeople } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { Activities, type ActivityRow, type Colleague } from '../../Activities';
+import { ContactCell } from '../../HiddenContact';
 import { money, day } from '@/lib/list-params';
+import { KIND_LABEL, type Tone } from '@/lib/request-labels';
 import { DealActions } from '../DealActions';
 import { DealProgress } from '../DealProgress';
 import { DEAL_STATUS_RU } from '../page';
 
 export const metadata = { title: 'Сделка' };
+
+/** Тон статуса сделки: в работе — синий, закрыта — зелёный, сорвана — серый. */
+const DEAL_TONE: Record<string, Tone> = {
+  deposit: 'info', documents: 'info', signing: 'info', settlement: 'warn',
+  closed: 'ok', failed: 'muted',
+};
+
+const ROLE_RU: Record<string, string> = {
+  owner: 'собственник',
+  co_owner: 'совладелец',
+  proxy: 'по доверенности',
+  contact_person: 'контактное лицо',
+};
+
+const firstPhoto = (v: string | null): string | null => {
+  try {
+    const list: unknown = JSON.parse(v ?? '[]');
+    return Array.isArray(list) && typeof list[0] === 'string' ? list[0] : null;
+  } catch {
+    return null;
+  }
+};
 
 export default async function DealCard({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -25,110 +49,155 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
   if (!deal) notFound();
 
   const d = deal;
+  const people = await objectPeople(d.object_id);
+  const photo = firstPhoto(d.photos);
+
+  // Только заполненное: прочерк на месте площади выглядел бы как данные.
+  const facts = [
+    { label: 'Комиссия итого', value: money(d.commission_total, d.currency) },
+    { label: 'Listing-агенту', value: money(d.listing_share, d.currency) },
+    { label: 'Closing-агенту', value: money(d.closing_share, d.currency) },
+    { label: 'Вид', value: KIND_LABEL[d.kind] ?? d.kind },
+    { label: 'Площадь', value: d.area ? `${d.area} м²` : '' },
+    { label: 'Комнат', value: d.rooms ? String(d.rooms) : '' },
+    { label: 'Район', value: d.zone ?? '' },
+  ].filter((f) => f.value);
 
   return (
     <>
-      <h1>{d.address}</h1>
-      <p className="sub">
-        Сделка · {DEAL_STATUS_RU[d.status] ?? d.status} ·{' '}
-        {d.deal_type === 'sale' ? 'продажа' : 'аренда'}
-        {d.zone ? ` · ${d.zone}` : ''}
+      {/* ГЛАВНОЕ НАВЕРХУ, как в карточке Битрикса: что за сделка, по
+          какому объекту, на какую сумму и где она сейчас. Раньше люди,
+          деньги и лента шли подряд одинаковыми плашками, и сумма
+          комиссии терялась среди подписей. */}
+      <p className="req-eyebrow">
+        Сделка · {d.deal_type === 'sale' ? 'продажа' : 'аренда'}
+        {' · '}
+        <span className="tag" data-tone={DEAL_TONE[d.status]}>
+          {DEAL_STATUS_RU[d.status] ?? d.status}
+        </span>
+        {' · начата '}{day(d.created_at)}
+        {d.closed_at ? ` · завершена ${day(d.closed_at)}` : ''}
+      </p>
+      <h1 className="req-wish" style={{ marginBottom: 6 }}>{d.address}</h1>
+      <p className="obj-price">
+        {money(d.final_price ?? d.object_price, d.currency)}
+        <span className="obj-per">
+          {d.status === 'closed' ? ' финальная цена' : d.deal_type === 'rent' ? ' в месяц' : ' цена объекта'}
+        </span>
       </p>
 
       <DealProgress status={d.status} />
 
-      <div className="card">
-        <div className="row">
-          <span className="key">клиент</span>
-          {d.client_name ? (
-            <strong>{d.client_name}</strong>
-          ) : (
-            <span className="hidden-contact">контакт скрыт</span>
-          )}
-          <span className="key">собственник</span>
-          {d.owners ? (
-            <strong>{d.owners}</strong>
-          ) : (
-            <span className="hidden-contact">контакт скрыт</span>
-          )}
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <span className="key">listing-агент</span>
-          <span>{d.listing_agent_name ?? '—'}</span>
-          <span className="key">closing-агент</span>
-          <span>{d.closing_agent_name ?? '—'}</span>
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <span className="key">начата</span>
-          <span>{day(d.created_at)}</span>
-          {d.closed_at ? (
-            <>
-              <span className="key">завершена</span>
-              <span>{day(d.closed_at)}</span>
-            </>
+      {d.failure_reason ? (
+        <p className="warn" style={{ margin: '0 0 16px' }}>Сделка сорвана: {d.failure_reason}</p>
+      ) : null}
+
+      <div className="card-split">
+        <div>
+          {photo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="obj-photo" src={photo} alt={`Фото: ${d.address}`} />
           ) : null}
-        </div>
-        {d.failure_reason ? (
-          <div className="row" style={{ marginTop: 8 }}>
-            <span className="warn">сорвана</span>
-            <span>{d.failure_reason}</span>
+
+          <dl className="req-facts">
+            {facts.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {d.is_indicative ? (
+            <p className="tbl-note" style={{ marginTop: 8 }}>
+              Комиссия считается от текущей цены объекта и изменится вместе с ней.
+              Окончательные суммы фиксируются при закрытии сделки.
+            </p>
+          ) : null}
+
+          {/* ЛЮДИ СДЕЛКИ — с телефонами. Сторонам идущей сделки инвариант 4
+              открывает и клиента, и собственника: ради этого карточку и
+              открывают. */}
+          <div className="req-client" style={{ marginTop: 16 }}>
+            <span className="key">Клиент</span>
+            <ul className="people">
+              <li>
+                <div>
+                  <span className="people-role">
+                    {d.deal_type === 'sale' ? 'покупатель' : 'арендатор'}
+                  </span>
+                  {d.client_id ? (
+                    <Link className="people-name" href={`/cabinet/contacts/${d.client_id}`}>
+                      {d.client_name}
+                    </Link>
+                  ) : (
+                    <ContactCell name={null} />
+                  )}
+                </div>
+                {d.client_phone ? (
+                  <a className="btn" href={`tel:${d.client_phone}`}>{d.client_phone}</a>
+                ) : null}
+              </li>
+            </ul>
+
+            <span className="key" style={{ display: 'block', marginTop: 16 }}>Объект</span>
+            {people.length === 0 ? (
+              <p className="warn">к объекту не привязан ни один контакт</p>
+            ) : (
+              <ul className="people">
+                {people.map((m, i) => (
+                  <li key={m.contact_id ?? `hidden-${i}`}>
+                    <div>
+                      <span className="people-role">{ROLE_RU[m.role] ?? m.role}</span>
+                      {m.contact_id ? (
+                        <Link className="people-name" href={`/cabinet/contacts/${m.contact_id}`}>
+                          {m.name}
+                        </Link>
+                      ) : (
+                        <ContactCell name={null} />
+                      )}
+                    </div>
+                    {m.phone ? (
+                      <a className="btn" href={`tel:${m.phone}`}>{m.phone}</a>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <p className="key" style={{ marginTop: 16 }}>
+              Listing-агент {d.listing_agent_name ?? '—'}
+              {' · '}closing-агент {d.closing_agent_name ?? '—'}
+            </p>
           </div>
-        ) : null}
-      </div>
 
-      <h2>Комиссия</h2>
-      <div className="card">
-        <div className="row">
-          <span className="key">
-            {d.status === 'closed' ? 'финальная цена' : 'текущая цена объекта'}
-          </span>
-          <strong>{money(d.final_price ?? d.object_price, d.currency)}</strong>
-          <span className="key">итого</span>
-          <strong>{money(d.commission_total, d.currency)}</strong>
-          {d.is_indicative ? <span className="warn">индикативно</span> : null}
-        </div>
-        <div className="row" style={{ marginTop: 8 }}>
-          <span className="key">listing 50%</span>
-          <span>{money(d.listing_share, d.currency)}</span>
-          <span className="key">closing 50%</span>
-          <span>{money(d.closing_share, d.currency)}</span>
-        </div>
-        {d.is_indicative ? (
-          <p className="key" style={{ marginTop: 8 }}>
-            Суммы считаются от текущей цены объекта и изменятся, если цена изменится.
-            Окончательные значения фиксируются при закрытии сделки.
+          <p style={{ marginTop: 16, display: 'flex', gap: 16 }}>
+            <Link href={`/cabinet/objects/${d.object_id}`}>Карточка объекта →</Link>
+            <Link href={`/cabinet/requirements/${d.requirement_id}`}>Заявка клиента →</Link>
           </p>
-        ) : null}
-      </div>
+        </div>
 
-      <h2>Откуда</h2>
-      <div className="card">
-        <div className="row">
-          <Link href={`/cabinet/objects/${d.object_id}`}>объект →</Link>
-          <Link href={`/cabinet/requirements/${d.requirement_id}`}>потребность →</Link>
+        <div>
+          {d.can_act ? (
+            <DealActions
+              dealId={d.id}
+              status={d.status}
+              objectPrice={d.object_price}
+              currency={d.currency}
+            />
+          ) : (
+            <p className="key">
+              Вы не сторона этой сделки: условия и комиссия видны, действия доступны
+              listing-агенту, closing-агенту и администратору.
+            </p>
+          )}
+          <Activities
+            entityType="deal"
+            entityId={d.id}
+            rows={(activities ?? []) as ActivityRow[]}
+            colleagues={(colleagues ?? []) as Colleague[]}
+          />
         </div>
       </div>
-
-      <Activities
-        entityType="deal"
-        entityId={d.id}
-        rows={(activities ?? []) as ActivityRow[]}
-        colleagues={(colleagues ?? []) as Colleague[]}
-      />
-
-      {d.can_act ? (
-        <DealActions
-          dealId={d.id}
-          status={d.status}
-          objectPrice={d.object_price}
-          currency={d.currency}
-        />
-      ) : (
-        <p className="key">
-          Вы не сторона этой сделки: условия и комиссия видны, действия доступны
-          listing-агенту, closing-агенту и администратору.
-        </p>
-      )}
     </>
   );
 }

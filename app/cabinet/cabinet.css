@@ -960,3 +960,82 @@ a.tbl-sub:hover { color: var(--accent); }
    ехал её адрес. draggable=false закрывает это в большинстве браузеров,
    это правило — в остальных. */
 .board-title { -webkit-user-drag: none; user-select: none; }
+
+/* Шапка карточки потребности: запрос и клиент — главное на странице. */
+.req-eyebrow { margin: 0 0 6px; color: var(--muted); }
+.req-wish { font-size: clamp(1.5rem, 2.4vw, 2.1rem); line-height: 1.25; margin: 0 0 20px; }
+.req-head { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; margin-bottom: 12px; }
+.req-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 18px 24px;
+  margin: 0; padding: 20px 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.req-facts dt { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+.req-facts dd { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.req-client { padding: 20px 24px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.req-client-name { font-size: 1.35rem; margin: 4px 0 12px; }
+.req-source { margin: 0 0 20px; }
+@media (max-width: 760px) { .req-head { grid-template-columns: 1fr; } }
+
+/* Шапка карточки объекта — тем же языком, что у потребности. */
+.obj-price { font-size: 1.6rem; font-weight: 700; margin: 0 0 20px; }
+.obj-per { font-size: 1rem; font-weight: 400; color: var(--muted); }
+.obj-photo { width: 100%; max-height: 340px; object-fit: cover; border-radius: var(--r-lg); margin-bottom: 12px; display: block; }
+.obj-desc { font-size: 1.05rem; line-height: 1.6; white-space: pre-line; margin: 16px 0 0; max-width: 72ch; }
+
+/* Полоса этапов — под заголовком карточки, как в Битриксе: пройденные
+   закрашены, текущий выделен, будущие серые. */
+.stage-wrap { margin: 4px 0 20px; }
+.stage-bar { display: flex; gap: 4px; list-style: none; padding: 0; margin: 0; flex-wrap: wrap; }
+.stage-bar[data-busy] { opacity: .6; }
+.stage-bar li { flex: 1 1 0; min-width: 120px; }
+.stage-bar li > * {
+  display: block; width: 100%; text-align: center; padding: 10px 12px;
+  font-size: .85rem; font-weight: 600; border: 0; border-radius: 6px;
+  background: var(--sunk); color: var(--muted); font-family: inherit;
+}
+.stage-bar li[data-state="done"] > * { background: var(--ok-bg); color: var(--ok-fg); }
+.stage-bar li[data-state="current"] > * { background: var(--ok-fg); color: var(--panel); }
+.stage-bar li button { cursor: pointer; }
+.stage-bar li button:hover { outline: 2px solid var(--ok-fg); outline-offset: -2px; color: var(--fg); }
+
+/* Две колонки карточки: слева данные и люди, справа лента дел. */
+.card-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-bottom: 28px; }
+.card-split > div > h2:first-child { margin-top: 0; }
+@media (max-width: 900px) { .card-split { grid-template-columns: 1fr; } }
+
+/* Люди объекта: роль мелко, имя крупно, телефон кнопкой. */
+.people { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
+.people li { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.people li:last-child { border-bottom: 0; padding-bottom: 0; }
+.people-role { display: block; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.people-name { font-size: 1.15rem; font-weight: 600; }
+
+/* ПАЛИТРА КАБИНЕТА. Раньше всё действующее было фирменным красным:
+   кнопки, ссылки, телефоны, адреса на досках — и глазу не за что было
+   зацепиться. Теперь у цвета есть смысл, один и тот же на всех экранах:
+
+   синий   — люди, ссылки, звонки: то, куда переходят и кому звонят;
+   зелёный — пройдено, готово, опубликовано;
+   янтарный — требует внимания: не привязан, не подтверждён, нет данных;
+   красный — только главное действие экрана и ошибки.
+
+   Только токены темы: в тёмной теме те же правила берут свои цвета. */
+.crm-content a:not(.btn):not(.tile) { color: var(--info-fg); }
+.crm-content a[href^="tel:"].btn {
+  background: var(--info-bg); color: var(--info-fg);
+  border: 1px solid var(--info-fg); font-weight: 600;
+}
+.crm-content a[href^="tel:"].btn::before { content: "☎ "; }
+.crm-content a[href^="tel:"]:not(.btn) { font-weight: 600; text-decoration: none; }
+
+/* Метки статуса: тон по смыслу, а не один на всех. */
+.crm-content .tag[data-tone="info"] { background: var(--info-bg); color: var(--info-fg); }
+.crm-content .tag[data-tone="ok"] { background: var(--ok-bg); color: var(--ok-fg); }
+.crm-content .tag[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-fg); }
+.crm-content .tag[data-tone="muted"] { background: var(--hidden-bg); color: var(--hidden-fg); }
+
+/* Деньги — крупно и цветом текста: сумма читается как сумма, а не как ссылка. */
+.crm-content .obj-price, .crm-content .board-money { color: var(--fg); }
+
+/* Карточка спроса на доске: слова клиента — главная строка. */
+.board-wish { margin: 4px 0 2px; font-weight: 600; line-height: 1.35; }
+.board-what { color: var(--fg); }

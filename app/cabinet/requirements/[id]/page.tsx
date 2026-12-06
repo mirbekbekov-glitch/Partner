@@ -15,7 +15,20 @@ import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
-import { KIND_LABEL, PURPOSE_LABEL, areaText } from '@/lib/request-labels';
+import {
+  KIND_LABEL, PURPOSE_LABEL, REQ_STATUS_RU, REQ_STATUS_TONE, areaText, splitRequirementText,
+} from '@/lib/request-labels';
+import { StageBar, type Stage } from '../../StageBar';
+import { moveRequirement } from '../../funnels/actions';
+
+/** Этапы заявки — те же, что колонки доски спроса. */
+const REQ_STAGES: Stage[] = [
+  { key: 'new', title: 'Новая', movable: true },
+  { key: 'qualified', title: 'Квалифицирована', movable: true },
+  { key: 'in_showings', title: 'Показы', movable: true },
+  { key: 'in_deal', title: 'В сделке', movable: false },
+  { key: 'closed', title: 'Закрыта', movable: false },
+];
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
@@ -62,56 +75,105 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   // а не как пустое место.
   const clientName = requirement.client_name;
 
+  // Слова клиента — отдельно от справки о переносе из Битрикса.
+  const { wish, source } = splitRequirementText(requirement.requirements_text);
+
+  // Только заполненное: пустая строка «Бюджет — – —» занимала место и
+  // выглядела как данные.
+  const hasBudget = requirement.budget_min != null || requirement.budget_max != null;
+  const facts = [
+    { label: 'Тип', value: requirement.kinds?.length
+      ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ') : '' },
+    { label: 'Площадь', value: areaText(requirement.area_min, requirement.area_max) ?? '' },
+    { label: 'Бюджет', value: hasBudget
+      ? `${money(requirement.budget_min, requirement.budget_currency)} – ${money(requirement.budget_max, requirement.budget_currency)}`
+      : '' },
+    { label: 'Район', value: requirement.zones?.length ? requirement.zones.join(', ') : '' },
+    { label: 'Комнат', value: requirement.rooms?.length ? requirement.rooms.join(', ') : '' },
+    { label: 'Для чего', value: requirement.purpose
+      ? (PURPOSE_LABEL[requirement.purpose] ?? requirement.purpose) : '' },
+    { label: 'Срок', value: requirement.deadline
+      ? new Date(requirement.deadline).toLocaleDateString('ru-RU') : '' },
+  ].filter((f) => f.value);
+
   return (
     <>
-      <h1>
-        Потребность: {requirement.deal_type === 'sale' ? 'покупка' : 'аренда'}
-      </h1>
-      {/* Условия одной строкой, в том же порядке, в каком их называет
-          клиент: сколько денег, где, что именно, какого размера. */}
-      <p className="sub">
-        {[
-          `${money(requirement.budget_min, requirement.budget_currency)}`
-            + ` – ${money(requirement.budget_max, requirement.budget_currency)}`,
-          requirement.zones?.length ? requirement.zones.join(', ') : '',
-          requirement.kinds?.length
-            ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ')
-            : '',
-          requirement.rooms?.length ? `${requirement.rooms.join(', ')} комн.` : '',
-          areaText(requirement.area_min, requirement.area_max),
-        ].filter(Boolean).join(' · ')}
+      {/* ГЛАВНОЕ — НАВЕРХУ И КРУПНО. В карточку заходят за двумя вещами:
+          что человек ищет и как с ним связаться. Раньше запрос стоял
+          мелкой строкой «Требования» в общей плашке, слитый со справкой
+          о переносе из Битрикса втрое длиннее его самого, а телефона не
+          было вовсе. Теперь запрос — заголовок страницы, параметры —
+          крупной сеткой, клиент — отдельным блоком с кнопкой звонка.
+          Всё остальное (отслеживание, подборы, активности) ниже: оно
+          отталкивается от этого блока, а не соперничает с ним. */}
+      <p className="req-eyebrow">
+        {requirement.deal_type === 'sale' ? 'Покупка' : 'Аренда'}
+        {' · '}
+        <span className="tag" data-tone={REQ_STATUS_TONE[requirement.status]}>{REQ_STATUS_RU[requirement.status] ?? requirement.status}</span>
+        {' · заведена '}
+        {new Date(requirement.origin_at ?? requirement.created_at).toLocaleDateString('ru-RU')}
       </p>
+      <h1 className="req-wish">
+        {wish || facts.map((f) => f.value).join(' · ') || 'Пожелания не записаны'}
+      </h1>
 
-      <div className="card">
-        <div className="row">
-          <span className="key">Клиент</span>
-          <ContactCell name={clientName} />
-          {/* Кто ведёт клиента. Имя загрузчик отдавал, карточка его не
-              показывала: «чей это клиент» приходилось выяснять через
-              фильтр списка. */}
-          <span className="key">Ведёт</span>
-          <span>{requirement.agent_name ?? '—'}</span>
-          <span className="key">Статус</span>
-          <span className="tag">{requirement.status}</span>
-          {requirement.purpose ? (
-            <>
-              <span className="key">Для чего</span>
-              <span>{PURPOSE_LABEL[requirement.purpose] ?? requirement.purpose}</span>
-            </>
-          ) : null}
-          {requirement.deadline ? (
-            <>
-              <span className="key">Срок</span>
-              <span>{new Date(requirement.deadline).toLocaleDateString('ru-RU')}</span>
-            </>
-          ) : null}
-        </div>
-        {requirement.requirements_text ? (
-          <div className="row" style={{ marginTop: 8 }}>
-            <span className="key">Требования</span>
-            <span>{requirement.requirements_text}</span>
+      <StageBar
+        stages={REQ_STAGES}
+        current={requirement.status}
+        offLabel={requirement.status === 'lost'
+          ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
+          : null}
+        id={requirement.id}
+        field="status"
+        action={moveRequirement}
+        canMove={canTrack}
+      />
+
+      {/* ДВЕ КОЛОНКИ: слева что ищет клиент и как с ним связаться, справа
+          лента дел с полем «что нужно сделать». Раньше лента стояла под
+          подборами, в самом низу. */}
+      <div className="card-split">
+        <div>
+          <dl className="req-facts">
+            {facts.length === 0 ? (
+              <p className="tbl-note">
+                Параметры не заполнены: ни вида, ни площади, ни бюджета.
+                Заполните — и заявка начнёт находиться фильтрами и подбором.
+              </p>
+            ) : facts.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="req-client" style={{ marginTop: 16 }}>
+            <span className="key">Клиент</span>
+            <p className="req-client-name"><ContactCell name={clientName} /></p>
+            {requirement.client_phone ? (
+              <a className="btn" href={`tel:${requirement.client_phone}`}>
+                Позвонить {requirement.client_phone}
+              </a>
+            ) : clientName ? (
+              <p className="tbl-note">телефон не записан</p>
+            ) : null}
+            <p className="key" style={{ marginTop: 12 }}>
+              Ведёт {requirement.agent_name ?? '—'}
+            </p>
           </div>
-        ) : null}
+
+          {source ? <p className="tbl-note req-source" style={{ marginTop: 12 }}>{source}</p> : null}
+        </div>
+
+        <div>
+          <Activities
+            entityType="requirement"
+            entityId={requirement.id}
+            rows={(activities ?? []) as ActivityRow[]}
+            colleagues={(colleagues ?? []) as Colleague[]}
+          />
+        </div>
       </div>
 
       {/* Отслеживание заявки.
@@ -234,13 +296,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           </div>
         ))
       )}
-
-      <Activities
-        entityType="requirement"
-        entityId={requirement.id}
-        rows={(activities ?? []) as ActivityRow[]}
-        colleagues={(colleagues ?? []) as Colleague[]}
-      />
 
       {/* Что предлагает платформа — ПЕРЕД ручным выбором: это и есть
           работа, ради которой заводились условия потребности. Ручной
