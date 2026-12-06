@@ -1058,3 +1058,7 @@ a.tbl-sub:hover { color: var(--accent); }
 .act-rule { margin: 0; font-size: .85rem; }
 .act-why > summary { cursor: pointer; font-size: .85rem; color: var(--info-fg); }
 .act-why > p { margin-top: 6px; font-size: .85rem; }
+
+/* Этап на карточке спроса — одним списком в строку. */
+.board-stage { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.board-stage select { flex: 1; min-width: 0; padding: 4px 6px; font-size: .85rem; }
