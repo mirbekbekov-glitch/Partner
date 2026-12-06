@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
 import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
@@ -33,6 +34,9 @@ export default async function RequirementsList({
   let rows: RequirementListItem[] = [];
   let total = 0;
   let error: string | null = null;
+  // Пересчёт должен быть виден: человек вправе знать, по какому курсу
+  // и на какое число сведён порядок.
+  const rate = await usdRate().catch(() => null);
 
   try {
     ({ rows, total } = await requirementList({
@@ -174,6 +178,14 @@ export default async function RequirementsList({
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
         ) : null}
       </form>
+
+      {f.sort === 'budget' ? (
+        <p className="tbl-note">
+          {rate
+            ? `Бюджеты сведены к сому по курсу Нацбанка: ${rate.som_per_unit} с за доллар на ${new Date(rate.as_of).toLocaleDateString('ru-RU')}.`
+            : 'Курса Нацбанка в базе нет, поэтому порядок считается по самому числу и смешивает валюты.'}
+        </p>
+      ) : null}
 
       {rows.length === 0 ? (
         <p className="empty">
