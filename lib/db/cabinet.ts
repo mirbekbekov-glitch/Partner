@@ -1169,6 +1169,11 @@ export async function requirementList(query: {
         // заявок created_at — день импорта, один на всех, и сортировка по
         // нему перемешала бы позапрошлогодние с сегодняшними.
         origin: 'coalesce(r.origin_at, r.created_at)',
+        // «По изменению» — тоже колонка, а не запасной порядок. Иначе
+        // выбор направления рядом с ней ничего бы не менял: orderBy
+        // применяет dir только к колонке из белого списка, а на запасной
+        // порядок не смотрит — и поле врало бы молча.
+        updated: 'r.updated_at',
       }, 'r.updated_at desc', query.sort, query.dir)}
       ${limitOffset(query.page, query.perPage)}`,
     ...params,
