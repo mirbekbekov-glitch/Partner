@@ -142,14 +142,31 @@ export default async function RequirementsList({
           <span>Район</span>
           <ZoneFilter value={f.zone} />
         </label>
-        {/* Сортировка переживает фильтрацию: форма отправляется методом
-            get, и всё, чего в ней нет, из адреса пропадает. */}
-        {f.sort ? (
-          <>
-            <input type="hidden" name="sort" value={f.sort} />
-            <input type="hidden" name="dir" value={f.dir} />
-          </>
-        ) : null}
+        {/* ПОРЯДОК — видимым полем, а не только щелчком по заголовку.
+            Щелчок по заголовку остался и работает как раньше: это те же
+            два параметра в адресе, и оба способа показывают одно и то
+            же состояние. Но догадаться о щелчке можно, только если
+            знаешь, что он есть, — а «сначала новые» спрашивают вслух.
+
+            Прятать их в скрытые поля, как было, уже нельзя: тогда
+            значение жило бы в двух местах сразу. */}
+        <label className="fld">
+          <span>Сортировать по</span>
+          <select name="sort" defaultValue={f.sort ?? 'updated'}>
+            <option value="updated">по изменению</option>
+            <option value="origin">дате заведения</option>
+            <option value="deadline">сроку</option>
+            <option value="budget">бюджету</option>
+            <option value="matches">числу подборов</option>
+          </select>
+        </label>
+        <label className="fld">
+          <span>Порядок</span>
+          <select name="dir" defaultValue={f.dir}>
+            <option value="desc">по убыванию: сначала новые</option>
+            <option value="asc">по возрастанию: сначала старые</option>
+          </select>
+        </label>
         <button type="submit">Фильтр</button>
         {f.deal || f.status || f.zone || f.q || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
