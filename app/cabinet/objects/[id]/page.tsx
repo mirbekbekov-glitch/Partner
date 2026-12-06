@@ -57,6 +57,21 @@ const puller = (agent: string | null) => {
   return ` (${name.length > 40 ? `${name.slice(0, 39)}…` : name})`;
 };
 
+/**
+ * Заголовок вкладки — адрес объекта.
+ *
+ * Открытых карточек в работе бывает пять-шесть, и все вкладки
+ * назывались одинаково: «Liberterra — недвижимость в Бишкеке». Узнать
+ * нужную можно было только зайдя в неё.
+ */
+export async function generateMetadata(
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const object = await objectCard(id).catch(() => null);
+  return { title: object ? `${object.address} — Liberterra` : 'Объект — Liberterra' };
+}
+
 export default async function ObjectCard({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Право на удаление — у админа. Кнопку прячем от остальных, но решает
@@ -137,7 +152,41 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       </p>
 
       <div className="card">
+        {/* ЛЮДИ — ПЕРВОЙ СТРОКОЙ. Открыв карточку, спрашивают два имени:
+            чей это объект и кто его ведёт. До этого карточка не отвечала
+            ни на один из двух вопросов — имя агента она даже не
+            запрашивала у базы, хотя список объектов фильтрует «мои» и
+            «чужие» ровно по нему.
+
+            Ведёт — listing-агент действующего договора, а без договора
+            тот, кто объект завёл: та же формула, что в списке. «Завёл»
+            показывается только когда это другой человек: одно имя дважды
+            читалось бы как ошибка.
+
+            «Не привязан», а не «скрыт»: собственника карточка не
+            прячет — его просто не с кем связать, пока нет записи
+            владения. Прежняя доска говорила «скрыт», и агенты искали
+            права там, где не хватало данных. */}
         <div className="row">
+          <span className="key">Собственник</span>
+          {object.owner_contact_id ? (
+            <Link href={`/cabinet/contacts/${object.owner_contact_id}`}>
+              {object.owner_name}
+            </Link>
+          ) : (
+            <span className="warn">не привязан</span>
+          )}
+          <span className="key">Ведёт</span>
+          <span>{object.responsible_name ?? '—'}</span>
+          {object.created_by_name
+            && object.created_by_name !== object.responsible_name ? (
+              <>
+                <span className="key">завёл</span>
+                <span>{object.created_by_name}</span>
+              </>
+            ) : null}
+        </div>
+        <div className="row" style={{ marginTop: 8 }}>
           <span className="key">Публикация</span>
           <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
           <span className="key">Опубликован</span>
@@ -219,7 +268,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             <>
               <span className="tag">{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}</span>
               {!mandate.contract_confirmed ? (
-                <span className="warn">договор требует подтверждения</span>
+                <span className="warn">требует подтверждения</span>
               ) : null}
               {mandate.valid_to ? (
                 <>

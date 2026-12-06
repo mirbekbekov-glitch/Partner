@@ -169,11 +169,20 @@ export function SupplyBoard({ rows }: { rows: SupplyListItem[] }) {
       <p className="board-money">{money(o.price, o.currency)}</p>
 
       <p className="key board-line">
-        {o.owner_name ?? <span className="hidden-contact">собственник скрыт</span>}
+        {/* «Не привязан», а не «скрыт»: имя собственника доска не
+            прячет ни от кого — его просто нет, пока объект не связан с
+            контактом. «Скрыт» отправляло агентов просить доступ там,
+            где надо было завести владение. */}
+        {o.owner_name ?? <span className="hidden-contact">собственник не привязан</span>}
         {o.zone ? ` · ${o.zone}` : null}
         {o.rooms ? ` · ${o.rooms} комн.` : null}
         {o.area ? ` · ${o.area} м²` : null}
       </p>
+
+      {/* Кто ведёт объект. Доска запрашивала это имя у базы и не
+          показывала: на экране не было ответа на первый вопрос, с
+          которым к доске подходят. */}
+      <p className="key board-line">ведёт {o.agent_name ?? '—'}</p>
 
       {/* Публикация — отдельная ось от этапа: объект может вестись без
           договора и при этом висеть на сайте. Видно это только здесь. */}

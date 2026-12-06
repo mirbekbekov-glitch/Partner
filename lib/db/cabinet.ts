@@ -681,6 +681,10 @@ export async function objectCard(id: string) {
     commercial_type: string | null; room_location: string | null;
     parking_type: string | null; build_year: number | null;
     panoramas: string | null; photo_edits: string | null;
+    // Двое людей, без которых карточка не отвечает на вопрос «чей это
+    // объект»: собственник и тот, кто его ведёт.
+    owner_contact_id: string | null; owner_name: string | null;
+    created_by_name: string | null; responsible_name: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
             o.deal_type, o.address, o.city, o.zone,
@@ -691,8 +695,29 @@ export async function objectCard(id: string) {
             o.latitude, o.longitude, o.region, o.district, o.micro_district,
             o.house_number, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
-            o.build_year, o.panoramas, o.photo_edits
-       from objects o where o.id = ?`,
+            o.build_year, o.panoramas, o.photo_edits,
+            (select c.id from object_ownerships ow
+               join contacts c on c.id = ow.contact_id
+              where ow.object_id = o.id and ow.role = 'owner'
+              limit 1) as owner_contact_id,
+            (select c.name from object_ownerships ow
+               join contacts c on c.id = ow.contact_id
+              where ow.object_id = o.id and ow.role = 'owner'
+              limit 1) as owner_name,
+            ag.full_name as created_by_name,
+            -- Ведёт объект listing-агент действующего договора, а пока
+            -- договора нет — тот, кто объект завёл. Та же формула, что в
+            -- списке объектов: иначе один объект на двух экранах
+            -- оказывался бы у разных людей.
+            coalesce(
+              (select a2.full_name from mandates m
+                 join agents a2 on a2.id = m.listing_agent_id
+                where m.object_id = o.id and m.status = 'active'
+                limit 1),
+              ag.full_name) as responsible_name
+       from objects o
+       left join agents ag on ag.id = o.created_by_agent_id
+      where o.id = ?`,
     id,
   );
 
@@ -1999,9 +2024,14 @@ export async function supplyList(
             o.price_minor / 100.0 as price, o.currency,
             ${SUPPLY_STAGE} as stage,
             o.publication_state, o.intake_lost_reason, o.updated_at,
-            o.created_by_agent_id as agent_id,
-            ag.full_name as agent_name,
-            (o.created_by_agent_id = ?1) as mine,
+            -- ВЕДЁТ — listing-агент действующего договора, а пока его
+            -- нет, тот, кто объект завёл. Раньше доска брала только
+            -- автора: объект с договором у коллеги показывался моим в
+            -- списке объектов и не моим здесь, и наоборот. Формула
+            -- теперь одна на оба экрана.
+            coalesce(m.listing_agent_id, o.created_by_agent_id) as agent_id,
+            coalesce(la.full_name, ag.full_name) as agent_name,
+            (coalesce(m.listing_agent_id, o.created_by_agent_id) = ?1) as mine,
             (m.id is not null) as has_mandate,
             -- Собственник показывается по тем же правилам, что и везде:
             -- имя контакта открыто тому, кто ведёт объект.
@@ -2012,6 +2042,7 @@ export async function supplyList(
        from objects o
        ${SUPPLY_JOIN}
        left join agents ag on ag.id = o.created_by_agent_id
+       left join agents la on la.id = m.listing_agent_id
       where o.deal_type = ?2
         and o.publication_state <> 'withdrawn'
       order by o.updated_at desc
