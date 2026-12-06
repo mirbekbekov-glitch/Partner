@@ -960,3 +960,22 @@ a.tbl-sub:hover { color: var(--accent); }
    ехал её адрес. draggable=false закрывает это в большинстве браузеров,
    это правило — в остальных. */
 .board-title { -webkit-user-drag: none; user-select: none; }
+
+/* Шапка карточки потребности: запрос и клиент — главное на странице. */
+.req-eyebrow { margin: 0 0 6px; opacity: .8; }
+.req-wish { font-size: clamp(1.5rem, 2.4vw, 2.1rem); line-height: 1.25; margin: 0 0 20px; }
+.req-head { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: 16px; margin-bottom: 12px; }
+.req-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 18px 24px;
+  margin: 0; padding: 20px 24px; border: 1px solid rgba(0,0,0,.1); border-radius: 12px; background: #fff; }
+.req-facts dt { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-bottom: 4px; }
+.req-facts dd { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.req-client { padding: 20px 24px; border: 1px solid rgba(0,0,0,.1); border-radius: 12px; background: #fff; }
+.req-client-name { font-size: 1.35rem; margin: 4px 0 12px; }
+.req-source { margin: 0 0 20px; }
+@media (max-width: 760px) { .req-head { grid-template-columns: 1fr; } }
+
+/* Шапка карточки объекта — тем же языком, что у потребности. */
+.obj-price { font-size: 1.6rem; font-weight: 700; margin: 0 0 20px; }
+.obj-per { font-size: 1rem; font-weight: 400; opacity: .7; }
+.obj-photo { width: 100%; max-height: 340px; object-fit: cover; border-radius: 12px; margin-bottom: 12px; display: block; }
+.obj-desc { font-size: 1.05rem; line-height: 1.6; white-space: pre-line; margin: 16px 0 0; max-width: 72ch; }

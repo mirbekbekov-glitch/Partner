@@ -6,21 +6,14 @@ import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-para
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
-import { KIND_LABEL, KIND_FILTER, kindsOf, areaText } from '@/lib/request-labels';
+import { KIND_LABEL, KIND_FILTER, REQ_STATUS_RU, kindsOf, areaText } from '@/lib/request-labels';
 
 export const metadata = { title: 'Потребности' };
 
 const BASE = '/cabinet/requirements';
 
 
-const STATUS_RU: Record<string, string> = {
-  new: 'новая',
-  qualified: 'квалифицирована',
-  in_showings: 'в показах',
-  in_deal: 'в сделке',
-  closed: 'закрыта',
-  lost: 'отвал',
-};
+const STATUS_RU = REQ_STATUS_RU;
 
 export default async function RequirementsList({
   searchParams,

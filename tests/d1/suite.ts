@@ -692,6 +692,25 @@ export default {
       !(await requirementList({ q: 'поисковый' })).rows.some((r) => r.id === searchNeed.id));
     await loginAs(db, anna);
 
+    /* Карточка объекта и инвариант 4. В списке собственник чужого
+       объекта был скрыт, а карточка отдавала его имя любому, кто её
+       открыл: щелчок по строке обходил запрет. */
+    const annaFlat = await createObject({
+      kind: 'flat', deal_type: 'rent', address: 'Карточка, собственник Анны',
+      price_minor: 500_00, owner_name: 'Хозяин Анны', owner_phone: '0555 77 66 55',
+    });
+    const annaView = await objectCard(annaFlat.id);
+    check('своему агенту карточка показывает собственника и телефон',
+      annaView?.owner_name === 'Хозяин Анны' && annaView?.owner_phone != null);
+    await loginAs(db, boris);
+    const borisView = await objectCard(annaFlat.id);
+    check('чужому — ни имени, ни телефона',
+      borisView?.owner_name === null && borisView?.owner_phone === null
+      && borisView?.owner_contact_id === null);
+    check('но видно, что собственник есть, а не «не привязан»',
+      borisView?.has_owner === 1);
+    await loginAs(db, anna);
+
     // -----------------------------------------------------------------
     // Числовые условия: бюджет пересечением, комнаты элементом массива
     // -----------------------------------------------------------------

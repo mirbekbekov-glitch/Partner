@@ -157,53 +157,99 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
     ? awayFromMarket(Math.round(object.price * 100), priced.valuation)
     : null;
 
+  // Только заполненное: прочерк на месте этажа выглядел бы как данные.
+  const objectFacts = [
+    { label: 'Площадь', value: object.area ? `${object.area} м²` : '' },
+    { label: 'Комнат', value: object.rooms ? String(object.rooms) : '' },
+    { label: 'Этаж', value: object.floor
+      ? `${object.floor}${object.floors_total ? ` из ${object.floors_total}` : ''}` : '' },
+    { label: 'Район', value: object.zone ?? '' },
+    { label: 'Участок', value: object.land_area ? `${object.land_area} сот.` : '' },
+    { label: 'Год постройки', value: object.build_year ? String(object.build_year) : '' },
+    { label: 'Цена за м²', value: object.area
+      ? money(Math.round(object.price / object.area), object.currency) : '' },
+  ].filter((f) => f.value);
+
   return (
     <>
       <FlashToast />
-      <h1>{object.address}</h1>
-      <p className="sub">
-        {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'} · {money(object.price, object.currency)}
-        {object.zone ? ` · ${object.zone}` : ''}
-        {object.rooms ? ` · ${object.rooms} комн.` : ''}
-        {object.area ? ` · ${object.area} м²` : ''}
+      {/* ГЛАВНОЕ — НАВЕРХУ И КРУПНО: что за объект, сколько стоит, чей он
+          и как позвонить. Раньше карточка начиналась со служебного —
+          публикация, выгрузка, фид, — а описания, фото и этажа не
+          показывала вовсе: чтобы понять, что это за объект, надо было
+          идти в редактирование. Служебное осталось, но ниже. */}
+      <p className="req-eyebrow">
+        {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'}
+        {' · '}
+        {KIND_LABEL[object.kind] ?? object.kind}
+        {' · '}
+        <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
+      </p>
+      <h1 className="req-wish" style={{ marginBottom: 6 }}>{object.address}</h1>
+      <p className="obj-price">
+        {money(object.price, object.currency)}
+        {object.deal_type === 'rent' ? <span className="obj-per"> в месяц</span> : null}
       </p>
 
-      <div className="card">
-        {/* ЛЮДИ — ПЕРВОЙ СТРОКОЙ. Открыв карточку, спрашивают два имени:
-            чей это объект и кто его ведёт. До этого карточка не отвечала
-            ни на один из двух вопросов — имя агента она даже не
-            запрашивала у базы, хотя список объектов фильтрует «мои» и
-            «чужие» ровно по нему.
+      <div className="req-head">
+        <div>
+          {object.photos.length > 0 ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="obj-photo" src={object.photos[0]} alt={`Фото: ${object.address}`} />
+          ) : null}
+          <dl className="req-facts">
+            {objectFacts.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {object.description ? (
+            <p className="obj-desc">{object.description}</p>
+          ) : (
+            <p className="tbl-note" style={{ marginTop: 12 }}>
+              Описания нет. Добавьте его в редактировании — без описания
+              объявление не примет площадка и не поймёт коллега.
+            </p>
+          )}
+        </div>
 
-            Ведёт — listing-агент действующего договора, а без договора
-            тот, кто объект завёл: та же формула, что в списке. «Завёл»
-            показывается только когда это другой человек: одно имя дважды
-            читалось бы как ошибка.
-
-            «Не привязан», а не «скрыт»: собственника карточка не
-            прячет — его просто не с кем связать, пока нет записи
-            владения. Прежняя доска говорила «скрыт», и агенты искали
-            права там, где не хватало данных. */}
-        <div className="row">
+        {/* Собственник — под инвариантом 4. «Скрыт» и «не привязан» —
+            разные состояния: первое значит, что контакт есть, но вам не
+            положен; второе — что объект ни с кем не связан и связать его
+            можно и нужно. */}
+        <div className="req-client">
           <span className="key">Собственник</span>
           {object.owner_contact_id ? (
-            <Link href={`/cabinet/contacts/${object.owner_contact_id}`}>
-              {object.owner_name}
-            </Link>
+            <>
+              <p className="req-client-name">
+                <Link href={`/cabinet/contacts/${object.owner_contact_id}`}>
+                  {object.owner_name}
+                </Link>
+              </p>
+              {object.owner_phone ? (
+                <a className="btn" href={`tel:${object.owner_phone}`}>
+                  Позвонить {object.owner_phone}
+                </a>
+              ) : <p className="tbl-note">телефон не записан</p>}
+            </>
+          ) : object.has_owner ? (
+            <p className="req-client-name"><ContactCell name={null} /></p>
           ) : (
-            <span className="warn">не привязан</span>
+            <p className="req-client-name"><span className="warn">не привязан</span></p>
           )}
-          <span className="key">Ведёт</span>
-          <span>{object.responsible_name ?? '—'}</span>
-          {object.created_by_name
-            && object.created_by_name !== object.responsible_name ? (
-              <>
-                <span className="key">завёл</span>
-                <span>{object.created_by_name}</span>
-              </>
-            ) : null}
+          <p className="key" style={{ marginTop: 12 }}>
+            Ведёт {object.responsible_name ?? '—'}
+            {object.created_by_name
+              && object.created_by_name !== object.responsible_name
+              ? ` · завёл ${object.created_by_name}` : ''}
+          </p>
         </div>
-        <div className="row" style={{ marginTop: 8 }}>
+      </div>
+
+      <div className="card">
+        <div className="row">
           <span className="key">Публикация</span>
           <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
           <span className="key">Опубликован</span>

@@ -750,7 +750,11 @@ export async function linkableObjects() {
  * вызывающий — один уже не вспомнил.
  */
 export async function objectCard(id: string) {
-  await asker();
+  const me = await asker();
+  // Собственник — под инвариантом 4, как в списке объектов. Карточка
+  // показывала имя всякому, кто её открыл: в списке оно было скрыто, а
+  // щелчок по строке его открывал.
+  const visible = contactVisible('c', me.id, me.admin);
   const row = await one<{
     id: string; kind: string; subkind: string | null;
     term_days_min: number | null; term_days_max: number | null;
@@ -772,6 +776,7 @@ export async function objectCard(id: string) {
     // Двое людей, без которых карточка не отвечает на вопрос «чей это
     // объект»: собственник и тот, кто его ведёт.
     owner_contact_id: string | null; owner_name: string | null;
+    owner_phone: string | null; has_owner: number;
     created_by_name: string | null; responsible_name: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
@@ -784,14 +789,28 @@ export async function objectCard(id: string) {
             o.house_number, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
             o.build_year, o.panoramas, o.photo_edits,
-            (select c.id from object_ownerships ow
+            (select case when ${visible.sql} then c.id end
+               from object_ownerships ow
                join contacts c on c.id = ow.contact_id
               where ow.object_id = o.id and ow.role = 'owner'
               limit 1) as owner_contact_id,
-            (select c.name from object_ownerships ow
+            (select case when ${visible.sql} then c.name end
+               from object_ownerships ow
                join contacts c on c.id = ow.contact_id
               where ow.object_id = o.id and ow.role = 'owner'
               limit 1) as owner_name,
+            (select case when ${visible.sql} then
+                      (select cp.phone from contact_phones cp
+                        where cp.contact_id = c.id
+                        order by cp.is_primary desc limit 1) end
+               from object_ownerships ow
+               join contacts c on c.id = ow.contact_id
+              where ow.object_id = o.id and ow.role = 'owner'
+              limit 1) as owner_phone,
+            -- Есть ли собственник вообще: «скрыт» и «не привязан» —
+            -- разные вещи, и по одному пустому имени их не различить.
+            exists (select 1 from object_ownerships ow
+                     where ow.object_id = o.id and ow.role = 'owner') as has_owner,
             ag.full_name as created_by_name,
             -- Ведёт объект listing-агент действующего договора, а пока
             -- договора нет — тот, кто объект завёл. Та же формула, что в
@@ -805,8 +824,8 @@ export async function objectCard(id: string) {
               ag.full_name) as responsible_name
        from objects o
        left join agents ag on ag.id = o.created_by_agent_id
-      where o.id = ?`,
-    id,
+      where o.id = ?2`,
+    me.id, id,
   );
 
   // Панорамы разбираются здесь, как и снимки: в колонке лежит текст, и
@@ -1239,7 +1258,8 @@ export async function requirementCard(id: string) {
     area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
     closed_reason: string | null; created_at: string; updated_at: string;
-    client_name: string | null; agent_name: string | null;
+    client_name: string | null; client_phone: string | null;
+    agent_name: string | null; origin_at: string | null;
     tracked: number; tracked_checked_at: string | null;
   }>(
     `select r.id, r.contact_id, r.deal_type,
@@ -1249,10 +1269,17 @@ export async function requirementCard(id: string) {
             r.area_min, r.area_max, r.purpose,
             r.requirements_text, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
-            r.tracked, r.tracked_checked_at,
+            r.tracked, r.tracked_checked_at, r.origin_at,
             ag.full_name as agent_name,
             (select case when ${visible.sql} then c.name end
-               from contacts c where c.id = r.contact_id) as client_name
+               from contacts c where c.id = r.contact_id) as client_name,
+            -- Телефон — за тем же условием, что и имя (инвариант 4):
+            -- карточку открывают, чтобы позвонить.
+            (select case when ${visible.sql} then
+                      (select cp.phone from contact_phones cp
+                        where cp.contact_id = c.id
+                        order by cp.is_primary desc limit 1) end
+               from contacts c where c.id = r.contact_id) as client_phone
        from requirements r
        left join agents ag on ag.id = r.agent_id
       where r.id = ?2`,
