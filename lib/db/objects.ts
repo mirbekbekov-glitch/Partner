@@ -290,9 +290,9 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
 
     writes.push(stmt(
       `insert into contacts (id, kind, name, owner_agent_id, roles, source,
-                             created_at, updated_at)
-       values (?, 'person', ?, ?, ?, 'заведён с объектом', ?, ?)`,
-      contactId, ownerName, agent.id, toJson(roles), at, at,
+                             search_text, created_at, updated_at)
+       values (?, 'person', ?, ?, ?, 'заведён с объектом', ?, ?, ?)`,
+      contactId, ownerName, agent.id, toJson(roles), searchText(ownerName), at, at,
     ));
     writes.push(auditStmt('contacts', contactId, 'insert', agent.id, { name: ownerName }));
 
