@@ -180,6 +180,7 @@ export default async function RequirementsList({
                 <th>Что ищет</th>
                 <SortTh base={BASE} f={f} col="matches" label="Подборов" className="num" />
                 <SortTh base={BASE} f={f} col="showings" label="Показов" className="num" />
+                <SortTh base={BASE} f={f} col="origin" label="Заведена" />
                 <SortTh base={BASE} f={f} col="deadline" label="Срок" />
               </tr>
             </thead>
@@ -230,6 +231,14 @@ export default async function RequirementsList({
                   </td>
                   <td className="num" data-l="Подборов">{r.matches_count}</td>
                   <td className="num" data-l="Показов">{r.showings_count}</td>
+                  {/* КОГДА ЗАВЕДЕНА. У перенесённых заявок дата создания в
+                      нашей базе — день импорта, один и тот же у всех 1343:
+                      такая колонка не отличала бы позавчерашнюю заявку от
+                      позапрошлогодней. Поэтому показываем дату из Битрикса,
+                      а свою — только у тех, кто заведён здесь. */}
+                  <td className="nowrap" data-l="Заведена">
+                    {day(r.origin_at ?? r.created_at)}
+                  </td>
                   <td className="nowrap" data-l="Срок">
                     {r.deadline ? day(r.deadline) : '—'}
                   </td>
