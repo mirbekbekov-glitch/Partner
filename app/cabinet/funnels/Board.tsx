@@ -203,6 +203,11 @@ export function Board({ rows }: { rows: RequirementListItem[] }) {
         {r.deals_count ? ` · сделок ${r.deals_count}` : null}
       </p>
 
+      {/* Кто ведёт потребность. Имя приходило в строке и не
+          показывалось — как и на доске предложения. «Потребность
+          коллеги» ниже говорило, что она чужая, но не чья. */}
+      <p className="key board-line">ведёт {r.agent_name ?? '—'}</p>
+
       {movable && r.mine ? (
         <div className="board-move">
           {STAGES.filter((s) => s.key !== r.status).map((s) => (
