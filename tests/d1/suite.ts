@@ -8906,6 +8906,18 @@ export default {
       check('объект заводится на первом этапе',
         (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'new');
 
+      // Отбор на доске предложения: цена в своей валюте, площадь, вид, ведущий.
+      const has = async (f: Parameters<typeof supplyList>[3]) =>
+        (await supplyList('rent', 200, null, f)).some((o) => o.id === flat.id);
+      const meNow = (await db.prepare(`select created_by_agent_id a from objects where id = ?`)
+        .bind(flat.id).first<{ a: string }>())?.a ?? '';
+      check('отбор по цене находит объект в своей валюте',
+        await has({ priceFrom: 40_000, priceTo: 60_000, cur: 'USD' }));
+      check('и не находит вне диапазона', !(await has({ priceFrom: 60_001, cur: 'USD' })));
+      check('доллары с сомами не сравниваются', !(await has({ priceFrom: 1, cur: 'KGS' })));
+      check('отбор по виду', await has({ kinds: ['flat'] }) && !(await has({ kinds: ['house'] })));
+      check('отбор по ведущему', await has({ agentId: meNow }) && !(await has({ agentId: 'никто' })));
+
       await setObjectIntakeStage(flat.id, 'calling');
       await setObjectIntakeStage(flat.id, 'inspection');
       check('этап до договора двигается',
