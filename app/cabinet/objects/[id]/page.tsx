@@ -69,7 +69,9 @@ export async function generateMetadata(
 ) {
   const { id } = await params;
   const object = await objectCard(id).catch(() => null);
-  return { title: object ? `${object.address} — Liberterra` : 'Объект — Liberterra' };
+  // Только адрес: «— Liberterra» дописывает шаблон в корневом макете,
+  // и дописанное своими руками давало «Токомбаева — Liberterra — Liberterra».
+  return { title: object ? object.address : 'Объект' };
 }
 
 export default async function ObjectCard({ params }: { params: Promise<{ id: string }> }) {
