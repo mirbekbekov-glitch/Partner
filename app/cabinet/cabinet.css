@@ -1039,3 +1039,22 @@ a.tbl-sub:hover { color: var(--accent); }
 /* Карточка спроса на доске: слова клиента — главная строка. */
 .board-wish { margin: 4px 0 2px; font-weight: 600; line-height: 1.35; }
 .board-what { color: var(--fg); }
+
+/* Длинное описание объекта — началом, раскрывается по щелчку. */
+.obj-desc-more { margin-top: 16px; }
+.obj-desc-more > summary { list-style: none; cursor: pointer; white-space: pre-line;
+  font-size: 1.05rem; line-height: 1.6; max-width: 72ch; }
+.obj-desc-more > summary::-webkit-details-marker { display: none; }
+.obj-desc-more[open] .d-short { display: none; }
+.obj-desc-more .d-toggle::after { content: " Показать полностью"; color: var(--info-fg); font-weight: 600; white-space: nowrap; }
+.obj-desc-more[open] .d-toggle::after { content: "Свернуть описание"; }
+.obj-desc-more > .obj-desc { margin-top: 8px; }
+
+/* Справка о переносе из Битрикса — мелко и приглушённо: это не слова
+   клиента, а пометка о происхождении. */
+.req-source { font-size: .85rem; color: var(--muted); }
+
+/* Поле ленты дел — компактнее: правило одной строкой, объяснение под щелчком. */
+.act-rule { margin: 0; font-size: .85rem; }
+.act-why > summary { cursor: pointer; font-size: .85rem; color: var(--info-fg); }
+.act-why > p { margin-top: 6px; font-size: .85rem; }

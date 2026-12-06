@@ -38,6 +38,9 @@ const OBJECT_STAGES: Stage[] = [
   { key: 'contract', title: 'Договор подтверждён', movable: false },
 ];
 
+/** Сколько знаков описания видно сразу; дальше — «Показать полностью». */
+const DESC_SHORT = 320;
+
 /** Кем контакт приходится объекту. */
 const ROLE_RU: Record<string, string> = {
   owner: 'собственник',
@@ -188,6 +191,13 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       ? `Объект потерян${object.intake_lost_reason ? `: ${object.intake_lost_reason}` : ''}`
       : null;
 
+  // Пустые строки между фразами схлопываются: с ними описание с house.kg
+  // занимало вдвое больше места, чем текста в нём.
+  const desc = (object.description ?? '').replace(/\n\s*\n+/g, '\n').trim();
+  const cut = desc.lastIndexOf(' ', DESC_SHORT);
+  const descShort = desc.length > DESC_SHORT
+    ? `${desc.slice(0, cut > 0 ? cut : DESC_SHORT).trimEnd()}…` : desc;
+
   // Только заполненное: прочерк на месте этажа выглядел бы как данные.
   const objectFacts = [
     { label: 'Площадь', value: object.area ? `${object.area} м²` : '' },
@@ -251,14 +261,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </div>
             ))}
           </dl>
-          {object.description ? (
-            <p className="obj-desc">{object.description}</p>
-          ) : (
-            <p className="tbl-note" style={{ marginTop: 12 }}>
-              Описания нет. Добавьте его в редактировании — без описания
-              объявление не примет площадка и не поймёт коллега.
-            </p>
-          )}
 
           {/* ВСЕ ЛЮДИ ОБЪЕКТА, каждый со своим телефоном. Чужой контакт
               виден строкой «скрыт»: он есть, но вам не положен
@@ -297,6 +299,30 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                 ? ` · завёл ${object.created_by_name}` : ''}
             </p>
           </div>
+
+          {/* ОПИСАНИЕ — свёрнутым, как в Битриксе. Тексты с house.kg идут
+              с пустой строкой после каждой фразы: полторы тысячи знаков
+              растягивались на два экрана, и контакты объекта уезжали на
+              третий. Пустые строки схлопываются, длинное описание
+              показывается началом и раскрывается по щелчку. */}
+          {desc ? (
+            desc.length > DESC_SHORT ? (
+              <details className="obj-desc-more">
+                <summary>
+                  <span className="d-short">{descShort}</span>
+                  <span className="d-toggle" />
+                </summary>
+                <p className="obj-desc">{desc}</p>
+              </details>
+            ) : (
+              <p className="obj-desc">{desc}</p>
+            )
+          ) : (
+            <p className="tbl-note" style={{ marginTop: 12 }}>
+              Описания нет. Добавьте его в редактировании — без описания
+              объявление не примет площадка и не поймёт коллега.
+            </p>
+          )}
         </div>
 
         <div>

@@ -36,6 +36,22 @@ const money = (v: number | null, c = 'USD') =>
 const when = (v: string | null) =>
   v == null ? '—' : new Date(v).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
+/**
+ * Заголовок вкладки — слова клиента. Пять открытых заявок назывались
+ * одинаково, «Liberterra — недвижимость в Бишкеке», и нужную находили,
+ * только заходя в каждую.
+ */
+export async function generateMetadata(
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const r = await requirementCard(id).catch(() => null);
+  if (!r) return { title: 'Заявка' };
+  const { wish } = splitRequirementText(r.requirements_text);
+  const head = wish || (r.client_name ?? 'Заявка');
+  return { title: head.length > 50 ? `${head.slice(0, 47)}…` : head };
+}
+
 export default async function RequirementCard({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
