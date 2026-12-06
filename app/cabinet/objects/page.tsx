@@ -50,6 +50,8 @@ export default async function ObjectsList({
   try {
     ({ rows, total } = await objectList({
       state: f.state, deal: f.deal, zone: f.zone, q: f.q,
+      priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
+      areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
       // Архив из рабочего списка убран: его становится больше живых
       // объектов, и список превращается в кладбище. Но выбранное руками
       // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
@@ -91,9 +93,48 @@ export default async function ObjectsList({
           полю каждое. Поэтому и в списках первый пункт теперь просто
           «любая»: что именно любое, сказано подписью. */}
       <form className="filters" method="get">
+        {/* Адрес и собственник одним полем: объект ищут и по улице, и по
+            имени хозяина, и по его номеру. */}
         <label className="fld">
-          <span>Адрес</span>
-          <input name="q" type="search" defaultValue={f.q ?? ''} />
+          <span>Адрес, собственник, телефон</span>
+          <input
+            name="q"
+            type="search"
+            placeholder="Токомбаева, Руслан, 0555…"
+            defaultValue={f.q ?? ''}
+          />
+        </label>
+        <label className="fld">
+          <span>Цена от</span>
+          <input name="bmin" type="number" min="0" step="any"
+            defaultValue={f.budgetFrom ?? ''} />
+        </label>
+        <label className="fld">
+          <span>до</span>
+          <input name="bmax" type="number" min="0" step="any"
+            defaultValue={f.budgetTo ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Валюта цены</span>
+          <select name="cur" defaultValue={f.cur}>
+            <option value="KGS">сом</option>
+            <option value="USD">$</option>
+          </select>
+        </label>
+        <label className="fld">
+          <span>Площадь от, м²</span>
+          <input name="amin" type="number" min="0" step="any"
+            defaultValue={f.areaFrom ?? ''} />
+        </label>
+        <label className="fld">
+          <span>до, м²</span>
+          <input name="amax" type="number" min="0" step="any"
+            defaultValue={f.areaTo ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Комнат</span>
+          <input name="rooms" type="number" min="0" step="1"
+            defaultValue={f.rooms ?? ''} />
         </label>
         <label className="fld">
           <span>Сделка</span>
@@ -142,7 +183,9 @@ export default async function ObjectsList({
           </>
         ) : null}
         <button type="submit">Фильтр</button>
-        {f.deal || f.state || f.zone || f.q || f.src ? (
+        {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
+          || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
+          || f.rooms != null ? (
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
       </form>
@@ -150,6 +193,8 @@ export default async function ObjectsList({
       {rows.length === 0 ? (
         <p className="empty">
           {total === 0 && !f.deal && !f.state && !f.zone && !f.q
+            && f.budgetFrom == null && f.budgetTo == null
+            && f.areaFrom == null && f.areaTo == null && f.rooms == null
             ? 'Объектов пока нет.'
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>

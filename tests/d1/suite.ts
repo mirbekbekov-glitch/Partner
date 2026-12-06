@@ -608,6 +608,68 @@ export default {
     await updateRequirement(searchNeed.id, { requirements_text: 'ХОЛОДНАЯ лоджия' });
     check('после правки находится по новому тексту',
       (await requirementList({ q: 'холодная' })).rows.some((r) => r.id === searchNeed.id));
+
+    // -----------------------------------------------------------------
+    // Поиск лида по человеку: имя, номер — и граница инварианта 4
+    // -----------------------------------------------------------------
+    check('лид находится по имени клиента',
+      (await requirementList({ q: 'поисковый' })).rows.some((r) => r.id === searchNeed.id));
+
+    check('и по номеру телефона клиента',
+      (await requirementList({ q: '0555 10 20 35' })).rows.some((r) => r.id === searchNeed.id));
+
+    check('номер находится и записанный слитно',
+      (await requirementList({ q: '102035' })).rows.some((r) => r.id === searchNeed.id));
+
+    // Тот же номер в списке контактов: колонка хранит девять цифр без
+    // кода страны, а набирают с нулём и пробелами.
+    check('контакт находится по номеру, набранному с нулём и пробелами',
+      (await contactList('0555 10 20 35')).rows.some((c) => c.id === searchClient.id));
+
+    // Двух цифр нет почти ни в одном номере: если бы они шли в условие,
+    // поиск отдавал бы всех, у кого телефон вообще есть.
+    check('две цифры не превращают поиск в список всех с телефоном',
+      !(await requirementList({ q: '55' })).rows.some((r) => r.id === searchNeed.id));
+
+    // Инвариант 4 целиком: имя в строке Борису скрыто, и находиться по
+    // номеру лид тоже не должен — иначе поиск обходил бы запрет.
+    await loginAs(db, boris);
+    check('чужого клиента по его номеру не найти',
+      !(await requirementList({ q: '0555 10 20 35' })).rows.some((r) => r.id === searchNeed.id));
+    check('и по имени тоже не найти',
+      !(await requirementList({ q: 'поисковый' })).rows.some((r) => r.id === searchNeed.id));
+    await loginAs(db, anna);
+
+    // -----------------------------------------------------------------
+    // Числовые условия: бюджет пересечением, комнаты элементом массива
+    // -----------------------------------------------------------------
+    const budgetNeed = await createRequirement({
+      contact_id: searchClient.id, deal_type: 'sale',
+      budget_min_minor: 50_000_00, budget_max_minor: 60_000_00,
+      budget_currency: 'USD', rooms: [2], area_min: 40, area_max: 60,
+    });
+
+    check('бюджет ищется пересечением: 55 000 попадает в 50–60 тысяч',
+      (await requirementList({ budgetFrom: 55_000, budgetTo: 55_000, cur: 'USD' }))
+        .rows.some((r) => r.id === budgetNeed.id));
+
+    check('а 70 000 в этот отрезок не попадает',
+      !(await requirementList({ budgetFrom: 70_000, cur: 'USD' }))
+        .rows.some((r) => r.id === budgetNeed.id));
+
+    check('валюта в условии обязательна: те же числа в сомах не находят',
+      !(await requirementList({ budgetFrom: 55_000, budgetTo: 55_000, cur: 'KGS' }))
+        .rows.some((r) => r.id === budgetNeed.id));
+
+    check('площадь ищется пересечением отрезков',
+      (await requirementList({ areaFrom: 50, areaTo: 50 }))
+        .rows.some((r) => r.id === budgetNeed.id));
+
+    check('комнаты сверяются элементом массива',
+      (await requirementList({ rooms: 2 })).rows.some((r) => r.id === budgetNeed.id));
+
+    check('и чужое число комнат не отдают',
+      !(await requirementList({ rooms: 3 })).rows.some((r) => r.id === budgetNeed.id));
     check('и по прежнему уже не находится',
       !(await requirementList({ q: 'тёплый' })).rows.some((r) => r.id === searchNeed.id));
 
