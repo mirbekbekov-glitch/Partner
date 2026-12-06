@@ -645,10 +645,10 @@ export default {
        живёт отдельной колонкой. У заведённой здесь её нет, и ответом
        служит created_at: null тут значит «заявка наша», а не «дата
        неизвестна». */
-    const own = (await requirementList({ q: 'рождённая' })).rows
+    const bornRow = (await requirementList({ q: 'рождённая' })).rows
       .find((r) => r.id === bornWithNeed.id);
     check('у заявки, заведённой здесь, своей даты происхождения нет',
-      own !== undefined && own.origin_at === null);
+      bornRow !== undefined && bornRow.origin_at === null);
 
     // Двух цифр нет почти ни в одном номере: если бы они шли в условие,
     // поиск отдавал бы всех, у кого телефон вообще есть.
