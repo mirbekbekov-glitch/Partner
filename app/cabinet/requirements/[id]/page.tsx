@@ -86,6 +86,11 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         <div className="row">
           <span className="key">Клиент</span>
           <ContactCell name={clientName} />
+          {/* Кто ведёт клиента. Имя загрузчик отдавал, карточка его не
+              показывала: «чей это клиент» приходилось выяснять через
+              фильтр списка. */}
+          <span className="key">Ведёт</span>
+          <span>{requirement.agent_name ?? '—'}</span>
           <span className="key">Статус</span>
           <span className="tag">{requirement.status}</span>
           {requirement.purpose ? (
