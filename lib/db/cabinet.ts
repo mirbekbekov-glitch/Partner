@@ -91,6 +91,36 @@ function orderBy(
   return `order by ${col} ${dir === 'asc' ? 'asc' : 'desc'}`;
 }
 
+
+/**
+ * ЦЕНА, СВЕДЁННАЯ К СОМУ — чтобы порядок не врал.
+ *
+ * Цена лежит числом, валюта — отдельной колонкой, и сортировка по числу
+ * складывала доллары с сомами в одну кучу: объект за 800 USD оказывался
+ * «дешевле», чем за 200 823 KGS, хотя дороже втрое.
+ *
+ * Курс берётся из своей таблицы, которую суточная задача забирает у
+ * Нацбанка. Вписать его в код было нельзя: тогда однажды сортировали бы
+ * по позапрошлогоднему курсу и не узнали бы об этом.
+ *
+ * ТОЛЬКО ДЛЯ ПОРЯДКА И СРАВНЕНИЯ. Деньги, которые кому-то причитаются,
+ * этим не считаются: комиссия по инварианту 3 фиксируется при закрытии
+ * сделки в валюте сделки, и пересчёт её курсом дня означал бы, что
+ * причитающаяся сумма меняется сама собой каждую ночь.
+ *
+ * Курса на валюту нет — остаётся само число, то есть прежний,
+ * перемешанный порядок. Это хуже верного, но лучше NULL: тот собрал бы
+ * все валютные строки с одного края, и список стал бы бессмысленным
+ * вместо неточного. Курс и его дату страница показывает рядом, так что
+ * молчащая суточная задача видна глазом, а не только по странному
+ * порядку.
+ */
+const inSom = (amount: string, currency: string) => `(${amount} * coalesce(
+    case ${currency}
+      when 'KGS' then 1
+      else (select som_per_unit from fx_rates where code = ${currency})
+    end, 1))`;
+
 /** Кто спрашивает. Один вызов на запрос, а не на строку. */
 async function asker() {
   const agent = await requireAgent();
@@ -527,7 +557,7 @@ export async function objectList(query: {
         address: 'o.search_text',
         deal: 'o.deal_type',
         state: 'o.publication_state',
-        price: 'o.price_minor',
+        price: inSom('o.price_minor', 'o.currency'),
         matches: 'matches_count',
         agent: 'responsible_sort',
         actual: 'o.actual_at',
@@ -1164,7 +1194,7 @@ export async function requirementList(query: {
        left join agents ag on ag.id = r.agent_id
       where ${where.join(' and ')}
       ${orderBy({
-        budget: 'r.budget_max_minor',
+        budget: inSom('r.budget_max_minor', 'r.budget_currency'),
         deal: 'r.deal_type',
         status: 'r.status',
         agent: 'ag.name_sort',

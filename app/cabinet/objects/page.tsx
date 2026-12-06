@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { usdRate } from '@/lib/db/fx';
 import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { RowLink } from '../RowLink';
 import { objectList, type ObjectListItem } from '@/lib/db/cabinet';
@@ -48,6 +49,9 @@ export default async function ObjectsList({
   let rows: ObjectListItem[] = [];
   let total = 0;
   let error: string | null = null;
+  // Пересчёт должен быть виден: человек вправе знать, по какому курсу
+  // и на какое число сведён порядок.
+  const rate = await usdRate().catch(() => null);
 
   try {
     ({ rows, total } = await objectList({
@@ -221,6 +225,14 @@ export default async function ObjectsList({
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
       </form>
+
+      {f.sort === 'price' ? (
+        <p className="tbl-note">
+          {rate
+            ? `Цены сведены к сому по курсу Нацбанка: ${rate.som_per_unit} с за доллар на ${new Date(rate.as_of).toLocaleDateString('ru-RU')}.`
+            : 'Курса Нацбанка в базе нет, поэтому порядок считается по самому числу и смешивает валюты.'}
+        </p>
+      ) : null}
 
       {rows.length === 0 ? (
         <p className="empty">

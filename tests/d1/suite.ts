@@ -658,31 +658,25 @@ export default {
     check('порядок по изменению разворачивается направлением',
       свежие.length > 1 && старые.length > 1 && свежие[0].id !== старые[0].id);
 
-    // То же у объектов: каждая колонка, которую предлагает поле порядка,
-    // обязана разворачиваться. «Актуальность» была и запасным порядком —
-    // теперь она в белом списке, и направление к ней применяется.
-    /* То же у объектов. Два своих объекта с заведомо разными ценой и
-       площадью: на одной строке порядок не проверишь, а в этом месте
-       прогона объект пока один. */
+    /* То же у объектов — для колонок, которым курс не нужен: дата заведения и площадь.
+       Проверка про цену живёт ниже, рядом с курсом: без него сравнивать
+       доллары с сомами нечем. */
     const дешёвый = await createObject({
-      kind: 'flat', deal_type: 'sale', address: 'Порядок, дешёвый',
-      price_minor: 10_000_00, area: 30,
+      kind: 'flat', deal_type: 'sale', address: 'Порядок, меньший',
+      price_minor: 10_000_00, currency: 'USD', area: 30,
     });
     const дорогой = await createObject({
-      kind: 'flat', deal_type: 'sale', address: 'Порядок, дорогой',
-      price_minor: 90_000_00, area: 300,
+      kind: 'flat', deal_type: 'sale', address: 'Порядок, больший',
+      price_minor: 90_000_00, currency: 'USD', area: 300,
     });
-    const пара = new Set([дешёвый.id, дорогой.id]);
-    const первый = async (col: string, dir: 'asc' | 'desc') =>
-      (await objectList({ sort: col, dir, perPage: 200 })).rows
-        .find((o) => пара.has(o.id))?.id;
-
-    for (const col of ['created', 'price', 'area'] as const) {
+    const этиДва = new Set([дешёвый.id, дорогой.id]);
+    for (const col of ['created', 'area'] as const) {
+      const сверху = async (dir: 'asc' | 'desc') =>
+        (await objectList({ sort: col, dir, perPage: 200 })).rows
+          .find((o) => этиДва.has(o.id))?.id;
       check(`порядок объектов по «${col}» разворачивается направлением`,
-        (await первый(col, 'desc')) !== (await первый(col, 'asc')));
+        (await сверху('desc')) !== (await сверху('asc')));
     }
-    check('по цене вниз первым идёт дорогой',
-      (await первый('price', 'desc')) === дорогой.id);
 
     // Двух цифр нет почти ни в одном номере: если бы они шли в условие,
     // поиск отдавал бы всех, у кого телефон вообще есть.
@@ -1365,6 +1359,27 @@ export default {
     check('витрина отдаёт курс', (await catalogRate())?.som_per_unit === 87.45);
     check('и дату, на которую он объявлен',
       (await catalogRate())?.as_of === '2026-11-28');
+
+    /* ПОРЯДОК ПО ЦЕНЕ НЕ СКЛАДЫВАЕТ ДОЛЛАРЫ С СОМАМИ. Ровно эта ошибка
+       и была видна в списке: объект за 800 USD шёл «дороже» сомовых,
+       потому что 800 больше двухсот тысяч как число. Курс здесь уже
+       заведён выше — 87,45, — и сравнивать есть чем. */
+    const вДолларах = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'Порядок, 800 долларов',
+      price_minor: 800_00, currency: 'USD',
+    });
+    const вСомах = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'Порядок, 200 823 сома',
+      price_minor: 200_823_00, currency: 'KGS',
+    });
+    const этаПара = new Set([вДолларах.id, вСомах.id]);
+    const поЦене = async (dir: 'asc' | 'desc') =>
+      (await objectList({ sort: 'price', dir, perPage: 200 })).rows
+        .find((o) => этаПара.has(o.id))?.id;
+
+    check('вниз первым идёт сомовый: 200 823 сома дороже 800 долларов',
+      (await поЦене('desc')) === вСомах.id);
+    check('а вверх — долларовый', (await поЦене('asc')) === вДолларах.id);
 
     // Нацбанк недоступен — прежний курс остаётся. Это главное свойство:
     // сайт показывает вчерашний курс с его датой, а не ноль и не падение.
