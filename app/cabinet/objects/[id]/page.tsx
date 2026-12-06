@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { stateLabel } from '@/lib/object-state';
 import { StageBar, type Stage } from '../../StageBar';
 import { moveObjectStage } from '../../funnels/supply-actions';
-import { KIND_LABEL, areaText } from '@/lib/request-labels';
+import { KIND_LABEL, PUBLICATION_TONE, areaText } from '@/lib/request-labels';
 import { notFound } from 'next/navigation';
 import {
   activeMandateOf, activityFeed, objectCard, objectMatches, objectPeople, openRequirements,
@@ -214,7 +214,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         {' · '}
         {KIND_LABEL[object.kind] ?? object.kind}
         {' · '}
-        <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
+        <span className="tag" data-tone={PUBLICATION_TONE[object.publication_state]}>{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
       </p>
       <h1 className="req-wish" style={{ marginBottom: 6 }}>{object.address}</h1>
       <p className="obj-price">

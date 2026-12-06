@@ -16,7 +16,7 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import {
-  KIND_LABEL, PURPOSE_LABEL, REQ_STATUS_RU, areaText, splitRequirementText,
+  KIND_LABEL, PURPOSE_LABEL, REQ_STATUS_RU, REQ_STATUS_TONE, areaText, splitRequirementText,
 } from '@/lib/request-labels';
 import { StageBar, type Stage } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
@@ -109,7 +109,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       <p className="req-eyebrow">
         {requirement.deal_type === 'sale' ? 'Покупка' : 'Аренда'}
         {' · '}
-        <span className="tag">{REQ_STATUS_RU[requirement.status] ?? requirement.status}</span>
+        <span className="tag" data-tone={REQ_STATUS_TONE[requirement.status]}>{REQ_STATUS_RU[requirement.status] ?? requirement.status}</span>
         {' · заведена '}
         {new Date(requirement.origin_at ?? requirement.created_at).toLocaleDateString('ru-RU')}
       </p>

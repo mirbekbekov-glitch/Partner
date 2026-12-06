@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
+import { KIND_LABEL, areaText, splitRequirementText } from '@/lib/request-labels';
 
 /**
  * Доска воронки спроса: потребности по этапам.
@@ -54,6 +55,25 @@ function columnSum(cards: RequirementListItem[]): string {
 }
 
 /** Бюджет карточки: вилка, одна граница или прочерк. */
+const hasBudget = (r: RequirementListItem) => r.budget_min != null || r.budget_max != null;
+
+/** Слова клиента без справки о переносе из Битрикса, коротко. */
+function wishOf(r: RequirementListItem): string {
+  const { wish } = splitRequirementText(r.requirements_text);
+  return wish.length > 110 ? `${wish.slice(0, 107).trimEnd()}…` : wish;
+}
+
+/** Что именно: аренда или покупка, вид, площадь, район, комнаты. */
+function whatOf(r: RequirementListItem): string {
+  return [
+    r.deal_type === 'sale' ? 'покупка' : 'аренда',
+    r.kinds.length ? r.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ') : '',
+    areaText(r.area_min, r.area_max) ?? '',
+    r.zones.length ? r.zones.join(', ') : '',
+    r.rooms.length ? `${r.rooms.join(', ')} комн.` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 function budget(r: RequirementListItem): string {
   const { budget_min: lo, budget_max: hi, budget_currency: cur } = r;
   if (lo != null && hi != null) return `${money(lo, cur)} — ${money(hi, cur)}`;
@@ -196,13 +216,20 @@ export function Board(
         </Link>
       </p>
 
-      <p className="board-money">{budget(r)}</p>
+      {/* ЧТО ИЩЕТ — главное на карточке спроса. Раньше крупно стоял
+          бюджет, а он пуст у подавляющего большинства заявок: карточка
+          кричала «бюджет не указан» и молчала о том, что клиенту нужно. */}
+      {wishOf(r) ? <p className="board-wish">{wishOf(r)}</p> : null}
 
-      <p className="key board-line">
-        {r.deal_type === 'sale' ? 'покупка' : 'аренда'}
-        {r.zones.length ? ` · ${r.zones.join(', ')}` : null}
-        {r.rooms.length ? ` · ${r.rooms.join(', ')} комн.` : null}
-      </p>
+      {whatOf(r) ? <p className="board-line board-what">{whatOf(r)}</p> : null}
+
+      {hasBudget(r) ? <p className="board-money">{budget(r)}</p> : null}
+
+      {r.client_phone ? (
+        <p className="board-line">
+          <a href={`tel:${r.client_phone}`} draggable={false}>{r.client_phone}</a>
+        </p>
+      ) : null}
 
       {/* Подборы и показы — то, по чему видно, ведут потребность или она
           просто лежит. Этап этого не говорит: «показы» без единого
@@ -212,10 +239,11 @@ export function Board(
         {r.deals_count ? ` · сделок ${r.deals_count}` : null}
       </p>
 
-      {/* Кто ведёт потребность. Имя приходило в строке и не
-          показывалось — как и на доске предложения. «Потребность
-          коллеги» ниже говорило, что она чужая, но не чья. */}
-      <p className="key board-line">ведёт {r.agent_name ?? '—'}</p>
+      {/* Кто ведёт и с какого дня заявка висит: давность видна сразу,
+          без захода в карточку. */}
+      <p className="key board-line">
+        ведёт {r.agent_name ?? '—'} · с {new Date(r.origin_at ?? r.created_at).toLocaleDateString('ru-RU')}
+      </p>
 
       {movable && mayMove(r) ? (
         <div className="board-move">

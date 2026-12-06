@@ -181,3 +181,21 @@ export function splitRequirementText(text: string | null): { wish: string; sourc
   if (at < 0) return { wish: full, source: '' };
   return { wish: full.slice(0, at).trim(), source: full.slice(at).trim() };
 }
+
+export type Tone = 'info' | 'ok' | 'warn' | 'muted';
+
+/**
+ * Тон метки статуса заявки. Новая — янтарная: её ещё никто не
+ * разобрал, и это единственное состояние, которое требует действия
+ * прямо сейчас. В работе — синие, в сделке и закрытые — зелёные, отвал —
+ * серый, чтобы не спорил за внимание с живыми.
+ */
+export const REQ_STATUS_TONE: Record<string, Tone> = {
+  new: 'warn', qualified: 'info', in_showings: 'info',
+  in_deal: 'ok', closed: 'ok', lost: 'muted',
+};
+
+/** Тон публикации объекта: на сайте — зелёный, черновик — янтарный, снят — серый. */
+export const PUBLICATION_TONE: Record<string, Tone> = {
+  published: 'ok', draft: 'warn', withdrawn: 'muted',
+};

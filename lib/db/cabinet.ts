@@ -1775,6 +1775,8 @@ export async function dealCard(id: string) {
     commission_total_minor: number | null; listing_share_minor: number | null;
     closing_share_minor: number | null;
     client_name: string | null; owners: string | null; can_act: number;
+    client_id: string | null; client_phone: string | null;
+    area: number | null; kind: string; photos: string | null;
   }>(
     `select d.id, d.status, d.created_at, d.closed_at, d.final_price_minor,
             d.failure_reason, d.object_id, d.requirement_id, d.match_id,
@@ -1786,6 +1788,19 @@ export async function dealCard(id: string) {
             (select case when ${visible.sql} then c.name end
                from requirements r join contacts c on c.id = r.contact_id
               where r.id = d.requirement_id) as client_name,
+            (select case when ${visible.sql} then c.id end
+               from requirements r join contacts c on c.id = r.contact_id
+              where r.id = d.requirement_id) as client_id,
+            -- Телефон клиента — за тем же условием, что и имя: сторонам
+            -- идущей сделки инвариант 4 его открывает, и карточку сделки
+            -- открывают прежде всего затем, чтобы позвонить.
+            (select case when ${visible.sql} then
+                      (select cp.phone from contact_phones cp
+                        where cp.contact_id = c.id
+                        order by cp.is_primary desc limit 1) end
+               from requirements r join contacts c on c.id = r.contact_id
+              where r.id = d.requirement_id) as client_phone,
+            o.area, o.kind, o.photos,
             (select group_concat(case when ${visible.sql} then c.name end, ', ')
                from object_ownerships oo join contacts c on c.id = oo.contact_id
               where oo.object_id = d.object_id) as owners,
