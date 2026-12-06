@@ -1,36 +1,35 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { updateRequirement } from '@/lib/db/requirements';
+import { setRequirementStage } from '@/lib/db/requirements';
 import { attempt } from '@/lib/db/report';
 
 export type FunnelResult = { error: string | null };
 
-/** Этапы, между которыми потребность двигают руками. */
-export type MovableStage = 'new' | 'qualified' | 'in_showings';
-
-const MOVABLE: MovableStage[] = ['new', 'qualified', 'in_showings'];
+/** Этап доски спроса: ключ из DEMAND_STAGES (lib/request-labels.ts). */
+export type MovableStage = string;
 
 /**
  * Перенос потребности между этапами воронки.
  *
- * Список этапов проверяется здесь, а не только в разметке: форму можно
- * отправить мимо доски, и слой доступа тогда получил бы любое значение,
- * какое прошло бы проверку схемы — например «в сделке», которое ставится
- * созданием сделки (инвариант 2).
+ * Набор этапов проверяет слой данных, а не разметка: форму можно
+ * отправить мимо доски, и setRequirementStage сверит этап с набором
+ * своего направления — «Royalololo» у аренды отклоняется, а «в сделке»
+ * не принимается вовсе, его ставит сделка (инвариант 2).
  *
- * Завершение (закрыта, потеряна) сюда не входит намеренно: оно требует
+ * Поле называется stage, а прежнее имя status тоже принимается: старые
+ * открытые вкладки ещё шлют его, и ломать им перенос незачем.
+ *
+ * Завершение (закрыта, отвал) сюда не входит намеренно: оно требует
  * причины, а перетаскиванием причину не спросишь. Для них — карточка.
  */
 export async function moveRequirement(formData: FormData): Promise<FunnelResult> {
   const id = String(formData.get('id') ?? '');
-  const status = String(formData.get('status') ?? '') as MovableStage;
+  const stage = String(formData.get('stage') ?? formData.get('status') ?? '');
 
-  if (!MOVABLE.includes(status)) {
-    return { error: 'Этот этап так не ставится — откройте карточку потребности.' };
-  }
+  if (!stage) return { error: 'Не указан этап.' };
 
-  const error = await attempt(() => updateRequirement(id, { status }));
+  const error = await attempt(() => setRequirementStage(id, stage));
 
   revalidatePath('/cabinet/funnels');
   revalidatePath(`/cabinet/requirements/${id}`);

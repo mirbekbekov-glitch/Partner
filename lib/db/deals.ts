@@ -255,7 +255,10 @@ export async function failDeal(dealId: string, reason: string): Promise<DealRow>
       at, before.match_id,
     ),
     stmt(
-      `update requirements set status = 'qualified', updated_at = ?
+      // Этап сбрасывается вместе со статусом: заявка вернулась в работу
+      // с «Квалифицирована», и прежний этап вроде «Принимают решение»
+      // показывал бы на доске то, чего уже нет.
+      `update requirements set status = 'qualified', stage = null, updated_at = ?
         where id = ? and status = 'in_deal'`,
       at, before.requirement_id,
     ),

@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
-import { KIND_LABEL, areaText, splitRequirementText } from '@/lib/request-labels';
+import {
+  DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, splitRequirementText,
+} from '@/lib/request-labels';
 
 /**
  * Доска воронки спроса: потребности по этапам.
@@ -22,17 +24,8 @@ import { KIND_LABEL, areaText, splitRequirementText } from '@/lib/request-labels
  * Завершённых этапов на доске нет: закрытие и потеря требуют причины, а
  * перетаскиванием её не спросишь. Для них открывается карточка.
  */
-const STAGES: { key: MovableStage; title: string }[] = [
-  { key: 'new', title: 'Новая' },
-  { key: 'qualified', title: 'Квалифицирована' },
-  { key: 'in_showings', title: 'Показы' },
-];
-
-/** Та же колонка, но бросать в неё нельзя. */
-const LOCKED = { key: 'in_deal', title: 'В сделке' } as const;
-
-const isMovable = (s: string): s is MovableStage =>
-  STAGES.some((x) => x.key === s);
+/** Та же колонка, но бросать в неё нельзя: «в сделке» ставит сделка. */
+const LOCKED = DEMAND_LOCKED.find((s) => s.key === 'in_deal')!;
 
 /**
  * Итог колонки — по валютам, через разделитель.
@@ -95,8 +88,17 @@ type Drag = {
 };
 
 export function Board(
-  { rows, isAdmin = false }: { rows: RequirementListItem[]; isAdmin?: boolean },
+  { rows, isAdmin = false, deal, counts = {} }: {
+    rows: RequirementListItem[];
+    isAdmin?: boolean;
+    /** Направление доски: у аренды и покупки этапы различаются хвостом. */
+    deal: 'rent' | 'sale';
+    /** Полный счёт каждой колонки: на доске показана только её часть. */
+    counts?: Record<string, number>;
+  },
 ) {
+  const STAGES = DEMAND_STAGES[deal];
+  const isMovable = (s: string) => STAGES.some((x) => x.key === s);
   /* КОГО ПУСКАТЬ ДВИГАТЬ. Доска спрашивала только «моё», а слой доступа
      пускает ещё и админа: «вести потребность может её агент или админ».
      Из-за расхождения админ видел чужие карточки намертво приклеенными,
@@ -117,7 +119,7 @@ export function Board(
     setMoving(id);
     const fd = new FormData();
     fd.set('id', id);
-    fd.set('status', status);
+    fd.set('stage', status);
     startTransition(async () => {
       const result = await moveRequirement(fd);
       setMoving(null);
@@ -136,7 +138,7 @@ export function Board(
     e: React.PointerEvent<HTMLElement>,
     r: RequirementListItem,
   ) => {
-    if (!mayMove(r) || pending || !isMovable(r.status)) return;
+    if (!mayMove(r) || pending || !isMovable(r.stage)) return;
     if (e.button) return;
     const t = e.target as HTMLElement;
     if (t.closest('button') || t.closest('a')) return;
@@ -145,7 +147,7 @@ export function Board(
     const el = e.currentTarget;
     const box = el.getBoundingClientRect();
     drag.current = {
-      id: r.id, from: r.status, el, w: box.width,
+      id: r.id, from: r.stage, el, w: box.width,
       dx: e.clientX - box.left, dy: e.clientY - box.top,
       x0: e.clientX, y0: e.clientY, started: false,
     };
@@ -247,7 +249,7 @@ export function Board(
 
       {movable && mayMove(r) ? (
         <div className="board-move">
-          {STAGES.filter((s) => s.key !== r.status).map((s) => (
+          {STAGES.filter((s) => s.key !== r.stage).map((s) => (
             <button
               key={s.key}
               type="button"
@@ -281,7 +283,7 @@ export function Board(
       data-over={over === key ? 'true' : undefined}
     >
       <h3 className="board-head">
-        {title} <span className="key">{cards.length}</span>
+        {title} <span className="key">{counts[key] ?? cards.length}</span>
       </h3>
       <p className="board-sum">{columnSum(cards)}</p>
       {cards.length === 0
@@ -296,9 +298,9 @@ export function Board(
 
       <div className="board">
         {STAGES.map((s) =>
-          column(s.key, s.title, rows.filter((r) => r.status === s.key), true))}
+          column(s.key, s.title, rows.filter((r) => r.stage === s.key), true))}
         {column(LOCKED.key, LOCKED.title,
-          rows.filter((r) => r.status === LOCKED.key), false)}
+          rows.filter((r) => r.stage === LOCKED.key), false)}
       </div>
     </>
   );

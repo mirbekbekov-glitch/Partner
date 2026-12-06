@@ -5,6 +5,7 @@ import {
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
 import { SupplyBoard } from './SupplyBoard';
+import { DEMAND_LOCKED, DEMAND_STAGES } from '@/lib/request-labels';
 import { currentAgent } from '@/lib/db/session';
 
 export const metadata = { title: 'Воронки' };
@@ -33,6 +34,17 @@ type FunnelKey = (typeof FUNNELS)[number]['key'];
 /** Доска держит этапы целиком, поэтому берёт больше одной страницы. */
 const BOARD_SIZE = 200;
 
+/**
+ * Сколько карточек в одной колонке спроса.
+ *
+ * Колонки грузятся по отдельности, а не общим списком в 200 строк: пока
+ * все заявки стояли в «Новой», разницы не было, а когда они разошлись по
+ * семи этапам, общий предел обрезал бы колонки неравномерно — полная
+ * «Новая» и пустая «КП отправлено» при сотнях заявок в ней. Полный счёт
+ * колонки — в её заголовке.
+ */
+const PER_COLUMN = 60;
+
 /** Этапы вне доски: у каждой стороны свои. */
 const DONE = {
   demand: [['closed', 'закрыто'], ['lost', 'потеряно']],
@@ -59,6 +71,7 @@ export default async function Funnels({
   let demandRows: RequirementListItem[] = [];
   let supplyRows: SupplyListItem[] = [];
   let total = 0;
+  let truncated = false;
   let counts: Record<string, number> = {};
   let tallies: Record<FunnelKey, number> = {
     rent_in: 0, rent_out: 0, buy: 0, sell: 0,
@@ -73,7 +86,12 @@ export default async function Funnels({
         ? requirementStageCounts(f.deal)
         : supplyStageCounts(f.deal)))),
       current.side === 'demand'
-        ? requirementList({ deal: current.deal, perPage: BOARD_SIZE, sort: 'status', q })
+        ? Promise.all([
+          ...DEMAND_STAGES[current.deal].map((s) => s.key),
+          ...DEMAND_LOCKED.filter((s) => s.key === 'in_deal').map((s) => s.key),
+        ].map((stage) => requirementList({
+          deal: current.deal, stage, perPage: PER_COLUMN, q,
+        })))
         : supplyList(current.deal, BOARD_SIZE, q),
     ]);
 
@@ -81,9 +99,10 @@ export default async function Funnels({
     counts = tabs[FUNNELS.indexOf(current)];
 
     if (current.side === 'demand') {
-      const page = board as Awaited<ReturnType<typeof requirementList>>;
-      demandRows = page.rows;
-      total = page.total;
+      const pages = board as Array<Awaited<ReturnType<typeof requirementList>>>;
+      demandRows = pages.flatMap((pg) => pg.rows);
+      total = pages.reduce((a, pg) => a + pg.total, 0);
+      truncated = pages.some((pg) => pg.total > pg.rows.length);
     } else {
       supplyRows = board as SupplyListItem[];
       total = supplyRows.length;
@@ -154,15 +173,17 @@ export default async function Funnels({
 
       {error ? <p className="error">{error}</p> : null}
 
-      {!error && total >= BOARD_SIZE ? (
+      {!error && (current.side === 'demand' ? truncated : total >= BOARD_SIZE) ? (
         <p className="sub">
-          На доске первые {BOARD_SIZE}. Остальные — в разделе{' '}
+          {current.side === 'demand'
+            ? `В колонке показаны первые ${PER_COLUMN}, полный счёт — в заголовке. Остальные — в разделе `
+            : `На доске первые ${BOARD_SIZE}. Остальные — в разделе `}
           <Link href={more}>{current.side === 'demand' ? 'Потребности' : 'Объекты'}</Link>.
         </p>
       ) : null}
 
       {current.side === 'demand'
-        ? <Board rows={demandRows} isAdmin={isAdmin} />
+        ? <Board rows={demandRows} isAdmin={isAdmin} deal={current.deal} counts={counts} />
         : <SupplyBoard rows={supplyRows} isAdmin={isAdmin} />}
 
       {/* Завершённые этапы на доске не показываются, но молчать о них

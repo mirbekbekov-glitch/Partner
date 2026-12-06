@@ -4,7 +4,7 @@ import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { normalizePhone, searchText } from './normalize';
 import { Forbidden, Invalid, NotFound } from './errors';
-import { KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
+import { DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
 
 /**
  * Потребности — что ищет клиент.
@@ -35,6 +35,8 @@ export type RequirementRow = {
   closed_reason: string | null;
   tracked: number;
   tracked_checked_at: string | null;
+  /** Этап на доске подробнее статуса; null — следует из статуса. */
+  stage: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -251,7 +253,13 @@ export async function updateRequirement(
     // прежнему тексту и не нашёл по новому.
     next.search_text = searchText(patch.requirements_text);
   }
-  if (patch.status !== undefined) next.status = patch.status;
+  if (patch.status !== undefined) {
+    next.status = patch.status;
+    // Статус сменили не через этап — значит этап больше не про эту
+    // заявку: «Принимают решение» поверх статуса «новая» врал бы доске.
+    // Без этапа доска выводит колонку из статуса.
+    if (patch.status !== before.status) next.stage = null;
+  }
   if (patch.closed_reason !== undefined) {
     next.closed_reason = (patch.closed_reason ?? '').trim() || null;
   }
@@ -349,6 +357,52 @@ export async function setRequirementTracked(
     ),
     auditStmt('requirements', id, 'update', agent.id,
       { tracked: { from: before.tracked, to: on ? 1 : 0 } }),
+  ]);
+
+  const updated = await getRequirement(id);
+  if (!updated) throw new NotFound('Потребность не найдена');
+  return updated;
+}
+
+/**
+ * Поставить заявке этап воронки.
+ *
+ * Этап и статус ставятся ВМЕСТЕ: у каждого этапа свой базовый статус, и
+ * всё, что смотрит на статус, — отслеживание, фильтры, инвариант 2, —
+ * видит верное значение. Ставить этап отдельно от статуса значило бы
+ * завести два источника правды о том, где заявка.
+ *
+ * Набор этапов у аренды и покупки разный: «Royalololo» у аренды —
+ * чужое значение, и оно отклоняется, а не сохраняется молча. «В сделке»
+ * и «Закрыта» здесь не ставятся вовсе — их ставит сделка (инвариант 2).
+ */
+export async function setRequirementStage(id: string, stage: string): Promise<RequirementView> {
+  const agent = await requireAgent();
+  const before = await requireOwnRequirement(id);
+
+  if (before.status === 'in_deal' || before.status === 'closed') {
+    throw new Invalid('Заявка в сделке: этап ставит сделка, а не доска');
+  }
+  const found = DEMAND_STAGES[before.deal_type].find((s) => s.key === stage);
+  if (!found) {
+    throw new Invalid(
+      before.deal_type === 'rent'
+        ? 'У аренды такого этапа нет'
+        : 'У покупки такого этапа нет',
+    );
+  }
+
+  const at = now();
+  await batch([
+    stmt(
+      'update requirements set stage = ?, status = ?, updated_at = ? where id = ?',
+      found.key, found.status, at, id,
+    ),
+    auditStmt('requirements', id, 'update', agent.id, {
+      stage: { from: before.stage, to: found.key },
+      ...(before.status !== found.status
+        ? { status: { from: before.status, to: found.status } } : {}),
+    }),
   ]);
 
   const updated = await getRequirement(id);

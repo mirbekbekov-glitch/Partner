@@ -16,19 +16,13 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import {
-  KIND_LABEL, PURPOSE_LABEL, REQ_STATUS_RU, REQ_STATUS_TONE, areaText, splitRequirementText,
+  DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
+  areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
-import { StageBar, type Stage } from '../../StageBar';
+import { StageBar } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
 
-/** Этапы заявки — те же, что колонки доски спроса. */
-const REQ_STAGES: Stage[] = [
-  { key: 'new', title: 'Новая', movable: true },
-  { key: 'qualified', title: 'Квалифицирована', movable: true },
-  { key: 'in_showings', title: 'Показы', movable: true },
-  { key: 'in_deal', title: 'В сделке', movable: false },
-  { key: 'closed', title: 'Закрыта', movable: false },
-];
+
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
@@ -125,7 +119,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       <p className="req-eyebrow">
         {requirement.deal_type === 'sale' ? 'Покупка' : 'Аренда'}
         {' · '}
-        <span className="tag" data-tone={REQ_STATUS_TONE[requirement.status]}>{REQ_STATUS_RU[requirement.status] ?? requirement.status}</span>
+        <span className="tag" data-tone={demandStageTone(requirement.stage)}>{demandStageTitle(requirement.deal_type, requirement.stage)}</span>
         {' · заведена '}
         {new Date(requirement.origin_at ?? requirement.created_at).toLocaleDateString('ru-RU')}
       </p>
@@ -134,13 +128,16 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       </h1>
 
       <StageBar
-        stages={REQ_STAGES}
-        current={requirement.status}
+        stages={[
+          ...DEMAND_STAGES[requirement.deal_type].map((s) => ({ key: s.key, title: s.title, movable: true })),
+          ...DEMAND_LOCKED.map((s) => ({ key: s.key, title: s.title, movable: false })),
+        ]}
+        current={requirement.stage}
         offLabel={requirement.status === 'lost'
           ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
           : null}
         id={requirement.id}
-        field="status"
+        field="stage"
         action={moveRequirement}
         canMove={canTrack}
       />
