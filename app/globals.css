@@ -908,8 +908,10 @@ main:has(.auth) { max-width: none; padding: 0; }
   color: var(--muted); text-decoration: none; border-radius: var(--r-md) var(--r-md) 0 0;
   transition: color .18s, background .18s; }
 .tab:hover { color: var(--fg); background: var(--sunk); }
-.tab[aria-current='true'] { color: var(--fg); }
-.tab[aria-current='true']::after { content: ''; position: absolute; left: 14px; right: 14px;
+/* 'page' — так помечает выбранную вкладку ссылка на страницу; без этого
+   варианта вкладки воронок не выделяли выбранную вовсе. */
+.tab[aria-current='true'], .tab[aria-current='page'] { color: var(--fg); }
+.tab[aria-current='true']::after, .tab[aria-current='page']::after { content: ''; position: absolute; left: 14px; right: 14px;
   bottom: -1px; height: 2px; background: var(--accent); }
 
 .more { padding: 0 14px 14px; }

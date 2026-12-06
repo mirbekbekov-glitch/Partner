@@ -1019,7 +1019,32 @@ a.tbl-sub:hover { color: var(--accent); }
    красный — только главное действие экрана и ошибки.
 
    Только токены темы: в тёмной теме те же правила берут свои цвета. */
-.crm-content a:not(.btn):not(.tile) { color: var(--info-fg); }
+/* Синий — ТОЛЬКО у простых текстовых ссылок и у названий, по которым
+   переходят. Правило «все ссылки синие» было ошибкой: оно перебивало
+   цвета у всего, что устроено как ссылка, но выглядит как кнопка, —
+   у выбранного фильтра на «Сделках» текст стал синим на красном, а
+   вкладки воронок покрасились одинаково, и выбранную стало не отличить.
+   Ссылка с собственным классом (фильтр, вкладка, кнопка, плитка) держит
+   свои цвета. */
+.crm-content a:not([class]),
+.crm-content .board-title,
+.crm-content .people-name,
+.crm-content .tbl-main { color: var(--info-fg); }
+
+/* Выбранная вкладка воронки — другого вида, а не того же цвета. Ссылка
+   помечает её aria-current="page", а общий стиль вкладок ждал "true", и
+   выбранная вкладка не выделялась вовсе. Теперь: тёмный текст на светлой
+   подложке и красная черта снизу; невыбранные — серые. */
+.crm-content .tab { color: var(--muted); }
+.crm-content .tab[aria-current='page'] {
+  color: var(--fg); background: var(--panel);
+  box-shadow: 0 -1px 0 var(--line) inset, 1px 0 0 var(--line) inset, -1px 0 0 var(--line) inset;
+}
+.crm-content .tab[aria-current='page']::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 0;
+  height: 3px; background: var(--accent); border-radius: var(--r-md) var(--r-md) 0 0;
+}
+.crm-content .tab[aria-current='page'] .key { color: var(--accent); font-weight: 700; }
 .crm-content a[href^="tel:"].btn {
   background: var(--info-bg); color: var(--info-fg);
   border: 1px solid var(--info-fg); font-weight: 600;
