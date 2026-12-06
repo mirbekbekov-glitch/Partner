@@ -36,6 +36,8 @@ export default async function RequirementsList({
   try {
     ({ rows, total } = await requirementList({
       status: f.status, deal: f.deal, zone: f.zone, q: f.q,
+      budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
+      areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
       sort: f.sort, dir: f.dir, page: f.page,
     }));
   } catch (e) {
@@ -56,9 +58,53 @@ export default async function RequirementsList({
       <p className="sub">Всего {count ?? 0}. Клиент виден тем, кому он положен.</p>
 
       <form className="filters" method="get">
+        {/* Одно поле на всё, что словами: имя клиента, номер телефона,
+            текст заявки. Раньше оно звалось «текст требований» и искало
+            только в нём — по имени клиента не находило ничего, и
+            название честно об этом предупреждало. */}
         <label className="fld">
-          <span>Текст требований</span>
-          <input name="q" type="search" defaultValue={f.q ?? ''} />
+          <span>Имя, телефон, текст</span>
+          <input
+            name="q"
+            type="search"
+            placeholder="Айгуль, 0555…, «срочно»"
+            defaultValue={f.q ?? ''}
+          />
+        </label>
+        {/* Числа — своими полями. «600» в строке поиска не отличить от
+            площади, этажа и дома номер 600; валюта тоже своя, потому
+            что в работе и сомы и доллары. */}
+        <label className="fld">
+          <span>Бюджет от</span>
+          <input name="bmin" type="number" min="0" step="any"
+            defaultValue={f.budgetFrom ?? ''} />
+        </label>
+        <label className="fld">
+          <span>до</span>
+          <input name="bmax" type="number" min="0" step="any"
+            defaultValue={f.budgetTo ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Валюта бюджета</span>
+          <select name="cur" defaultValue={f.cur}>
+            <option value="KGS">сом</option>
+            <option value="USD">$</option>
+          </select>
+        </label>
+        <label className="fld">
+          <span>Площадь от, м²</span>
+          <input name="amin" type="number" min="0" step="any"
+            defaultValue={f.areaFrom ?? ''} />
+        </label>
+        <label className="fld">
+          <span>до, м²</span>
+          <input name="amax" type="number" min="0" step="any"
+            defaultValue={f.areaTo ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Комнат</span>
+          <input name="rooms" type="number" min="0" step="1"
+            defaultValue={f.rooms ?? ''} />
         </label>
         <label className="fld">
           <span>Сделка</span>
@@ -90,7 +136,9 @@ export default async function RequirementsList({
           </>
         ) : null}
         <button type="submit">Фильтр</button>
-        {f.deal || f.status || f.zone || f.q ? (
+        {f.deal || f.status || f.zone || f.q || f.budgetFrom != null
+          || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
+          || f.rooms != null ? (
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
         ) : null}
       </form>
@@ -98,6 +146,8 @@ export default async function RequirementsList({
       {rows.length === 0 ? (
         <p className="empty">
           {total === 0 && !f.deal && !f.status && !f.zone && !f.q
+            && f.budgetFrom == null && f.budgetTo == null
+            && f.areaFrom == null && f.areaTo == null && f.rooms == null
             ? 'Потребностей пока нет.'
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>

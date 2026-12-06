@@ -33,6 +33,20 @@ export type Filters = {
   state: string | null;
   status: string | null;
   q: string | null;
+  /**
+   * Числовые условия. Отдельными полями, а не словами в строке поиска:
+   * «75» не говорит, квадратные это метры, тысячи сомов или дом номер 75,
+   * и угадывать здесь значило бы иногда угадывать неверно.
+   *
+   * Валюта у бюджета своя: в работе и сомы и доллары, и «600» без валюты
+   * сравнивало бы одно с другим.
+   */
+  budgetFrom: number | null;
+  budgetTo: number | null;
+  cur: 'KGS' | 'USD';
+  areaFrom: number | null;
+  areaTo: number | null;
+  rooms: number | null;
   page: number;
 };
 
@@ -42,6 +56,18 @@ const REQ_STATUSES = ['new', 'qualified', 'in_showings', 'in_deal', 'closed', 'l
 
 const pick = (v: string | undefined, allowed: string[]) =>
   v && allowed.includes(v) ? v : null;
+
+/**
+ * Число из строки запроса — или null.
+ *
+ * Пустое поле, пробел и «абв» одинаково значат «условия нет». Ноль
+ * значит ноль и проходит: бюджет «до 0» бессмыслен, но площадь от 0 —
+ * нет, и выбрасывать ноль заодно со мусором было бы самовольно.
+ */
+const num = (v: string | undefined) => {
+  const parsed = Number.parseFloat((v ?? '').replace(',', '.'));
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+};
 
 export function parseFilters(sp: Record<string, string | string[] | undefined>): Filters {
   const one = (k: string) => {
@@ -63,6 +89,12 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     state: pick(one('state'), STATES),
     status: pick(one('status'), REQ_STATUSES),
     q: one('q')?.trim() || null,
+    budgetFrom: num(one('bmin')),
+    budgetTo: num(one('bmax')),
+    cur: one('cur') === 'USD' ? 'USD' : 'KGS',
+    areaFrom: num(one('amin')),
+    areaTo: num(one('amax')),
+    rooms: num(one('rooms')),
     src: one('src')?.trim() || null,
     page: Number.isFinite(page) && page > 0 ? page : 1,
   };
@@ -76,6 +108,12 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.state) p.set('state', f.state);
   if (f.status) p.set('status', f.status);
   if (f.q) p.set('q', f.q);
+  if (f.budgetFrom != null) p.set('bmin', String(f.budgetFrom));
+  if (f.budgetTo != null) p.set('bmax', String(f.budgetTo));
+  if (f.budgetFrom != null || f.budgetTo != null) p.set('cur', f.cur);
+  if (f.areaFrom != null) p.set('amin', String(f.areaFrom));
+  if (f.areaTo != null) p.set('amax', String(f.areaTo));
+  if (f.rooms != null) p.set('rooms', String(f.rooms));
   if (f.src) p.set('src', f.src);
   if (f.role) p.set('role', f.role);
   if (f.tab) p.set('tab', f.tab);

@@ -49,6 +49,7 @@ export default async function Funnels({
   const sp = await searchParams;
   const asked = typeof sp.f === 'string' ? sp.f : null;
   const current = FUNNELS.find((f) => f.key === asked) ?? FUNNELS[0];
+  const q = (typeof sp.q === 'string' ? sp.q : '').trim();
 
   let demandRows: RequirementListItem[] = [];
   let supplyRows: SupplyListItem[] = [];
@@ -67,8 +68,8 @@ export default async function Funnels({
         ? requirementStageCounts(f.deal)
         : supplyStageCounts(f.deal)))),
       current.side === 'demand'
-        ? requirementList({ deal: current.deal, perPage: BOARD_SIZE, sort: 'status' })
-        : supplyList(current.deal, BOARD_SIZE),
+        ? requirementList({ deal: current.deal, perPage: BOARD_SIZE, sort: 'status', q })
+        : supplyList(current.deal, BOARD_SIZE, q),
     ]);
 
     FUNNELS.forEach((f, i) => { tallies[f.key] = sum(tabs[i]); });
@@ -97,6 +98,41 @@ export default async function Funnels({
         Спрос идёт до подбора, из которого рождается сделка. Предложение — до
         договора с собственником. Перетащите карточку или нажмите кнопку на ней.
       </p>
+
+      {/* ПОИСК ПО ДОСКЕ. Карточек на доске сотни, и до сих пор нужную
+          искали глазами по колонкам: доска не умела искать вовсе.
+          Ищет по тому же, по чему списки, — адрес и текст заявки, имя
+          и номер клиента или собственника, — и по тому же предикату
+          видимости: чужого клиента по номеру не найти и здесь.
+
+          Форма несёт воронку скрытым полем: иначе поиск с вкладки
+          «Продажа» выбрасывал бы на первую вкладку. */}
+      <form className="filters" method="get">
+        <input type="hidden" name="f" value={current.key} />
+        <label className="fld">
+          <span>Поиск по доске</span>
+          <input
+            name="q"
+            type="search"
+            placeholder="адрес, имя, 0555…"
+            defaultValue={q}
+          />
+        </label>
+        <button type="submit">Найти</button>
+        {q ? (
+          <a className="btn ghostlink" href={`/cabinet/funnels?f=${current.key}`}>
+            Сбросить
+          </a>
+        ) : null}
+      </form>
+
+      {q ? (
+        <p className="sub">
+          Найдено {total}. Счётчики на вкладках и в колонках считают всю
+          воронку, а не найденное: иначе поиск выглядел бы как исчезновение
+          работы.
+        </p>
+      ) : null}
 
       <nav className="tabs" aria-label="Воронка">
         {FUNNELS.map((f) => (

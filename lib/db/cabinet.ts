@@ -6,7 +6,7 @@ import { commissionShares, commissionTotal, parseRule, partnerAmount } from './c
 import { panoramasFrom } from './panoramas';
 import { editsFrom } from './photo-edits';
 import { contactVisible, dealParty, objectEditable } from './visibility';
-import { searchText } from './normalize';
+import { normalizePhone, searchText } from './normalize';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
@@ -137,18 +137,21 @@ export async function contactList(
     // По нормализованной колонке, а не по lower(c.name): lower() в SQLite
     // не приводит кириллицу, и поиск «орозов» не находил «Орозов».
     const text = search.trim();
-    const digits = text.replace(/\D/g, '');
+    // Тем же приведением, что и колонка: в базе девять цифр без кода
+    // страны, а набирают «0555 10 20 35». По сырым цифрам такой номер
+    // не находился.
+    const digits = normalizePhone(text);
 
     // Условие по телефону добавляется ТОЛЬКО когда в запросе есть цифры.
     // Иначе `digits` пусто, шаблон превращается в `%%`, и он совпадает с
     // любым номером — поиск по имени отдавал всех, у кого есть телефон.
-    filter = digits
+    filter = digits.length >= 3
       ? 'and (c.search_text like ?2 or exists (select 1 from contact_phones cp'
         + ' where cp.contact_id = c.id and cp.phone_normalized like ?3))'
       : 'and c.search_text like ?2';
 
     params.push(`%${searchText(text)}%`);
-    if (digits) params.push(`%${digits}%`);
+    if (digits.length >= 3) params.push(`%${digits}%`);
   }
 
   // Роль — внутри JSON-массива ролей. Отбор здесь, а не на странице: иначе
@@ -343,6 +346,12 @@ export async function objectList(query: {
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
+  priceFrom?: number | null;
+  priceTo?: number | null;
+  cur?: 'KGS' | 'USD';
+  areaFrom?: number | null;
+  areaTo?: number | null;
+  rooms?: number | null;
   source?: ObjectSource;
   agentId?: string | null;
   sort?: string | null;
@@ -375,11 +384,42 @@ export async function objectList(query: {
   if (query.zone)  { where.push(`o.zone = ${next()}`); params.push(query.zone); }
 
   // Поиск по адресу — по той же нормализованной колонке, что и в каталоге:
-  // lower() в SQLite не трогает кириллицу вовсе.
+  // lower() в SQLite не трогает кириллицу вовсе. Рядом с адресом —
+  // собственник: по имени и номеру объект тоже ищут.
   if (query.q?.trim()) {
-    where.push(`o.search_text like ${next()}`);
-    params.push(`%${searchText(query.q)}%`);
+    const pv = contactVisible('pc', me.id, me.admin);
+    const found = personSearch(
+      query.q.trim(),
+      'o.search_text',
+      `from object_ownerships oo
+         join contacts pc on pc.id = oo.contact_id
+        where oo.object_id = o.id and oo.role = 'owner'`,
+      pv.sql,
+      next,
+    );
+    where.push(found.sql);
+    params.push(...found.params);
   }
+
+  /* ЦЕНА, ПЛОЩАДЬ, КОМНАТЫ. У объекта это одно число, а не отрезок:
+     сравнение прямое. Валюта в условии обязательна — в работе и сомы
+     и доллары. */
+  if (query.priceFrom != null || query.priceTo != null) {
+    where.push(`o.currency = ${next()}`);
+    params.push(query.cur ?? 'KGS');
+    if (query.priceFrom != null) {
+      where.push(`o.price_minor >= ${next()}`);
+      params.push(Math.round(query.priceFrom * 100));
+    }
+    if (query.priceTo != null) {
+      where.push(`o.price_minor <= ${next()}`);
+      params.push(Math.round(query.priceTo * 100));
+    }
+  }
+
+  if (query.areaFrom != null) { where.push(`o.area >= ${next()}`); params.push(query.areaFrom); }
+  if (query.areaTo != null)   { where.push(`o.area <= ${next()}`); params.push(query.areaTo); }
+  if (query.rooms != null)    { where.push(`o.rooms = ${next()}`); params.push(query.rooms); }
 
   // Ответственный за объект — listing-агент активного мандата, а у
   // черновика без мандата тот, кто его завёл: иначе такие объекты выпадали
@@ -899,11 +939,72 @@ export type RequirementListItem = {
   deals_count: number;
 };
 
+/**
+ * ПОИСК ПО ЧЕЛОВЕКУ — имя и номер рядом с текстом самой записи.
+ *
+ * Лида искали по имени клиента и по телефону, а поиск смотрел только в
+ * свободный текст заявки: клиент, заведённый контактом, по своему же
+ * имени не находился. Объекты искались по адресу и не искались по
+ * собственнику.
+ *
+ * ЧЕРЕЗ ТОТ ЖЕ ПРЕДИКАТ ВИДИМОСТИ, что открывает имя и телефон в самой
+ * строке. Без него поиск стал бы обходным путём к инварианту 4: имя в
+ * строке скрыто, но сам факт, что по номеру нашлась ровно одна запись,
+ * связывает номер с клиентом не хуже подписи. Контакты к спискам не
+ * присоединены — они живут в подзапросах, поэтому и условие поиска
+ * коррелированное.
+ *
+ * Телефон попадает в условие, только когда цифр не меньше трёх. Без
+ * цифр шаблон выродился бы в `%%` и совпал с любым номером; одной-двух
+ * цифр нет почти ни в одном номере — и поиск по имени отдавал бы всех,
+ * у кого телефон вообще есть.
+ */
+function personSearch(
+  text: string,
+  textCol: string,
+  /** `from … where …`, дающее контакт под именем pc. */
+  contactScope: string,
+  /** contactVisible для алиаса pc. */
+  visibleSql: string,
+  mark: () => string,
+): { sql: string; params: string[] } {
+  /* Номер приводится ТОЙ ЖЕ функцией, что и колонка. В базе лежит
+     девять цифр без кода страны, а набирают «0555 10 20 35» и
+     «+996 555…»: по сырым цифрам «0555102035» не находилось ничего, и
+     поиск молча отдавал пустоту вместо нужного лида. */
+  const digits = normalizePhone(text);
+  const like = mark();
+  const params = [`%${searchText(text)}%`];
+
+  let byPhone = '';
+  if (digits.length >= 3) {
+    const found = mark();
+    byPhone = ` or exists (select 1 from contact_phones cp
+                    where cp.contact_id = pc.id
+                      and cp.phone_normalized like ${found})`;
+    params.push(`%${digits}%`);
+  }
+
+  return {
+    sql: `(${textCol} like ${like}
+           or exists (select 1 ${contactScope}
+                        and ${visibleSql}
+                        and (pc.search_text like ${like}${byPhone})))`,
+    params,
+  };
+}
+
 export async function requirementList(query: {
   status?: string | null;
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
+  budgetFrom?: number | null;
+  budgetTo?: number | null;
+  cur?: 'KGS' | 'USD';
+  areaFrom?: number | null;
+  areaTo?: number | null;
+  rooms?: number | null;
   mine?: boolean;
   sort?: string | null;
   dir?: 'asc' | 'desc';
@@ -924,10 +1025,57 @@ export async function requirementList(query: {
   // потребности единицы, и отдельная таблица ради этого не окупается.
   if (query.zone)   { where.push(`r.zones like ?${++n}`); params.push(`%"${query.zone}"%`); }
 
+  const mark = () => `?${++n}`;
+
   if (query.q?.trim()) {
     // По нормализованной колонке — та же причина, что и у контактов.
-    where.push(`r.search_text like ?${++n}`);
-    params.push(`%${searchText(query.q)}%`);
+    const pv = contactVisible('pc', me.id, me.admin);
+    const found = personSearch(
+      query.q.trim(),
+      'r.search_text',
+      'from contacts pc where pc.id = r.contact_id',
+      pv.sql,
+      mark,
+    );
+    where.push(found.sql);
+    params.push(...found.params);
+  }
+
+  /* БЮДЖЕТ И ПЛОЩАДЬ — пересечением отрезков, а не попаданием числа.
+     У потребности это «от» и «до», и спрашивают не «чей бюджет равен
+     600», а «кому подойдёт 600»: подходит всякий, чей отрезок с
+     искомым пересекается. Открытый конец пересечению не мешает —
+     отсутствие верхней границы значит «сколько угодно», а не ноль.
+
+     Деньги лежат в сотых долях и сравниваются в них же; валюта в
+     условии обязательна, иначе сомы сравнивались бы с долларами. */
+  if (query.budgetFrom != null || query.budgetTo != null) {
+    where.push(`r.budget_currency = ${mark()}`);
+    params.push(query.cur ?? 'KGS');
+    if (query.budgetFrom != null) {
+      where.push(`(r.budget_max_minor is null or r.budget_max_minor >= ${mark()})`);
+      params.push(Math.round(query.budgetFrom * 100));
+    }
+    if (query.budgetTo != null) {
+      where.push(`(r.budget_min_minor is null or r.budget_min_minor <= ${mark()})`);
+      params.push(Math.round(query.budgetTo * 100));
+    }
+  }
+
+  if (query.areaFrom != null) {
+    where.push(`(r.area_max is null or r.area_max >= ${mark()})`);
+    params.push(query.areaFrom);
+  }
+  if (query.areaTo != null) {
+    where.push(`(r.area_min is null or r.area_min <= ${mark()})`);
+    params.push(query.areaTo);
+  }
+
+  // Комнаты лежат JSON-массивом: «[2]», «[2,3]». json_each сверяет
+  // элемент целиком — like по тексту массива нашёл бы «2» внутри «12».
+  if (query.rooms != null) {
+    where.push(`exists (select 1 from json_each(r.rooms) je where je.value = ${mark()})`);
+    params.push(query.rooms);
   }
 
   if (query.mine) where.push('r.agent_id = ?1');
@@ -2016,8 +2164,31 @@ const SUPPLY_JOIN = `
 export async function supplyList(
   deal: 'rent' | 'sale',
   limit = 200,
+  q?: string | null,
 ): Promise<SupplyListItem[]> {
   const me = await asker();
+
+  /* Поиск на доске. Параметры доски позиционные (?1 — я, ?2 —
+     направление, ?3 — предел), поэтому условие поиска нумеруется с
+     четвёртого и приклеивается к where отдельной строкой. */
+  let n = 3;
+  let search = '';
+  const extra: string[] = [];
+  if (q?.trim()) {
+    const pv = contactVisible('pc', me.id, me.admin);
+    const found = personSearch(
+      q.trim(),
+      'o.search_text',
+      `from object_ownerships oo
+         join contacts pc on pc.id = oo.contact_id
+        where oo.object_id = o.id and oo.role = 'owner'`,
+      pv.sql,
+      () => `?${++n}`,
+    );
+    search = ` and ${found.sql}`;
+    extra.push(...found.params);
+  }
+
   const rows = await all<Omit<SupplyListItem, 'mine' | 'has_mandate'>
     & { mine: number; has_mandate: number }>(
     `select o.id, o.address, o.deal_type, o.kind, o.zone, o.rooms, o.area,
@@ -2044,10 +2215,10 @@ export async function supplyList(
        left join agents ag on ag.id = o.created_by_agent_id
        left join agents la on la.id = m.listing_agent_id
       where o.deal_type = ?2
-        and o.publication_state <> 'withdrawn'
+        and o.publication_state <> 'withdrawn'${search}
       order by o.updated_at desc
       limit ?3`,
-    me.id, deal, limit,
+    me.id, deal, limit, ...extra,
   );
 
   return rows.map((r) => ({
