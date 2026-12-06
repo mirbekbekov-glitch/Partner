@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { BoardScroller } from './BoardScroller';
 import { KIND_LABEL } from '@/lib/request-labels';
 import { moveObjectStage, type MovableIntake } from './supply-actions';
 import type { SupplyListItem } from '@/lib/db/cabinet';
@@ -254,12 +255,12 @@ export function SupplyBoard(
     <>
       {error ? <p className="error">{error}</p> : null}
 
-      <div className="board">
+      <BoardScroller>
         {STAGES.map((s) =>
           column(s.key, s.title, rows.filter((o) => o.stage === s.key), true))}
         {LOCKED.map((s) =>
           column(s.key, s.title, rows.filter((o) => o.stage === s.key), false, s.note))}
-      </div>
+      </BoardScroller>
     </>
   );
 }

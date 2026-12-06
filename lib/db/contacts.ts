@@ -712,3 +712,59 @@ function blank(value: string | null | undefined): string | null {
   const text = (value ?? '').trim();
   return text === '' ? null : text;
 }
+
+export type ObjectContactRole = 'owner' | 'co_owner' | 'proxy' | 'contact_person';
+
+/**
+ * Добавить человека к объекту прямо с его карточки: имя, телефон, роль.
+ *
+ * У объектов с house.kg собственника нет ни в базе, ни на площадке —
+ * house.kg показывает номер подавшего, то есть агентства. Номер знает
+ * только тот, кто брал объект, и вносить его приходится руками. До сих
+ * пор для этого надо было уйти в контакты, завести человека там и
+ * привязать к объекту оттуда; на самой карточке кнопки не было.
+ *
+ * Правило «один человек — одна запись» соблюдается: номер сначала
+ * ищется. Свой или открытый контакт с таким номером привязывается, а не
+ * заводится вторым. Чужой (инвариант 4) не открывается и не привязывается:
+ * агент узнаёт, у кого из коллег запись, и договаривается с ним.
+ *
+ * Право на объект проверяется ДО создания контакта: иначе отказ при
+ * привязке оставил бы в базе контакт, заведённый впустую.
+ */
+export async function addObjectContact(
+  objectId: string,
+  input: { name: string; phone?: string | null; role: ObjectContactRole },
+): Promise<{ contact_id: string; created: boolean }> {
+  await requireAgent();
+  if (!(await canEditObject(objectId))) {
+    throw new Forbidden('Добавлять людей к объекту может тот, кто за объект отвечает, или админ');
+  }
+
+  const phone = (input.phone ?? '').trim();
+  if (phone) {
+    const existing = await findContactByPhone(phone);
+    if (existing.found) {
+      if (!existing.visible || !existing.contact_id) {
+        throw new Conflict(
+          `Номер уже записан у коллеги${existing.owner_name ? `: ${existing.owner_name}` : ''}. `
+          + 'Попросите его привязать этого человека к объекту или передать вам контакт.',
+        );
+      }
+      await setObjectOwnership(objectId, existing.contact_id, input.role);
+      return { contact_id: existing.contact_id, created: false };
+    }
+  }
+
+  const name = input.name.trim();
+  if (!name) throw new Invalid('Укажите имя');
+
+  const contact = await createContact({
+    name,
+    phone: phone || null,
+    roles: input.role === 'owner' || input.role === 'co_owner' ? ['owner'] : [],
+    source: 'заведён с карточки объекта',
+  });
+  await setObjectOwnership(objectId, contact.id, input.role);
+  return { contact_id: contact.id, created: true };
+}

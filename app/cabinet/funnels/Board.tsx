@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { BoardScroller } from './BoardScroller';
 import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
@@ -299,12 +300,12 @@ export function Board(
     <>
       {error ? <p className="error">{error}</p> : null}
 
-      <div className="board">
+      <BoardScroller>
         {STAGES.map((s) =>
           column(s.key, s.title, rows.filter((r) => r.stage === s.key), true))}
         {column(LOCKED.key, LOCKED.title,
           rows.filter((r) => r.stage === LOCKED.key), false)}
-      </div>
+      </BoardScroller>
     </>
   );
 }

@@ -431,12 +431,31 @@ a.tbl-sub:hover { color: var(--accent); }
 .board {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(240px, 1fr);
+  /* 220, а не 240: семь колонок спроса должны помещаться целиком на
+     обычном широком мониторе, а не обрезаться на седьмой. */
+  grid-auto-columns: minmax(220px, 1fr);
   gap: 12px;
-  overflow-x: auto;
+  /* Доска — высотой с окно и прокручивается внутри себя. Иначе полоса
+     прокрутки вбок оказывалась внизу доски в девятнадцать тысяч
+     пикселей, и до неё никто не доходил. */
+  overflow: auto;
+  max-height: calc(100vh - 140px);
   padding-bottom: 8px;
   align-items: start;
+  overscroll-behavior-x: contain;
 }
+
+/* Стрелки по краям доски — как кружок со стрелкой в Битриксе. */
+.board-scroller { position: relative; }
+.board-arrow {
+  position: absolute; top: 50%; z-index: 3; transform: translateY(-50%);
+  width: 44px; height: 44px; padding: 0; border-radius: 50%;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+  box-shadow: var(--sh-md); font-size: 1.6rem; line-height: 1; cursor: pointer;
+}
+.board-arrow:hover { background: var(--sunk); }
+.board-arrow-left { left: -10px; }
+.board-arrow-right { right: -10px; }
 
 .board-col {
   background: var(--sunk);
@@ -477,6 +496,9 @@ a.tbl-sub:hover { color: var(--accent); }
   letter-spacing: .04em;
 }
 .board-head .key { font-weight: 400; color: inherit; opacity: .75; }
+/* Заголовок колонки держится наверху, пока колонка прокручивается внутри
+   доски: в шестидесяти карточках этап иначе терялся бы из виду. */
+.board .board-head { position: sticky; top: 0; z-index: 2; }
 
 /* Итог колонки — крупнее подписи этапа и спокойным цветом: это число
    читают, а не ищут, и соперничать с заголовком ему незачем. */
@@ -1087,3 +1109,13 @@ a.tbl-sub:hover { color: var(--accent); }
 /* Этап на карточке спроса — одним списком в строку. */
 .board-stage { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .board-stage select { flex: 1; min-width: 0; padding: 4px 6px; font-size: .85rem; }
+
+/* Добавить контакт к объекту — прямо в блоке людей. */
+.add-person { margin-top: 12px; }
+.add-person > summary { cursor: pointer; color: var(--info-fg); font-weight: 600; }
+.add-person > summary { list-style: none; }
+.add-person > summary::-webkit-details-marker { display: none; }
+.add-person-form .tbl-note { font-size: .85rem; color: var(--muted); }
+.add-person-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px; align-items: end; margin-top: 10px; }
+.add-person-form .tbl-note, .add-person-form .warn, .add-person-form .ok { grid-column: 1 / -1; margin: 0; }

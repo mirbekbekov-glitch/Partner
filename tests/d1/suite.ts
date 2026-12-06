@@ -123,7 +123,7 @@ import {
 } from '@/lib/db/deals';
 import {
   addPhone, contactPhones, createContact, findContactByPhone,
-  mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
+  addObjectContact, mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
   updateContact,
 } from '@/lib/db/contacts';
 import { commissionShares, commissionTotal } from '@/lib/db/commission';
@@ -767,6 +767,41 @@ export default {
     const borisPeople = await objectPeople(annaFlat.id);
     check('чужому — те же две строки, но без имён и телефонов',
       borisPeople.length === 2 && borisPeople.every((m) => m.name === null && m.phone === null));
+    await loginAs(db, anna);
+
+    /* Добавить человека к объекту с его карточки. У объектов с house.kg
+       номера собственника нет нигде, и вносить его приходится руками. */
+    const noOwner = await createObject({
+      kind: 'house', deal_type: 'sale', address: 'Карточка, без собственника',
+      price_minor: 100_000_00,
+    });
+    const firstOwner = await addObjectContact(noOwner.id, {
+      name: 'Собственник с карточки', phone: '0700 31 31 31', role: 'owner',
+    });
+    check('новый номер — новый контакт, привязан собственником',
+      firstOwner.created
+      && (await objectPeople(noOwner.id)).some((m) => m.contact_id === firstOwner.contact_id && m.role === 'owner'));
+
+    const noOwner2 = await createObject({
+      kind: 'house', deal_type: 'sale', address: 'Карточка, второй объект того же человека',
+      price_minor: 120_000_00,
+    });
+    const againOwner = await addObjectContact(noOwner2.id, {
+      name: 'как угодно', phone: '+996 700 313 131', role: 'owner',
+    });
+    check('тот же номер второй записи не заводит — привязывает существующий',
+      !againOwner.created && againOwner.contact_id === firstOwner.contact_id);
+
+    await loginAs(db, boris);
+    await throws('к чужому объекту добавить человека нельзя',
+      () => addObjectContact(noOwner.id, { name: 'Посторонний', phone: '0700 32 32 32', role: 'owner' }),
+      Forbidden);
+    const borisFlat = await createObject({
+      kind: 'flat', deal_type: 'rent', address: 'Карточка, объект Бориса', price_minor: 400_00,
+    });
+    await throws('номер, который записан у коллеги, не открывается и не привязывается',
+      () => addObjectContact(borisFlat.id, { name: 'Тот же', phone: '0700 31 31 31', role: 'owner' }),
+      Conflict);
     await loginAs(db, anna);
 
     // -----------------------------------------------------------------
