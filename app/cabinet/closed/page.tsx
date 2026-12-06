@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { RowLink } from '../RowLink';
 import { objectList, type ObjectListItem } from '@/lib/db/cabinet';
 import { parseFilters, money, day } from '@/lib/list-params';
 import { reasonLabel } from '@/lib/object-state';
@@ -105,7 +106,7 @@ export default async function ClosedObjects({
             </thead>
             <tbody>
               {rows.map((o) => (
-                <tr key={o.id}>
+                <RowLink key={o.id} href={`/cabinet/objects/${o.id}`}>
                   <td className="tbl-pic">
                     {firstPhoto(o.photos) ? (
                       <Link href={`/cabinet/objects/${o.id}`} className="tbl-thumb"
@@ -143,7 +144,7 @@ export default async function ClosedObjects({
                   </td>
                   <td data-l="Ведёт">{o.responsible_name ?? '—'}</td>
                   <td data-l="Завершено">{day(o.actual_at)}</td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </table>

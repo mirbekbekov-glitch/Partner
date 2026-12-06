@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
 import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { Pager } from '../Pager';
@@ -169,7 +170,7 @@ export default async function RequirementsList({
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.id}>
+                <RowLink key={r.id} href={`/cabinet/requirements/${r.id}`}>
                   <td className="num" data-l="Бюджет">
                     <Link className="tbl-main" href={`/cabinet/requirements/${r.id}`}>
                       {money(r.budget_min, r.budget_currency)}
@@ -184,8 +185,19 @@ export default async function RequirementsList({
                       <span className="tbl-note"><span className="tag">в сделке</span></span>
                     ) : null}
                   </td>
+                  {/* Имя и номер рядом: по лиду звонят из списка, а не
+                      открывают карточку ради телефона. Номер — ссылкой
+                      tel:, чтобы с телефона звонок шёл в одно касание. */}
                   <td data-l="Клиент">
                     {r.client_name ?? <span className="hidden-contact">скрыт</span>}
+                    {r.client_phone ? (
+                      <>
+                        <br />
+                        <a className="tbl-note" href={`tel:${r.client_phone}`}>
+                          {r.client_phone}
+                        </a>
+                      </>
+                    ) : null}
                   </td>
                   <td data-l="Ведёт">{r.agent_name ?? '—'}</td>
                   <td data-l="Что ищет">
@@ -206,7 +218,7 @@ export default async function RequirementsList({
                   <td className="nowrap" data-l="Срок">
                     {r.deadline ? day(r.deadline) : '—'}
                   </td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </table>

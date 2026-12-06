@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { RowLink } from '../RowLink';
 import { contactDuplicates, contactList, type ContactListItem } from '@/lib/db/cabinet';
 import { ROLE_RU } from '@/lib/contact-roles';
 import { exportHref, parseFilters } from '@/lib/list-params';
@@ -121,7 +122,7 @@ export default async function ContactsList({
             </thead>
             <tbody>
               {rows.map((c) => (
-                <tr key={c.id}>
+                <RowLink key={c.id} href={`/cabinet/contacts/${c.id}`}>
                   <td>
                     <Link className="tbl-main" href={`/cabinet/contacts/${c.id}`}>
                       {c.name}
@@ -160,7 +161,7 @@ export default async function ContactsList({
                     {c.open_requirements > 0 ? ` (${c.open_requirements} в работе)` : ''}
                   </td>
                   <td data-l="Источник">{c.source ?? '—'}</td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </table>

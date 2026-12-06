@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { RowLink } from '../RowLink';
 import {
   dealCounts, dealFunnelCounts, dealList,
   type DealFunnel, type DealListItem, type DealScope,
@@ -232,7 +233,7 @@ function DealTable({ rows, f }: { rows: DealListItem[]; f: Filters }) {
         </thead>
         <tbody>
           {rows.map((d) => (
-            <tr key={d.id}>
+            <RowLink key={d.id} href={`/cabinet/deals/${d.id}`}>
               <td>
                 <Link className="tbl-main" href={`/cabinet/deals/${d.id}`}>
                   {d.address}
@@ -270,7 +271,7 @@ function DealTable({ rows, f }: { rows: DealListItem[]; f: Filters }) {
                   <span className="tbl-sub">завершена {day(d.closed_at)}</span>
                 ) : null}
               </td>
-            </tr>
+            </RowLink>
           ))}
         </tbody>
       </table>
