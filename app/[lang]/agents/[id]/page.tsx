@@ -101,6 +101,7 @@ export default async function AgentPage({
         </div>
 
         <h2>{d.agentOf}</h2>
+        {objects.items.length === 0 ? <p className="empty">{d.agentNoObjects}</p> : null}
         <div className="grid">
           {objects.items.map((o) => {
             const photo = firstPhoto(o.photos);

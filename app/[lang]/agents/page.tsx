@@ -75,6 +75,7 @@ export default async function AgentsPage({
                 {a.certificate_no ? (
                   <span className="tag">{d.agentRegistry(a.certificate_no)}</span>
                 ) : null}
+                <span className="agent-open">{d.agentOpen}</span>
               </Link>
             ))}
           </div>

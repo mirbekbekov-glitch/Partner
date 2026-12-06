@@ -2730,6 +2730,21 @@ export default {
     check('подтверждённое — отдаётся',
       (await catalogAgentById(anna))?.organization === 'Этажи');
 
+    // Агент агентства на сайте и без опубликованных объектов — клиент видит
+    // всю команду. Без подтверждения агентства — нет.
+    {
+      const quiet = await seedAgent(db, 'quiet-agent');
+      check('агент без объектов и без агентства на сайт не выходит',
+        !(await catalogAgents()).some((a) => a.id === quiet));
+      await db.prepare(`update agents set organization_id = (select organization_id from agents where id = ?), org_confirmed = 0 where id = ?`)
+        .bind(anna, quiet).run();
+      check('заявил агентство, но не подтверждён — не выходит',
+        !(await catalogAgents()).some((a) => a.id === quiet));
+      await db.prepare(`update agents set org_confirmed = 1 where id = ?`).bind(quiet).run();
+      check('подтверждённый агент агентства виден и без объектов',
+        (await catalogAgents()).some((a) => a.id === quiet && a.objects === 0));
+    }
+
     // Неодобренного и заблокированного на сайте быть не должно.
     await db.prepare(`update agents set status = 'blocked' where id = ?`).bind(anna).run();
     check('заблокированного агента в списке нет',
