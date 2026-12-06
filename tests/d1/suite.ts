@@ -54,7 +54,7 @@ import { feedXml, inFeed } from '@/lib/feed';
 import { mhouseOffers, mhouseXml, missingFields } from '@/lib/mhouse-feed';
 import { toCsv } from '@/lib/csv';
 import { convert, parseNbkr } from '@/lib/fx';
-import { contactLinks, phoneDigits } from '@/lib/contact-links';
+import { contactLinks, phoneDigits, phoneText, telHref } from '@/lib/contact-links';
 import { coarseOf, isSpaceType, OBJECT_TYPES, SPACE_TYPES } from '@/lib/space-types';
 import { cluster, middle, shortPrice } from '@/lib/map-cluster';
 import { OSM_TILES, pickTiles } from '@/lib/map-tiles';
@@ -986,6 +986,17 @@ export default {
 
     check('номер приводится к международному виду',
       phoneDigits('0700 11 22 33') === '996700112233');
+    // Номера собственников из Битрикса лежат девятью цифрами: «222991985».
+    // Ссылка tel:222991985 с телефона не дозванивается.
+    check('девять цифр из Битрикса звонятся через +996',
+      telHref('222991985') === 'tel:+996222991985', String(telHref('222991985')));
+    check('и читаются по-человечески',
+      phoneText('222991985') === '+996 222 99 19 85', String(phoneText('222991985')));
+    check('местный номер с нулём — тоже +996',
+      telHref('0555 12 34 56') === 'tel:+996555123456');
+    check('российский номер не превращается в кыргызский',
+      telHref('79607876980') === 'tel:+79607876980');
+    check('пустой номер ссылки не даёт', telHref(null) === undefined && telHref('12') === undefined);
 
     // -----------------------------------------------------------------
     // Порог рынка: заявку ниже самого дешёвого объявления не принимаем

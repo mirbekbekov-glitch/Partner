@@ -9,6 +9,7 @@ import { money } from '@/lib/list-params';
 import {
   DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, splitRequirementText,
 } from '@/lib/request-labels';
+import { telHref, phoneText } from '@/lib/contact-links';
 
 /**
  * Доска воронки спроса: потребности по этапам.
@@ -230,7 +231,7 @@ export function Board(
 
       {r.client_phone ? (
         <p className="board-line">
-          <a href={`tel:${r.client_phone}`} draggable={false}>{r.client_phone}</a>
+          <a href={telHref(r.client_phone)} draggable={false}>{phoneText(r.client_phone) ?? r.client_phone}</a>
         </p>
       ) : null}
 

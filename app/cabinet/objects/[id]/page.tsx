@@ -30,6 +30,7 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
+import { telHref, phoneText } from '@/lib/contact-links';
 
 /** Этапы объекта — те же, что колонки доски предложения. */
 const OBJECT_STAGES: Stage[] = [
@@ -288,7 +289,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                       )}
                     </div>
                     {m.phone ? (
-                      <a className="btn" href={`tel:${m.phone}`}>{m.phone}</a>
+                      <a className="btn" href={telHref(m.phone)}>{phoneText(m.phone) ?? m.phone}</a>
                     ) : m.contact_id ? (
                       <span className="tbl-note">нет телефона</span>
                     ) : null}

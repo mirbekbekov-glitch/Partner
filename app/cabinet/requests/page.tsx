@@ -4,6 +4,7 @@ import { parseFilters } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { KIND_LABEL, SPACE_LABEL, termLabel, floorLabel } from '@/lib/request-labels';
 import { RequestActions } from './RequestActions';
+import { telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Заявки клиентов' };
 
@@ -216,7 +217,7 @@ export default async function Requests({
                       <>
                         <span className="tbl-main">{r.name ?? 'Без имени'}</span>
                         <span className="tbl-sub">
-                          <a href={`tel:${r.phone}`}>{r.phone}</a>
+                          <a href={telHref(r.phone)}>{r.phone}</a>
                         </span>
                       </>
                     ) : (

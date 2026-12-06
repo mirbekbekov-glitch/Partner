@@ -3,6 +3,7 @@ import { leadFeed, type LeadFeedItem } from '@/lib/db/cabinet';
 import { day, parseFilters } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { LeadActions } from './LeadActions';
+import { telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Заявки' };
 
@@ -95,7 +96,7 @@ export default async function Leads({
                         только те, кому он положен: остальным политика не
                         отдала бы и строки. */}
                     <span className="tbl-sub">
-                      <a href={`tel:${l.phone.replace(/[^\d+]/g, '')}`}>{l.phone}</a>
+                      <a href={telHref(l.phone)}>{l.phone}</a>
                     </span>
                   </td>
                   <td data-l="Объект">
