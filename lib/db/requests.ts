@@ -528,11 +528,17 @@ export async function convertRequest(requestId: string): Promise<string> {
 
   await batch([
     stmt(
+      // search_text — вместе с именем. Без него клиент, заведённый
+      // вместе с заявкой, по собственному имени не находился: поиск
+      // идёт по этой колонке, потому что lower() в SQLite не приводит
+      // кириллицу. Так же в objects.ts и requirements.ts — три пути
+      // создания контакта мимо contacts.ts, и все три её забывали.
       `insert into contacts (id, kind, name, owner_agent_id, roles, source,
-                             created_at, updated_at)
-       values (?, 'person', ?, ?, ?, 'из заявки с сайта', ?, ?)`,
+                             search_text, created_at, updated_at)
+       values (?, 'person', ?, ?, ?, 'из заявки с сайта', ?, ?, ?)`,
       contactId, name, row.agent_id ?? agent.id,
-      JSON.stringify(row.deal === 'rent' ? ['tenant'] : ['buyer']), at, at,
+      JSON.stringify(row.deal === 'rent' ? ['tenant'] : ['buyer']),
+      searchText(name), at, at,
     ),
     stmt(
       // Тип недвижимости переносится ОГРУБЛЁННЫМ (housing_type, а не

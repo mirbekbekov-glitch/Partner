@@ -135,9 +135,9 @@ export async function createRequirement(
 
     writes.push(stmt(
       `insert into contacts (id, kind, name, owner_agent_id, roles, source,
-                             created_at, updated_at)
-       values (?, 'person', ?, ?, ?, 'заведён с потребностью', ?, ?)`,
-      contactId, clientName, agent.id, toJson(roles), at, at,
+                             search_text, created_at, updated_at)
+       values (?, 'person', ?, ?, ?, 'заведён с потребностью', ?, ?, ?)`,
+      contactId, clientName, agent.id, toJson(roles), searchText(clientName), at, at,
     ));
     writes.push(auditStmt('contacts', contactId, 'insert', agent.id, { name: clientName }));
 
