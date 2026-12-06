@@ -74,7 +74,14 @@ type Drag = {
   started: boolean;
 };
 
-export function Board({ rows }: { rows: RequirementListItem[] }) {
+export function Board(
+  { rows, isAdmin = false }: { rows: RequirementListItem[]; isAdmin?: boolean },
+) {
+  /* КОГО ПУСКАТЬ ДВИГАТЬ. Доска спрашивала только «моё», а слой доступа
+     пускает ещё и админа: «вести потребность может её агент или админ».
+     Из-за расхождения админ видел чужие карточки намертво приклеенными,
+     хотя сервер принял бы перенос. */
+  const mayMove = (r: RequirementListItem) => r.mine || isAdmin;
   const [pending, startTransition] = useTransition();
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<MovableStage | null>(null);
@@ -109,7 +116,7 @@ export function Board({ rows }: { rows: RequirementListItem[] }) {
     e: React.PointerEvent<HTMLElement>,
     r: RequirementListItem,
   ) => {
-    if (!r.mine || pending || !isMovable(r.status)) return;
+    if (!mayMove(r) || pending || !isMovable(r.status)) return;
     if (e.button) return;
     const t = e.target as HTMLElement;
     if (t.closest('button') || t.closest('a')) return;
@@ -164,7 +171,7 @@ export function Board({ rows }: { rows: RequirementListItem[] }) {
     <article
       key={r.id}
       className="board-card"
-      data-grab={movable && r.mine && !pending ? 'true' : undefined}
+      data-grab={movable && mayMove(r) && !pending ? 'true' : undefined}
       data-dragging={dragging === r.id ? 'true' : undefined}
       data-busy={moving === r.id ? 'true' : undefined}
       onPointerDown={movable ? (e) => onPointerDown(e, r) : undefined}
@@ -179,10 +186,12 @@ export function Board({ rows }: { rows: RequirementListItem[] }) {
       }}
     >
       <p className="board-title-row">
-        {movable && r.mine ? (
+        {movable && mayMove(r) ? (
           <span className="board-grip" data-grip aria-hidden="true">⠿</span>
         ) : null}
-        <Link className="board-title" href={`/cabinet/requirements/${r.id}`}>
+        {/* draggable=false: иначе браузер начинает тащить саму ссылку —
+            на экране появляется её адрес, а карточка остаётся на месте. */}
+        <Link className="board-title" draggable={false} href={`/cabinet/requirements/${r.id}`}>
           {r.client_name ?? <span className="hidden-contact">клиент скрыт</span>}
         </Link>
       </p>
@@ -208,7 +217,7 @@ export function Board({ rows }: { rows: RequirementListItem[] }) {
           коллеги» ниже говорило, что она чужая, но не чья. */}
       <p className="key board-line">ведёт {r.agent_name ?? '—'}</p>
 
-      {movable && r.mine ? (
+      {movable && mayMove(r) ? (
         <div className="board-move">
           {STAGES.filter((s) => s.key !== r.status).map((s) => (
             <button

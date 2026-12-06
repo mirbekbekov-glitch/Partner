@@ -5,6 +5,7 @@ import {
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
 import { SupplyBoard } from './SupplyBoard';
+import { currentAgent } from '@/lib/db/session';
 
 export const metadata = { title: 'Воронки' };
 
@@ -50,6 +51,10 @@ export default async function Funnels({
   const asked = typeof sp.f === 'string' ? sp.f : null;
   const current = FUNNELS.find((f) => f.key === asked) ?? FUNNELS[0];
   const q = (typeof sp.q === 'string' ? sp.q : '').trim();
+  // Админ двигает карточки коллег: так разрешает слой доступа, и доска
+  // не должна быть строже него.
+  const me = await currentAgent();
+  const isAdmin = me?.role === 'admin';
 
   let demandRows: RequirementListItem[] = [];
   let supplyRows: SupplyListItem[] = [];
@@ -157,8 +162,8 @@ export default async function Funnels({
       ) : null}
 
       {current.side === 'demand'
-        ? <Board rows={demandRows} />
-        : <SupplyBoard rows={supplyRows} />}
+        ? <Board rows={demandRows} isAdmin={isAdmin} />
+        : <SupplyBoard rows={supplyRows} isAdmin={isAdmin} />}
 
       {/* Завершённые этапы на доске не показываются, но молчать о них
           нельзя: иначе воронка выглядит пустее, чем была работа. */}

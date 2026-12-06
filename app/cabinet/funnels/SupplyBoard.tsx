@@ -58,7 +58,9 @@ type Drag = {
   started: boolean;
 };
 
-export function SupplyBoard({ rows }: { rows: SupplyListItem[] }) {
+export function SupplyBoard(
+  { rows, isAdmin = false }: { rows: SupplyListItem[]; isAdmin?: boolean },
+) {
   const [pending, startTransition] = useTransition();
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<MovableIntake | null>(null);
@@ -87,8 +89,12 @@ export function SupplyBoard({ rows }: { rows: SupplyListItem[] }) {
     return key && isMovable(key) ? key : null;
   };
 
+  /* Админ двигает и чужие: слой доступа пускает «того, кто завёл,
+     listing-агента договора или админа», а доска спрашивала только
+     «моё». Расхождение стало заметно, когда объекты раздали агентам:
+     у админа перестала двигаться вся доска. */
   const canMove = (o: SupplyListItem) =>
-    o.mine && !o.has_mandate && isMovable(o.stage);
+    (o.mine || isAdmin) && !o.has_mandate && isMovable(o.stage);
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>, o: SupplyListItem) => {
     if (!canMove(o) || pending) return;
@@ -161,7 +167,8 @@ export function SupplyBoard({ rows }: { rows: SupplyListItem[] }) {
         {movable && canMove(o) ? (
           <span className="board-grip" data-grip aria-hidden="true">⠿</span>
         ) : null}
-        <Link className="board-title" href={`/cabinet/objects/${o.id}`}>
+        {/* draggable=false: иначе браузер тащит ссылку, а не карточку. */}
+        <Link className="board-title" draggable={false} href={`/cabinet/objects/${o.id}`}>
           {o.address}
         </Link>
       </p>
