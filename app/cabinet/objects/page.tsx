@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { RowLink } from '../RowLink';
 import { objectList, type ObjectListItem } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
@@ -221,7 +222,7 @@ export default async function ObjectsList({
             </thead>
             <tbody>
               {rows.map((o) => (
-                <tr key={o.id}>
+                <RowLink key={o.id} href={`/cabinet/objects/${o.id}`}>
                   <td className="tbl-pic">
                     {/* Миниатюра, а не полный снимок: в списке из
                         двенадцати объектов полные кадры — это мегабайты
@@ -322,7 +323,7 @@ export default async function ObjectsList({
                     </span>
                   </td>
                   <td className="nowrap" data-l="Актуально">{day(o.actual_at)}</td>
-                </tr>
+                </RowLink>
               ))}
             </tbody>
           </table>

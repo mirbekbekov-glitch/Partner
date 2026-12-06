@@ -931,6 +931,7 @@ export type RequirementListItem = {
   agent_id: string;
   agent_name: string | null;
   client_name: string | null;
+  client_phone: string | null;
   mine: boolean;
   matches_count: number;
   /** Состоявшиеся показы: подборы, доведённые до showing_done. */
@@ -1094,6 +1095,14 @@ export async function requirementList(query: {
             -- Имя клиента — только тому, кому инвариант 4 его открывает.
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
+            -- Телефон — за тем же условием, что и имя: инвариант 4 между
+            -- ними не различает. В списке он нужнее, чем в карточке: по
+            -- лиду звонят, а не читают его. Так же сделано у объектов.
+            (select case when ${visible.sql} then
+                      (select cp.phone from contact_phones cp
+                        where cp.contact_id = c.id
+                        order by cp.is_primary desc limit 1) end
+               from contacts c where c.id = r.contact_id) as client_phone,
             (select count(*) from matches mt where mt.requirement_id = r.id)
               as matches_count,
             (select count(*) from matches mt where mt.requirement_id = r.id
