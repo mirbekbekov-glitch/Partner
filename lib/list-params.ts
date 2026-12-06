@@ -33,6 +33,8 @@ export type Filters = {
   state: string | null;
   status: string | null;
   q: string | null;
+  /** Пункт фильтра видов недвижимости, не сам вид: см. KIND_FILTER. */
+  kind: string | null;
   /**
    * Числовые условия. Отдельными полями, а не словами в строке поиска:
    * «75» не говорит, квадратные это метры, тысячи сомов или дом номер 75,
@@ -89,6 +91,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     state: pick(one('state'), STATES),
     status: pick(one('status'), REQ_STATUSES),
     q: one('q')?.trim() || null,
+    kind: one('kind')?.trim() || null,
     budgetFrom: num(one('bmin')),
     budgetTo: num(one('bmax')),
     cur: one('cur') === 'USD' ? 'USD' : 'KGS',
@@ -108,6 +111,7 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.state) p.set('state', f.state);
   if (f.status) p.set('status', f.status);
   if (f.q) p.set('q', f.q);
+  if (f.kind) p.set('kind', f.kind);
   if (f.budgetFrom != null) p.set('bmin', String(f.budgetFrom));
   if (f.budgetTo != null) p.set('bmax', String(f.budgetTo));
   if (f.budgetFrom != null || f.budgetTo != null) p.set('cur', f.cur);

@@ -684,6 +684,35 @@ export default {
 
     check('и чужое число комнат не отдают',
       !(await requirementList({ rooms: 3 })).rows.some((r) => r.id === budgetNeed.id));
+
+    // Вид недвижимости. «Жилая» — группа из четырёх видов, а пустой
+    // массив значит «вида нет» и обязан отличаться от «любой»: заявок
+    // без вида в боевой базе 612 из 1343.
+    const commercialNeed = await createRequirement({
+      contact_id: searchClient.id, deal_type: 'rent', kinds: ['commercial'],
+    });
+    const flatNeed = await createRequirement({
+      contact_id: searchClient.id, deal_type: 'rent', kinds: ['flat'],
+    });
+    const noKindNeed = await createRequirement({
+      contact_id: searchClient.id, deal_type: 'rent',
+    });
+
+    check('вид «коммерческая» отдаёт только коммерческую',
+      (await requirementList({ kinds: ['commercial'] })).rows
+        .some((r) => r.id === commercialNeed.id)
+      && !(await requirementList({ kinds: ['commercial'] })).rows
+        .some((r) => r.id === flatNeed.id));
+
+    check('«жилая» — группа: квартира в неё попадает, коммерческая нет',
+      (await requirementList({ kinds: ['flat', 'room', 'house', 'townhouse'] })).rows
+        .some((r) => r.id === flatNeed.id)
+      && !(await requirementList({ kinds: ['flat', 'room', 'house', 'townhouse'] })).rows
+        .some((r) => r.id === commercialNeed.id));
+
+    check('«не указан» — это пустой массив, а не отсутствие условия',
+      (await requirementList({ kinds: [] })).rows.some((r) => r.id === noKindNeed.id)
+      && !(await requirementList({ kinds: [] })).rows.some((r) => r.id === flatNeed.id));
     check('и по прежнему уже не находится',
       !(await requirementList({ q: 'тёплый' })).rows.some((r) => r.id === searchNeed.id));
 

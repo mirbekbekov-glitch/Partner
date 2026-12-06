@@ -346,6 +346,7 @@ export async function objectList(query: {
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
+  kinds?: string[] | null;
   priceFrom?: number | null;
   priceTo?: number | null;
   cur?: 'KGS' | 'USD';
@@ -399,6 +400,17 @@ export async function objectList(query: {
     );
     where.push(found.sql);
     params.push(...found.params);
+  }
+
+  // Вид у объекта один, колонкой: in вместо json_each.
+  if (query.kinds) {
+    if (query.kinds.length === 0) {
+      where.push('o.kind is null');
+    } else {
+      const marks = query.kinds.map(() => next()).join(', ');
+      where.push(`o.kind in (${marks})`);
+      params.push(...query.kinds);
+    }
   }
 
   /* ЦЕНА, ПЛОЩАДЬ, КОМНАТЫ. У объекта это одно число, а не отрезок:
@@ -1000,6 +1012,8 @@ export async function requirementList(query: {
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
+  /** Виды недвижимости; пустой массив — «вид не указан». */
+  kinds?: string[] | null;
   budgetFrom?: number | null;
   budgetTo?: number | null;
   cur?: 'KGS' | 'USD';
@@ -1040,6 +1054,20 @@ export async function requirementList(query: {
     );
     where.push(found.sql);
     params.push(...found.params);
+  }
+
+  /* ВИД НЕДВИЖИМОСТИ. Пустой массив значит «вида нет» — это отдельное
+     условие, а не отсутствие условия: без него пункт «не указан» был
+     бы неотличим от «любой», а заявок без вида 612 из 1343. */
+  if (query.kinds) {
+    if (query.kinds.length === 0) {
+      where.push(`(r.kinds is null or r.kinds = '[]')`);
+    } else {
+      const marks = query.kinds.map(() => mark()).join(', ');
+      where.push(`exists (select 1 from json_each(r.kinds) je
+                           where je.value in (${marks}))`);
+      params.push(...query.kinds);
+    }
   }
 
   /* БЮДЖЕТ И ПЛОЩАДЬ — пересечением отрезков, а не попаданием числа.
