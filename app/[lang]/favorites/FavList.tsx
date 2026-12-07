@@ -29,7 +29,12 @@ export function FavList({ lang }: { lang: Lang }) {
   const d = t(lang);
   const { showToast } = useToast();
 
-  const [ids, setIds] = useState<string[] | null>(null);
+  // Ключ — СТРОКА, а не массив. readFavorites() отдаёт новый массив при
+  // каждом чтении, и как зависимость эффекта он менялся при каждом
+  // событии: эффект перезапускался, прежний помечал себя устаревшим — и
+  // загрузка не снималась никогда. Страница так и висела на «загружаем»,
+  // хотя объявления с сервера уже пришли.
+  const [key, setKey] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [result, send, sending] = useActionState<FavSendResult | null, FormData>(
@@ -37,28 +42,35 @@ export function FavList({ lang }: { lang: Lang }) {
   );
 
   useEffect(() => {
-    const read = () => setIds(readFavorites());
+    const read = () => setKey(readFavorites().join(','));
     read();
     return onFavoritesChange(read);
   }, []);
 
   useEffect(() => {
-    if (ids === null) return;
+    if (key === null) return;
+    const ids = key ? key.split(',') : [];
+    if (ids.length === 0) { setItems([]); setLoading(false); return; }
+
     let alive = true;
     setLoading(true);
-    favoriteItems(ids)
-      .then((list) => { if (alive) setItems(list); })
-      .finally(() => { if (alive) setLoading(false); });
+    // Загрузка снимается в ОБОИХ исходах и даже когда ответ устарел:
+    // иначе один устаревший ответ оставляет страницу в «загружаем»
+    // навсегда — ровно это и случилось при первой выкладке.
+    favoriteItems(ids).then(
+      (list) => { if (alive) { setItems(list); setLoading(false); } },
+      () => { if (alive) { setItems([]); setLoading(false); } },
+    );
     return () => { alive = false; };
-  }, [ids]);
+  }, [key]);
 
   const sent = result?.ok ?? false;
   useEffect(() => {
     if (sent) showToast(d.favSent, 'success');
   }, [sent, showToast, d.favSent]);
 
-  if (ids === null || (loading && items.length === 0)) {
-    return <p className="key">{d.sending}</p>;
+  if (key === null || (loading && items.length === 0)) {
+    return <p className="key">{d.favLoading}</p>;
   }
 
   if (items.length === 0) {

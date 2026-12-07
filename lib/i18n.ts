@@ -105,7 +105,7 @@ type Dict = {
   // Избранное и «поделиться»
   favAdd: string; favRemove: string; favNav: string; favTitle: string;
   favEmpty: string; favEmptyHow: string; favSend: string; favSendNote: string;
-  favSent: string; favSentNote: string; favClear: string;
+  favSent: string; favSentNote: string; favClear: string; favLoading: string;
   share: string; shareCopied: string;
   // Мелкие подписи и подсказки в полях
   roomsShort: string; sqm: string; floorShort: string; priceHint: string;
@@ -184,6 +184,7 @@ const plural = (n: number, one: string, few: string, many: string) => {
 };
 
 const ru: Dict = {
+  favLoading: 'Загружаем…',
   favAdd: 'В избранное', favRemove: 'Убрать из избранного', favNav: 'Избранное',
   favTitle: 'Избранное',
   favEmpty: 'Здесь пока пусто.',
@@ -380,6 +381,7 @@ const ru: Dict = {
 };
 
 const ky: Dict = {
+  favLoading: 'Жүктөлүүдө…',
   favAdd: 'Тандалгандарга', favRemove: 'Тандалгандардан алып салуу', favNav: 'Тандалгандар',
   favTitle: 'Тандалгандар',
   favEmpty: 'Бул жерде азырынча бош.',
@@ -565,6 +567,7 @@ const ky: Dict = {
 };
 
 const en: Dict = {
+  favLoading: 'Loading…',
   favAdd: 'Save', favRemove: 'Remove from saved', favNav: 'Saved',
   favTitle: 'Saved listings',
   favEmpty: 'Nothing saved yet.',
@@ -750,6 +753,7 @@ const en: Dict = {
 };
 
 const zh: Dict = {
+  favLoading: '加载中…',
   favAdd: '收藏', favRemove: '取消收藏', favNav: '收藏',
   favTitle: '收藏的房源',
   favEmpty: '暂时还没有收藏。',
