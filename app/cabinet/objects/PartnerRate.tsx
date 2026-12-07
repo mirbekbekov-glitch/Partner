@@ -128,7 +128,8 @@ export function PartnerRate({ dealType, defaultValue = '', price, currency }: Pr
           <>
             {pct(rate)} % {ofWhat}
             {amount !== null && amount > 0
-              ? ` — ${money(Math.round(amount * rate) / 100, unit)}`
+              // Целыми: копейки в прикидке комиссии — шум, а не точность.
+              ? ` — ${money(Math.round((amount * rate) / 100), unit)}`
               : ''}
             {named ? `, ${named}` : ''}
             {commission > 0 ? ` (наша — ${pct(commission)} %)` : ''}
