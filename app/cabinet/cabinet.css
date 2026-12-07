@@ -648,9 +648,20 @@ a.tbl-sub:hover { color: var(--accent); }
    два, и сетка в четыре колонки ради двух полей выглядела бы пустой. */
 .terms { margin-top: 10px; }
 .terms summary { cursor: pointer; font-size: 0.9375rem; font-weight: 700; color: var(--accent); width: fit-content; }
-.terms-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 10px; }
+/* Поля выровнены по ВЕРХУ, а не по низу: у «срока» под полем висит
+   пояснение, и по нижнему краю оно уводило соседний «вид договора» вниз —
+   подпись к одному полю вставала вровень с другим. */
+.terms-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 10px; }
 .terms-form .field { flex: 0 1 180px; }
 .terms-form .key { flex: 1 1 100%; margin: 0; }
+/* Ссылка на документ — во всю строку: адрес длинный, и в 180 пикселях от
+   него видно одно начало. */
+.terms-form .field.s4 { flex: 1 1 100%; }
+/* Галочка и кнопка — своей строкой, под полями: подтверждение относится ко
+   всему договору, а не к соседнему полю, и рядом с ним читалось как его
+   подпись. */
+.terms-form .check { flex: 1 1 100%; margin-top: 2px; }
+.terms-form > button { flex: none; }
 
 /* --- Панорамы в карточке ------------------------------------------------ */
 .pano { gap: 8px; }
