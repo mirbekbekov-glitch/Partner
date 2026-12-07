@@ -2013,3 +2013,6 @@ a.agent-row:hover { background: var(--sunk); }
   .fav-pic { width: 84px; height: 64px; }
   .dhead-act { float: none; margin: 0 0 10px; }
 }
+.fav-top { display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; }
+.fav-top h1 { margin: 0; }

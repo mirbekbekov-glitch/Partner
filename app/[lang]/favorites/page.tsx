@@ -1,20 +1,32 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
+import { catalogByIds } from '@/lib/db/catalog';
 import { CatalogHeader } from '../../CatalogHeader';
 import { CatalogFooter } from '../../CatalogFooter';
-import { FavList } from './FavList';
-import { t, isLang, type Lang } from '@/lib/i18n';
+import { FavButton } from '../../FavButton';
+import { ShareButton } from '../../ShareButton';
+import { FavSend } from './FavSend';
+import { Photo } from '../../Photo';
+import { Facade } from '../../Facade';
+import { firstPhoto, publicMoney } from '@/lib/catalog-params';
+import { thumbOf } from '@/lib/photo-url';
+import { t, spaceName, isLang, type Lang } from '@/lib/i18n';
 
 /**
  * Избранное посетителя.
  *
- * Серверная часть — только рама: шапка, заголовок, подвал. Сам список
- * живёт в браузере, и сервер о нём не знает (см. app/favorites.ts).
+ * СПИСОК ЕДЕТ В АДРЕСЕ, а собирается на сервере. Первая версия читала
+ * идентификаторы из браузера и дозагружала объявления из страницы — и
+ * зависала на «загружаем», хотя ответ с объявлениями приходил. Серверная
+ * сборка убирает этот класс поломок целиком, работает без JavaScript и
+ * заодно делает подборку тем, чем она и должна быть: ссылкой, которой
+ * можно поделиться.
  *
- * Страница закрыта от поисковиков: у каждого посетителя за этим адресом
- * своё содержимое, а по этой ссылке робот увидит пустую комнату.
+ * Сердечки по-прежнему живут в браузере — они и есть источник адреса:
+ * ссылку в шапке собирает FavNav из того, что отмечено.
+ *
+ * Закрыта от поисковиков: за этим адресом у каждого своё.
  */
-export const dynamic = 'force-static';
-
 export async function generateMetadata(
   { params }: { params: Promise<{ lang: string }> },
 ): Promise<Metadata> {
@@ -23,18 +35,69 @@ export async function generateMetadata(
   return { title: d.favTitle, robots: { index: false, follow: false } };
 }
 
-export default async function Favorites(
-  { params }: { params: Promise<{ lang: Lang }> },
-) {
+export default async function Favorites({
+  params, searchParams,
+}: {
+  params: Promise<{ lang: Lang }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { lang } = await params;
   const d = t(lang);
+
+  const raw = (await searchParams).ids;
+  const ids = String(Array.isArray(raw) ? raw[0] : (raw ?? ''))
+    .split(',').map((v) => v.trim()).filter(Boolean).slice(0, 60);
+
+  // Сбой выдачи не должен ронять страницу: пустая подборка честнее
+  // пятисотой, и сердечки от этого не теряются.
+  const items = ids.length > 0 ? await catalogByIds(ids).catch(() => []) : [];
 
   return (
     <>
       <CatalogHeader lang={lang} money={null} />
       <div className="wrap fav-page">
-        <h1>{d.favTitle}</h1>
-        <FavList lang={lang} />
+        <div className="fav-top">
+          <h1>{d.favTitle}</h1>
+          {items.length > 0 ? <ShareButton lang={lang} title={d.favTitle} /> : null}
+        </div>
+
+        {items.length === 0 ? (
+          <div className="fav-empty">
+            <p><strong>{d.favEmpty}</strong></p>
+            <p className="key">{d.favEmptyHow}</p>
+            <Link className="pitch-go" href={`/${lang}`}>{d.toAll}</Link>
+          </div>
+        ) : (
+          <>
+            <ul className="fav-list">
+              {items.map((o) => {
+                const photo = thumbOf(firstPhoto(o.photos) ?? '') || null;
+                const facade = <Facade o={o} alt={d.drawingAlt} />;
+                return (
+                  <li key={o.id} className="fav-item">
+                    <Link href={`/${lang}/objects/${o.id}`} className="fav-pic">
+                      {photo ? <Photo src={photo} fallback={facade} /> : facade}
+                    </Link>
+                    <div className="fav-body">
+                      <Link href={`/${lang}/objects/${o.id}`} className="fav-addr">
+                        {o.address}
+                      </Link>
+                      <p className="key">
+                        {o.deal_type === 'sale' ? d.sale : d.rent} · {spaceName(lang, o)}
+                        {o.area ? ` · ${o.area} ${d.sqm}` : ''}
+                      </p>
+                      <p className="fav-price num">
+                        {publicMoney(lang, o.price, o.currency)}
+                      </p>
+                    </div>
+                    <FavButton lang={lang} id={o.id} />
+                  </li>
+                );
+              })}
+            </ul>
+            <FavSend lang={lang} ids={items.map((o) => o.id)} />
+          </>
+        )}
       </div>
       <CatalogFooter lang={lang} />
     </>
