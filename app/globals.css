@@ -2016,3 +2016,18 @@ a.agent-row:hover { background: var(--sunk); }
 .fav-top { display: flex; align-items: center; justify-content: space-between;
   gap: 16px; flex-wrap: wrap; }
 .fav-top h1 { margin: 0; }
+
+/* --- Коммерческое предложение -------------------------------------------- */
+.kp-note { margin: 8px 0; font-size: 1rem; }
+.kp-item { align-items: flex-start; }
+/* Ответ клиента виден сразу по полосе слева: подборку листают, а не
+   читают, и отличать отмеченное надо не вчитываясь. */
+.kp-item.is-liked { border-color: var(--ok-fg); box-shadow: inset 3px 0 0 var(--ok-fg); }
+.kp-item.is-rejected { opacity: .6; box-shadow: inset 3px 0 0 var(--line); }
+.kp-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.kp-react { cursor: pointer; font-family: inherit; font-size: 0.9375rem;
+  padding: 6px 12px; border-radius: var(--r-full); border: 1px solid var(--line);
+  background: var(--panel); color: var(--fg); }
+.kp-react:hover { border-color: var(--steel); }
+.kp-liked.is-on { background: var(--ok-bg); border-color: var(--ok-fg); color: var(--ok-fg); }
+.kp-rejected.is-on { background: var(--sunk); border-color: var(--steel); color: var(--muted); }

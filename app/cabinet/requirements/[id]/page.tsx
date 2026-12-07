@@ -15,6 +15,9 @@ import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
+import { Offers } from './Offers';
+import { offersOf } from '@/lib/db/offers';
+import { siteUrl } from '@/lib/site';
 import {
   DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
@@ -59,7 +62,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const me = await currentAgent();
   const canTrack = me?.id === requirement.agent_id || me?.role === 'admin';
 
-  const [matches, objects, colleagues, activities, pick] = await Promise.all([
+  const [matches, objects, colleagues, activities, pick, offers] = await Promise.all([
     requirementMatches(id),
     // Объекты того же направления: подбор аренды к покупке бессмыслен, и
     // слой доступа такой подбор всё равно отклонит.
@@ -67,6 +70,9 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     approvedColleagues(),
     activityFeed('requirement', id),
     pickForRequirement(id),
+    // КП этой заявки. Сбой не должен ронять карточку: подборы и лента
+    // важнее списка ссылок.
+    offersOf(id).catch(() => []),
   ]);
 
 
@@ -223,6 +229,12 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           </form>
         ) : null}
       </div>
+
+      {/* КП — рядом с подборами и только тому, кто ведёт заявку: ссылку
+          отдают клиенту, и собирать её вправе тот, кто с ним говорит. */}
+      {canTrack ? (
+        <Offers requirementId={requirement.id} offers={offers} origin={siteUrl('')} />
+      ) : null}
 
       {/* Кнопкой и первой, как на карточке объекта: редактирование — самое
           частое действие, и строчной ссылкой под остальными оно терялось. */}
