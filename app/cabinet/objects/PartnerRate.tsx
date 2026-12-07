@@ -18,8 +18,8 @@ import { money } from '@/lib/list-params';
  * Ошибку замечают не при вводе, а при расчёте с партнёром.
  *
  * Поэтому кнопки долей считают процент сами, а подпись под полем всегда
- * говорит обе величины и деньги: «0,67 % от цены — 967 $, треть нашей
- * комиссии». Хранится по-прежнему процент от сделки: менять смысл
+ * говорит обе величины и деньги: «33 % нашей комиссии — это 0,7 % от
+ * цены — 1 015 $». Хранится по-прежнему процент от сделки: менять смысл
  * колонки ради удобства ввода значило бы переписывать и витрину, и
  * кабинет, и расчёт комиссии.
  *
@@ -40,12 +40,18 @@ type Props = {
 /** Базовое правило комиссии — то же, что в commission.ts. */
 const BASE = { rent: 50, sale: 2 };
 
-/** Доли, которыми называют соброкеридж. Больше трёх в ряд — уже список. */
-const SHARES: Array<{ label: string; of: number }> = [
-  { label: '½ комиссии', of: 2 },
-  { label: '⅓', of: 3 },
-  { label: '¼', of: 4 },
-];
+/**
+ * Доли комиссии — процентами, а не «½» и «⅓».
+ *
+ * Половину, треть и четверть агент произносит вслух, но считает и
+ * записывает в процентах: «отдаю тридцать процентов своей». Знак дроби
+ * приходится переводить в голове обратно — тот самый лишний шаг, ради
+ * которого поле и переделывали.
+ *
+ * Числа ровные (50, 33, 25), а не 33,33: доля комиссии — предмет
+ * договорённости между агентами, и до сотых её не доводят.
+ */
+const SHARES = [50, 33, 25];
 
 /** «16,7» ← 16.6666. Десятая доля процента — то, что хранит база. */
 const pct = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
@@ -94,11 +100,6 @@ export function PartnerRate({ dealType, defaultValue = '', price, currency }: Pr
 
   const rate = num(value);
   const share = rate !== null && commission > 0 ? (rate / commission) * 100 : null;
-  const named = share === null ? null
-    : Math.abs(share - 50) < 1 ? 'половина нашей комиссии'
-    : Math.abs(share - 100 / 3) < 1 ? 'треть нашей комиссии'
-    : Math.abs(share - 25) < 1 ? 'четверть нашей комиссии'
-    : `${pct(share)} % нашей комиссии`;
 
   return (
     <div className="field s1" ref={box}>
@@ -108,10 +109,10 @@ export function PartnerRate({ dealType, defaultValue = '', price, currency }: Pr
              placeholder={rent ? '20' : '1'} />
 
       <div className="shares">
-        {SHARES.map((s) => (
-          <button key={s.of} type="button" className="chip"
-                  onClick={() => setValue(pct(commission / s.of))}>
-            {s.label}
+        {SHARES.map((s, i) => (
+          <button key={s} type="button" className="chip"
+                  onClick={() => setValue(pct((commission * s) / 100))}>
+            {s} %{i === 0 ? ' комиссии' : ''}
           </button>
         ))}
         {value ? (
@@ -126,12 +127,12 @@ export function PartnerRate({ dealType, defaultValue = '', price, currency }: Pr
           <>Пусто — половина комиссии. Ноль значит ноль: клиентов ищу сам.</>
         ) : (
           <>
+            {share !== null ? `${pct(share)} % нашей комиссии — это ` : ''}
             {pct(rate)} % {ofWhat}
             {amount !== null && amount > 0
               // Целыми: копейки в прикидке комиссии — шум, а не точность.
               ? ` — ${money(Math.round((amount * rate) / 100), unit)}`
               : ''}
-            {named ? `, ${named}` : ''}
             {commission > 0 ? ` (наша — ${pct(commission)} %)` : ''}
           </>
         )}
