@@ -20,7 +20,9 @@ export async function reactOnOffer(formData: FormData): Promise<OfferReactResult
 
   try {
     await reactToOffer(token, itemId, reaction);
-    revalidatePath(`/ru/kp/${token}`);
+    // По ШАБЛОНУ маршрута, а не по собранному пути: у страницы два
+    // параметра, язык и токен, и готовый путь Next не сопоставит.
+    revalidatePath('/[lang]/kp/[token]', 'page');
     return { error: null };
   } catch {
     // Клиенту нечего знать о внутренностях: он нажал сердечко, а не

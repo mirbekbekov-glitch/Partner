@@ -17,7 +17,7 @@ import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import { Offers } from './Offers';
 import { offersOf } from '@/lib/db/offers';
-import { siteUrl } from '@/lib/site';
+import { SITE_URL } from '@/lib/site';
 import {
   DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
@@ -233,7 +233,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       {/* КП — рядом с подборами и только тому, кто ведёт заявку: ссылку
           отдают клиенту, и собирать её вправе тот, кто с ним говорит. */}
       {canTrack ? (
-        <Offers requirementId={requirement.id} offers={offers} origin={siteUrl('')} />
+        <Offers requirementId={requirement.id} offers={offers} origin={SITE_URL} />
       ) : null}
 
       {/* Кнопкой и первой, как на карточке объекта: редактирование — самое

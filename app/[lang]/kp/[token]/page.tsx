@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { markOfferOpened, offerByToken } from '@/lib/db/offers';
 import { CatalogHeader } from '../../../CatalogHeader';
@@ -44,7 +43,25 @@ export default async function OfferPage({
   const d = t(lang);
 
   const offer = await offerByToken(token).catch(() => null);
-  if (!offer) notFound();
+
+  // Устаревшая ссылка — не «страница не найдена». Клиент получил её от
+  // человека, и голая 404 читается как «вас обманули». Говорим, что
+  // случилось, и что делать дальше.
+  if (!offer) {
+    return (
+      <>
+        <CatalogHeader lang={lang} money={null} />
+        <div className="wrap fav-page">
+          <h1>{d.kpTitle}</h1>
+          <div className="fav-empty">
+            <p className="key">{d.kpGone}</p>
+            <Link className="pitch-go" href={`/${lang}`}>{d.toAll}</Link>
+          </div>
+        </div>
+        <CatalogFooter lang={lang} />
+      </>
+    );
+  }
 
   // Отметка об открытии не должна ронять страницу: клиент пришёл
   // смотреть квартиры, а не вести нашу статистику.
