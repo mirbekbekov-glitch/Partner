@@ -11,8 +11,12 @@
  * полминуты на то, что меняется раз в полгода. Запускать руками, когда
  * правится lib/photo-resize.ts:
  *
- *   npx esbuild lib/photo-resize.ts --bundle --format=esm --outfile=/tmp/resize.mjs
+ *   npx esbuild lib/photo-resize.ts --bundle --format=esm \
+ *     --loader:.png=dataurl --outfile=/tmp/resize.mjs
  *   node tests/browser/resize.mjs /tmp/resize.mjs
+ *
+ * Знак (lib/photo-watermark.ts) проверяется здесь же и только здесь: он
+ * рисуется тем же холстом и виден лишь в пикселях готового файла.
  *
  * Нужен Playwright с Chromium. В агентском контейнере он лежит в
  * /opt/node-tools; на своей машине — npm i -g playwright.
@@ -74,6 +78,32 @@ const out = await page.evaluate(async (src) => {
   const head = new Uint8Array(await ready.full.slice(0, 12).arrayBuffer());
   const ascii = (f, n) => String.fromCharCode(...head.slice(f, f + n));
 
+  // Знак ищется в пикселях, а не в коде: только так видно, что он вправду
+  // лёг на снимок. Угол, где он стоит, сравнивается с тем же углом
+  // исходника — на шумной картинке совпасть случайно они не могут.
+  const corner = async (b) => {
+    const bm = await createImageBitmap(b);
+    // Окно под знаком, а не весь угол: знак занимает 18% ширины и около
+    // 4% в высоту, и в большом квадрате его доля растворилась бы в шуме.
+    const w = Math.round(bm.width * 0.23);
+    const h = Math.round(bm.width * 0.09);
+    const cv = new OffscreenCanvas(w, h);
+    const cx = cv.getContext('2d');
+    cx.drawImage(bm, bm.width - w, bm.height - h, w, h, 0, 0, w, h);
+    const px = cx.getImageData(0, 0, w, h).data;
+    // Светлое И СЕРОЕ: буквы знака белые, а шум исходника — цветной.
+    // Порог 205, а не 250: знак кладётся с прозрачностью 0.85, и чистой
+    // белизны на снимке не остаётся ни пикселя.
+    let white = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
+      if (r > 205 && g > 205 && b > 205
+        && Math.abs(r - g) < 24 && Math.abs(g - b) < 24) white++;
+    }
+    bm.close();
+    return white / (w * h);
+  };
+
   return {
     before: ready.before, after: ready.after,
     human: `${size(ready.before)} → ${size(ready.after)}`,
@@ -81,6 +111,9 @@ const out = await page.evaluate(async (src) => {
     thumbDims: ready.thumb ? await dims(ready.thumb) : null,
     thumbBytes: ready.thumb ? ready.thumb.size : null,
     isWebp: ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP',
+    sourceCorner: await corner(blob),
+    fullCorner: await corner(ready.full),
+    thumbCorner: ready.thumb ? await corner(ready.thumb) : null,
   };
 }, module);
 
@@ -102,5 +135,14 @@ ok('длинная сторона миниатюры — 640', out.thumbDims ===
 // собственный же файл.
 ok('полный снимок — WebP (его и распознаёт sniff)', out.isWebp);
 ok('миниатюра заметно меньше полного', out.thumbBytes < out.after);
+
+// Знак — белые буквы на шумном фоне: в исходнике белых точек почти нет,
+// на снимке со знаком их заметная доля. Падение здесь означает, что
+// объявления уходят без подписи.
+console.log(`  белого в углу: было ${(out.sourceCorner * 100).toFixed(1)}%,`
+  + ` стало ${(out.fullCorner * 100).toFixed(1)}%`
+  + ` (миниатюра ${(out.thumbCorner * 100).toFixed(1)}%)`);
+ok('знак лёг на полный снимок', out.fullCorner > out.sourceCorner + 0.03);
+ok('знак лёг и на миниатюру', out.thumbCorner > out.sourceCorner + 0.03);
 
 process.exit(failed === 0 ? 0 : 1);
