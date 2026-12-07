@@ -102,6 +102,11 @@ type Dict = {
   phoneNote: string; whenConvenient: string; sendRequest: string; sending: string;
   sent: string; sentNote: (address: string) => string; callNow: string; salesDept: string;
   errPhone: string; errName: string; errMany: string; errGone: string; errGeneric: string;
+  // Избранное и «поделиться»
+  favAdd: string; favRemove: string; favNav: string; favTitle: string;
+  favEmpty: string; favEmptyHow: string; favSend: string; favSendNote: string;
+  favSent: string; favSentNote: string; favClear: string;
+  share: string; shareCopied: string;
   // Мелкие подписи и подсказки в полях
   roomsShort: string; sqm: string; floorShort: string; priceHint: string;
   namePlaceholder: string; phonePlaceholder: string;
@@ -179,6 +184,15 @@ const plural = (n: number, one: string, few: string, many: string) => {
 };
 
 const ru: Dict = {
+  favAdd: 'В избранное', favRemove: 'Убрать из избранного', favNav: 'Избранное',
+  favTitle: 'Избранное',
+  favEmpty: 'Здесь пока пусто.',
+  favEmptyHow: 'Нажимайте ♡ на объявлениях — они соберутся сюда, и подборку можно будет отправить агенту одной кнопкой.',
+  favSend: 'Отправить агенту', favSendNote: 'Агент посмотрит подборку, перезвонит и организует показы.',
+  favSent: 'Подборка отправлена.',
+  favSentNote: 'Агент посмотрит, что вы отобрали, и перезвонит по оставленному номеру.',
+  favClear: 'Очистить',
+  share: 'Поделиться', shareCopied: 'Ссылка скопирована',
   forAgents: 'Вход для агентов', agency: 'Liberterra', phones: 'Телефоны',
   sections: 'Разделы', agencyLine: (place) => `Платформа для профессионалов, ${place}`,
   country: 'Кыргызстан',
@@ -366,6 +380,15 @@ const ru: Dict = {
 };
 
 const ky: Dict = {
+  favAdd: 'Тандалгандарга', favRemove: 'Тандалгандардан алып салуу', favNav: 'Тандалгандар',
+  favTitle: 'Тандалгандар',
+  favEmpty: 'Бул жерде азырынча бош.',
+  favEmptyHow: 'Жарыяларда ♡ басыңыз — алар ушул жерге чогулат жана тандоону агентке бир баскыч менен жөнөтсө болот.',
+  favSend: 'Агентке жөнөтүү', favSendNote: 'Агент тандоону карап, чалып, көрсөтүүлөрдү уюштурат.',
+  favSent: 'Тандоо жөнөтүлдү.',
+  favSentNote: 'Агент сиз тандагандарды карап, калтырылган номерге чалат.',
+  favClear: 'Тазалоо',
+  share: 'Бөлүшүү', shareCopied: 'Шилтеме көчүрүлдү',
   forAgents: 'Агенттер үчүн кирүү', agency: 'Liberterra', phones: 'Телефондор',
   sections: 'Бөлүмдөр', agencyLine: (place) => `Кесипкөйлөр үчүн платформа, ${place}`,
   country: 'Кыргызстан',
@@ -542,6 +565,15 @@ const ky: Dict = {
 };
 
 const en: Dict = {
+  favAdd: 'Save', favRemove: 'Remove from saved', favNav: 'Saved',
+  favTitle: 'Saved listings',
+  favEmpty: 'Nothing saved yet.',
+  favEmptyHow: 'Tap ♡ on a listing — saved ones gather here, and you can send the whole set to an agent in one tap.',
+  favSend: 'Send to an agent', favSendNote: 'An agent will look through your picks, call you back and arrange viewings.',
+  favSent: 'Your picks have been sent.',
+  favSentNote: 'An agent will look at what you picked and call the number you left.',
+  favClear: 'Clear',
+  share: 'Share', shareCopied: 'Link copied',
   forAgents: 'Agent login', agency: 'Liberterra', phones: 'Phones',
   sections: 'Sections', agencyLine: (place) => `A platform for professionals, ${place}`,
   country: 'Kyrgyzstan',
@@ -718,6 +750,15 @@ const en: Dict = {
 };
 
 const zh: Dict = {
+  favAdd: '收藏', favRemove: '取消收藏', favNav: '收藏',
+  favTitle: '收藏的房源',
+  favEmpty: '暂时还没有收藏。',
+  favEmptyHow: '在房源上点击 ♡，收藏会集中在这里，可以一键发送给经纪人。',
+  favSend: '发送给经纪人', favSendNote: '经纪人会查看您的收藏，回电并安排看房。',
+  favSent: '已发送。',
+  favSentNote: '经纪人会查看您挑选的房源，并拨打您留下的号码。',
+  favClear: '清空',
+  share: '分享', shareCopied: '链接已复制',
   forAgents: '经纪人登录', agency: 'Liberterra', phones: '电话',
   sections: '栏目', agencyLine: (place) => `${place}房产专业人士平台`,
   country: '吉尔吉斯斯坦',

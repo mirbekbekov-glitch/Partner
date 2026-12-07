@@ -511,6 +511,28 @@ export async function catalogObject(id: string): Promise<CatalogItem | null> {
 }
 
 /** Идентификаторы опубликованных объектов — для карты сайта. */
+/**
+ * Несколько объявлений разом — для избранного.
+ *
+ * Порядок задаёт тот, кто спросил: в избранном сверху лежит то, что
+ * отметили последним, и выдача обязана этот порядок сохранить. Объект,
+ * который успел уйти с витрины, просто не возвращается: подборка
+ * показывает то, что ещё можно снять, а не историю.
+ */
+export async function catalogByIds(ids: string[]): Promise<CatalogItem[]> {
+  const wanted = ids.filter((v) => typeof v === 'string' && v.length > 0).slice(0, 60);
+  if (wanted.length === 0) return [];
+
+  const rows = await all<CatalogRow>(
+    `select ${SELECT} from objects o
+      where o.publication_state = 'published' and o.id in (${holders(wanted.length)})`,
+    ...wanted,
+  );
+
+  const byId = new Map(rows.map((r) => [r.id, view(r)]));
+  return wanted.map((id) => byId.get(id)).filter((v): v is CatalogItem => v !== undefined);
+}
+
 export async function publishedIds(): Promise<Array<{ id: string; actual_at: string }>> {
   return all(
     `select o.id, o.actual_at from objects o

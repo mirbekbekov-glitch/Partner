@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { FavNav } from './FavNav';
 import type { Money } from '@/lib/fx';
 import { MoneySwitch } from './MoneySwitch';
 import Image from 'next/image';
@@ -59,6 +60,9 @@ export function CatalogHeader({ lang, money }: {
               её глазами сразу под знаком. */}
           <Link href={`/${lang}/map`} className="nav-link">{d.mapNav}</Link>
           <Link href={`/${lang}/agents`} className="nav-link">{d.agentsNav}</Link>
+          {/* Появляется с первым сердечком и показывает счёт: пустой
+              раздел в шапке — приглашение в пустую комнату. */}
+          <FavNav lang={lang} />
           {/* «Оставить заявку» здесь больше нет. Кнопка стояла рядом с
               «Агентами», у самого логотипа: слова называли действие, но
               не показывали, куда нажать, — развилка «снять или купить» /

@@ -11,6 +11,8 @@ import { AGENCY_PHONES } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
 import { partnerOffers } from '@/lib/db/cobroke';
+import { FavButton } from '../../../FavButton';
+import { ShareButton } from '../../../ShareButton';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
 import { RequestPitch } from '../../../RequestPitch';
@@ -176,6 +178,13 @@ export default async function PublicObject({
             <Gallery slots={slots} />
 
             <div className="dhead">
+              {/* Сохранить и поделиться — у заголовка, а не внизу
+                  страницы: объявление пересылают и откладывают в первые
+                  секунды, ещё до того, как дочитают описание. */}
+              <div className="dhead-act">
+                <FavButton lang={lang} id={o.id} />
+                <ShareButton lang={lang} title={`${o.address} — ${publicMoney(lang, o.price, o.currency)}`} />
+              </div>
               <h1>{o.address}</h1>
               <p className="sub">
                 {o.deal_type === 'sale' ? d.sale : d.rent} · {spaceName(lang, o)}
