@@ -37,16 +37,41 @@ export type MoizvonkiConfig = {
  * это состояние, а не поломка. Маршруты расписания должны отвечать
  * внятным «не настроено», а не пятисоткой.
  */
+/**
+ * Адрес API из того, что человек скопировал из кабинета.
+ *
+ * В кабинете МоиЗвонки поле называется «Ваш адрес API», и в нём стоит
+ * ГОЛЫЙ домен: `liberterra.moizvonki.ru`. Запрос же идёт на
+ * `https://liberterra.moizvonki.ru/api/v1`. Человек, который настраивает
+ * привязку, копирует ровно то, что видит, — и получает не отказ, а
+ * двадцатисекундный таймаут, по которому причину не угадать.
+ *
+ * Поэтому адрес достраивается: протокол, если его нет, и `/api/v1`, если
+ * указан только домен. Угадывание здесь уместно ровно потому, что
+ * вариант один: у сервиса нет других путей, и ошибиться в пользу
+ * работающего адреса безопаснее, чем требовать точности от того, кто
+ * видит в кабинете другую строку.
+ */
+function apiEndpoint(raw: string): string {
+  const text = raw.trim().replace(/\/+$/, '');
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  return /\/api\/v\d+$/i.test(withScheme) ? withScheme : `${withScheme}/api/v1`;
+}
+
 export function moizvonkiConfig(): { config: MoizvonkiConfig } | { error: string } {
-  const apiUrl = process.env.MOIZVONKI_API_URL;
-  const userName = process.env.MOIZVONKI_USER;
-  const apiKey = process.env.MOIZVONKI_API_KEY;
+  // Пробелы по краям срезаются у всех трёх: ключ, скопированный из
+  // кабинета, часто приезжает с хвостовым пробелом или переносом строки.
+  // Визуально их нет, а сервис отвечает «Not authorized by credentials»,
+  // и ищут ошибку где угодно, только не в невидимом символе.
+  const apiUrl = process.env.MOIZVONKI_API_URL?.trim();
+  const userName = process.env.MOIZVONKI_USER?.trim();
+  const apiKey = process.env.MOIZVONKI_API_KEY?.trim();
 
   if (!apiUrl) return { error: 'MOIZVONKI_API_URL не задан' };
   if (!userName) return { error: 'MOIZVONKI_USER не задан' };
   if (!apiKey) return { error: 'MOIZVONKI_API_KEY не задан' };
 
-  return { config: { apiUrl, userName, apiKey } };
+  return { config: { apiUrl: apiEndpoint(apiUrl), userName, apiKey } };
 }
 
 /**

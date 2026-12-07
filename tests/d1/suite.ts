@@ -184,7 +184,7 @@ import { trackRequirements } from '@/lib/db/track';
 import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
-import { toCall } from '@/lib/moizvonki';
+import { moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import { callRecording, contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
@@ -7410,6 +7410,36 @@ export default {
       db_call_id: 'mz-1', direction: 1, client_number: '0709 87 65 43',
       start_time: 1_764_500_000, duration: 95, answered: 1, ...over,
     });
+
+    // Настройки терпят то, что человек копирует из кабинета: там «Ваш
+    // адрес API» — голый домен, а ключи приезжают с хвостовым пробелом.
+    {
+      const env = process.env as Record<string, string | undefined>;
+      const was = { u: env.MOIZVONKI_API_URL, n: env.MOIZVONKI_USER, k: env.MOIZVONKI_API_KEY };
+      const read = (url: string, user = ' кто@то.kg ', key = ' ключ\n') => {
+        env.MOIZVONKI_API_URL = url; env.MOIZVONKI_USER = user; env.MOIZVONKI_API_KEY = key;
+        const got = moizvonkiConfig();
+        return 'config' in got ? got.config : null;
+      };
+
+      check('голый домен достраивается до полного адреса',
+        read('liberterra.moizvonki.ru')?.apiUrl === 'https://liberterra.moizvonki.ru/api/v1',
+        String(read('liberterra.moizvonki.ru')?.apiUrl));
+      check('адрес без пути получает /api/v1',
+        read('https://liberterra.moizvonki.ru')?.apiUrl === 'https://liberterra.moizvonki.ru/api/v1');
+      check('полный адрес не трогается',
+        read('https://liberterra.moizvonki.ru/api/v1')?.apiUrl === 'https://liberterra.moizvonki.ru/api/v1');
+      check('хвостовая косая черта не плодит второй /api/v1',
+        read('https://liberterra.moizvonki.ru/api/v1/')?.apiUrl === 'https://liberterra.moizvonki.ru/api/v1');
+      check('пробелы и переносы по краям срезаются',
+        read(' liberterra.moizvonki.ru ')?.userName === 'кто@то.kg'
+        && read(' liberterra.moizvonki.ru ')?.apiKey === 'ключ');
+      check('пустое значение остаётся «не задано», а не пробелом',
+        (() => { env.MOIZVONKI_API_URL = '   '; const r = moizvonkiConfig();
+                 return 'error' in r && r.error.includes('MOIZVONKI_API_URL'); })());
+
+      env.MOIZVONKI_API_URL = was.u; env.MOIZVONKI_USER = was.n; env.MOIZVONKI_API_KEY = was.k;
+    }
 
     check('разбор: 1 — входящий, 2 — исходящий',
       toCall(rawCall())?.direction === 'in'
