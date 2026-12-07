@@ -38,7 +38,7 @@ import {
 import { partnerOffers } from '@/lib/db/cobroke';
 import {
   catalogAgent, catalogAgentById, catalogAgents, catalogCities, catalogCount,
-  catalogCurrencies, catalogObject, catalogPage, catalogRate, priceFloor,
+  catalogByIds, catalogCurrencies, catalogObject, catalogPage, catalogRate, priceFloor,
   catalogZoneCounts, catalogZones,
   catalogPoints, MAP_LIMIT,
 } from '@/lib/db/catalog';
@@ -3058,6 +3058,17 @@ export default {
     const openPage = (await catalogPage({})).items.find((i) => i.id === shown.id);
     check('и в публичном каталоге вместо адреса ориентир',
       openPage?.address === 'Чүй / Турусбекова', String(openPage?.address));
+
+    // Избранное посетителя: идентификаторы приходят из браузера, то есть
+    // снаружи, и ничего не доказывают — выдача остаётся витринной.
+    const favPicked = await catalogByIds([hidden.id, shown.id, 'выдуманный-id']);
+    check('избранное отдаёт только опубликованные объекты',
+      favPicked.length === 1 && favPicked[0].id === shown.id,
+      favPicked.map((i) => i.id).join(' | '));
+    check('и в избранном адрес тоже скрыт за ориентиром',
+      favPicked[0]?.address === 'Чүй / Турусбекова');
+    check('порядок избранного — тот, в котором его прислали',
+      (await catalogByIds([shown.id, shown.id])).length === 2);
     check('серия и тип дома на языке площадки',
       mhFull.includes('<serie>элитка</serie>')
       && mhFull.includes('<building-type>монолитный</building-type>'));

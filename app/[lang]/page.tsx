@@ -21,6 +21,7 @@ import { GeoPick, type GeoData } from '../GeoPick';
 import { RequestPitch } from '../RequestPitch';
 import { CatalogFooter } from '../CatalogFooter';
 import { Facade } from '../Facade';
+import { FavButton } from '../FavButton';
 import { Photo } from '../Photo';
 
 export const dynamic = 'force-dynamic';
@@ -544,10 +545,16 @@ export default async function Catalog({
               const facade = <Facade o={o} alt={d.drawingAlt} />;
               const kind = spaceName(lang, o);
               return (
-                // Анимируются только карточки первого экрана (первые 8):
-                // им достаётся класс .appear и индекс --i для волны. Всё
-                // ниже сгиба и на следующих страницах появляется сразу.
-                <Link className={i < 8 ? 'item appear' : 'item'} key={o.id}
+                // Сердечко стоит РЯДОМ с карточкой, а не внутри: карточка
+                // целиком — ссылка, а кнопка внутри ссылки невалидна и
+                // нажатие уводило бы на страницу объекта. Обёртка даёт
+                // сердечку точку отсчёта и сама становится ячейкой сетки.
+                <div className="item-wrap" key={o.id}>
+                <FavButton lang={lang} id={o.id} className="fav-float" />
+                {/* Анимируются только карточки первого экрана (первые 8):
+                    им достаётся класс .appear и индекс --i для волны. Всё
+                    ниже сгиба и на следующих страницах появляется сразу. */}
+                <Link className={i < 8 ? 'item appear' : 'item'}
                       href={`/${lang}/objects/${o.id}`}
                       style={i < 8 ? ({ '--i': i } as React.CSSProperties) : undefined}>
                   <Stair />
@@ -640,6 +647,7 @@ export default async function Catalog({
                     </div>
                   </div>
                 </Link>
+                </div>
               );
             })
           )}
