@@ -188,7 +188,7 @@ import { trackRequirements } from '@/lib/db/track';
 import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
-import { moizvonkiConfig, toCall } from '@/lib/moizvonki';
+import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import { callRecording, contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
@@ -7493,6 +7493,28 @@ export default {
       check('пробелы и переносы по краям срезаются',
         read(' liberterra.moizvonki.ru ')?.userName === 'кто@то.kg'
         && read(' liberterra.moizvonki.ru ')?.apiKey === 'ключ');
+      // Вид настроек для журнала: по нему видно обрезку и лишний знак,
+      // но воспользоваться ключом по нему нельзя.
+      {
+        const shape = configShape({
+          apiUrl: 'https://liberterra.moizvonki.ru/api/v1',
+          userName: 'liberterra@ololo.kg',
+          apiKey: 'abcdef0123456789',
+        });
+        check('ключ в журнал не попадает, только длина и состав',
+          !JSON.stringify(shape).includes('abcdef0123456789')
+          && shape.ключ_длина === 16 && shape.ключ_состав === 'буквы и цифры',
+          JSON.stringify(shape));
+        check('почта закрыта серединой, домен виден',
+          shape.почта === 'li…a@ololo.kg', String(shape.почта));
+        check('посторонний знак в ключе назван',
+          configShape({ apiUrl: 'x', userName: 'a@b.kg', apiKey: 'ключ "с кавычкой"' })
+            .ключ_состав !== 'буквы и цифры');
+        check('значение без собачки опознаётся как не почта',
+          String(configShape({ apiUrl: 'x', userName: 'liberterra', apiKey: 'k' }).почта)
+            .includes('это не почта'));
+      }
+
       check('пустое значение остаётся «не задано», а не пробелом',
         (() => { env.MOIZVONKI_API_URL = '   '; const r = moizvonkiConfig();
                  return 'error' in r && r.error.includes('MOIZVONKI_API_URL'); })());

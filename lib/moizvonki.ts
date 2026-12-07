@@ -58,6 +58,34 @@ function apiEndpoint(raw: string): string {
   return /\/api\/v\d+$/i.test(withScheme) ? withScheme : `${withScheme}/api/v1`;
 }
 
+/**
+ * Как выглядят настройки, не раскрывая их.
+ *
+ * Когда сервис отвечает «Not authorized by credentials», причина всегда
+ * в одном из трёх: не тот адрес, не та почта, не тот ключ. Отличить их
+ * снаружи нельзя — ответ один и тот же, — и настройка превращается в
+ * перебор вслепую, по четверти часа на попытку.
+ *
+ * Поэтому при отказе в журнал уходит ЭТО: адрес целиком (он не секрет),
+ * почта с закрытой серединой и длина ключа с указанием, из каких он
+ * символов. Такой строки хватает, чтобы увидеть обрезанный ключ, лишнюю
+ * кавычку или почту не от того аккаунта, и не хватает, чтобы ключом
+ * воспользоваться.
+ */
+export function configShape(config: MoizvonkiConfig): Record<string, unknown> {
+  const [name = '', domain = ''] = config.userName.split('@');
+  const masked = name.length <= 2 ? `${name}…` : `${name.slice(0, 2)}…${name.slice(-1)}`;
+
+  return {
+    адрес: config.apiUrl,
+    почта: domain ? `${masked}@${domain}` : `${masked} (без @ — это не почта)`,
+    ключ_длина: config.apiKey.length,
+    ключ_состав: /^[A-Za-z0-9_-]+$/.test(config.apiKey)
+      ? 'буквы и цифры'
+      : 'есть посторонние знаки — кавычки, пробел внутри или перенос',
+  };
+}
+
 export function moizvonkiConfig(): { config: MoizvonkiConfig } | { error: string } {
   // Пробелы по краям срезаются у всех трёх: ключ, скопированный из
   // кабинета, часто приезжает с хвостовым пробелом или переносом строки.

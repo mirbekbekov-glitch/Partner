@@ -1,6 +1,6 @@
 import { denyCron } from '@/lib/cron-auth';
 import { lastCallAt, saveCalls } from '@/lib/db/calls';
-import { fetchCalls, moizvonkiConfig } from '@/lib/moizvonki';
+import { configShape, fetchCalls, moizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,9 +90,14 @@ export async function GET(request: Request) {
       truncated,
     });
   } catch (e) {
-    return Response.json(
-      { error: e instanceof Error ? e.message : 'не удалось забрать звонки' },
-      { status: 502 },
-    );
+    const error = e instanceof Error ? e.message : 'не удалось забрать звонки';
+
+    // Отказ по правам — единственный случай, когда одного текста ошибки
+    // мало: сервис говорит «не те данные», но не говорит, какие именно.
+    // Поэтому рядом кладём вид настроек (см. configShape) — без ключа,
+    // но с тем, по чему видно обрезку, лишний знак и чужую почту.
+    const hint = /autho|403/i.test(error) ? { настройки: configShape(settings.config) } : {};
+
+    return Response.json({ error, ...hint }, { status: 502 });
   }
 }
