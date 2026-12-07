@@ -11,6 +11,7 @@ import {
   SORTS, publicMoney, type CatalogFilters,
 } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
+import { partnerOffers } from '@/lib/db/cobroke';
 import type { Money } from '@/lib/fx';
 import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '@/lib/i18n';
 import { CatalogHeader } from '../CatalogHeader';
@@ -286,6 +287,11 @@ export default async function Catalog({
     // человек пришёл смотреть квартиры, а не читать стек вызовов.
     failed = true;
   }
+
+  // Соброкеридж — отдельным запросом и только вошедшему агенту: клиенту
+  // эти деньги не показываются (см. lib/db/cobroke.ts). Сбой здесь не
+  // должен ронять каталог: без доли карточка остаётся карточкой.
+  const offers = await partnerOffers(rows.map((o) => o.id)).catch(() => new Map());
 
   const pages = Math.max(1, Math.ceil(total / CATALOG_PAGE_SIZE));
 
@@ -596,6 +602,24 @@ export default async function Catalog({
                       </span>
                     </span>
                     <span className="addr">{o.address}</span>
+                    {/* Доля партнёра. Её видит только вошедший агент, и
+                        подпись об этом обязательна: иначе агент решит,
+                        что цифру видят и клиенты, и перестанет её
+                        ставить. */}
+                    {(() => {
+                      const offer = offers.get(o.id);
+                      if (!offer) return null;
+                      return (
+                        <span className="cobroke" title={d.partnerOnlyAgents}>
+                          {offer.rate !== null
+                            ? d.partnerShare(String(offer.rate).replace('.', ','))
+                            : d.partnerHalf}
+                          {offer.amount !== null
+                            ? ` · ${publicMoney(lang, offer.amount, offer.currency)}`
+                            : ''}
+                        </span>
+                      );
+                    })()}
                     <div className="facts">
                       <span className="fact">{kind.charAt(0).toUpperCase() + kind.slice(1)}</span>
                       {/* Город — только когда городов в каталоге несколько.

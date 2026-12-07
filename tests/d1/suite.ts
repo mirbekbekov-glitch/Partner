@@ -35,6 +35,7 @@ import {
   convertRequest, idleRequests, markRequestNudged, markUnclaimedNudged,
   requestCounts, requestFeed, submitRequest, takeRequest, unclaimedRequests,
 } from '@/lib/db/requests';
+import { partnerOffers } from '@/lib/db/cobroke';
 import {
   catalogAgent, catalogAgentById, catalogAgents, catalogCities, catalogCount,
   catalogCurrencies, catalogObject, catalogPage, catalogRate, priceFloor,
@@ -2760,6 +2761,52 @@ export default {
     await confirmAgentOrganization(anna, true);
     check('подтверждённое — отдаётся',
       (await catalogAgentById(anna))?.organization === 'Этажи');
+
+    // -----------------------------------------------------------------
+    // Соброкеридж на витрине: число для агента, не для клиента
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+      const flat = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Соброкеридж, аренда',
+        price_minor: 100_000_00, currency: 'KGS',
+      });
+      const noDeal = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Соброкеридж, без договора',
+        price_minor: 100_000_00, currency: 'KGS',
+      });
+      await createMandate({ object_id: flat.id, kind: 'non_exclusive', partner_rate: 15 });
+
+      const mine = await partnerOffers([flat.id, noDeal.id]);
+      check('агент видит процент партнёра', mine.get(flat.id)?.rate === 15);
+      // 15% ОТ СДЕЛКИ, а не от комиссии: аренда 100 000 → 15 000, как это
+      // условие называют на рынке и как считает кабинет.
+      check('и сумму — 15% от месячной платы, 15 000',
+        mine.get(flat.id)?.amount === 15_000, String(mine.get(flat.id)?.amount));
+      check('валюта — валюта объекта', mine.get(flat.id)?.currency === 'KGS');
+      check('без договора доли нет: делить нечего', !mine.has(noDeal.id));
+
+      // Условие не названо — половина комиссии: аренда, комиссия 50 000.
+      const half = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Соброкеридж, половина',
+        price_minor: 100_000_00, currency: 'KGS',
+      });
+      await createMandate({ object_id: half.id, kind: 'non_exclusive' });
+      const halfOffer = (await partnerOffers([half.id])).get(half.id);
+      check('процент не назван — половина комиссии, 25 000',
+        halfOffer?.rate === null && halfOffer?.amount === 25_000,
+        JSON.stringify(halfOffer ?? null));
+
+      // Главное условие: клиенту этих денег не видно.
+      resetCookies();
+      check('без входа витрина доли партнёра не отдаёт',
+        (await partnerOffers([flat.id, half.id])).size === 0);
+      const outsideAgent = await seedAgent(db, 'cobroke-colleague');
+      await loginAs(db, outsideAgent);
+      check('чужому агенту видно: он и есть тот, кто может привести клиента',
+        (await partnerOffers([flat.id])).get(flat.id)?.rate === 15);
+      await loginAs(db, anna);
+    }
 
     // Агент агентства на сайте и без опубликованных объектов — клиент видит
     // всю команду. Без подтверждения агентства — нет.

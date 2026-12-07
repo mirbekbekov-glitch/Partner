@@ -10,6 +10,7 @@ import { t, spaceName, freshWordIn, LOCALE, LANGS, isLang, type Lang } from '@/l
 import { AGENCY_PHONES } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
+import { partnerOffers } from '@/lib/db/cobroke';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
 import { RequestPitch } from '../../../RequestPitch';
@@ -119,6 +120,10 @@ export default async function PublicObject({
   // становится 404 — вместо того чтобы показывать устаревшую цену.
   if (!o) notFound();
 
+  // Соброкеридж — отдельным запросом, со своим условием доступа. Сбой не
+  // должен ронять страницу объекта: без доли она остаётся объявлением.
+  const offer = (await partnerOffers([o.id]).catch(() => new Map())).get(o.id) ?? null;
+
   // Кто ведёт объект. Витрина отдаёт ровно три поля — имя, год начала
   // работы и номер в реестре, и только подтверждённый администратором.
   // Телефона и почты агента здесь нет: звонок идёт в отдел продаж.
@@ -188,6 +193,19 @@ export default async function PublicObject({
                   {priceView(lang, o.price, o.currency, money, rate).note}
                   {' '}{d.priceFromAd}
                   {fx ? <span className="key">{d.rateNote(fx.as_of)}</span> : null}
+                </p>
+              ) : null}
+              {/* Доля партнёра — здесь же, у цены: агент пришёл за одним
+                  числом и не должен искать его по странице. Видит только
+                  вошедший агент (см. lib/db/cobroke.ts). */}
+              {offer ? (
+                <p className="cobroke" title={d.partnerOnlyAgents}>
+                  {offer.rate !== null
+                    ? d.partnerShare(String(offer.rate).replace('.', ','))
+                    : d.partnerHalf}
+                  {offer.amount !== null
+                    ? ` · ${publicMoney(lang, offer.amount, offer.currency)}`
+                    : ''}
                 </p>
               ) : null}
             </div>
