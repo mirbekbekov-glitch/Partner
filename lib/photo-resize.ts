@@ -22,6 +22,7 @@
  */
 
 import { checkPanorama, toGray, type Issue } from './photo-check';
+import { stamp, watermark } from './photo-watermark';
 
 /** Полный снимок: больше этого на экране не видно, а весит заметно. */
 const FULL_SIDE = 2000;
@@ -55,6 +56,7 @@ async function encode(
   bitmap: ImageBitmap,
   side: number,
   quality: number,
+  logo: ImageBitmap | null,
 ): Promise<Blob> {
   const scale = scaleFor(bitmap.width, bitmap.height, side);
   const width = Math.round(bitmap.width * scale);
@@ -65,6 +67,11 @@ async function encode(
   if (!context) throw new Error('холст недоступен');
 
   context.drawImage(bitmap, 0, 0, width, height);
+
+  // Знак — на каждый размер свой, а не уменьшённый вместе с полным
+  // снимком: знак, сжатый с 2000 точек до 640, превращается в мутное
+  // пятно, а нарисованный сразу в нужном размере читается.
+  if (logo) stamp(context, logo, width, height);
 
   // WebP, а не JPEG: при том же виде он меньше примерно на треть, и его
   // понимают все браузеры, которые умеют OffscreenCanvas.
@@ -85,19 +92,24 @@ export async function prepare(file: File): Promise<Prepared> {
 
   try {
     const bitmap = await createImageBitmap(file);
+    const logo = await watermark();
 
     const [full, thumb] = await Promise.all([
-      encode(bitmap, FULL_SIDE, FULL_QUALITY),
-      encode(bitmap, THUMB_SIDE, THUMB_QUALITY),
+      encode(bitmap, FULL_SIDE, FULL_QUALITY, logo),
+      encode(bitmap, THUMB_SIDE, THUMB_QUALITY, logo),
     ]);
 
     bitmap.close();
 
     // Если «сжатый» вышел больше исходного — а так бывает с маленькими
     // снимками, уже сжатыми сильнее нашего, — отправляем исходный.
-    const better = full.size < file.size ? full : file;
+    //
+    // Но только пока на пересобранном нет знака: со знаком исходный —
+    // это тот же снимок БЕЗ знака, и «выгоднее по весу» здесь означало
+    // бы «иногда без знака», то есть незаметную дыру в правиле.
+    const best = logo || full.size < file.size ? full : file;
 
-    return { full: better, thumb, before: file.size, after: better.size };
+    return { full: best, thumb, before: file.size, after: best.size };
   } catch {
     return { full: file, thumb: null, before: file.size, after: file.size };
   }
@@ -126,7 +138,10 @@ export async function thumbnailFrom(blob: Blob): Promise<Blob | null> {
 
   try {
     const bitmap = await createImageBitmap(blob);
-    const thumb = await encode(bitmap, THUMB_SIDE, THUMB_QUALITY);
+    // Знак здесь НЕ наносится: источник — снимок из хранилища, и если
+    // знак на нём есть, он уже в пикселях. Нанести второй раз значило бы
+    // положить знак на знак.
+    const thumb = await encode(bitmap, THUMB_SIDE, THUMB_QUALITY, null);
     bitmap.close();
     return thumb;
   } catch {
@@ -160,6 +175,11 @@ export type PreparedPano = {
   issues: Issue[];
 };
 
+/*
+ * Знака на панораме нет намеренно. Просмотрщик разворачивает её на
+ * сферу, и прямоугольный знак у края кадра растягивается в дугу: он
+ * выглядел бы браком съёмки, а не подписью.
+ */
 export async function preparePanorama(file: File): Promise<PreparedPano> {
   const before = file.size;
 
