@@ -5,7 +5,10 @@ import { fromMinor } from './money';
 import { commissionShares, commissionTotal, parseRule, partnerAmount } from './commission';
 import { panoramasFrom } from './panoramas';
 import { editsFrom } from './photo-edits';
-import { contactVisible, dealParty, objectEditable } from './visibility';
+import {
+  addressColumn, addressExact, contactVisible, dealParty, objectEditable,
+} from './visibility';
+import { publicPlace } from '../address';
 import { normalizePhone, searchText } from './normalize';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
@@ -124,7 +127,44 @@ const inSom = (amount: string, currency: string) => `(${amount} * coalesce(
 /** Кто спрашивает. Один вызов на запрос, а не на строку. */
 async function asker() {
   const agent = await requireAgent();
-  return { id: agent.id, admin: agent.role === 'admin' };
+  return {
+    id: agent.id,
+    admin: agent.role === 'admin',
+    // Агентство — только ПОДТВЕРЖДЁННОЕ: заявить его агент может сам, и
+    // без подтверждения админом оно не открывает ничего (та же тройка
+    // условий, что у инварианта 4).
+    orgId: agent.org_confirmed === 1 ? agent.organization_id : null,
+  };
+}
+
+/** Кто смотрит — для решения, показывать точный адрес или ориентир. */
+type Asker = { id: string; admin: boolean; orgId: string | null };
+
+/** Объект глазами запроса: кто его ведёт и в каком он агентстве. */
+type Kept = {
+  address: string;
+  landmark?: string | null;
+  zone?: string | null;
+  city?: string | null;
+  keeper_id?: string | null;
+  keeper_org?: string | null;
+  keeper_org_ok?: number | null;
+};
+
+/**
+ * Адрес объекта для этого агента: точный или ориентир.
+ *
+ * Тем же правилом, что в lib/db/visibility.ts (addressExact), но в коде:
+ * доска и подбор собирают запрос из кусков с позиционными «?», а
+ * предикат доступа написан на нумерованных ?1 — смешивать их в одном
+ * запросе значит однажды подставить чужое значение в условие.
+ */
+function shownAddress(me: Asker, row: Kept): string {
+  const own = me.admin
+    || row.keeper_id === me.id
+    || (me.orgId !== null && row.keeper_org === me.orgId && row.keeper_org_ok === 1);
+
+  return own ? row.address : publicPlace(row);
 }
 
 // ---------------------------------------------------------------------------
@@ -393,6 +433,7 @@ export async function objectList(query: {
   const me = await asker();
   const editable = objectEditable('o', me.id, me.admin);
   const visible = contactVisible('oc', me.id, me.admin);
+  const exact = addressExact('o', me.id, me.admin);
 
   const params: Params = [me.id];
   const where: string[] = ['1 = 1'];
@@ -500,7 +541,8 @@ export async function objectList(query: {
       photos: string;
     }
   >(
-    `select o.id, o.kind, o.deal_type, o.address, o.city, o.zone, o.rooms, o.area,
+    `select o.id, o.kind, o.deal_type, ${addressColumn('o', exact)} as address,
+            o.city, o.zone, o.rooms, o.area,
             o.floor, o.price_minor / 100.0 as price, o.currency,
             o.publication_state, o.withdrawn_reason, o.published_at, o.actual_at, o.created_at,
             m.id as mandate_id,
@@ -751,6 +793,7 @@ export async function linkableObjects() {
  */
 export async function objectCard(id: string) {
   const me = await asker();
+  const exact = addressExact('o', me.id, me.admin);
   // Собственник — под инвариантом 4, как в списке объектов. Карточка
   // показывала имя всякому, кто её открыл: в списке оно было скрыто, а
   // щелчок по строке его открывал.
@@ -781,7 +824,7 @@ export async function objectCard(id: string) {
     created_by_name: string | null; responsible_name: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
-            o.deal_type, o.address, o.city, o.zone,
+            o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
             o.rooms, o.area,
             o.floor, o.floors_total, o.price_minor / 100.0 as price, o.currency,
             o.photos, o.description, o.publication_state, o.withdrawn_reason,
@@ -2215,7 +2258,7 @@ export async function pickCandidates(
    */
   kind: string | string[] | null,
 ): Promise<PickItem[]> {
-  await asker();
+  const me = await asker();
 
   const params: Params = [];
   const where: string[] = [`o.publication_state = 'published'`];
@@ -2236,14 +2279,21 @@ export async function pickCandidates(
 
   const rows = await all<{
     id: string; deal_type: 'rent' | 'sale'; kind: string; address: string;
+    landmark: string | null; city: string;
     zone: string | null; rooms: number | null; area: number | null; floor: number | null;
     price: number; price_minor: number; currency: string; photos: string;
     responsible_name: string | null; responsible_org_name: string | null;
+    keeper_id: string | null; keeper_org: string | null; keeper_org_ok: number | null;
     commission_rule: string | null; partner_rate: number | null;
   }>(
-    `select o.id, o.deal_type, o.kind, o.address, o.zone, o.rooms, o.area, o.floor,
+    `select o.id, o.deal_type, o.kind, o.address, o.landmark, o.zone, o.city,
+            o.rooms, o.area, o.floor,
             o.price_minor / 100.0 as price, o.price_minor, o.currency, o.photos,
             ra.full_name as responsible_name,
+            -- Кто ведёт и в каком он агентстве: по этому решается, точный
+            -- адрес показать или ориентир (shownAddress).
+            ra.id as keeper_id, ra.organization_id as keeper_org,
+            ra.org_confirmed as keeper_org_ok,
             org.name as responsible_org_name,
             m.commission_rule, m.partner_rate
        from objects o
@@ -2260,7 +2310,7 @@ export async function pickCandidates(
     id: r.id,
     deal_type: r.deal_type,
     kind: r.kind,
-    address: r.address,
+    address: shownAddress(me, r),
     zone: r.zone,
     rooms: r.rooms,
     area: r.area,
@@ -2430,7 +2480,8 @@ export async function supplyList(
 
   const rows = await all<Omit<SupplyListItem, 'mine' | 'has_mandate'>
     & { mine: number; has_mandate: number }>(
-    `select o.id, o.address, o.deal_type, o.kind, o.zone, o.rooms, o.area,
+    `select o.id, ${addressColumn('o', addressExact('o', me.id, me.admin))} as address,
+            o.deal_type, o.kind, o.zone, o.rooms, o.area,
             o.price_minor / 100.0 as price, o.currency,
             ${SUPPLY_STAGE} as stage,
             o.publication_state, o.intake_lost_reason, o.updated_at,

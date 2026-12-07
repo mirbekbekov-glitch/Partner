@@ -42,6 +42,7 @@ export type ObjectDraft = {
   district?: string | null;
   micro_district?: string | null;
   house_number?: string | null;
+  landmark?: string | null;
   building_type?: string | null;
   serie?: string | null;
   land_area?: number | null;
@@ -331,7 +332,24 @@ export function ObjectForm({
           <label className="key" htmlFor="house_number">Номер дома</label>
           <input id="house_number" name="house_number" type="text"
                  defaultValue={draft?.house_number ?? ''} placeholder="21/7" />
+          <p className="key">Внутри агентства. На площадки не уходит.</p>
         </div>
+      </div>
+
+      {/* ОРИЕНТИР — единственное место, которое объект показывает наружу.
+          Стоит сразу под адресом, потому что заполняется в том же
+          разговоре с собственником и отвечает на тот же вопрос «где».
+          Пусто — наружу уйдёт район, а не адрес. */}
+      <div className="field">
+        <label className="key" htmlFor="landmark">Ориентир — пересечение улиц</label>
+        <input id="landmark" name="landmark" type="text"
+               defaultValue={draft?.landmark ?? ''}
+               placeholder="Карла Маркса / Джантошева" />
+        <p className="key">
+          Это видят на площадках, на сайте и агенты чужих агентств —
+          вместо адреса. Точный адрес и номер дома остаются внутри
+          агентства. Пусто — наружу уйдёт только район.
+        </p>
       </div>
 
       {/* Районов у объекта один: тот, что выше, — «Асанбай», «6

@@ -235,7 +235,6 @@ function offer(item: CatalogItem, agent: string, origin: string): string {
     // тех объектов, где её успели заполнить руками.
     + tag('micro-district', item.micro_district ?? item.zone, 6)
     + tag('address', item.address, 6)
-    + tag('house-number', item.house_number, 6)
     + tag('latitude', item.latitude, 6)
     + tag('longitude', item.longitude, 6)
     + '    </location>\n'
