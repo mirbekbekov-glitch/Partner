@@ -28,6 +28,9 @@ import {
   setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
+import {
+  createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
+} from '@/lib/db/offers';
 import { createRequirement, setRequirementStage, updateRequirement } from '@/lib/db/requirements';
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
@@ -1816,6 +1819,61 @@ export default {
     check('срыв не закрывает потребность', need2After?.status === 'qualified',
       `статус ${need2After?.status}`);
     check('срыв требует причины', failed.failure_reason === 'клиент передумал');
+
+    // -----------------------------------------------------------------
+    // КП: подборы в одну ссылку, ответ клиента возвращается в подбор
+    // -----------------------------------------------------------------
+    {
+      const kpObject = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Токтогула 100',
+        landmark: 'Токтогула / Исанова', price_minor: 4_000_000,
+      });
+      await createMandate({ object_id: kpObject.id, kind: 'non_exclusive' });
+      await publishObject(kpObject.id);
+      const kpNeed = await createRequirement({
+        deal_type: 'rent', client_name: 'Клиент КП', client_phone: '0700 55 55 55',
+      });
+      const kpMatch = await createMatch(kpObject.id, kpNeed.id);
+
+      const offer = await createOffer(kpNeed.id, 'Посмотрите, пожалуйста');
+      check('КП собирается из подборов заявки', offer.requirement_id === kpNeed.id);
+      check('токен длинный и не угадывается', offer.token.length >= 32);
+
+      const view = await offerByToken(offer.token);
+      check('КП открывается по токену без входа', view?.items.length === 1);
+      check('и показывает ОРИЕНТИР, а не адрес',
+        view?.items[0].object.address === 'Токтогула / Исанова',
+        String(view?.items[0].object.address));
+      check('чужой токен ничего не открывает',
+        (await offerByToken('а'.repeat(40))) === null);
+
+      // Ответ клиента идёт БЕЗ сессии — у него её и нет.
+      await reactToOffer(offer.token, view!.items[0].item_id, 'liked');
+      const liked = await db.prepare('select status from matches where id = ?')
+        .bind(kpMatch.id).first<{ status: string }>();
+      check('«нравится» возвращается в подбор статусом',
+        liked?.status === 'interested', `статус ${liked?.status}`);
+
+      await reactToOffer(offer.token, view!.items[0].item_id, 'rejected');
+      const no = await db.prepare(
+        'select status, rejection_reason from matches where id = ?',
+      ).bind(kpMatch.id).first<{ status: string; rejection_reason: string | null }>();
+      check('«не подходит» тоже, и с причиной',
+        no?.status === 'rejected' && (no?.rejection_reason ?? '').includes('КП'),
+        `${no?.status} / ${no?.rejection_reason}`);
+
+      await throws('по чужому токену ответ не принимается',
+        () => reactToOffer('б'.repeat(40), view!.items[0].item_id, 'liked'), NotFound);
+
+      await markOfferOpened(offer.token);
+      const opened = (await offersOf(kpNeed.id))[0];
+      check('открытие КП отмечается', opened.opened_count >= 1 && opened.opened_at !== null);
+      check('и ответы клиента видны агенту сводкой', opened.rejected === 1);
+
+      // Отклонённый подбор во второе КП не попадает: клиент его уже отверг.
+      await throws('нечего показать — КП не собирается',
+        () => createOffer(kpNeed.id), Invalid);
+    }
 
     // -----------------------------------------------------------------
     // Напоминания: очередь идемпотентна

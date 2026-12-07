@@ -1130,3 +1130,13 @@ a.tbl-sub:hover { color: var(--accent); }
 .add-person-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 10px; align-items: end; margin-top: 10px; }
 .add-person-form .tbl-note, .add-person-form .warn, .add-person-form .ok { grid-column: 1 / -1; margin: 0; }
+
+/* --- Коммерческие предложения заявки ------------------------------------- */
+.offer-list { list-style: none; margin: 12px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 10px; }
+.offer-row { padding: 10px; border: 1px solid var(--line);
+  border-radius: var(--r-md); background: var(--sunk); }
+.offer-link { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.offer-link code { font-size: 0.8125rem; word-break: break-all; }
+.offer-link .btn { cursor: pointer; font-family: inherit; }
+.offer-row .key { margin: 6px 0; }

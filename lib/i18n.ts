@@ -107,6 +107,9 @@ type Dict = {
   favEmpty: string; favEmptyHow: string; favSend: string; favSendNote: string;
   favSent: string; favSentNote: string; favClear: string; favLoading: string;
   share: string; shareCopied: string;
+  // Коммерческое предложение
+  kpTitle: string; kpFrom: (agent: string) => string; kpLead: string;
+  kpLiked: string; kpRejected: string; kpGone: string; kpCall: string;
   // Мелкие подписи и подсказки в полях
   roomsShort: string; sqm: string; floorShort: string; priceHint: string;
   namePlaceholder: string; phonePlaceholder: string;
@@ -184,6 +187,11 @@ const plural = (n: number, one: string, few: string, many: string) => {
 };
 
 const ru: Dict = {
+  kpTitle: 'Подборка для вас', kpFrom: (a) => `Подобрал ${a}`,
+  kpLead: 'Отметьте, что подходит, а что нет — агент увидит и перезвонит.',
+  kpLiked: 'Нравится', kpRejected: 'Не подходит',
+  kpGone: 'Подборка не найдена. Возможно, ссылка устарела — попросите агента прислать новую.',
+  kpCall: 'Позвонить',
   favLoading: 'Загружаем…',
   favAdd: 'В избранное', favRemove: 'Убрать из избранного', favNav: 'Избранное',
   favTitle: 'Избранное',
@@ -381,6 +389,11 @@ const ru: Dict = {
 };
 
 const ky: Dict = {
+  kpTitle: 'Сиз үчүн тандоо', kpFrom: (a) => `Тандаган: ${a}`,
+  kpLead: 'Кайсынысы ылайык, кайсынысы жок экенин белгилеңиз — агент көрүп, чалат.',
+  kpLiked: 'Жагат', kpRejected: 'Ылайык эмес',
+  kpGone: 'Тандоо табылган жок. Шилтеме эскирген болушу мүмкүн — агенттен жаңысын сураңыз.',
+  kpCall: 'Чалуу',
   favLoading: 'Жүктөлүүдө…',
   favAdd: 'Тандалгандарга', favRemove: 'Тандалгандардан алып салуу', favNav: 'Тандалгандар',
   favTitle: 'Тандалгандар',
@@ -567,6 +580,11 @@ const ky: Dict = {
 };
 
 const en: Dict = {
+  kpTitle: 'Picked for you', kpFrom: (a) => `Selected by ${a}`,
+  kpLead: 'Mark what suits you and what does not — your agent will see it and call back.',
+  kpLiked: 'Like it', kpRejected: 'Not for me',
+  kpGone: 'This selection was not found. The link may be out of date — ask your agent for a new one.',
+  kpCall: 'Call',
   favLoading: 'Loading…',
   favAdd: 'Save', favRemove: 'Remove from saved', favNav: 'Saved',
   favTitle: 'Saved listings',
@@ -753,6 +771,11 @@ const en: Dict = {
 };
 
 const zh: Dict = {
+  kpTitle: '为您挑选', kpFrom: (a) => `由 ${a} 挑选`,
+  kpLead: '标出合适与不合适的房源，经纪人会看到并回电。',
+  kpLiked: '喜欢', kpRejected: '不合适',
+  kpGone: '未找到该收藏。链接可能已过期，请向经纪人索取新链接。',
+  kpCall: '致电',
   favLoading: '加载中…',
   favAdd: '收藏', favRemove: '取消收藏', favNav: '收藏',
   favTitle: '收藏的房源',
