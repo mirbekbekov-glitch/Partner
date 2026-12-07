@@ -5,6 +5,7 @@ import { useActionState, useRef, useState, useTransition } from 'react';
 import type { FormResult } from './form-actions';
 import type { Panorama } from '@/lib/db/panoramas';
 import { draftDescription } from './form-actions';
+import { PartnerRate } from './PartnerRate';
 import { PhotoUpload } from './PhotoUpload';
 import { PanoramaUpload } from './PanoramaUpload';
 import { MapPick } from './MapPick';
@@ -523,20 +524,7 @@ export function ObjectForm({
                   : '2 % от цены'}.
               </p>
             </div>
-            <div className="field s1">
-              <label className="key" htmlFor="partner_rate">
-                Партнёру, %{dealType === 'rent' ? ' от месяца' : ' от цены'}
-              </label>
-              <input id="partner_rate" name="partner_rate" type="text"
-                     inputMode="decimal"
-                     placeholder={dealType === 'rent' ? '20' : '1'} />
-              <p className="key">
-                {dealType === 'rent'
-                  ? 'Сколько получит агент, который приведёт нанимателя. Обычно 10–30 % месячной платы.'
-                  : 'Сколько получит агент, который приведёт покупателя. Обычно 0,5–2 % от цены.'}
-                {' '}Ноль значит ноль: клиентов ищу сам. Пусто — половина комиссии.
-              </p>
-            </div>
+            <PartnerRate dealType={dealType === 'rent' ? 'rent' : 'sale'} />
             <div className="field s4">
               <label className="key" htmlFor="document_url">Ссылка на документ</label>
               <input id="document_url" name="document_url" type="url" />

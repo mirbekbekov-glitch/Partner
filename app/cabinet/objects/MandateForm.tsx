@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 import { objectAction, type FormResult } from './form-actions';
+import { PartnerRate } from './PartnerRate';
 
 /**
  * Договор объекта: заключение, условия и подтверждение.
@@ -28,6 +29,9 @@ import { objectAction, type FormResult } from './form-actions';
 type Props = {
   objectId: string;
   dealType: 'rent' | 'sale';
+  /** Цена объекта: по ней подпись под «партнёру» считает деньги. */
+  price: number | null;
+  currency: string;
   /** Действующий договор, если он есть. Пусто — форма заключает новый. */
   mandate: {
     id: string;
@@ -45,7 +49,7 @@ type Props = {
 const dec = (n: number | null | undefined) =>
   (n === null || n === undefined ? '' : String(n).replace('.', ','));
 
-export function MandateForm({ objectId, dealType, mandate }: Props) {
+export function MandateForm({ objectId, dealType, price, currency, mandate }: Props) {
   const [state, action, pending] = useActionState<FormResult, FormData>(
     async (_prev, fd) => objectAction(fd),
     { error: null },
@@ -121,14 +125,8 @@ export function MandateForm({ objectId, dealType, mandate }: Props) {
                    placeholder={rent ? '50' : '2'} />
           </div>
 
-          <div className="field s1">
-            <label className="key" htmlFor="partner_rate">
-              Партнёру, %{rent ? ' от месяца' : ' от цены'}
-            </label>
-            <input id="partner_rate" name="partner_rate" type="text"
-                   inputMode="decimal" defaultValue={dec(mandate?.partner_rate)}
-                   placeholder={rent ? '20' : '1'} />
-          </div>
+          <PartnerRate dealType={dealType} price={price} currency={currency}
+                       defaultValue={dec(mandate?.partner_rate)} />
 
           <div className="field s4">
             <label className="key" htmlFor="document_url">Ссылка на документ</label>
@@ -147,10 +145,7 @@ export function MandateForm({ objectId, dealType, mandate }: Props) {
           </button>
 
           <p className="key">
-            {rent
-              ? 'Партнёру обычно 10–30 % месячной платы.'
-              : 'Партнёру обычно 0,5–2 % от цены.'}
-            {' '}Пусто — базовое правило и половина комиссии. Ноль значит ноль.
+            Пусто — базовое правило и половина комиссии. Ноль значит ноль.
           </p>
           {state.error ? <p className="warn">{state.error}</p> : null}
         </form>
