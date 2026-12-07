@@ -28,6 +28,7 @@ import {
   setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
+import { deleteProof, proofsOf, putProof, readProof } from '@/lib/db/proofs';
 import {
   createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
 } from '@/lib/db/offers';
@@ -9573,6 +9574,40 @@ export default {
       await loginAs(db, orgAdmin);
       check('админ видит точный адрес',
         (await objectCard(agencyFlat.id))?.address === 'Агентство, объект коллеги А');
+
+      // ПЕРЕПИСКИ И СОГЛАСИЯ — то же правило агентства, что у адреса и
+      // телефона собственника, и своя отдача с проверкой на каждом
+      // обращении: ссылку на снимок перешлют так же легко, как любую.
+      await loginAs(db, colA);
+      const chat = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9, 9])]);
+      const proof = await putProof('object', agencyFlat.id, chat,
+        'согласие собственника на эксклюзив');
+      check('переписка загружается тем, кто ведёт объект',
+        proof.mime === 'image/jpeg' && proof.note !== null);
+
+      await loginAs(db, colB);
+      check('коллега по агентству видит переписку',
+        (await proofsOf('object', agencyFlat.id)).length === 1);
+      check('и может её открыть', (await readProof(proof.id)) !== null);
+
+      await loginAs(db, outsider);
+      await throws('чужому агенту список переписок не отдаётся',
+        () => proofsOf('object', agencyFlat.id), Forbidden);
+      await throws('и сам снимок тоже',
+        () => readProof(proof.id), Forbidden);
+
+      await loginAs(db, colA);
+      await throws('удалять переписку агент не может — только админ',
+        () => deleteProof(proof.id), Forbidden);
+      await throws('не снимок не принимается',
+        () => putProof('object', agencyFlat.id,
+          new Blob([new TextEncoder().encode('просто текст')])), Invalid);
+
+      await loginAs(db, orgAdmin);
+      await deleteProof(proof.id);
+      check('админ удаляет, и снимок уходит из хранилища',
+        (await proofsOf('object', agencyFlat.id)).length === 0
+        && (await readProof(proof.id)) === null);
 
       // Дальше блок продолжается от лица коллеги: вернём его, иначе
       // следующие проверки пройдут с правами админа и ничего не проверят.
