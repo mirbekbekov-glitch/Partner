@@ -1765,6 +1765,17 @@ a.agent-row:hover { background: var(--sunk); }
    сноска к числу выше, а не второе число. */
 .price-orig { display: block; font-size: 0.8125rem; color: var(--muted);
   margin: 2px 0 0; font-weight: 500; }
+
+/* Соброкеридж: видно только вошедшему агенту. Нарочно не похоже на
+   остальную карточку — это служебная строка, а не часть объявления, и
+   агент должен понимать, что клиент её не видит. */
+.cobroke {
+  display: inline-block; margin-top: 4px;
+  padding: 2px 8px; border-radius: 999px;
+  background: var(--info-bg); color: var(--info-fg);
+  border: 1px dashed var(--info-fg);
+  font-size: 0.8125rem; font-weight: 600; white-space: nowrap;
+}
 .price-orig .key { display: block; font-size: 0.75rem; margin-top: 2px; }
 
 /* Бюджет ниже рынка: не ошибка в красной рамке, а разговор по существу.
