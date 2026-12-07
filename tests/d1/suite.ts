@@ -1580,44 +1580,46 @@ export default {
 
     const RATE = 87.45;  // 2 000 $ = 174 900 сом, то есть дороже 80 000 сом
 
+    // Сверяем по идентификаторам, а не по адресам: наружу каталог адресов
+    // больше не отдаёт — там ориентир, и у этих объектов он один и тот же.
     const cheapFirst = (await catalogPage({
       deal: 'sale', sort: 'cheap', money: 'KGS', rate: RATE, pageSize: 60,
-    })).items.map((i) => i.address);
+    })).items.map((i) => i.id);
     check('сомовый объект дешевле долларового, и порядок это знает',
-      cheapFirst.indexOf('Сомовая 1') < cheapFirst.indexOf('Долларовая 1'),
+      cheapFirst.indexOf(inSom.id) < cheapFirst.indexOf(inUsd.id),
       cheapFirst.join(' | '));
 
     // А без курса порядок прежний, по сырым числам: 2 000 < 80 000.
     const noRate = (await catalogPage({
       deal: 'sale', sort: 'cheap', pageSize: 60,
-    })).items.map((i) => i.address);
+    })).items.map((i) => i.id);
     check('без курса сравниваются сырые числа, как было',
-      noRate.indexOf('Долларовая 1') < noRate.indexOf('Сомовая 1'),
+      noRate.indexOf(inUsd.id) < noRate.indexOf(inSom.id),
       noRate.join(' | '));
 
     // Отбор: «до 100 000 сомов» должен взять сомовый и отбросить
     // долларовый, который в сомах стоит 174 900.
     const upTo = (await catalogPage({
       deal: 'sale', priceMax: 100_000, money: 'KGS', rate: RATE, pageSize: 60,
-    })).items.map((i) => i.address);
-    check('«до 100 000 сомов» берёт сомовый объект', upTo.includes('Сомовая 1'));
+    })).items.map((i) => i.id);
+    check('«до 100 000 сомов» берёт сомовый объект', upTo.includes(inSom.id));
     check('и отбрасывает долларовый — он в сомах дороже',
-      !upTo.includes('Долларовая 1'), upTo.join(' | '));
+      !upTo.includes(inUsd.id), upTo.join(' | '));
 
     // «До 3 000 долларов» — наоборот: долларовый проходит, сомовый
     // (915 долларов) тоже; а «до 500 долларов» не берёт ни одного.
     const upToUsd = (await catalogPage({
       deal: 'sale', priceMax: 3_000, money: 'USD', rate: RATE, pageSize: 60,
-    })).items.map((i) => i.address);
+    })).items.map((i) => i.id);
     check('«до 3 000 долларов» берёт оба',
-      upToUsd.includes('Долларовая 1') && upToUsd.includes('Сомовая 1'),
+      upToUsd.includes(inUsd.id) && upToUsd.includes(inSom.id),
       upToUsd.join(' | '));
 
     const tiny = (await catalogPage({
       deal: 'sale', priceMax: 500, money: 'USD', rate: RATE, pageSize: 60,
-    })).items.map((i) => i.address);
+    })).items.map((i) => i.id);
     check('«до 500 долларов» не берёт ни одного',
-      !tiny.includes('Долларовая 1') && !tiny.includes('Сомовая 1'),
+      !tiny.includes(inUsd.id) && !tiny.includes(inSom.id),
       tiny.join(' | '));
 
     // Прибираем: дальше считаются объекты, и два лишних собьют счётчики.
@@ -2977,9 +2979,35 @@ export default {
     check('заполненная квартира в фид MHouse идёт', mhFull.includes(shown.id));
     check('регион Бишкека подставлен по справочнику',
       mhFull.includes('<region>Чуйская область / Бишкек</region>'));
-    check('координаты на месте',
-      mhFull.includes('<latitude>42.819242</latitude>')
-      && mhFull.includes('<longitude>74.619628</longitude>'));
+    // Координаты есть, но НЕ настоящие: наружу точка уходит смещённой на
+    // постоянные 150–350 метров, иначе дом находится по булавке.
+    check('координаты уходят смещёнными, а не настоящими',
+      !mhFull.includes('<latitude>42.819242</latitude>')
+      && !mhFull.includes('<longitude>74.619628</longitude>')
+      && /<latitude>42\.8\d+<\/latitude>/.test(mhFull)
+      && /<longitude>74\.6\d+<\/longitude>/.test(mhFull));
+    check('номер дома на площадку не уходит', !mhFull.includes('<house-number>'));
+
+    // АДРЕС НАРУЖУ — ориентир, и в описании номера дома тоже нет: прятать
+    // поле и оставить тот же адрес строкой в тексте — значит не спрятать
+    // ничего.
+    await updateObject(shown.id, {
+      landmark: 'Чүй / Турусбекова',
+      description: 'Светлая квартира, Чүй 200, рядом парк. 78 кв.м, 3 комнаты.',
+    });
+    const mhPlace = await mhouseXml('https://liberterra.kg');
+    check('на площадку уходит ориентир, а не адрес',
+      mhPlace.includes('<address>Чүй / Турусбекова</address>')
+      && !mhPlace.includes('<address>Чүй 200</address>'),
+      mhPlace.slice(mhPlace.indexOf('<address>'), mhPlace.indexOf('<address>') + 60));
+    check('номер дома вычищен и из описания',
+      !/Чүй\s*200/.test(mhPlace));
+    check('а площадь и комнаты в описании остались',
+      mhPlace.includes('78 кв.м') && mhPlace.includes('3 комнаты'));
+
+    const openPage = (await catalogPage({})).items.find((i) => i.id === shown.id);
+    check('и в публичном каталоге вместо адреса ориентир',
+      openPage?.address === 'Чүй / Турусбекова', String(openPage?.address));
     check('серия и тип дома на языке площадки',
       mhFull.includes('<serie>элитка</serie>')
       && mhFull.includes('<building-type>монолитный</building-type>'));
@@ -9136,6 +9164,37 @@ export default {
       const lookup = await findContactByPhone('0700 41 41 41');
       check('и находит его по номеру, а не заводит второй раз',
         lookup.visible === true && lookup.contact_id === ownerOfA);
+
+      // ТОЧНЫЙ АДРЕС — по тому же правилу, что собственник. По дому
+      // собственник находится за вечер, и объект уходит мимо агентства.
+      await loginAs(db, colA);
+      await updateObject(agencyFlat.id, {
+        landmark: 'Карла Маркса / Джантошева', zone: 'Джал',
+      });
+
+      await loginAs(db, colB);
+      check('адрес открыт агенту того же агентства',
+        (await objectCard(agencyFlat.id))?.address === 'Агентство, объект коллеги А');
+
+      await loginAs(db, outsider);
+      const seenByOutsider = await objectCard(agencyFlat.id);
+      check('чужому агенту вместо адреса показан ориентир',
+        seenByOutsider?.address === 'Карла Маркса / Джантошева',
+        String(seenByOutsider?.address));
+
+      await loginAs(db, colA);
+      await updateObject(agencyFlat.id, { landmark: null });
+      await loginAs(db, outsider);
+      check('без ориентира чужому показан район, а не адрес',
+        (await objectCard(agencyFlat.id))?.address === 'Джал');
+
+      await loginAs(db, orgAdmin);
+      check('админ видит точный адрес',
+        (await objectCard(agencyFlat.id))?.address === 'Агентство, объект коллеги А');
+
+      // Дальше блок продолжается от лица коллеги: вернём его, иначе
+      // следующие проверки пройдут с правами админа и ничего не проверят.
+      await loginAs(db, colB);
       const listed = (await contactList('хозяин агентства')).rows.find((c) => c.id === ownerOfA);
       check('в списке контактов он есть и помечен как чужой',
         listed !== undefined && listed.mine === false, JSON.stringify(listed ?? null));

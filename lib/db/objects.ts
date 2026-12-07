@@ -49,6 +49,7 @@ export type ObjectRow = {
   region: string | null;
   district: string | null;
   micro_district: string | null;
+  landmark: string | null;
   house_number: string | null;
   building_type: string | null;
   serie: string | null;
@@ -196,6 +197,8 @@ export type NewObject = {
   region?: string | null;
   district?: string | null;
   micro_district?: string | null;
+  /** Ориентир — пересечение улиц. Его видят наружу вместо адреса. */
+  landmark?: string | null;
   house_number?: string | null;
   building_type?: string | null;
   serie?: string | null;
@@ -249,13 +252,14 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
        id, kind, subkind, deal_type, term_days_min, term_days_max,
        address, city, zone, rooms, area, floor, floors_total,
        price_minor, currency, photos, description, source, search_text,
-       latitude, longitude, region, district, micro_district, house_number,
+       latitude, longitude, region, district, micro_district, landmark,
+       house_number,
        building_type, serie, land_area, rental_term, commercial_type,
        room_location, parking_type, build_year,
        publication_state, published_at, actual_at,
        created_by_agent_id, created_at, updated_at)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
              'draft', null, ?, ?, ?, ?)`,
     id, input.kind, agreeingSubkind(input.kind, input.subkind),
     input.deal_type, ...termRange(
@@ -269,6 +273,7 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
     searchText(address, city, input.zone),
     input.latitude ?? null, input.longitude ?? null,
     blank(input.region), blank(input.district), blank(input.micro_district),
+    blank(input.landmark),
     blank(input.house_number), blank(input.building_type), blank(input.serie),
     input.land_area ?? null, blank(input.rental_term),
     blank(input.commercial_type), blank(input.room_location),
@@ -351,6 +356,7 @@ export type ObjectPatch = Partial<Pick<NewObject,
   | 'address' | 'city' | 'price_minor' | 'zone' | 'rooms'
   | 'area' | 'floor' | 'floors_total' | 'currency' | 'description' | 'photos'
   | 'latitude' | 'longitude' | 'region' | 'district' | 'micro_district'
+  | 'landmark'
   | 'house_number' | 'building_type' | 'serie' | 'land_area' | 'rental_term'
   | 'commercial_type' | 'room_location' | 'parking_type' | 'build_year'>>;
 
@@ -360,6 +366,7 @@ const EDITABLE = [
   'address', 'city', 'price_minor', 'zone', 'rooms', 'area',
   'floor', 'floors_total', 'currency', 'description', 'photos',
   'latitude', 'longitude', 'region', 'district', 'micro_district',
+  'landmark',
   'house_number', 'building_type', 'serie', 'land_area', 'rental_term',
   'commercial_type', 'room_location', 'parking_type', 'build_year',
 ] as const;

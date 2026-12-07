@@ -5,6 +5,7 @@ import { fromMinor } from './money';
 import { MONTH_DAYS } from '../space-types';
 import { panoramasFrom, type Panorama } from './panoramas';
 import { anyErased, editsFrom } from './photo-edits';
+import { blurPoint, publicPlace, scrubHouseNumbers } from '../address';
 
 /**
  * Публичный каталог — витрина.
@@ -25,7 +26,11 @@ import { anyErased, editsFrom } from './photo-edits';
 /** Единственный разрешённый состав публичной выдачи. */
 const COLUMNS = [
   'id', 'kind', 'subkind', 'deal_type', 'term_days_min', 'term_days_max',
-  'address', 'city', 'zone',
+  // АДРЕСА ЗДЕСЬ НЕТ, и это главное в этом списке. Наружу уходит
+  // ориентир — пересечение улиц, — а дом не уходит ни строкой, ни
+  // отдельным полем «номер дома»: по нему собственник находится за один
+  // щелчок. Решение владельца, 07.12.2026, см. lib/address.ts.
+  'landmark', 'city', 'zone',
   'rooms', 'area', 'floor', 'floors_total',
   'price_minor', 'currency', 'photos', 'description',
   'published_at', 'actual_at',
@@ -34,7 +39,7 @@ const COLUMNS = [
   // объявлении. Ничего о собственнике, агенте и комиссии здесь нет и быть
   // не может: такие колонки в этот список не попадают.
   'latitude', 'longitude', 'region', 'district', 'micro_district',
-  'house_number', 'building_type', 'serie', 'land_area', 'rental_term',
+  'building_type', 'serie', 'land_area', 'rental_term',
   'commercial_type', 'room_location', 'parking_type', 'build_year',
   // Панорамы тура публичны по той же причине, что и снимки: их для того
   // и снимали. Подпись комнаты — единственное, что в них написано.
@@ -44,7 +49,18 @@ const COLUMNS = [
   'photo_edits',
 ] as const;
 
-const SELECT = COLUMNS.map((c) => `o.${c}`).join(', ');
+/**
+ * Точный адрес и номер дома берутся ТОЛЬКО для вычистки описания.
+ *
+ * Описания привезены с house.kg, и адрес в них написан прописью: не зная
+ * адреса, из текста его не убрать. Оба поля живут ровно до view() и
+ * дальше не уходят — в CatalogItem их нет.
+ */
+const SELECT = [
+  ...COLUMNS.map((c) => `o.${c}`),
+  'o.address as exact_address',
+  'o.house_number as exact_house',
+].join(', ');
 
 export type CatalogRow = {
   id: string;
@@ -55,7 +71,11 @@ export type CatalogRow = {
   /** Срок аренды в днях: по нему отличается посуточное от долгого. */
   term_days_min: number | null;
   term_days_max: number | null;
-  address: string;
+  /** Ориентир — то, что заменяет адрес наружу. Пусто — район. */
+  landmark: string | null;
+  /** Только для вычистки описания. Наружу не уходит — см. view(). */
+  exact_address: string;
+  exact_house: string | null;
   city: string;
   zone: string | null;
   rooms: number | null;
@@ -75,7 +95,6 @@ export type CatalogRow = {
   region: string | null;
   district: string | null;
   micro_district: string | null;
-  house_number: string | null;
   building_type: string | null;
   serie: string | null;
   land_area: number | null;
@@ -94,17 +113,43 @@ export type CatalogRow = {
  * показывают человеку, и переводить её в каждом месте значило бы
  * размножить одно и то же деление по всем страницам.
  */
-export type CatalogItem = Omit<CatalogRow, 'photos' | 'panoramas' | 'photo_edits'> & {
+export type CatalogItem = Omit<CatalogRow,
+  'photos' | 'panoramas' | 'photo_edits' | 'exact_address' | 'exact_house'> & {
   photos: string[];
   panoramas: Panorama[];
   /** Стирали ли с каких-то снимков предметы. Подпись в объявлении — за это. */
   retouched: boolean;
   price: number;
+  /**
+   * Где объект — так, как это показывают наружу: ориентир, иначе район.
+   * Поле называется address, потому что ровно это место занимает адрес в
+   * объявлении, на карте и в фиде; точного адреса здесь не бывает.
+   */
+  address: string;
 };
 
+/**
+ * Строка базы → объявление для посетителя.
+ *
+ * Здесь же закрываются все три утечки точного адреса сразу, и это
+ * единственное место, где они закрываются для публичной части: выдача,
+ * страница объекта и оба фида ходят через эту функцию.
+ *
+ *   адрес  → ориентир (точного адреса в выборке уже нет),
+ *   точка  → смещена на постоянные 150–350 метров,
+ *   текст  → без номеров домов.
+ */
 function view(row: CatalogRow): CatalogItem {
+  const point = blurPoint(row.id, row.latitude, row.longitude);
+  const { exact_address, exact_house, ...rest } = row;
+
   return {
-    ...row,
+    ...rest,
+    ...point,
+    address: publicPlace(row),
+    description: scrubHouseNumbers(row.description, {
+      ...row, address: exact_address, house_number: exact_house,
+    }),
     photos: jsonArray<string>(row.photos),
     panoramas: panoramasFrom(row.panoramas),
     retouched: anyErased(editsFrom(row.photo_edits)),
@@ -406,18 +451,29 @@ export async function catalogPoints(
     `select count(*) as n from objects o where ${joined}`, ...args,
   );
 
-  const rows = await all<Omit<MapPoint, 'price'> & { price_minor: number }>(
+  const rows = await all<Omit<MapPoint, 'price' | 'address'> & {
+    price_minor: number; landmark: string | null; zone: string | null; city: string;
+  }>(
     `select o.id, o.latitude, o.longitude, o.price_minor, o.currency,
-            o.deal_type, o.kind, o.subkind, o.address, o.rooms, o.area
+            o.deal_type, o.kind, o.subkind, o.landmark, o.zone, o.city,
+            o.rooms, o.area
        from objects o where ${joined}
       order by o.actual_at desc limit ?`,
     ...args, MAP_LIMIT,
   );
 
-  const points = rows.map(({ price_minor, ...rest }) => ({
-    ...rest,
-    price: fromMinor(price_minor) ?? 0,
-  }));
+  // Булавки смещаются так же, как точка на странице объекта: иначе по
+  // карте дом находится ровно так же, как по адресу.
+  const points = rows.map(({ price_minor, landmark, zone, city, ...rest }) => {
+    const moved = blurPoint(rest.id, rest.latitude, rest.longitude);
+    return {
+      ...rest,
+      latitude: moved.latitude ?? rest.latitude,
+      longitude: moved.longitude ?? rest.longitude,
+      address: publicPlace({ landmark, zone, city }),
+      price: fromMinor(price_minor) ?? 0,
+    };
+  });
 
   return { points, total: counted?.n ?? 0, shown: points.length };
 }

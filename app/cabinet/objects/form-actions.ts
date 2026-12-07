@@ -112,6 +112,7 @@ const platformFields = (formData: FormData) => ({
   district: str(formData.get('district')),
   micro_district: str(formData.get('micro_district')),
   house_number: str(formData.get('house_number')),
+  landmark: str(formData.get('landmark')),
   building_type: str(formData.get('building_type')),
   serie: str(formData.get('serie')),
   land_area: num(formData.get('land_area')),

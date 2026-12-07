@@ -143,3 +143,65 @@ export function dealParty(
     params: [agentId],
   };
 }
+
+/**
+ * Точный адрес объекта виден: тому, кто объект ведёт, его агентству и
+ * админу. Остальным — ориентир.
+ *
+ * Решение владельца, 07.12.2026, одной природы с инвариантом 4: адрес —
+ * то же рабочее знание агентства, что и телефон собственника. По дому
+ * собственник находится за вечер, и объект уходит мимо агентства.
+ *
+ * Условия агентства те же три, что у контактов, и по той же причине:
+ * агентство указано, оно одно и то же, и принадлежность ПОДТВЕРЖДЕНА
+ * АДМИНОМ у обоих. Без подтверждения любой вписал бы «Liberterra» и
+ * прочитал адреса всей базы.
+ *
+ * «Ведёт» считается так же, как на экранах: listing-агент действующего
+ * договора, а пока договора нет — тот, кто объект завёл. Иначе адрес
+ * закрылся бы от того, чьё имя стоит в карточке строкой «Ведёт».
+ */
+export function addressExact(
+  alias: string,
+  agentId: string,
+  admin: boolean,
+): Predicate {
+  if (admin) return { sql: '?1 = ?1', params: [agentId] };
+
+  const keeper = (who: string) => `(
+    ${who} = ${alias}.created_by_agent_id
+    or exists (select 1 from mandates vam
+                where vam.object_id = ${alias}.id
+                  and vam.status = 'active'
+                  and vam.listing_agent_id = ${who})
+  )`;
+
+  return {
+    sql: `(
+      ${keeper('?1')}
+      or exists (select 1
+                   from agents vme
+                   join agents vkeep
+                     on vkeep.organization_id = vme.organization_id
+                  where vme.id = ?1
+                    and vme.organization_id is not null
+                    and vme.org_confirmed = 1
+                    and vkeep.org_confirmed = 1
+                    and ${keeper('vkeep.id')})
+    )`,
+    params: [agentId],
+  };
+}
+
+/**
+ * Колонка адреса для кабинетных запросов: точный или ориентир.
+ *
+ * Одной строкой, чтобы подстановка была одинаковой во всех запросах:
+ * пустой ориентир подменяется районом, а НЕ адресом — иначе незаполненное
+ * поле означало бы «показывай всем».
+ */
+export function addressColumn(alias: string, exact: Predicate): string {
+  return `case when ${exact.sql} then ${alias}.address
+               else coalesce(nullif(trim(${alias}.landmark), ''),
+                             ${alias}.zone, ${alias}.city) end`;
+}
