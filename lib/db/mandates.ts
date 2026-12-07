@@ -279,6 +279,116 @@ export async function setMandateTerms(
 }
 
 /**
+ * Условия самого договора: вид, срок, документ и подтверждение.
+ *
+ * Всё это задавалось ровно один раз — в форме создания объекта, в блоке,
+ * который при правке не показывался вовсе. Договор, заключённый кнопкой с
+ * карточки, навсегда оставался «требует подтверждения»: подтвердить его было
+ * нечем ни на карточке, ни в правке, а перезаключение ставило ту же галочку в
+ * ноль. Объекты, заведённые до этой правки, из-за этого не могли дойти до
+ * этапа «договор подтверждён» в принципе.
+ *
+ * Поле, которого в input нет, не трогается: форма присылает то, что человек
+ * заполнил, и пустая строка в «ссылке на документ» значит «очистить», а
+ * отсутствие поля — «оставить как было». Подтверждение приходит всегда:
+ * галочка снята — значит снята, иначе подтверждение нельзя было бы отменить
+ * после ошибки.
+ *
+ * Правит тот же, кто правит комиссию: listing-агент договора или админ.
+ * Договор — его работа и его деньги, а правка объекта открыта шире.
+ */
+export async function setMandateContract(
+  mandateId: string,
+  input: {
+    kind?: 'exclusive' | 'non_exclusive';
+    valid_to?: string | null;
+    document_url?: string | null;
+    contract_confirmed?: boolean;
+  },
+): Promise<MandateRow> {
+  const agent = await requireAgent();
+
+  const mandate = await one<MandateRow>(
+    'select * from mandates where id = ?', mandateId,
+  );
+  if (!mandate || mandate.status !== 'active') {
+    throw new NotFound('Действующий договор не найден');
+  }
+
+  if (mandate.listing_agent_id !== agent.id && !(await isAdmin())) {
+    throw new Forbidden('Договор правит его listing-агент или админ');
+  }
+
+  const kind = input.kind ?? mandate.kind;
+  if (kind !== 'exclusive' && kind !== 'non_exclusive') {
+    throw new Invalid('Вид договора — эксклюзив или неэксклюзив');
+  }
+
+  const validTo = input.valid_to === undefined
+    ? mandate.valid_to
+    : ((input.valid_to ?? '').trim() || null);
+  // Та же проверка, что при заключении: срок, который уже прошёл, означает
+  // объект в каталоге по договору, которого нет. Расписание снимет его в
+  // ближайший прогон, и выглядеть это будет как необъяснимая пропажа.
+  if (validTo && validTo < today()) {
+    throw new Invalid(`Срок договора нельзя поставить до ${validTo}`);
+  }
+
+  const doc = input.document_url === undefined
+    ? mandate.document_url
+    : ((input.document_url ?? '').trim() || null);
+
+  const was = mandate.contract_confirmed === 1;
+  const confirmed = input.contract_confirmed ?? was;
+
+  const at = now();
+
+  // В журнал — что изменилось, а не состояние целиком: подтверждение
+  // договора это то, по чему потом объясняют, почему объект вышел на
+  // витрину, и запись «было / стало» отвечает на это прямо.
+  const changed: Record<string, { from: unknown; to: unknown }> = {};
+  if (kind !== mandate.kind) changed.kind = { from: mandate.kind, to: kind };
+  if (validTo !== mandate.valid_to) changed.valid_to = { from: mandate.valid_to, to: validTo };
+  if (doc !== mandate.document_url) {
+    changed.document_url = { from: mandate.document_url, to: doc };
+  }
+  if (confirmed !== was) changed.contract_confirmed = { from: was, to: confirmed };
+
+  await batch([
+    stmt(
+      `update mandates set kind = ?, valid_to = ?, document_url = ?,
+              contract_confirmed = ?, updated_at = ?
+        where id = ? and status = 'active'`,
+      kind, validTo, doc, flag(confirmed), at, mandateId,
+    ),
+    auditStmt('mandates', mandateId, 'update', agent.id, changed),
+  ]);
+
+  const row = await one<MandateRow>('select * from mandates where id = ?', mandateId);
+  if (!row) throw new NotFound('Договор не найден');
+  return row;
+}
+
+/**
+ * Подтвердить или снять подтверждение договора объекта.
+ *
+ * По объекту, а не по мандату: полоса этапов на карточке знает объект, а
+ * «договор подтверждён» и «договор не подтверждён» — это её два последних
+ * этапа. Искать мандат на стороне экрана значило бы повторять там правило
+ * «активный — один».
+ */
+export async function setObjectContractConfirmed(
+  objectId: string,
+  confirmed: boolean,
+): Promise<MandateRow> {
+  const mandateId = await activeMandateId(objectId);
+  if (!mandateId) {
+    throw new NotFound('У объекта нет действующего договора — сначала заключите его');
+  }
+  return setMandateContract(mandateId, { contract_confirmed: confirmed });
+}
+
+/**
  * Погасить мандаты, у которых вышел срок, — и снять их объекты с каталога.
  *
  * Вызывается расписанием. Без этого вызова объект остаётся опубликованным с

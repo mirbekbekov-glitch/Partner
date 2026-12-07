@@ -21,7 +21,7 @@ import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
 import { ObjectActions } from '../ObjectActions';
-import { CommissionForm } from '../CommissionForm';
+import { MandateForm } from '../MandateForm';
 import { TourEditor } from '../TourEditor';
 import { PhotoEditor } from '../PhotoEditor';
 import { StartDealButton } from '../../deals/StartDealButton';
@@ -32,14 +32,43 @@ import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
 import { telHref, phoneText } from '@/lib/contact-links';
 
-/** Этапы объекта — те же, что колонки доски предложения. */
-const OBJECT_STAGES: Stage[] = [
-  { key: 'new', title: 'Новый объект', movable: true },
-  { key: 'calling', title: 'Обзвон', movable: true },
-  { key: 'inspection', title: 'Осмотр и оценка', movable: true },
-  { key: 'no_contract', title: 'Договор не подтверждён', movable: false },
-  { key: 'contract', title: 'Договор подтверждён', movable: false },
-];
+/**
+ * Этапы объекта — те же, что колонки доски предложения.
+ *
+ * Что ставится щелчком, зависит от договора, и считается здесь, а не в
+ * полосе: пока договора нет, двигают ранние этапы, а договорные ставить
+ * нечем; появился — ранние больше не значат ничего (щелчок по «Обзвону»
+ * отменял бы подписанный договор), зато два последних ставятся сами
+ * собой, потому что это и есть подтверждение договора.
+ *
+ * До этой правки договорные этапы не ставились никогда и ничем: галочка
+ * «договор подтверждён документом» жила только в форме создания объекта,
+ * и всё, что заведено кнопкой с карточки, стояло на «не подтверждён».
+ */
+function objectStages(hasMandate: boolean): Stage[] {
+  const early = hasMandate ? 'Пока договор действует, ранние этапы не ставятся' : undefined;
+  return [
+    { key: 'new', title: 'Новый объект', movable: !hasMandate, hint: early },
+    { key: 'calling', title: 'Обзвон', movable: !hasMandate, hint: early },
+    { key: 'inspection', title: 'Осмотр и оценка', movable: !hasMandate, hint: early },
+    {
+      key: 'no_contract',
+      title: 'Договор не подтверждён',
+      movable: hasMandate,
+      hint: 'Этот этап ставит договор: сначала заключите его',
+      confirm: 'Снять подтверждение договора? Объект останется на витрине, '
+        + 'но в карточке снова будет написано, что договор требует подтверждения.',
+    },
+    {
+      key: 'contract',
+      title: 'Договор подтверждён',
+      movable: hasMandate,
+      hint: 'Этот этап ставит договор: сначала заключите его',
+      confirm: 'Подтвердить договор? Это значит, что подписанный договор '
+        + 'с собственником есть на руках.',
+    },
+  ];
+}
 
 /** Сколько знаков описания видно сразу; дальше — «Показать полностью». */
 const DESC_SHORT = 320;
@@ -236,13 +265,13 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       </p>
 
       <StageBar
-        stages={OBJECT_STAGES}
+        stages={objectStages(!!mandate)}
         current={objectStage}
         offLabel={objectOff}
         id={object.id}
         field="stage"
         action={moveObjectStage}
-        canMove={canEdit === true && !mandate}
+        canMove={canEdit === true}
       />
 
       {/* ДВЕ КОЛОНКИ, как в карточке Битрикса: слева то, что за объект и
@@ -454,16 +483,23 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             <span className="warn">договора нет — объект нельзя опубликовать</span>
           )}
         </div>
-        {/* Условия комиссии — свёрнутой формой под мандатом: их называют
-            один раз и иногда уточняют, а ради уточнения незачем
-            расторгать договор и заключать заново. */}
-        {mandate && canEdit === true ? (
-          <CommissionForm
+        {/* Договор — формой прямо здесь, под строкой о нём: заключение,
+            условия и подтверждение. Их называют один раз и иногда
+            уточняют, а ради уточнения незачем расторгать договор и
+            заключать заново. */}
+        {canEdit === true ? (
+          <MandateForm
             objectId={object.id}
-            mandateId={mandate.id}
             dealType={object.deal_type as 'rent' | 'sale'}
-            commissionPercent={mandate.commission_percent}
-            partnerRate={mandate.partner_rate}
+            mandate={mandate ? {
+              id: mandate.id,
+              kind: mandate.kind,
+              valid_to: mandate.valid_to,
+              document_url: mandate.document_url,
+              contract_confirmed: mandate.contract_confirmed === 1,
+              commission_percent: mandate.commission_percent,
+              partner_rate: mandate.partner_rate,
+            } : null}
           />
         ) : null}
       </div>

@@ -24,7 +24,8 @@ import {
   confirmActual, createObject, deleteObject, getObject, publishObject, restoreObject, setObjectIntakeStage, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
-  createMandate, expireMandates, setMandateTerms, terminateMandate,
+  createMandate, expireMandates, setMandateContract, setMandateTerms,
+  setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
 import { createRequirement, setRequirementStage, updateRequirement } from '@/lib/db/requirements';
@@ -271,6 +272,36 @@ export default {
 
     await throws('процент партнёра больше ста не принимается',
       () => setMandateTerms(mandate.id, { partner_rate: 140 }), Invalid);
+
+    // Сам договор правится так же, как комиссия. Раньше вид, срок,
+    // документ и подтверждение задавались ровно один раз — при создании
+    // объекта, — и объект, заведённый кнопкой, навсегда оставался с
+    // договором «требует подтверждения».
+    check('заключённый договор не подтверждён', mandate.contract_confirmed === 0);
+
+    const contractOk = await setObjectContractConfirmed(obj.id, true);
+    check('договор подтверждается на действующем объекте',
+      contractOk.contract_confirmed === 1 && contractOk.status === 'active');
+
+    const contractBack = await setObjectContractConfirmed(obj.id, false);
+    check('подтверждение снимается обратно', contractBack.contract_confirmed === 0);
+
+    const contractEdited = await setMandateContract(mandate.id, {
+      kind: 'exclusive',
+      valid_to: '2099-01-01',
+      document_url: 'https://example.com/dogovor.pdf',
+      contract_confirmed: true,
+    });
+    check('вид, срок и документ договора правятся',
+      contractEdited.kind === 'exclusive' && contractEdited.valid_to === '2099-01-01'
+      && contractEdited.document_url === 'https://example.com/dogovor.pdf'
+      && contractEdited.contract_confirmed === 1);
+
+    check('правка договора не снимает объект с публикации',
+      (await getObject(obj.id))?.publication_state === 'published');
+
+    await throws('срок договора в прошлое не ставится',
+      () => setMandateContract(mandate.id, { valid_to: '2000-01-01' }), Invalid);
 
     // -----------------------------------------------------------------
     // Инвариант 5: даты
@@ -8944,15 +8975,16 @@ export default {
         () => setObjectIntakeStage(flat.id, 'lost'), Invalid);
 
       // Мандат старше этапа объекта: с ним колонку определяет договор.
-      const held = await createMandate({ object_id: flat.id, kind: 'non_exclusive' });
+      await createMandate({ object_id: flat.id, kind: 'non_exclusive' });
       check('без подтверждения договора — «без договора»',
         (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'no_contract');
 
       await throws('при активном мандате этап руками не ставится',
         () => setObjectIntakeStage(flat.id, 'calling'), Conflict);
 
-      await db.prepare('update mandates set contract_confirmed = 1 where id = ?')
-        .bind(held.id).run();
+      // Подтверждение идёт тем же путём, что и щелчок по полосе этапов,
+      // а не правкой колонки мимо слоя доступа.
+      await setObjectContractConfirmed(flat.id, true);
       check('подтверждённый договор поднимает этап',
         (await supplyList('rent')).find((o) => o.id === flat.id)?.stage === 'contract');
 

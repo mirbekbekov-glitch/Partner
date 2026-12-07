@@ -182,6 +182,10 @@ export function ObjectActions({
 
       <Act objectId={objectId} what="confirm_actual" label="Подтвердить актуальность" />
 
+      {/* Заключение договора ушло в форму в блоке «Договор»: двумя голыми
+          кнопками его нельзя было ни датировать, ни подтвердить, и всё
+          заключённое отсюда оставалось «требует подтверждения» навсегда.
+          Расторжение остаётся здесь — это действие, а не условие. */}
       {activeMandateId ? (
         <Act
           objectId={objectId}
@@ -190,22 +194,7 @@ export function ObjectActions({
           extra={{ mandate_id: activeMandateId }}
           confirmText="Расторгнуть договор? Объект будет снят с публикации и со всех каналов, потому что без действующего договора он в каталоге быть не может."
         />
-      ) : (
-        <>
-          <Act
-            objectId={objectId}
-            what="create_mandate"
-            label="Заключить неэксклюзив"
-            extra={{ mandate_kind: 'non_exclusive' }}
-          />
-          <Act
-            objectId={objectId}
-            what="create_mandate"
-            label="Заключить эксклюзив"
-            extra={{ mandate_kind: 'exclusive' }}
-          />
-        </>
-      )}
+      ) : null}
     </div>
   );
 }
