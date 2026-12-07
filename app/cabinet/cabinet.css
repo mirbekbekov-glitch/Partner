@@ -1130,8 +1130,3 @@ a.tbl-sub:hover { color: var(--accent); }
 .add-person-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 10px; align-items: end; margin-top: 10px; }
 .add-person-form .tbl-note, .add-person-form .warn, .add-person-form .ok { grid-column: 1 / -1; margin: 0; }
-
-/* Доли комиссии под полем «партнёру». Кнопки, а не подсказка текстом:
-   агент думает долями, а в поле нужен процент от сделки. */
-.shares { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
-.shares .chip { padding: 4px 10px; cursor: pointer; font-weight: 600; }
