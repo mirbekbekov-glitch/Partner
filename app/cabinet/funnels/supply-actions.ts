@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { setObjectIntakeStage } from '@/lib/db/objects';
+import { setObjectContractConfirmed } from '@/lib/db/mandates';
 import { isIntakeStage } from '@/lib/object-state';
 import { attempt } from '@/lib/db/report';
 
@@ -19,18 +20,24 @@ const MOVABLE: MovableIntake[] = ['new', 'calling', 'inspection'];
  * отправить мимо доски. «Потерян» сюда не входит — ему нужна причина, а
  * перетаскиванием её не спросишь.
  *
- * Этапы «без договора» и «договор подписан» ставит мандат, и слой
- * доступа откажет, если мандат уже есть.
+ * Два последних этапа — «договор не подтверждён» и «договор подтверждён» —
+ * ставит договор, а не intake_stage: щелчок по ним подтверждает договор
+ * или снимает подтверждение. Раньше они не ставились ничем, и объект,
+ * заведённый кнопкой с карточки, доходил только до «не подтверждён».
  */
 export async function moveObjectStage(formData: FormData): Promise<SupplyResult> {
   const id = String(formData.get('id') ?? '');
   const stage = String(formData.get('stage') ?? '');
 
-  if (!isIntakeStage(stage) || !MOVABLE.includes(stage as MovableIntake)) {
-    return { error: 'Этот этап так не ставится — откройте карточку объекта.' };
-  }
+  let error: string | null;
 
-  const error = await attempt(() => setObjectIntakeStage(id, stage));
+  if (stage === 'contract' || stage === 'no_contract') {
+    error = await attempt(() => setObjectContractConfirmed(id, stage === 'contract'));
+  } else if (!isIntakeStage(stage) || !MOVABLE.includes(stage as MovableIntake)) {
+    error = 'Этот этап так не ставится — откройте карточку объекта.';
+  } else {
+    error = await attempt(() => setObjectIntakeStage(id, stage));
+  }
 
   revalidatePath('/cabinet/funnels');
   revalidatePath(`/cabinet/objects/${id}`);

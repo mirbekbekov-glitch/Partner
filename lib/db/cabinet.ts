@@ -879,10 +879,11 @@ export async function activeMandateOf(objectId: string) {
   await asker();
   const row = await one<{
     id: string; kind: string; contract_confirmed: number; valid_to: string | null;
+    document_url: string | null;
     commission_rule: string | null; partner_rate: number | null;
     price_minor: number; deal_type: 'rent' | 'sale'; currency: string;
   }>(
-    `select m.id, m.kind, m.contract_confirmed, m.valid_to,
+    `select m.id, m.kind, m.contract_confirmed, m.valid_to, m.document_url,
             m.commission_rule, m.partner_rate,
             o.price_minor, o.deal_type, o.currency
        from mandates m

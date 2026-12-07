@@ -6,8 +6,15 @@ import { useRouter } from 'next/navigation';
 export type Stage = {
   key: string;
   title: string;
-  /** Ставится ли этап руками. Договорные и сделочные ставит документ. */
+  /** Ставится ли этап руками сейчас. Считает страница: у объекта с
+   *  действующим договором ручные — договорные, без договора — ранние. */
   movable: boolean;
+  /** Спросить перед переводом. Для шагов, которые значат больше, чем
+   *  колонку на доске: подтверждение договора — это «документ у меня на
+   *  руках», и случайный щелчок по нему выпускает объект на витрину. */
+  confirm?: string;
+  /** Чем объяснить, что этап сейчас не ставится щелчком. */
+  hint?: string;
 };
 
 /**
@@ -51,7 +58,8 @@ export function StageBar({
   const at = stages.findIndex((s) => s.key === current);
   const currentMovable = at >= 0 && stages[at].movable;
 
-  const go = (key: string) => {
+  const go = (key: string, ask?: string) => {
+    if (ask && !window.confirm(ask)) return;
     setError(null);
     const fd = new FormData();
     fd.set('id', id);
@@ -73,14 +81,16 @@ export function StageBar({
           return (
             <li key={s.key} data-state={state}>
               {clickable ? (
-                <button type="button" disabled={pending} onClick={() => go(s.key)}
+                <button type="button" disabled={pending} onClick={() => go(s.key, s.confirm)}
                   title={`Перевести в «${s.title}»`}>
                   {s.title}
                 </button>
               ) : (
                 <span
                   aria-current={state === 'current' ? 'step' : undefined}
-                  title={!s.movable && s.key !== current ? 'Этот этап ставит документ, а не щелчок' : undefined}
+                  title={!s.movable && s.key !== current
+                    ? (s.hint ?? 'Этот этап ставит документ, а не щелчок')
+                    : undefined}
                 >
                   {s.title}
                 </span>

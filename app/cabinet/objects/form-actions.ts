@@ -10,7 +10,9 @@ import {
 import { announceListing } from '@/lib/listing-announce';
 import { canEditObject } from '@/lib/db/access';
 import { Conflict, Forbidden, NotFound } from '@/lib/db/errors';
-import { createMandate, setMandateTerms, terminateMandate } from '@/lib/db/mandates';
+import {
+  createMandate, setMandateContract, setMandateTerms, terminateMandate,
+} from '@/lib/db/mandates';
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
 import { toMinor } from '@/lib/db/money';
@@ -367,13 +369,43 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
   } else if (what === 'confirm_actual') {
     error = await attempt(() => confirmActual(id));
   } else if (what === 'create_mandate') {
+    // Комиссия задаётся здесь же, а не отдельным шагом после: её называют
+    // в том же разговоре с собственником, что и вид договора.
+    const commission = commissionFields(formData, str(formData.get('deal_type')) ?? 'sale');
     error = await attempt(() => createMandate({
       object_id: id,
       kind: (str(formData.get('mandate_kind')) ?? 'non_exclusive') as 'non_exclusive',
       valid_to: str(formData.get('mandate_valid_to')),
       contract_confirmed: formData.get('contract_confirmed') === 'on',
       document_url: str(formData.get('document_url')),
+      commission_rule: commission.rule,
+      partner_rate: commission.rate,
     }));
+  } else if (what === 'contract_terms') {
+    // Сам договор: вид, срок, документ и подтверждение. Раньше это
+    // задавалось только при создании объекта, и объект, заведённый до
+    // формы, застревал на «договор требует подтверждения» навсегда.
+    const mandateId = String(formData.get('mandate_id') ?? '');
+    error = await attempt(async () => {
+      await setMandateContract(mandateId, {
+        kind: (str(formData.get('mandate_kind')) ?? undefined) as 'exclusive' | undefined,
+        valid_to: formData.get('mandate_valid_to') === null
+          ? undefined : str(formData.get('mandate_valid_to')),
+        document_url: formData.get('document_url') === null
+          ? undefined : str(formData.get('document_url')),
+        contract_confirmed: formData.get('contract_confirmed') === 'on',
+      });
+
+      // Комиссия едет своим вызовом и своей записью в журнале: это другое
+      // условие и другой вопрос к договору. Кнопка «Подтвердить» полей
+      // комиссии не присылает вовсе — тогда её и не трогаем.
+      if (formData.has('commission_percent') || formData.has('partner_rate')) {
+        const commission = commissionFields(formData, str(formData.get('deal_type')) ?? 'sale');
+        await setMandateTerms(mandateId, {
+          commission_rule: commission.rule, partner_rate: commission.rate,
+        });
+      }
+    });
   } else if (what === 'commission_terms') {
     // Условия комиссии действующего договора: их меняют чаще, чем
     // заключают договор заново, и ради этого незачем расторгать мандат.
