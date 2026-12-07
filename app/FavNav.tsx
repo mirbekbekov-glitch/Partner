@@ -14,20 +14,23 @@ import { t, type Lang } from '@/lib/i18n';
  */
 export function FavNav({ lang }: { lang: Lang }) {
   const d = t(lang);
-  const [n, setN] = useState(0);
+  // Ссылка НЕСЁТ отобранное в адресе: страница избранного собирается на
+  // сервере, и список ей приходит отсюда. Так подборка заодно становится
+  // ссылкой, которой можно поделиться.
+  const [ids, setIds] = useState<string[]>([]);
 
   useEffect(() => {
-    const read = () => setN(readFavorites().length);
+    const read = () => setIds(readFavorites());
     read();
     return onFavoritesChange(read);
   }, []);
 
-  if (n === 0) return null;
+  if (ids.length === 0) return null;
 
   return (
-    <Link href={`/${lang}/favorites`} className="nav-link fav-nav">
+    <Link href={`/${lang}/favorites?ids=${ids.join(',')}`} className="nav-link fav-nav">
       {d.favNav}
-      <span className="fav-count">{n}</span>
+      <span className="fav-count">{ids.length}</span>
     </Link>
   );
 }
