@@ -17,9 +17,11 @@ import { money } from '@/lib/list-params';
  * цены, а написанные вместо этого 0,5 % выглядят так же правдоподобно.
  * Ошибку замечают не при вводе, а при расчёте с партнёром.
  *
- * Поэтому кнопки долей считают процент сами, а подпись под полем всегда
- * говорит обе величины и деньги: «0,67 % от цены — 967 $, треть нашей
- * комиссии». Хранится по-прежнему процент от сделки: менять смысл
+ * Поэтому полей два, и в любом из них агент пишет сам: долю своей
+ * комиссии или сразу процент от сделки. Второе считается из первого, и
+ * подпись всегда говорит обе величины и деньги: «33 % нашей комиссии —
+ * это 0,7 % от цены — 1 015 $». Хранится по-прежнему процент от сделки:
+ * менять смысл
  * колонки ради удобства ввода значило бы переписывать и витрину, и
  * кабинет, и расчёт комиссии.
  *
@@ -40,14 +42,7 @@ type Props = {
 /** Базовое правило комиссии — то же, что в commission.ts. */
 const BASE = { rent: 50, sale: 2 };
 
-/** Доли, которыми называют соброкеридж. Больше трёх в ряд — уже список. */
-const SHARES: Array<{ label: string; of: number }> = [
-  { label: '½ комиссии', of: 2 },
-  { label: '⅓', of: 3 },
-  { label: '¼', of: 4 },
-];
-
-/** «16,7» ← 16.6666. Десятая доля процента — то, что хранит база. */
+/** «16,5» ← 16.5. Десятая доля процента — то, что хранит база. */
 const pct = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
 function num(text: string | undefined | null): number | null {
@@ -59,6 +54,7 @@ function num(text: string | undefined | null): number | null {
 export function PartnerRate({ dealType, defaultValue = '', price, currency }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState(defaultValue);
+  const [shareText, setShareText] = useState('');
   const [form, setForm] = useState<{
     commission: number | null; price: number | null; currency: string | null;
   }>({ commission: null, price: null, currency: null });
@@ -94,43 +90,53 @@ export function PartnerRate({ dealType, defaultValue = '', price, currency }: Pr
 
   const rate = num(value);
   const share = rate !== null && commission > 0 ? (rate / commission) * 100 : null;
-  const named = share === null ? null
-    : Math.abs(share - 50) < 1 ? 'половина нашей комиссии'
-    : Math.abs(share - 100 / 3) < 1 ? 'треть нашей комиссии'
-    : Math.abs(share - 25) < 1 ? 'четверть нашей комиссии'
-    : `${pct(share)} % нашей комиссии`;
+
+  /* Два поля на одно число: агент пишет то, что знает. Один знает долю
+     («отдаю тридцать процентов своей»), другой — условие договора («1 %
+     от цены»). Пересчёт идёт в обе стороны, и ведущим считается то поле,
+     в котором сейчас печатают: иначе округление второго поля тут же
+     возвращалось бы в первое и портило набранное. */
+  const typeShare = (text: string) => {
+    setShareText(text);
+    const v = num(text);
+    setValue(v === null ? '' : pct((commission * v) / 100));
+  };
+
+  const typeRate = (text: string) => {
+    setValue(text);
+    const v = num(text);
+    setShareText(v === null || commission <= 0 ? '' : pct((v / commission) * 100));
+  };
+
+  // Поле доли пустое, а процент задан (пришёл из договора) — показываем
+  // посчитанную долю: агенту незачем выводить её самому.
+  const shareShown = shareText || (share === null ? '' : pct(share));
 
   return (
     <div className="field s1" ref={box}>
-      <label className="key" htmlFor="partner_rate">Партнёру, % {ofWhat}</label>
-      <input id="partner_rate" name="partner_rate" type="text" inputMode="decimal"
-             value={value} onChange={(e) => setValue(e.target.value)}
-             placeholder={rent ? '20' : '1'} />
+      <label className="key" htmlFor="partner_share">Партнёру — доля нашей комиссии, %</label>
+      <input id="partner_share" type="text" inputMode="decimal"
+             value={shareShown} onChange={(e) => typeShare(e.target.value)}
+             placeholder="50" />
 
-      <div className="shares">
-        {SHARES.map((s) => (
-          <button key={s.of} type="button" className="chip"
-                  onClick={() => setValue(pct(commission / s.of))}>
-            {s.label}
-          </button>
-        ))}
-        {value ? (
-          <button type="button" className="chip" onClick={() => setValue('')}>
-            не назначать
-          </button>
-        ) : null}
-      </div>
+      <label className="key" htmlFor="partner_rate" style={{ marginTop: 8 }}>
+        или сразу %&nbsp;{ofWhat}
+      </label>
+      <input id="partner_rate" name="partner_rate" type="text" inputMode="decimal"
+             value={value} onChange={(e) => typeRate(e.target.value)}
+             placeholder={rent ? '20' : '1'} />
 
       <p className="key">
         {rate === null ? (
           <>Пусто — половина комиссии. Ноль значит ноль: клиентов ищу сам.</>
         ) : (
           <>
+            {share !== null ? `${pct(share)} % нашей комиссии — это ` : ''}
             {pct(rate)} % {ofWhat}
             {amount !== null && amount > 0
-              ? ` — ${money(Math.round(amount * rate) / 100, unit)}`
+              // Целыми: копейки в прикидке комиссии — шум, а не точность.
+              ? ` — ${money(Math.round((amount * rate) / 100), unit)}`
               : ''}
-            {named ? `, ${named}` : ''}
             {commission > 0 ? ` (наша — ${pct(commission)} %)` : ''}
           </>
         )}
