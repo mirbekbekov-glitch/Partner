@@ -491,6 +491,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           <MandateForm
             objectId={object.id}
             dealType={object.deal_type as 'rent' | 'sale'}
+            price={object.price}
+            currency={object.currency}
             mandate={mandate ? {
               id: mandate.id,
               kind: mandate.kind,
