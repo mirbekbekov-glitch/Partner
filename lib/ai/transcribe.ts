@@ -75,11 +75,53 @@ function looping(text: string): boolean {
   return top / words.length > 0.5;
 }
 
+/**
+ * Буквы, которых в русском алфавите нет: кыргызские ң ө ү и казахские
+ * ә ғ қ ұ һ і. Модель, не узнав кыргызскую речь, принимает её за
+ * казахскую и пишет этими буквами.
+ */
+const FOREIGN = /[әғқңөұүһіӨҮҢӘҒҚҰҺІ]/g;
+const LETTERS = /\p{L}/gu;
+
+/**
+ * Частые русские слова. Их доля — вторая примета: в русском разговоре
+ * служебные слова идут через одно, а в кыргызском их нет вовсе.
+ */
+const RU_WORDS = new Set([
+  'и', 'в', 'не', 'на', 'что', 'да', 'вы', 'я', 'это', 'он', 'она', 'мы',
+  'там', 'так', 'но', 'или', 'у', 'за', 'по', 'мне', 'вам', 'его', 'если',
+  'как', 'есть', 'нет', 'ещё', 'еще', 'хорошо', 'здравствуйте', 'спасибо',
+]);
+
+/**
+ * Русская ли это речь настолько, чтобы текст был полезен.
+ *
+ * ЗАЧЕМ. Кыргызский whisper толком не знает: он принимает его за
+ * казахский и выдаёт бессмыслицу — не перевод и не транскрипцию, а
+ * набор похоже звучащих слов. Положить такое в карточку значит
+ * замусорить её текстом, который нельзя ни прочитать, ни проверить, и
+ * который вдобавок выглядит как расшифровка.
+ *
+ * Смешанную речь — русский с кыргызскими словами, как у нас говорят
+ * чаще всего, — пропускаем: суть в ней видна, а это и нужно.
+ */
+function russianEnough(text: string): boolean {
+  const letters = text.match(LETTERS)?.length ?? 0;
+  if (letters === 0) return false;
+  if ((text.match(FOREIGN)?.length ?? 0) / letters > 0.03) return false;
+
+  const words = text.toLowerCase().match(/[\p{L}]+/gu) ?? [];
+  if (words.length < 8) return false;
+  const russian = words.filter((w) => RU_WORDS.has(w)).length;
+  return russian / words.length >= 0.04;
+}
+
 /** Похоже ли это на расшифровку разговора, а не на мусор модели. */
 export function speechLike(text: string): boolean {
   if (!text) return false;
   if (JUNK.some((rule) => rule.test(text))) return false;
-  return !looping(text);
+  if (looping(text)) return false;
+  return russianEnough(text);
 }
 
 /** base64 кусками: один apply на мегабайты переполняет стек аргументов. */
@@ -119,7 +161,7 @@ export async function transcribeRecording(url: string): Promise<Transcript> {
     // Пустой ответ — это НЕ расшифровка «тишина». Это «модель ничего не
     // разобрала», и записать его как текст разговора значило бы сказать,
     // что в разговоре не было слов. То же и с мусором: см. speechLike.
-    return speechLike(text) ? { text } : { error: 'модель не разобрала речь' };
+    return speechLike(text) ? { text } : { error: 'модель не разобрала русскую речь' };
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'модель не ответила' };
   }
