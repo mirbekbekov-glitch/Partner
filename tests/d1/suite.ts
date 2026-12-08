@@ -28,7 +28,7 @@ import {
   setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
-import { deleteProof, proofsOf, putProof, readProof } from '@/lib/db/proofs';
+import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
   createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
 } from '@/lib/db/offers';
@@ -110,7 +110,8 @@ import { siteHealth } from '@/lib/db/health';
 import { buildLeadMessage } from '@/lib/lead-message';
 import { siteUrl } from '@/lib/site';
 import {
-  activeMandateOf, cabinetCounters, contactCard, contactDuplicates, contactList, contactObjects,
+  activeMandateOf, activityFeed, cabinetCounters, contactCard, contactDuplicates,
+  contactList, contactObjects,
   dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
@@ -9580,34 +9581,58 @@ export default {
       // обращении: ссылку на снимок перешлют так же легко, как любую.
       await loginAs(db, colA);
       const chat = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9, 9, 9, 9])]);
-      const proof = await putProof('object', agencyFlat.id, chat,
-        'согласие собственника на эксклюзив');
-      check('переписка загружается тем, кто ведёт объект',
-        proof.mime === 'image/jpeg' && proof.note !== null);
+
+      // Вложения живут на ЗАПИСИ ЛЕНТЫ и видны ровно тем, кому видна она.
+      const sharedNote = await createActivity({
+        kind: 'note', entity_type: 'object', entity_id: agencyFlat.id,
+        body: 'собственник согласился на эксклюзив',
+      });
+      check('запись ленты по умолчанию общая', sharedNote.is_shared === 1);
+
+      const proof = await putProof('activity', sharedNote.id, chat, 'скрин переписки');
+      check('вложение загружается к записи', proof.mime === 'image/jpeg');
 
       await loginAs(db, colB);
-      check('коллега по агентству видит переписку',
-        (await proofsOf('object', agencyFlat.id)).length === 1);
-      check('и может её открыть', (await readProof(proof.id)) !== null);
+      const feedForColleague = await activityFeed('object', agencyFlat.id);
+      check('коллега по агентству видит общую запись',
+        feedForColleague.some((a) => a.id === sharedNote.id));
+      check('и её вложение вместе с ней',
+        (feedForColleague.find((a) => a.id === sharedNote.id)?.files ?? []).length === 1);
+      check('и может открыть сам снимок', (await readProof(proof.id)) !== null);
 
       await loginAs(db, outsider);
-      await throws('чужому агенту список переписок не отдаётся',
-        () => proofsOf('object', agencyFlat.id), Forbidden);
-      await throws('и сам снимок тоже',
+      check('агенту ЧУЖОГО агентства записи не видно вовсе',
+        !(await activityFeed('object', agencyFlat.id)).some((a) => a.id === sharedNote.id));
+      await throws('и вложение ему не отдаётся',
         () => readProof(proof.id), Forbidden);
 
+      // Личная запись: её не видит и свой коллега.
       await loginAs(db, colA);
-      await throws('удалять переписку агент не может — только админ',
-        () => deleteProof(proof.id), Forbidden);
+      const privateNote = await createActivity({
+        kind: 'note', entity_type: 'object', entity_id: agencyFlat.id,
+        body: 'личная пометка', is_shared: false,
+      });
+      const privateFile = await putProof('activity', privateNote.id, chat);
+
+      await loginAs(db, colB);
+      check('личная запись коллеге не видна',
+        !(await activityFeed('object', agencyFlat.id)).some((a) => a.id === privateNote.id));
+      await throws('и её вложение тоже',
+        () => readProof(privateFile.id), Forbidden);
+
+      await loginAs(db, colA);
       await throws('не снимок не принимается',
-        () => putProof('object', agencyFlat.id,
+        () => putProof('activity', sharedNote.id,
           new Blob([new TextEncoder().encode('просто текст')])), Invalid);
 
-      await loginAs(db, orgAdmin);
+      await loginAs(db, colB);
+      await throws('чужое вложение удалить нельзя',
+        () => deleteProof(proof.id), Forbidden);
+
+      await loginAs(db, colA);
       await deleteProof(proof.id);
-      check('админ удаляет, и снимок уходит из хранилища',
-        (await proofsOf('object', agencyFlat.id)).length === 0
-        && (await readProof(proof.id)) === null);
+      check('свой снимок автор удаляет, и он уходит из хранилища',
+        (await readProof(proof.id)) === null);
 
       // Дальше блок продолжается от лица коллеги: вернём его, иначе
       // следующие проверки пройдут с правами админа и ничего не проверят.

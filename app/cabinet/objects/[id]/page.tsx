@@ -21,8 +21,6 @@ import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
 import { ObjectActions } from '../ObjectActions';
-import { Proofs } from '../../Proofs';
-import { proofsOf } from '@/lib/db/proofs';
 import { MandateForm } from '../MandateForm';
 import { TourEditor } from '../TourEditor';
 import { PhotoEditor } from '../PhotoEditor';
@@ -138,8 +136,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   const me = await currentAgent();
   const isAdmin = me?.role === 'admin';
 
-  const [object, matches, requirements, mandate, canEdit, colleagues, activities, people,
-         proofs] =
+  const [object, matches, requirements, mandate, canEdit, colleagues, activities, people] =
     await Promise.all([
       objectCard(id),
       objectMatches(id),
@@ -153,9 +150,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       approvedColleagues(),
       activityFeed('object', id),
       objectPeople(id),
-      // Переписки с собственником. Чужому агенту список не придёт, и
-      // блок не покажется вовсе.
-      proofsOf('object', id).catch(() => null),
     ]);
 
   if (!object) notFound();
@@ -563,12 +557,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       ) : null}
 
 
-      {/* Переписки и согласия: чем доказана договорённость с
-          собственником. Наружу не уходят никогда. */}
-      {proofs ? (
-        <Proofs entityType="object" entityId={object.id}
-                proofs={proofs} isAdmin={isAdmin} />
-      ) : null}
 
       {/* ПРОВЕРКА ПО ПЛОЩАДКАМ.
           Ради неё и собирался индекс рынка. «Проверен» — обещание, и
