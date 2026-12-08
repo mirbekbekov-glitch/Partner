@@ -179,6 +179,7 @@ export function Activities({
   rows,
   colleagues = [],
   calls,
+  moreCalls = false,
 }: {
   entityType: string;
   entityId: string;
@@ -186,6 +187,8 @@ export function Activities({
   colleagues?: Colleague[];
   /** Звонки по номерам этой сущности. Переданы — лента становится общей. */
   calls?: CallRow[];
+  /** Разговоров больше, чем прислано: счётчик — не полное их число. */
+  moreCalls?: boolean;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -275,6 +278,26 @@ export function Activities({
             </button>
           ))}
         </div>
+      ) : null}
+
+      {/* Честность счётчика. Карточка берёт последние полсотни
+          разговоров — у иного собственника их сто двадцать четыре, и
+          тянуть все на карточку незачем. Но «звонки (50)» без этой
+          строки читалось бы как «всего их пятьдесят». */}
+      {moreCalls ? (
+        <p className="key" style={{ marginTop: -6, marginBottom: 12 }}>
+          Показаны последние {calls?.length} разговоров — их больше.
+        </p>
+      ) : null}
+
+      {/* Честность счётчика. Карточка берёт последние полсотни
+          разговоров — у иного собственника их сто двадцать четыре, и
+          тянуть все на карточку незачем. Но «звонки (50)» без этой
+          строки читалось бы как «всего их пятьдесят». */}
+      {moreCalls ? (
+        <p className="key" style={{ marginTop: -6, marginBottom: 12 }}>
+          Показаны последние {calls?.length} разговоров — их больше.
+        </p>
       ) : null}
 
       <form ref={formRef} action={formAction} className="stack card">
