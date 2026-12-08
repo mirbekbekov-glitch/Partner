@@ -195,6 +195,7 @@ import {
   callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt, saveCalls,
   saveTranscript,
 } from '@/lib/db/calls';
+import { speechLike } from '@/lib/ai/transcribe';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -7732,6 +7733,18 @@ export default {
     // запись, ответ и ненулевой разговор. Гудки пропущенного звонка
     // стоят тех же денег, что и разговор, а слов в них нет.
     const mzQueue = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
+    // Мусор модели не идёт в расшифровку. Он опаснее пустоты: пустое
+    // видно сразу, а связная выдумка притворяется разговором.
+    check('титры с видео — не расшифровка',
+      !speechLike('Субтитры делал DimaTorzok Субтитры делал DimaTorzok Субтитры делал DimaTorzok'));
+    check('зацикленное слово — не расшифровка',
+      !speechLike('алло алло алло алло алло алло алло алло алло алло алло да'));
+    check('пустое и знаки препинания — не расшифровка',
+      !speechLike('') && !speechLike('... !!'));
+    check('настоящий разговор проходит',
+      speechLike('Алло, здравствуйте. Я вам вчера писал по поводу вашего объекта,'
+        + ' вы просили позвонить сегодня. Квартира ещё сдаётся?'));
+
     // Старые разговоры не расшифровываются: они уже отслушаны.
     check('звонок старше границы в очередь не идёт',
       (await callsToTranscribe(50, '2099-01-01T00:00:00.000Z')).length === 0);
