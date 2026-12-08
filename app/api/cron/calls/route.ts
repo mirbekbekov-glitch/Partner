@@ -1,6 +1,6 @@
 import { denyCron } from '@/lib/cron-auth';
 import { lastCallAt, saveCalls } from '@/lib/db/calls';
-import { fetchCalls, moizvonkiConfig } from '@/lib/moizvonki';
+import { configShape, fetchCalls, moizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,7 +68,7 @@ export async function GET(request: Request) {
   const to = Date.now() + 5 * 60 * 1000;
 
   try {
-    const { calls, skipped, truncated } = await fetchCalls(
+    const { calls, skipped, truncated, unknownDirections } = await fetchCalls(
       settings.config,
       Math.floor(from / 1000),
       Math.floor(to / 1000),
@@ -88,11 +88,20 @@ export async function GET(request: Request) {
       // продолжит с того же окна, но если это повторяется — историю
       // надо добрать руками с параметром `days`.
       truncated,
+      // Непонятые значения направления — только когда они есть. Пока
+      // строка пуста, её не видно; появилась — значит, у сервиса есть
+      // значение, которого мы не знаем, и видно, какое именно.
+      ...(Object.keys(unknownDirections).length ? { направления: unknownDirections } : {}),
     });
   } catch (e) {
-    return Response.json(
-      { error: e instanceof Error ? e.message : 'не удалось забрать звонки' },
-      { status: 502 },
-    );
+    const error = e instanceof Error ? e.message : 'не удалось забрать звонки';
+
+    // Отказ по правам — единственный случай, когда одного текста ошибки
+    // мало: сервис говорит «не те данные», но не говорит, какие именно.
+    // Поэтому рядом кладём вид настроек (см. configShape) — без ключа,
+    // но с тем, по чему видно обрезку, лишний знак и чужую почту.
+    const hint = /autho|403/i.test(error) ? { настройки: configShape(settings.config) } : {};
+
+    return Response.json({ error, ...hint }, { status: 502 });
   }
 }
