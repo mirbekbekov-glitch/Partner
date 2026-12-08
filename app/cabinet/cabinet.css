@@ -1212,7 +1212,15 @@ a.tbl-sub:hover { color: var(--accent); }
  */
 .shot-main { position: relative; display: block; width: 100%; padding: 0; border: 0;
   background: none; cursor: zoom-in; border-radius: var(--r-md); overflow: hidden; }
-.shot-main img { width: 100%; height: 170px; object-fit: cover; display: block; }
+/* СНИМОК ЦЕЛИКОМ, а не обрезанный по центру.
+   `cover` подгонял фотографию под полосу в 170 px и срезал всё, что не
+   влезло: у квартиры оставался кусок стены, у планировки — середина
+   чертежа без размеров. Теперь `contain`: кадр виден весь, а свободное
+   место по краям закрашено подложкой и читается как поле, а не как
+   дырка. Рамка 4:3 держит высоту одинаковой у всех объектов — иначе
+   список карточек прыгал бы вслед за ориентацией снимка. */
+.shot-main img { width: 100%; aspect-ratio: 4 / 3; max-height: 260px; height: auto;
+  object-fit: contain; background: var(--sunk); display: block; }
 .shot-main:hover img { filter: brightness(1.04); }
 .shot-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -1225,7 +1233,8 @@ a.tbl-sub:hover { color: var(--accent); }
 .shot-strip { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; padding-bottom: 2px; }
 .shot-strip button { flex: 0 0 auto; padding: 0; border: 0; background: none;
   cursor: zoom-in; border-radius: var(--r-sm); overflow: hidden; }
-.shot-strip img { width: 76px; height: 57px; object-fit: cover; display: block; }
+.shot-strip img { width: 76px; height: 57px; object-fit: contain;
+  background: var(--sunk); display: block; }
 .shot-strip button:hover img { filter: brightness(1.06); }
 .shot-strip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
