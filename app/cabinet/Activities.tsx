@@ -1,7 +1,6 @@
 'use client';
 
 import { useActionState, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   addActivity,
   toggleActivity,
@@ -171,21 +170,34 @@ export function Activities({
   rows: ActivityRow[];
   colleagues?: Colleague[];
 }) {
-  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
 
-  // revalidatePath на стороне сервера ленту не обновлял: запись
-  // сохранялась, а на экране ничего не происходило, пока человек не
-  // перезагрузит страницу. Для пишущего это неотличимо от потерянной
-  // записи — он напишет её второй раз. Поэтому обновление страницы
-  // просим явно, и тогда же чистим форму: текст и выбранный файл,
-  // оставшиеся в полях, выглядят как «не отправилось».
+  // Записанное показывается НЕМЕДЛЕННО, из ответа действия, и не ждёт
+  // перерисовки страницы.
+  //
+  // Сначала запись не появлялась вовсе, пока человек не перезагрузит
+  // страницу. Потом я попросил перерисовку явно — и она заняла секунд
+  // десять: на карточке объекта считается сравнение с рынком по сотням
+  // объявлений, и всё это время кнопка стоит на «Записываем…». Для
+  // пишущего и то и другое выглядит одинаково — как потерянная запись,
+  // которую надо написать второй раз.
+  const [fresh, setFresh] = useState<ActivityRow[]>([]);
+
   const [state, formAction, pending] = useActionState<ActivityResult, FormData>(
     async (_p, fd) => {
       const result = await addActivity(fd);
-      if (!result.error) {
+      if (!result.error && result.added) {
+        setFresh((list) => [{
+          ...result.added!,
+          done: false,
+          done_at: null,
+          agent_name: null,
+          mine: true,
+          overdue: false,
+        }, ...list]);
+        // Форма чистится здесь же: оставшийся текст и выбранный файл
+        // тоже читаются как «не отправилось».
         formRef.current?.reset();
-        router.refresh();
       }
       return result;
     },
@@ -193,7 +205,10 @@ export function Activities({
   );
   const [kind, setKind] = useState('note');
 
-  const open = rows.filter((r) => !r.done);
+  // Свежие записи идут первыми и не дублируются с теми, что приехали со
+  // страницы после её следующей загрузки.
+  const seen = new Set(rows.map((r) => r.id));
+  const open = [...fresh.filter((r) => !seen.has(r.id)), ...rows.filter((r) => !r.done)];
   const done = rows.filter((r) => r.done);
 
   return (
