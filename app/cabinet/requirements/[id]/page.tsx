@@ -16,6 +16,8 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import { Offers } from './Offers';
+import { Calls } from '../../Calls';
+import { contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
@@ -62,7 +64,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const me = await currentAgent();
   const canTrack = me?.id === requirement.agent_id || me?.role === 'admin';
 
-  const [matches, objects, colleagues, activities, pick, offers] = await Promise.all([
+  const [matches, objects, colleagues, activities, pick, offers, calls] = await Promise.all([
     requirementMatches(id),
     // Объекты того же направления: подбор аренды к покупке бессмыслен, и
     // слой доступа такой подбор всё равно отклонит.
@@ -73,6 +75,12 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     // КП этой заявки. Сбой не должен ронять карточку: подборы и лента
     // важнее списка ссылок.
     offersOf(id).catch(() => []),
+    // Звонки по номерам клиента. Они уже были в базе — их привозит
+    // МоиЗвонки, — но карточка заявки их не показывала, и разговор,
+    // который агент вёл по этой самой заявке, приходилось искать через
+    // карточку контакта. Сбой не должен ронять карточку: заявка важнее
+    // списка звонков.
+    contactCalls(requirement.contact_id).catch(() => []),
   ]);
 
 
@@ -193,6 +201,19 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
           />
+
+          {/* ЗВОНКИ — под записями, не вместо них. Запись заводит агент:
+              это то, что он решил сохранить. Звонок произошёл сам, и
+              пропущенный здесь есть, а записи о нём нет и быть не может.
+
+              Показываем ровно тем, кому открыт сам контакт: имя клиента
+              приходит пустым, когда инвариант 4 его не открывает, и
+              запись разговора не менее чувствительна, чем телефон. */}
+          {clientName ? (
+            <div style={{ marginTop: 24 }}>
+              <Calls rows={calls ?? []} empty="Звонков по номеру этого клиента нет." />
+            </div>
+          ) : null}
         </div>
       </div>
 

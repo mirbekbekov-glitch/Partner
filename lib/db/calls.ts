@@ -276,3 +276,38 @@ export async function callRecording(callId: string): Promise<string> {
 
   return call.recording_url;
 }
+
+/**
+ * Звонки по нескольким контактам сразу — для карточек, где человек не
+ * один: у объекта это собственник, совладелец и контактное лицо.
+ *
+ * Поиск ПО НОМЕРАМ, как и у contactCalls, и по той же причине: звонок
+ * мог случиться раньше, чем контакт завели, и связи у него нет.
+ *
+ * Пустой список — пустой ответ без запроса. `in ()` SQLite не понимает,
+ * а собирать запрос ради заведомо пустого результата незачем.
+ */
+export async function contactsCalls(ids: string[], limit = 50): Promise<CallRow[]> {
+  const clean = [...new Set(ids.filter(Boolean))];
+  if (clean.length === 0) return [];
+
+  const holes = clean.map(() => '?').join(', ');
+  return all<CallRow>(
+    `select c.id, c.direction, c.client_phone, c.answered, c.duration,
+            c.started_at, c.user_account,
+            case when c.recording_url is null or c.recording_url = ''
+                 then 0 else 1 end as has_recording,
+            a.full_name as agent_name
+       from calls c
+       left join agents a on a.id = c.agent_id
+      where c.client_phone_normalized <> ''
+        and c.client_phone_normalized in (
+              select phone_normalized from contact_phones
+               where contact_id in (${holes}) and phone_normalized <> ''
+            )
+      order by c.started_at desc
+      limit ?`,
+    ...clean,
+    limit,
+  );
+}

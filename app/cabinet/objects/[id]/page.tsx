@@ -33,6 +33,8 @@ import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
 import { telHref, phoneText } from '@/lib/contact-links';
+import { Calls } from '../../Calls';
+import { contactsCalls } from '@/lib/db/calls';
 
 /**
  * Этапы объекта — те же, что колонки доски предложения.
@@ -153,6 +155,17 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       activityFeed('object', id),
       objectPeople(id),
     ]);
+
+  // Звонки по номерам людей объекта — собственника, совладельца,
+  // контактного лица. Скрытые контакты (инвариант 4) в выборку не идут:
+  // запись разговора не менее чувствительна, чем телефон, и открывать её
+  // шире, чем имя, значило бы обойти то же правило с другой стороны.
+  //
+  // Вторым запросом, а не внутри Promise.all: список людей нужен, чтобы
+  // знать, чьи номера спрашивать. Сбой не роняет карточку.
+  const calls = await contactsCalls(
+    people.map((m) => m.contact_id).filter(Boolean) as string[],
+  ).catch(() => []);
 
   if (!object) notFound();
 
@@ -362,6 +375,16 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
           />
+
+          {/* Звонки по объекту — то же, что на карточке заявки: запись
+              заводит агент, звонок происходит сам. Прячем блок, когда
+              открытых контактов нет вовсе: «звонков нет» у чужого
+              объекта читалось бы как факт, а это незнание. */}
+          {people.some((m) => m.contact_id) ? (
+            <div style={{ marginTop: 24 }}>
+              <Calls rows={calls ?? []} empty="Звонков по номерам этого объекта нет." />
+            </div>
+          ) : null}
         </div>
       </div>
 
