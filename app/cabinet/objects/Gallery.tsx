@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { thumbOf } from '@/lib/photo-url';
 
 /**
@@ -19,6 +20,15 @@ import { thumbOf } from '@/lib/photo-url';
  * Свой просмотрщик, а не ссылка на файл в новой вкладке: вкладка
  * уводит со страницы, теряет место в ленте и не даёт листать. Здесь
  * стрелки, Esc и щелчок мимо снимка.
+ *
+ * ПРОСМОТР ЖИВЁТ В КОНЦЕ СТРАНИЦЫ, а не на своём месте в разметке.
+ * Колонка сведений прилипает к верху, а `position: sticky` заводит
+ * собственный слой — и всё, что внутри него, остаётся внутри, как бы
+ * высоко ни поднимали z-index. Снимок во весь экран оказывался ПОД
+ * карточками ленты, которые лежат в соседней колонке: разговор с
+ * проигрывателем проступал сквозь фотографию. Портал выносит
+ * просмотрщик из этого слоя в конец <body>, где перекрывать его
+ * нечему.
  */
 export function Gallery({ photos, alt }: { photos: string[]; alt: string }) {
   // Какой снимок открыт во весь экран. null — просмотр закрыт.
@@ -75,7 +85,7 @@ export function Gallery({ photos, alt }: { photos: string[]; alt: string }) {
         </div>
       ) : null}
 
-      {at !== null ? (
+      {at !== null ? createPortal(
         /* Подложка закрывает по щелчку; сам снимок — нет, иначе
            промах по стрелке закрывал бы просмотр. */
         <div className="shot-view" role="dialog" aria-modal="true"
@@ -96,7 +106,8 @@ export function Gallery({ photos, alt }: { photos: string[]; alt: string }) {
               <span className="shot-at">{at + 1} / {photos.length}</span>
             </>
           ) : null}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
