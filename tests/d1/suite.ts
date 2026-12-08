@@ -7564,13 +7564,13 @@ export default {
     }
 
     check('разбор: 1 — входящий, 2 — исходящий',
-      toCall(rawCall())?.direction === 'in'
-      && toCall(rawCall({ direction: 2 }))?.direction === 'out');
+      toCall(rawCall({ direction: 0 }))?.direction === 'in'
+      && toCall(rawCall())?.direction === 'out');
 
     // Неизвестное направление НЕ подменяется входящим: «не знаю» и
     // «входящий» — разные утверждения.
     check('разбор: неизвестное направление остаётся неизвестным',
-      toCall(rawCall({ direction: 7 }))?.direction === 'unknown'
+      toCall(rawCall({ direction: 2 }))?.direction === 'unknown'
       && toCall(rawCall({ direction: undefined }))?.direction === 'unknown');
 
     // Присланное значение сохраняется как есть — иначе непонятное

@@ -1,5 +1,5 @@
 import { denyCron } from '@/lib/cron-auth';
-import { firstCallAt, lastCallAt, saveCalls } from '@/lib/db/calls';
+import { firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls } from '@/lib/db/calls';
 import { configShape, fetchCalls, moizvonkiConfig, type MoizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
@@ -56,15 +56,23 @@ const HISTORY_DAYS = 180;
 const HISTORY_STEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * Один шаг назад по истории: неделя перед самым ранним известным
- * звонком. Возвращает null, когда добирать больше нечего — истории на
- * глубину HISTORY_DAYS уже столько, сколько её у сервиса есть.
+ * Какое окно перечитать следующим. Два дела по очереди, по одному окну
+ * за прогон:
  *
- * Ошибку шага наружу не выпускаем: добор истории — дело не срочное, а
- * свежие звонки к этому времени уже записаны, и ронять из-за истории
- * весь прогон значит терять их.
+ *   1. Сначала СТАРЫЕ ЗАПИСИ БЕЗ присланного направления — звонки,
+ *      записанные до 8 декабря. Пока их не перечитать, направление у
+ *      них так и останется неизвестным: из базы его не вывести.
+ *   2. Потом вглубь истории, неделя за неделей, до HISTORY_DAYS.
+ *
+ * null — когда оба дела закончены.
  */
-async function backfill(config: MoizvonkiConfig) {
+async function nextWindow(): Promise<{ from: number; to: number } | null> {
+  const gap = await oldestWithoutRaw();
+  if (gap) {
+    const at = Date.parse(gap);
+    if (Number.isFinite(at)) return { from: at - 60 * 60 * 1000, to: at + 24 * 60 * 60 * 1000 };
+  }
+
   const first = await firstCallAt();
   if (!first) return null;
 
@@ -72,7 +80,21 @@ async function backfill(config: MoizvonkiConfig) {
   const to = Date.parse(first);
   if (!Number.isFinite(to) || to <= floor) return null;
 
-  const from = Math.max(floor, to - HISTORY_STEP_MS);
+  return { from: Math.max(floor, to - HISTORY_STEP_MS), to };
+}
+
+/**
+ * Один шаг добора — окно, которое выбрал nextWindow. Возвращает null,
+ * когда добирать больше нечего.
+ *
+ * Ошибку шага наружу не выпускаем: добор истории — дело не срочное, а
+ * свежие звонки к этому времени уже записаны, и ронять из-за истории
+ * весь прогон значит терять их.
+ */
+async function backfill(config: MoizvonkiConfig) {
+  const window = await nextWindow();
+  if (!window) return null;
+  const { from, to } = window;
 
   try {
     const { calls, skipped } = await fetchCalls(
@@ -81,7 +103,7 @@ async function backfill(config: MoizvonkiConfig) {
       Math.floor(to / 1000),
     );
     const { created } = await saveCalls(calls);
-    return { from: new Date(from).toISOString(), created, skipped };
+    return { from: new Date(from).toISOString(), to: new Date(to).toISOString(), created, skipped };
   } catch (e) {
     return { from: new Date(from).toISOString(), error: e instanceof Error ? e.message : 'не вышло' };
   }
