@@ -16,6 +16,7 @@ import {
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
 import { toMinor } from '@/lib/db/money';
+import { forgetMarketView } from '@/lib/db/market-cache';
 import { attempt, explain } from '@/lib/db/report';
 import { describeObject, type DraftResult } from '@/lib/ai/describe';
 import { geocode, type Spot } from '@/lib/geocode';
@@ -508,4 +509,20 @@ export async function findOnMap(formData: FormData): Promise<{
     // остаётся, точку всегда можно поставить рукой.
     return { point: null, error: 'Служба карт не ответила — поставьте точку сами.' };
   }
+}
+
+/**
+ * Пересчитать сравнение с рынком по этому объекту.
+ *
+ * Отдельным действием, а не правкой объекта: цена могла не меняться, а
+ * рынок с утра ушёл, и агенту нужен сегодняшний ответ. Считает не это
+ * действие, а следующая отрисовка карточки — здесь только забываем
+ * старое.
+ */
+export async function recountMarket(formData: FormData): Promise<void> {
+  const id = String(formData.get('id') ?? '');
+  // Отказ здесь ничего не ломает: не забыли старое — значит, показали
+  // прежний ответ, и человек нажмёт ещё раз.
+  await attempt(() => forgetMarketView(id));
+  revalidatePath(`/cabinet/objects/${id}`);
 }
