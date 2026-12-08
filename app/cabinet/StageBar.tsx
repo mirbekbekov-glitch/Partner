@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
 export type Stage = {
@@ -56,6 +56,32 @@ export function StageBar({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const at = stages.findIndex((s) => s.key === current);
+
+  /* ТЕКУЩИЙ ЭТАП ВИДЕН СРАЗУ.
+   *
+   * На узком экране полоса перестала переноситься в три ряда и
+   * прокручивается внутри себя — страница вбок больше не едет. Но у
+   * объекта с договором текущий этап четвёртый из пяти, и при такой
+   * прокрутке он оказывался за правым краем: карточка открывалась,
+   * показывая начало пути вместо того места, где объект сейчас.
+   *
+   * Подводим один раз при открытии и только если полоса и правда
+   * прокручивается: на широком экране двигать нечего, а лишний сдвиг
+   * увёл бы страницу к полосе от самого верха карточки. */
+  const barRef = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || bar.scrollWidth <= bar.clientWidth + 1) return;
+
+    const step = bar.querySelector<HTMLElement>('li[data-state="current"]');
+    if (!step) return;
+
+    bar.scrollLeft = Math.max(
+      0,
+      step.offsetLeft - (bar.clientWidth - step.offsetWidth) / 2,
+    );
+  }, [current]);
   const currentMovable = at >= 0 && stages[at].movable;
 
   const go = (key: string, ask?: string) => {
@@ -74,7 +100,7 @@ export function StageBar({
   return (
     <div className="stage-wrap">
       {offLabel ? <p className="warn" style={{ margin: '0 0 6px' }}>{offLabel}</p> : null}
-      <ol className="stage-bar" aria-label="Этап" data-busy={pending ? 'true' : undefined}>
+      <ol ref={barRef} className="stage-bar" aria-label="Этап" data-busy={pending ? 'true' : undefined}>
         {stages.map((s, i) => {
           const state = at < 0 ? 'todo' : i < at ? 'done' : i === at ? 'current' : 'todo';
           const clickable = canMove && currentMovable && s.movable && s.key !== current;

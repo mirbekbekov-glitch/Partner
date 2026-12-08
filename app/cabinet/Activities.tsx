@@ -38,6 +38,8 @@ export type ActivityRow = {
 };
 
 import { activityWhen as when } from '@/lib/activity-format';
+import { CallItem } from './CallItem';
+import type { CallRow } from '@/lib/db/calls';
 
 /**
  * Кнопки «выполнено» и «удалить».
@@ -158,17 +160,32 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
   );
 }
 
-/** Блок активностей на карточке сущности. */
+/**
+ * Блок активностей на карточке сущности.
+ *
+ * ЗВОНКИ — необязательной примесью, а не вторым списком рядом. Карточка
+ * объекта показывала «Активности» и под ними «Звонки», и, чтобы понять
+ * порядок событий, читающий склеивал две ленты глазами по времени.
+ * Переданы звонки — лента одна, обратным ходом времени; не переданы —
+ * всё как было, и карточки заявки и контакта этого не заметили.
+ *
+ * Записи и звонки остаются РАЗНЫМИ сущностями и в базе, и на экране:
+ * запись заводит агент, звонок происходит сам. Объединён показ, а не
+ * данные.
+ */
 export function Activities({
   entityType,
   entityId,
   rows,
   colleagues = [],
+  calls,
 }: {
   entityType: string;
   entityId: string;
   rows: ActivityRow[];
   colleagues?: Colleague[];
+  /** Звонки по номерам этой сущности. Переданы — лента становится общей. */
+  calls?: CallRow[];
 }) {
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -205,15 +222,60 @@ export function Activities({
   );
   const [kind, setKind] = useState('note');
 
+  /* ЧТО ПОКАЗЫВАТЬ В ЛЕНТЕ.
+   *
+   * После переноса истории из Битрикса у восьми объектов из тридцати
+   * восьми с разговорами набралось по полсотни звонков, у одного — сто
+   * двадцать четыре. В общей ленте заметка трёхмесячной давности
+   * оказывалась под ними всеми: объединение, которое должно было
+   * помочь, похоронило бы то немногое, что агент написал руками.
+   *
+   * Поэтому ленту можно сузить. По умолчанию «всё» — порядок событий и
+   * есть то, ради чего ленту объединяли; «записи» достаёт написанное
+   * людьми, «звонки» — разговоры. Ничего не прячется навсегда, это
+   * взгляд, а не фильтр данных. */
+  const [show, setShow] = useState<'all' | 'acts' | 'calls'>('all');
+
   // Свежие записи идут первыми и не дублируются с теми, что приехали со
   // страницы после её следующей загрузки.
   const seen = new Set(rows.map((r) => r.id));
-  const open = [...fresh.filter((r) => !seen.has(r.id)), ...rows.filter((r) => !r.done)];
-  const done = rows.filter((r) => r.done);
+  const mine = [...fresh.filter((r) => !seen.has(r.id)), ...rows];
+
+  const open = mine.filter((r) => !r.done);
+  const done = mine.filter((r) => r.done);
+
+  // Общая лента: записи и звонки вперемешку, новое сверху. Выполненные
+  // задачи здесь же — они часть того, что происходило, а не отдельный
+  // раздел внизу страницы, куда не доходят.
+  const merged = calls
+    ? [
+      ...(show === 'calls' ? [] : mine)
+        .map((a) => ({ at: a.created_at, act: a, call: null as CallRow | null })),
+      ...(show === 'acts' ? [] : calls)
+        .map((c) => ({ at: c.started_at, act: null as ActivityRow | null, call: c })),
+    ].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0))
+    : null;
 
   return (
     <>
-      <h2>Активности ({open.length})</h2>
+      <h2>
+        {merged ? `Хронология (${merged.length})` : `Активности (${open.length})`}
+      </h2>
+
+      {calls ? (
+        <div className="feed-pick" role="group" aria-label="Что показывать">
+          {([
+            ['all', `всё (${mine.length + calls.length})`],
+            ['acts', `записи (${mine.length})`],
+            ['calls', `звонки (${calls.length})`],
+          ] as const).map(([v, title]) => (
+            <button key={v} type="button" aria-pressed={show === v}
+                    onClick={() => setShow(v)}>
+              {title}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <form ref={formRef} action={formAction} className="stack card">
         <input type="hidden" name="entity_type" value={entityType} />
@@ -280,18 +342,35 @@ export function Activities({
         {state.error ? <p className="error">{state.error}</p> : null}
       </form>
 
-      {open.length === 0 && done.length === 0 ? (
-        <p className="empty">Записей пока нет.</p>
-      ) : null}
-
-      {open.map((a) => <Row key={a.id} a={a} colleagues={colleagues} />)}
-
-      {done.length > 0 ? (
+      {merged ? (
+        merged.length === 0 ? (
+          <p className="empty">
+            {show === 'acts' ? 'Записей пока нет — их заводят здесь, формой выше.'
+              : show === 'calls' ? 'Звонков по номерам этого объекта нет.'
+                : 'Пока ничего не происходило: ни записей, ни звонков по номерам '
+                  + 'этого объекта. Запись заводят здесь, звонки появляются сами.'}
+          </p>
+        ) : (
+          merged.map((e) => (e.act
+            ? <Row key={e.act.id} a={e.act} colleagues={colleagues} />
+            : <div key={`call-${e.call!.id}`} className="act call"><CallItem r={e.call!} /></div>))
+        )
+      ) : (
         <>
-          <h2>Выполнено ({done.length})</h2>
-          {done.map((a) => <Row key={a.id} a={a} />)}
+          {open.length === 0 && done.length === 0 ? (
+            <p className="empty">Записей пока нет.</p>
+          ) : null}
+
+          {open.map((a) => <Row key={a.id} a={a} colleagues={colleagues} />)}
+
+          {done.length > 0 ? (
+            <>
+              <h2>Выполнено ({done.length})</h2>
+              {done.map((a) => <Row key={a.id} a={a} />)}
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
     </>
   );
 }

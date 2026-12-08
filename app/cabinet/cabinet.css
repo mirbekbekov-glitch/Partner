@@ -1032,7 +1032,7 @@ a.tbl-sub:hover { color: var(--accent); }
 /* Две колонки карточки: слева данные и люди, справа лента дел. */
 .card-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-bottom: 28px; }
 .card-split > div > h2:first-child { margin-top: 0; }
-@media (max-width: 900px) { .card-split { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .card-split { grid-template-columns: minmax(0, 1fr); } }
 
 /* Люди объекта: роль мелко, имя крупно, телефон кнопкой. */
 .people { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
@@ -1099,14 +1099,6 @@ a.tbl-sub:hover { color: var(--accent); }
 .board-what { color: var(--fg); }
 
 /* Длинное описание объекта — началом, раскрывается по щелчку. */
-.obj-desc-more { margin-top: 16px; }
-.obj-desc-more > summary { list-style: none; cursor: pointer; white-space: pre-line;
-  font-size: 1.05rem; line-height: 1.6; max-width: 72ch; }
-.obj-desc-more > summary::-webkit-details-marker { display: none; }
-.obj-desc-more[open] .d-short { display: none; }
-.obj-desc-more .d-toggle::after { content: " Показать полностью"; color: var(--info-fg); font-weight: 600; white-space: nowrap; }
-.obj-desc-more[open] .d-toggle::after { content: "Свернуть описание"; }
-.obj-desc-more > .obj-desc { margin-top: 8px; }
 
 /* Справка о переносе из Битрикса — мелко и приглушённо: это не слова
    клиента, а пометка о происхождении. */
@@ -1156,3 +1148,104 @@ a.tbl-sub:hover { color: var(--accent); }
 .act-files a { display: block; width: 84px; height: 84px; overflow: hidden;
   border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--sunk); }
 .act-files img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ───────────────── Карточка объекта: спокойный экран ─────────────────
+ *
+ * На одном экране соревновались этапы, фото во всю колонку, крупные
+ * характеристики, контакты, описание, форма записи и звонки. Каждый блок
+ * по отдельности был оправдан, а вместе они не складывались в ответ на
+ * вопрос «что это за объект и что с ним происходит».
+ *
+ * Разделение то же, что в привычных CRM: слева ЧТО и КТО, справа —
+ * ЧТО С НИМ ДЕЛАЛИ. Ничего не убрано: редкое ушло под раскрытие.
+ */
+
+/* Полоса контента. В кабинете страницы идут во всю ширину — так ведут
+   себя таблицы, которым ширина нужна. Карточке она во вред: на широком
+   мониторе строка описания разъезжается знаков на двести, и глаз теряет
+   начало следующей. */
+.obj-page { max-width: 1400px; }
+
+/* Шапка: подпись, название, цена. Цена рядом с названием, а не под ним
+   отдельной строкой в полтора сантиметра высотой — она важна, но это
+   не заголовок. */
+.obj-head { margin-bottom: 14px; }
+.obj-head .req-wish { margin: 0; font-size: clamp(1.35rem, 2vw, 1.75rem); }
+.obj-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.obj-title-row .obj-price { font-size: 1.25rem; margin: 0; white-space: nowrap; }
+
+/* Две колонки 40/60: сведения слева узкой колонкой, работа справа. */
+.obj-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; }
+@media (max-width: 1000px) { .obj-split { grid-template-columns: minmax(0, 1fr); } }
+
+.obj-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+
+/* Проигрыватель записи шириной по месту, а не по своим 300 px: на
+   узком экране он раздвигал колонку, и страница ехала вбок. */
+.call-rec { width: 100%; max-width: 100%; }
+
+/* Блок сведений. Та же поверхность, что у .card, но своим именем: у
+   .card есть правила ширины для форм, которые здесь ни к чему. Имя с
+   приставкой, а не просто .panel: таблица стилей общая на весь кабинет,
+   и короткое слово однажды столкнулось бы с чужим блоком. */
+.obj-panel { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.obj-panel > h3 { margin: 0 0 10px; font-size: .8rem; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+.obj-panel > :last-child { margin-bottom: 0; }
+
+/* Характеристики — компактной сеткой. Прежние .req-facts рисовали
+   значения в 1.25rem: семь чисел такого размера читались как семь
+   заголовков, и среди них терялась цена. */
+.obj-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 10px 14px; margin: 0; }
+.obj-facts dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); margin-bottom: 2px; }
+.obj-facts dd { margin: 0; font-size: .98rem; font-weight: 600; }
+
+/* Фото — превью, а не обложка. Было до 340 px высотой и занимало
+   первый экран целиком. */
+.obj-shot { width: 100%; height: 160px; object-fit: cover; border-radius: var(--r-md);
+  display: block; }
+.obj-shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.obj-shots img { width: 72px; height: 54px; object-fit: cover; border-radius: var(--r-sm); display: block; }
+
+/* Раскрытия: «Все параметры», «Показать описание». Один вид на оба,
+   чтобы вторичное выглядело вторичным. */
+.obj-more { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.obj-more > summary { cursor: pointer; list-style: none; font-size: .9rem;
+  color: var(--info-fg); font-weight: 600; }
+.obj-more > summary::-webkit-details-marker { display: none; }
+.obj-more > summary::after { content: ' ▾'; }
+.obj-more[open] > summary::after { content: ' ▴'; }
+.obj-more .obj-desc { font-size: .95rem; margin-top: 8px; }
+
+/* Параметры списком «ключ — значение»: их десяток, и сетка из плиток
+   на таком количестве читается хуже строк. */
+.obj-rows { display: grid; gap: 6px; margin: 10px 0 0; }
+.obj-rows > div { display: flex; justify-content: space-between; gap: 12px; font-size: .92rem; }
+.obj-rows dt { color: var(--muted); }
+.obj-rows dd { margin: 0; text-align: right; }
+
+/* Люди объекта внутри панели: рамка уже есть у панели. */
+.obj-panel .req-client { padding: 0; border: 0; background: none; }
+
+/* Этапы на узком экране — одной полосой с прокруткой внутри неё, а не
+   переносом на три ряда. Страница при этом вбок не едет. */
+@media (max-width: 760px) {
+  .stage-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+  .stage-bar li { flex: 0 0 auto; min-width: 0; }
+  .stage-bar li > * { white-space: nowrap; font-size: .85rem; padding: 6px 10px; }
+}
+
+/* Переключатель ленты: всё · записи · звонки. Три кнопки в ряд, тихие,
+   нажатая выделена заливкой. Не вкладки: вкладки обещают разные
+   разделы, а здесь один список, на который смотрят по-разному. */
+.feed-pick { display: flex; gap: 6px; margin: 0 0 12px; flex-wrap: wrap; }
+.feed-pick button {
+  padding: 4px 10px; font-size: .85rem; border-radius: var(--r-full);
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  cursor: pointer;
+}
+.feed-pick button[aria-pressed='true'] { background: var(--sunk); color: var(--fg); font-weight: 600; }
+.feed-pick button:hover { color: var(--fg); }
