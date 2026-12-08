@@ -36,6 +36,52 @@ const MAX_BYTES = 12 * 1024 * 1024;
 
 export type Transcript = { text: string } | { error: string };
 
+/**
+ * Мусор, который whisper выдаёт на неразборчивой записи.
+ *
+ * Это не домысел, а наблюдение: на разговоре 8 декабря в 16:15 модель
+ * вернула 203 знака «Субтитры делал DimaTorzok», повторённых подряд.
+ * Модель училась на субтитрах с видео, и там, где речи не разобрать,
+ * она дописывает концовку титров — уверенно и связно, то есть ровно
+ * так, как выглядит настоящая расшифровка.
+ *
+ * Такой текст опаснее пустого: пустой виден сразу, а этот притворяется
+ * разговором, и агент, открывший карточку через месяц, решит, что
+ * разговор был про субтитры.
+ */
+const JUNK = [
+  /субтитр/i,
+  /DimaTorzok/i,
+  /продолжение следует/i,
+  /редактор субтитров/i,
+  /корректор/i,
+  /^[\s.!?…-]*$/,
+];
+
+/**
+ * Повтор одного и того же — вторая примета той же беды. Модель
+ * зацикливается на фразе и повторяет её до конца записи.
+ *
+ * Считаем по словам: если одно слово занимает больше половины текста,
+ * а слов в нём хотя бы десяток, это не разговор.
+ */
+function looping(text: string): boolean {
+  const words = text.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+  if (words.length < 10) return false;
+
+  const count = new Map<string, number>();
+  for (const w of words) count.set(w, (count.get(w) ?? 0) + 1);
+  const top = Math.max(...count.values());
+  return top / words.length > 0.5;
+}
+
+/** Похоже ли это на расшифровку разговора, а не на мусор модели. */
+export function speechLike(text: string): boolean {
+  if (!text) return false;
+  if (JUNK.some((rule) => rule.test(text))) return false;
+  return !looping(text);
+}
+
 /** base64 кусками: один apply на мегабайты переполняет стек аргументов. */
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -72,8 +118,8 @@ export async function transcribeRecording(url: string): Promise<Transcript> {
 
     // Пустой ответ — это НЕ расшифровка «тишина». Это «модель ничего не
     // разобрала», и записать его как текст разговора значило бы сказать,
-    // что в разговоре не было слов.
-    return text ? { text } : { error: 'модель не разобрала речь' };
+    // что в разговоре не было слов. То же и с мусором: см. speechLike.
+    return speechLike(text) ? { text } : { error: 'модель не разобрала речь' };
   } catch (e) {
     return { error: e instanceof Error ? e.message : 'модель не ответила' };
   }
