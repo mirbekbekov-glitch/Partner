@@ -34,7 +34,6 @@ import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
 import { telHref, phoneText } from '@/lib/contact-links';
-import { Calls } from '../../Calls';
 import { contactsCalls } from '@/lib/db/calls';
 
 /**
@@ -74,9 +73,6 @@ function objectStages(hasMandate: boolean): Stage[] {
     },
   ];
 }
-
-/** Сколько знаков описания видно сразу; дальше — «Показать полностью». */
-const DESC_SHORT = 320;
 
 /** Кем контакт приходится объекту. */
 const ROLE_RU: Record<string, string> = {
@@ -230,10 +226,12 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // Пустые строки между фразами схлопываются: с ними описание с house.kg
   // занимало вдвое больше места, чем текста в нём.
   const desc = (object.description ?? '').replace(/\n\s*\n+/g, '\n').trim();
-  const cut = desc.lastIndexOf(' ', DESC_SHORT);
-  const descShort = desc.length > DESC_SHORT
-    ? `${desc.slice(0, cut > 0 ? cut : DESC_SHORT).trimEnd()}…` : desc;
 
+  // ГЛАВНЫЕ ЧЕТЫРЕ-ПЯТЬ, а не всё подряд. Прежде на первом экране
+  // стояли семь характеристик одинакового размера, и «год постройки»
+  // весил ровно столько же, сколько площадь. Остальное не убрано — оно
+  // под «Все параметры», и ни одно поле не потеряно.
+  //
   // Только заполненное: прочерк на месте этажа выглядел бы как данные.
   const objectFacts = [
     { label: 'Площадь', value: object.area ? `${object.area} м²` : '' },
@@ -241,32 +239,51 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
     { label: 'Этаж', value: object.floor
       ? `${object.floor}${object.floors_total ? ` из ${object.floors_total}` : ''}` : '' },
     { label: 'Район', value: object.zone ?? '' },
-    { label: 'Участок', value: object.land_area ? `${object.land_area} сот.` : '' },
-    { label: 'Год постройки', value: object.build_year ? String(object.build_year) : '' },
     { label: 'Цена за м²', value: object.area
       ? money(Math.round(object.price / object.area), object.currency) : '' },
   ].filter((f) => f.value);
 
+  // Редкое — под раскрытием. Номер дома сюда НЕ попадает намеренно:
+  // точный адрес закрыт инвариантом 4 и уже заменён ориентиром в самом
+  // адресе, а отдельная строка «дом 113» вернула бы его обратно тому,
+  // кому он не положен.
+  const extraFacts = [
+    { label: 'Вид', value: object.subkind ?? '' },
+    { label: 'Участок', value: object.land_area ? `${object.land_area} сот.` : '' },
+    { label: 'Год постройки', value: object.build_year ? String(object.build_year) : '' },
+    { label: 'Тип дома', value: object.building_type ?? '' },
+    { label: 'Серия', value: object.serie ?? '' },
+    { label: 'Вид коммерции', value: object.commercial_type ?? '' },
+    { label: 'Где комната', value: object.room_location ?? '' },
+    { label: 'Паркинг', value: object.parking_type ?? '' },
+    { label: 'Срок аренды', value: object.rental_term ?? '' },
+    { label: 'Город', value: object.city ?? '' },
+    { label: 'Область', value: object.region ?? '' },
+    { label: 'Микрорайон', value: object.micro_district ?? '' },
+  ].filter((f) => f.value);
+
   return (
-    <>
+    <div className="obj-page">
       <FlashToast />
-      {/* ГЛАВНОЕ — НАВЕРХУ И КРУПНО: что за объект, сколько стоит, чей он
-          и как позвонить. Раньше карточка начиналась со служебного —
-          публикация, выгрузка, фид, — а описания, фото и этажа не
-          показывала вовсе: чтобы понять, что это за объект, надо было
-          идти в редактирование. Служебное осталось, но ниже. */}
-      <p className="req-eyebrow">
-        {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'}
-        {' · '}
-        {KIND_LABEL[object.kind] ?? object.kind}
-        {' · '}
-        <span className="tag" data-tone={PUBLICATION_TONE[object.publication_state]}>{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
-      </p>
-      <h1 className="req-wish" style={{ marginBottom: 6 }}>{object.address}</h1>
-      <p className="obj-price">
-        {money(object.price, object.currency)}
-        {object.deal_type === 'rent' ? <span className="obj-per"> в месяц</span> : null}
-      </p>
+      {/* ШАПКА. Что за объект, сколько стоит и в каком он состоянии —
+          тремя строками, а не третью экрана. Цена стоит рядом с
+          названием: она важна, но это не второй заголовок. */}
+      <header className="obj-head">
+        <p className="req-eyebrow">
+          {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'}
+          {' · '}
+          {KIND_LABEL[object.kind] ?? object.kind}
+          {' · '}
+          <span className="tag" data-tone={PUBLICATION_TONE[object.publication_state]}>{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
+        </p>
+        <div className="obj-title-row">
+          <h1 className="req-wish">{object.address}</h1>
+          <p className="obj-price">
+            {money(object.price, object.currency)}
+            {object.deal_type === 'rent' ? <span className="obj-per"> в месяц</span> : null}
+          </p>
+        </div>
+      </header>
 
       <StageBar
         stages={objectStages(!!mandate)}
@@ -283,106 +300,141 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           дальше. Лента дел раньше лежала в самом низу, под подборами, и
           до неё не доходили: «что нужно сделать» должно стоять рядом с
           объектом, а не после всего остального. */}
-      <div className="card-split">
-        <div>
-          {object.photos.length > 0 ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="obj-photo" src={object.photos[0]} alt={`Фото: ${object.address}`} />
-          ) : null}
-          <dl className="req-facts">
-            {objectFacts.map((f) => (
-              <div key={f.label}>
-                <dt>{f.label}</dt>
-                <dd>{f.value}</dd>
-              </div>
-            ))}
-          </dl>
+      {/* ДВЕ КОЛОНКИ. Слева — что это за объект и кто за ним стоит;
+          справа — что с ним делали и что сделать дальше. Узкая колонка
+          сведений и широкая рабочая, а не наоборот: сведения читают
+          глазами сверху вниз, а в ленте пишут. */}
+      <div className="card-split obj-split">
+        <aside className="obj-side">
+          <section className="panel">
+            <h3>Объект</h3>
+
+            {/* ФОТО — ПРЕВЬЮ. Было во всю колонку высотой до 340 px и
+                съедало первый экран; характеристики и контакты
+                начинались за сгибом. Остальные снимки — под раскрытием,
+                доступ к ним не потерян. */}
+            {object.photos.length > 0 ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className="obj-shot" src={object.photos[0]} alt={`Фото: ${object.address}`} />
+                {object.photos.length > 1 ? (
+                  <details className="obj-more">
+                    <summary>Ещё {object.photos.length - 1} фото</summary>
+                    <div className="obj-shots">
+                      {object.photos.slice(1).map((url, i) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img key={url} src={url} alt={`Фото ${i + 2}: ${object.address}`} />
+                      ))}
+                    </div>
+                  </details>
+                ) : null}
+              </>
+            ) : null}
+
+            <dl className="obj-facts" style={{ marginTop: object.photos.length ? 14 : 0 }}>
+              {objectFacts.map((f) => (
+                <div key={f.label}>
+                  <dt>{f.label}</dt>
+                  <dd>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+
+            {extraFacts.length > 0 ? (
+              <details className="obj-more">
+                <summary>Все параметры</summary>
+                <dl className="obj-rows">
+                  {extraFacts.map((f) => (
+                    <div key={f.label}>
+                      <dt>{f.label}</dt>
+                      <dd>{f.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            ) : null}
+
+            {/* ОПИСАНИЕ — целиком под раскрытием, а не началом в
+                полтораста знаков. Тексты с house.kg идут с пустой
+                строкой после каждой фразы; пустые строки схлопываются,
+                но и без них полторы тысячи знаков отодвигали контакты
+                на второй экран. */}
+            {desc ? (
+              <details className="obj-more">
+                <summary>Показать описание</summary>
+                <p className="obj-desc">{desc}</p>
+              </details>
+            ) : (
+              <p className="tbl-note" style={{ marginTop: 12 }}>
+                Описания нет. Добавьте его в редактировании — без описания
+                объявление не примет площадка и не поймёт коллега.
+              </p>
+            )}
+          </section>
 
           {/* ВСЕ ЛЮДИ ОБЪЕКТА, каждый со своим телефоном. Чужой контакт
               виден строкой «скрыт»: он есть, но вам не положен
               (инвариант 4), и заводить его второй раз не нужно. */}
-          <div className="req-client" style={{ marginTop: 16 }}>
-            <span className="key">Контакты объекта</span>
-            {people.length === 0 ? (
-              <p className="req-client-name">
-                <span className="warn">номер собственника не записан</span>
+          <section className="panel">
+            <h3>Контакты</h3>
+            <div className="req-client">
+              {people.length === 0 ? (
+                <p className="req-client-name">
+                  <span className="warn">номер собственника не записан</span>
+                </p>
+              ) : (
+                <ul className="people">
+                  {people.map((m, i) => (
+                    <li key={m.contact_id ?? `hidden-${i}`}>
+                      <div>
+                        <span className="people-role">{ROLE_RU[m.role] ?? m.role}</span>
+                        {m.contact_id ? (
+                          <Link className="people-name" href={`/cabinet/contacts/${m.contact_id}`}>
+                            {m.name}
+                          </Link>
+                        ) : (
+                          <ContactCell name={null} />
+                        )}
+                      </div>
+                      {m.phone ? (
+                        <a className="btn" href={telHref(m.phone)}>{phoneText(m.phone) ?? m.phone}</a>
+                      ) : m.contact_id ? (
+                        <span className="tbl-note">нет телефона</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canEdit === true ? (
+                <AddPerson objectId={object.id} action={addObjectPerson} open={people.length === 0} />
+              ) : null}
+              <p className="key" style={{ marginTop: 12 }}>
+                Ведёт {object.responsible_name ?? '—'}
+                {object.created_by_name
+                  && object.created_by_name !== object.responsible_name
+                  ? ` · завёл ${object.created_by_name}` : ''}
               </p>
-            ) : (
-              <ul className="people">
-                {people.map((m, i) => (
-                  <li key={m.contact_id ?? `hidden-${i}`}>
-                    <div>
-                      <span className="people-role">{ROLE_RU[m.role] ?? m.role}</span>
-                      {m.contact_id ? (
-                        <Link className="people-name" href={`/cabinet/contacts/${m.contact_id}`}>
-                          {m.name}
-                        </Link>
-                      ) : (
-                        <ContactCell name={null} />
-                      )}
-                    </div>
-                    {m.phone ? (
-                      <a className="btn" href={telHref(m.phone)}>{phoneText(m.phone) ?? m.phone}</a>
-                    ) : m.contact_id ? (
-                      <span className="tbl-note">нет телефона</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {canEdit === true ? (
-              <AddPerson objectId={object.id} action={addObjectPerson} open={people.length === 0} />
-            ) : null}
-            <p className="key" style={{ marginTop: 12 }}>
-              Ведёт {object.responsible_name ?? '—'}
-              {object.created_by_name
-                && object.created_by_name !== object.responsible_name
-                ? ` · завёл ${object.created_by_name}` : ''}
-            </p>
-          </div>
-
-          {/* ОПИСАНИЕ — свёрнутым, как в Битриксе. Тексты с house.kg идут
-              с пустой строкой после каждой фразы: полторы тысячи знаков
-              растягивались на два экрана, и контакты объекта уезжали на
-              третий. Пустые строки схлопываются, длинное описание
-              показывается началом и раскрывается по щелчку. */}
-          {desc ? (
-            desc.length > DESC_SHORT ? (
-              <details className="obj-desc-more">
-                <summary>
-                  <span className="d-short">{descShort}</span>
-                  <span className="d-toggle" />
-                </summary>
-                <p className="obj-desc">{desc}</p>
-              </details>
-            ) : (
-              <p className="obj-desc">{desc}</p>
-            )
-          ) : (
-            <p className="tbl-note" style={{ marginTop: 12 }}>
-              Описания нет. Добавьте его в редактировании — без описания
-              объявление не примет площадка и не поймёт коллега.
-            </p>
-          )}
-        </div>
+            </div>
+          </section>
+        </aside>
 
         <div>
+          {/* ОДНА ЛЕНТА вместо двух списков. Записи агентов и звонки
+              лежали порознь — «Активности», ниже «Звонки», — и порядок
+              событий приходилось восстанавливать глазами по времени.
+              Данные при этом остались разными: запись заводит агент,
+              звонок происходит сам.
+
+              Звонки показываем только там, где есть открытые контакты:
+              «звонков нет» у чужого объекта читалось бы как факт, а это
+              незнание (инвариант 4). */}
           <Activities
             entityType="object"
             entityId={object.id}
             rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
+            calls={people.some((m) => m.contact_id) ? (calls ?? []) : undefined}
           />
-
-          {/* Звонки по объекту — то же, что на карточке заявки: запись
-              заводит агент, звонок происходит сам. Прячем блок, когда
-              открытых контактов нет вовсе: «звонков нет» у чужого
-              объекта читалось бы как факт, а это незнание. */}
-          {people.some((m) => m.contact_id) ? (
-            <div style={{ marginTop: 24 }}>
-              <Calls rows={calls ?? []} empty="Звонков по номерам этого объекта нет." />
-            </div>
-          ) : null}
         </div>
       </div>
 
@@ -766,6 +818,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         back={`/cabinet/objects/${object.id}`}
         emptyHint="Нет открытых потребностей с подходящим типом сделки, под которые этот объект ещё не подобран."
       />
-    </>
+    </div>
   );
 }
