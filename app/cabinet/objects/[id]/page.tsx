@@ -34,7 +34,7 @@ import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
 import { telHref, phoneText } from '@/lib/contact-links';
-import { contactsCalls } from '@/lib/db/calls';
+import { CALLS_SHOWN, contactsCalls } from '@/lib/db/calls';
 
 /**
  * Этапы объекта — те же, что колонки доски предложения.
@@ -162,7 +162,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // узнать, что разговоров больше, и сказать об этом. Без него счётчик
   // «звонки (50)» у объекта, где их сто двадцать четыре, читался бы как
   // полное число — и это было бы неправдой, а не сокращением.
-  const CALLS_SHOWN = 50;
   const callRows = await contactsCalls(
     people.map((m) => m.contact_id).filter(Boolean) as string[],
     CALLS_SHOWN + 1,

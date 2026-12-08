@@ -13,7 +13,7 @@ import { ContactForm, type ContactDraft } from '../ContactForm';
 import { ROLE_RU } from '@/lib/contact-roles';
 import { Phones } from '../Phones';
 import { Calls } from '../../Calls';
-import { contactCalls } from '@/lib/db/calls';
+import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { MergeForm } from '../MergeForm';
 import { Ownerships, type OwnershipRow, type LinkableObject } from '../Ownerships';
 import { updateContact } from '../actions';
@@ -48,7 +48,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       linkableObjects(),
       // Звонки ищутся по номерам контакта, поэтому идут тем же запросом
       // параллельно: от phones они не зависят.
-      contactCalls(id),
+      contactCalls(id, CALLS_SHOWN + 1),
     ]);
 
 
@@ -123,7 +123,8 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
         colleagues={(colleagues ?? []) as Colleague[]}
       />
 
-      <Calls rows={calls ?? []} />
+      <Calls rows={(calls ?? []).slice(0, CALLS_SHOWN)}
+             more={(calls ?? []).length > CALLS_SHOWN} />
 
       {canEdit ? (
         <>

@@ -20,11 +20,18 @@ import { CallItem } from './CallItem';
  */
 
 export function Calls(
-  { rows, empty }: { rows: CallRow[]; empty?: string },
+  { rows, empty, more = false }: { rows: CallRow[]; empty?: string; more?: boolean },
 ) {
   return (
     <>
       <h2>Звонки ({rows.length})</h2>
+
+      {/* Предел сработал — говорим об этом. «Звонки (300)» у номера, по
+          которому звонили больше, читалось бы как полное число, и
+          агент решил бы, что видит историю целиком. */}
+      {more ? (
+        <p className="key">Показаны последние {rows.length} разговоров — их больше.</p>
+      ) : null}
 
       {rows.length === 0 ? (
         <p className="empty">
