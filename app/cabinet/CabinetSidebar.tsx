@@ -10,6 +10,7 @@ import {
   Calculator,
   CalendarCheck,
   CheckCircle2,
+  Database,
   ExternalLink,
   FileCheck2,
   FileText,
@@ -238,6 +239,8 @@ export function CabinetSidebar({
                 'Связь с группой: проверка и сообщение')}
               {link('/cabinet/admin/threads', 'Threads', AtSign, false,
                 'Публикации объектов в Threads')}
+              {link('/cabinet/admin/bitrix', 'Битрикс24', Database, false,
+                'Что осталось в ленте сделок старой CRM')}
               {link('/cabinet/admin/health', 'Состояние', Activity, false,
                 'Здоровье системы: база, хранилище, очереди')}
             </>
