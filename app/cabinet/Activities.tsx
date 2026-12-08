@@ -222,6 +222,20 @@ export function Activities({
   );
   const [kind, setKind] = useState('note');
 
+  /* ЧТО ПОКАЗЫВАТЬ В ЛЕНТЕ.
+   *
+   * После переноса истории из Битрикса у восьми объектов из тридцати
+   * восьми с разговорами набралось по полсотни звонков, у одного — сто
+   * двадцать четыре. В общей ленте заметка трёхмесячной давности
+   * оказывалась под ними всеми: объединение, которое должно было
+   * помочь, похоронило бы то немногое, что агент написал руками.
+   *
+   * Поэтому ленту можно сузить. По умолчанию «всё» — порядок событий и
+   * есть то, ради чего ленту объединяли; «записи» достаёт написанное
+   * людьми, «звонки» — разговоры. Ничего не прячется навсегда, это
+   * взгляд, а не фильтр данных. */
+  const [show, setShow] = useState<'all' | 'acts' | 'calls'>('all');
+
   // Свежие записи идут первыми и не дублируются с теми, что приехали со
   // страницы после её следующей загрузки.
   const seen = new Set(rows.map((r) => r.id));
@@ -235,8 +249,10 @@ export function Activities({
   // раздел внизу страницы, куда не доходят.
   const merged = calls
     ? [
-      ...mine.map((a) => ({ at: a.created_at, act: a, call: null as CallRow | null })),
-      ...calls.map((c) => ({ at: c.started_at, act: null as ActivityRow | null, call: c })),
+      ...(show === 'calls' ? [] : mine)
+        .map((a) => ({ at: a.created_at, act: a, call: null as CallRow | null })),
+      ...(show === 'acts' ? [] : calls)
+        .map((c) => ({ at: c.started_at, act: null as ActivityRow | null, call: c })),
     ].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0))
     : null;
 
@@ -245,6 +261,21 @@ export function Activities({
       <h2>
         {merged ? `Хронология (${merged.length})` : `Активности (${open.length})`}
       </h2>
+
+      {calls ? (
+        <div className="feed-pick" role="group" aria-label="Что показывать">
+          {([
+            ['all', `всё (${mine.length + calls.length})`],
+            ['acts', `записи (${mine.length})`],
+            ['calls', `звонки (${calls.length})`],
+          ] as const).map(([v, title]) => (
+            <button key={v} type="button" aria-pressed={show === v}
+                    onClick={() => setShow(v)}>
+              {title}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <form ref={formRef} action={formAction} className="stack card">
         <input type="hidden" name="entity_type" value={entityType} />
@@ -314,8 +345,10 @@ export function Activities({
       {merged ? (
         merged.length === 0 ? (
           <p className="empty">
-            Пока ничего не происходило: ни записей, ни звонков по номерам
-            этого объекта. Запись заводят здесь, звонки появляются сами.
+            {show === 'acts' ? 'Записей пока нет — их заводят здесь, формой выше.'
+              : show === 'calls' ? 'Звонков по номерам этого объекта нет.'
+                : 'Пока ничего не происходило: ни записей, ни звонков по номерам '
+                  + 'этого объекта. Запись заводят здесь, звонки появляются сами.'}
           </p>
         ) : (
           merged.map((e) => (e.act

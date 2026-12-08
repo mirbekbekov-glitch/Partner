@@ -306,7 +306,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           глазами сверху вниз, а в ленте пишут. */}
       <div className="card-split obj-split">
         <aside className="obj-side">
-          <section className="panel">
+          <section className="obj-panel">
             <h3>Объект</h3>
 
             {/* ФОТО — ПРЕВЬЮ. Было во всю колонку высотой до 340 px и
@@ -375,7 +375,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           {/* ВСЕ ЛЮДИ ОБЪЕКТА, каждый со своим телефоном. Чужой контакт
               виден строкой «скрыт»: он есть, но вам не положен
               (инвариант 4), и заводить его второй раз не нужно. */}
-          <section className="panel">
+          <section className="obj-panel">
             <h3>Контакты</h3>
             <div className="req-client">
               {people.length === 0 ? (

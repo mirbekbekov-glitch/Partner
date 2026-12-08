@@ -1099,14 +1099,6 @@ a.tbl-sub:hover { color: var(--accent); }
 .board-what { color: var(--fg); }
 
 /* Длинное описание объекта — началом, раскрывается по щелчку. */
-.obj-desc-more { margin-top: 16px; }
-.obj-desc-more > summary { list-style: none; cursor: pointer; white-space: pre-line;
-  font-size: 1.05rem; line-height: 1.6; max-width: 72ch; }
-.obj-desc-more > summary::-webkit-details-marker { display: none; }
-.obj-desc-more[open] .d-short { display: none; }
-.obj-desc-more .d-toggle::after { content: " Показать полностью"; color: var(--info-fg); font-weight: 600; white-space: nowrap; }
-.obj-desc-more[open] .d-toggle::after { content: "Свернуть описание"; }
-.obj-desc-more > .obj-desc { margin-top: 8px; }
 
 /* Справка о переносе из Битрикса — мелко и приглушённо: это не слова
    клиента, а пометка о происхождении. */
@@ -1192,12 +1184,14 @@ a.tbl-sub:hover { color: var(--accent); }
    узком экране он раздвигал колонку, и страница ехала вбок. */
 .call-rec { width: 100%; max-width: 100%; }
 
-/* Блок сведений. Та же поверхность, что у .card, но своим именем:
-   у .card есть правила ширины для форм, которые здесь ни к чему. */
-.panel { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
-.panel > h3 { margin: 0 0 10px; font-size: .8rem; text-transform: uppercase;
+/* Блок сведений. Та же поверхность, что у .card, но своим именем: у
+   .card есть правила ширины для форм, которые здесь ни к чему. Имя с
+   приставкой, а не просто .panel: таблица стилей общая на весь кабинет,
+   и короткое слово однажды столкнулось бы с чужим блоком. */
+.obj-panel { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.obj-panel > h3 { margin: 0 0 10px; font-size: .8rem; text-transform: uppercase;
   letter-spacing: .05em; color: var(--muted); font-weight: 600; }
-.panel > :last-child { margin-bottom: 0; }
+.obj-panel > :last-child { margin-bottom: 0; }
 
 /* Характеристики — компактной сеткой. Прежние .req-facts рисовали
    значения в 1.25rem: семь чисел такого размера читались как семь
@@ -1233,7 +1227,7 @@ a.tbl-sub:hover { color: var(--accent); }
 .obj-rows dd { margin: 0; text-align: right; }
 
 /* Люди объекта внутри панели: рамка уже есть у панели. */
-.panel .req-client { padding: 0; border: 0; background: none; }
+.obj-panel .req-client { padding: 0; border: 0; background: none; }
 
 /* Этапы на узком экране — одной полосой с прокруткой внутри неё, а не
    переносом на три ряда. Страница при этом вбок не едет. */
@@ -1243,3 +1237,15 @@ a.tbl-sub:hover { color: var(--accent); }
   .stage-bar li { flex: 0 0 auto; min-width: 0; }
   .stage-bar li > * { white-space: nowrap; font-size: .85rem; padding: 6px 10px; }
 }
+
+/* Переключатель ленты: всё · записи · звонки. Три кнопки в ряд, тихие,
+   нажатая выделена заливкой. Не вкладки: вкладки обещают разные
+   разделы, а здесь один список, на который смотрят по-разному. */
+.feed-pick { display: flex; gap: 6px; margin: 0 0 12px; flex-wrap: wrap; }
+.feed-pick button {
+  padding: 4px 10px; font-size: .85rem; border-radius: var(--r-full);
+  border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  cursor: pointer;
+}
+.feed-pick button[aria-pressed='true'] { background: var(--sunk); color: var(--fg); font-weight: 600; }
+.feed-pick button:hover { color: var(--fg); }
