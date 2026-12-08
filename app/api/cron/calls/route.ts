@@ -1,5 +1,8 @@
 import { denyCron } from '@/lib/cron-auth';
-import { firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls } from '@/lib/db/calls';
+import {
+  callsToTranscribe, firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls, saveTranscript,
+} from '@/lib/db/calls';
+import { transcribeRecording } from '@/lib/ai/transcribe';
 import { configShape, fetchCalls, moizvonkiConfig, type MoizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
@@ -53,6 +56,16 @@ const COLD_START_DAYS = 7;
  * без ручного запуска с ключом.
  */
 const HISTORY_DAYS = 180;
+
+/**
+ * Сколько записей расшифровывать за прогон.
+ *
+ * Пять, а не все: расшифровка идёт в модель и занимает секунды на
+ * разговор, а у расписания есть предел. Пять каждые четверть часа —
+ * это около пятисот в сутки, больше, чем агентство наговаривает.
+ * Накопившаяся история разойдётся за день-два сама.
+ */
+const TRANSCRIBE_PER_RUN = 5;
 const HISTORY_STEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -109,6 +122,33 @@ async function backfill(config: MoizvonkiConfig) {
   }
 }
 
+/**
+ * Расшифровка нескольких записей за прогон.
+ *
+ * Здесь же, а не отдельным расписанием: расшифровывать нечего, пока
+ * звонок не записан, и два расписания вокруг одной таблицы разошлись бы
+ * во времени без всякой пользы.
+ *
+ * Неудача одной записи не трогает остальные и не роняет прогон: причина
+ * ложится в строку звонка, и больше эту запись не берут.
+ */
+async function transcribe() {
+  const pending = await callsToTranscribe(TRANSCRIBE_PER_RUN);
+  if (pending.length === 0) return null;
+
+  let сделано = 0;
+  let отказов = 0;
+
+  for (const call of pending) {
+    const result = await transcribeRecording(call.url);
+    await saveTranscript(call.id, result);
+    if ('text' in result) сделано++;
+    else отказов++;
+  }
+
+  return { сделано, отказов };
+}
+
 export async function GET(request: Request) {
   const denied = denyCron(request);
   if (denied) return Response.json({ error: denied }, { status: 401 });
@@ -146,6 +186,7 @@ export async function GET(request: Request) {
 
     const { received, created } = await saveCalls(calls);
     const history = days ? null : await backfill(settings.config);
+    const transcribed = days ? null : await transcribe();
 
     return Response.json({
       from: new Date(from).toISOString(),
@@ -166,6 +207,8 @@ export async function GET(request: Request) {
       // Шаг добора истории — пока она не добрана до конца. Когда дошли
       // до края, строки нет: о законченном деле писать нечего.
       ...(history ? { история: history } : {}),
+      // Расшифровки — пока есть что расшифровывать.
+      ...(transcribed ? { расшифровки: transcribed } : {}),
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : 'не удалось забрать звонки';
