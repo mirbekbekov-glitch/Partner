@@ -2032,10 +2032,25 @@ a.agent-row:hover { background: var(--sunk); }
 .kp-liked.is-on { background: var(--ok-bg); border-color: var(--ok-fg); color: var(--ok-fg); }
 .kp-rejected.is-on { background: var(--sunk); border-color: var(--steel); color: var(--muted); }
 
+/* --- Звонки --------------------------------------------------------------- */
+/* Карточка на звонок, а не строка таблицы: шесть полей в таблицу по
+   ширине не помещались, и «Запись» уезжала за горизонтальную прокрутку.
+   Здесь поля переносятся сами, а проигрыватель стоит во всю ширину. */
+.calls { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.call {
+  border-left: 2px solid var(--line);
+  padding: 8px 0 8px 12px;
+}
+.call-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.call-head .muted { color: var(--muted); }
+/* Высота как у кнопки рядом: нативный проигрыватель по умолчанию выше
+   и ломает ритм строк. */
+.call-rec { display: block; width: 100%; max-width: 420px; height: 36px; margin-top: 8px; }
+
 /* --- Расшифровка разговора ----------------------------------------------- */
 /* Свёрнута: в таблице звонков важна строка, а не абзац. Первая фраза в
    заголовке — чтобы понять, о чём разговор, не разворачивая. */
-.transcript { max-width: 46ch; }
+.transcript { max-width: 60ch; margin-top: 8px; }
 .transcript summary { cursor: pointer; color: var(--muted); }
 .transcript summary:hover { color: var(--fg); }
 .transcript p { margin: 8px 0 0; white-space: pre-wrap; }
