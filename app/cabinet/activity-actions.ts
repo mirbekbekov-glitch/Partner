@@ -8,7 +8,22 @@ import {
 import { putProof } from '@/lib/db/proofs';
 import { attempt } from '@/lib/db/report';
 
-export type ActivityResult = { error: string | null };
+export type ActivityResult = {
+  error: string | null;
+  /**
+   * Только что записанное — чтобы показать его немедленно.
+   *
+   * Карточка объекта перерисовывается секунд десять: на ней считается
+   * сравнение с рынком по сотням объявлений. Ждать их ради одной строки
+   * нельзя — кнопка всё это время стоит на «Записываем…», и человек
+   * решает, что зависло, и жмёт второй раз.
+   */
+  added?: {
+    id: string; kind: string; body: string | null; due_at: string | null;
+    is_shared: boolean; created_at: string;
+    files: Array<{ id: string; note: string | null; mine: boolean }>;
+  };
+};
 
 const str = (v: FormDataEntryValue | null) => {
   const s = String(v ?? '').trim();
@@ -38,6 +53,8 @@ function touch() {
 export async function addActivity(formData: FormData): Promise<ActivityResult> {
   const files = formData.getAll('files').filter((f): f is File => f instanceof File && f.size > 0);
 
+  let added: ActivityResult['added'];
+
   const error = await attempt(async () => {
     const activity = await createActivity({
       kind: String(formData.get('kind') ?? '') as 'call',
@@ -55,13 +72,21 @@ export async function addActivity(formData: FormData): Promise<ActivityResult> {
     // видно ровно тем, кому видна она. Один негодный файл не должен
     // отменять уже записанное, поэтому ошибка здесь говорит сама за
     // себя, а запись остаётся.
+    const saved: Array<{ id: string; note: string | null; mine: boolean }> = [];
     for (const file of files) {
-      await putProof('activity', activity.id, file);
+      const proof = await putProof('activity', activity.id, file);
+      saved.push({ id: proof.id, note: proof.note, mine: true });
     }
+
+    added = {
+      id: activity.id, kind: activity.kind, body: activity.body,
+      due_at: activity.due_at, is_shared: activity.is_shared === 1,
+      created_at: activity.created_at, files: saved,
+    };
   });
 
   touch();
-  return { error };
+  return { error, added: error ? undefined : added };
 }
 
 /**
