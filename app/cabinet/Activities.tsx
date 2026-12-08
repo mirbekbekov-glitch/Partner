@@ -34,6 +34,7 @@ export type ActivityRow = {
   entity_title?: string | null;
   entity_type?: string;
   entity_id?: string;
+  files?: Array<{ id: string; note: string | null; mine: boolean }>;
 };
 
 import { activityWhen as when } from '@/lib/activity-format';
@@ -119,7 +120,7 @@ export function ActivityMeta({ a }: { a: ActivityRow }) {
       {a.overdue ? <span className="warn">просрочено</span> : null}
       {a.due_at && !a.done ? <span className="key">срок {when(a.due_at)}</span> : null}
       {a.is_shared ? (
-        <span className="key" title="Видна тем, кто работает по этой сущности">общая</span>
+        <span className="key" title="Видна агентам вашего агентства">общая</span>
       ) : null}
     </>
   );
@@ -137,6 +138,20 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
       </div>
 
       {a.body ? <p className="act-body">{a.body}</p> : null}
+
+      {/* Вложения записи. Миниатюрами, а не именами файлов: это снимки
+          переписок и фотографии, и узнают их глазами. Наружу они не
+          уходят никогда — отдаются маршрутом с проверкой прав. */}
+      {a.files && a.files.length > 0 ? (
+        <div className="act-files">
+          {a.files.map((f) => (
+            <a key={f.id} href={`/proofs/${f.id}`} target="_blank" rel="noreferrer"
+               title={f.note ?? 'Вложение'}>
+              <img src={`/proofs/${f.id}`} alt={f.note ?? 'Вложение записи'} />
+            </a>
+          ))}
+        </div>
+      ) : null}
 
       <ActivityActions a={a} colleagues={colleagues} />
     </div>
@@ -198,9 +213,15 @@ export function Activities({
 
         <textarea name="body" rows={2} placeholder="что произошло или что нужно сделать" />
 
+        {/* Файл выбирается вместе с записью и уезжает тем же
+            отправлением: снимок переписки и строка о ней — это одно
+            событие, и разносить их по двум шагам значит получать записи
+            без снимков и снимки без объяснения. */}
+        <input type="file" name="files" multiple accept="image/*"
+               aria-label="Файлы и снимки" />
+
         <label className="check">
-          <input type="checkbox" name="is_shared" /> видна коллегам, работающим по этой
-          записи
+          <input type="checkbox" name="is_private" /> только для себя
         </label>
         {/* Правило про телефоны — видно всегда: это инвариант 4, и
             нарушить его можно одной строкой. Объяснение, кто и почему
@@ -212,9 +233,10 @@ export function Activities({
         <details className="act-why">
           <summary>Кто увидит запись?</summary>
           <p className="key">
-            По умолчанию запись видите только вы и администратор. Если поделитесь — её
-            прочтёт тот, кто отвечает за этот объект, потребность или сделку. Тому, кто
-            отвечает за объект, телефон клиента не положен, пока нет активной сделки.
+            По умолчанию запись и её файлы видят агенты вашего агентства — те,
+            чьё агентство подтверждено админом, — и сам админ. Отметьте «только
+            для себя», и её не увидит никто, кроме вас и админа. Агенту чужого
+            агентства запись не видна в любом случае.
           </p>
         </details>
 

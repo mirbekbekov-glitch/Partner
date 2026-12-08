@@ -1,5 +1,5 @@
 import 'server-only';
-import { all, jsonArray, one } from './sql';
+import { all, holders, jsonArray, one } from './sql';
 import { requireAgent } from './session';
 import { fromMinor } from './money';
 import { commissionShares, commissionTotal, parseRule, partnerAmount } from './commission';
@@ -1928,7 +1928,11 @@ export type ActivityItem = {
   mine: boolean;
   overdue: boolean;
   entity_title: string | null;
+  /** Вложения записи: снимки переписок, фото с осмотра, документы. */
+  files?: ActivityFile[];
 };
+
+export type ActivityFile = { id: string; note: string | null; mine: boolean };
 
 /** Заголовок сущности, к которой привязана активность. */
 const ENTITY_TITLE = `case a.entity_type
@@ -1957,6 +1961,31 @@ function toActivity(r: Omit<ActivityItem, 'done' | 'is_shared' | 'mine' | 'overd
   };
 }
 
+/**
+ * Кому видна запись ленты.
+ *
+ * Своя — всегда. Админу — всё. Общая — агентам ПОДТВЕРЖДЁННОГО агентства
+ * её автора, то же правило и те же три условия, что у адреса, телефона
+ * собственника и переписок.
+ *
+ * Раньше этого условия в запросе не было вовсе: лента отдавала каждую
+ * запись любому, кто открывал карточку, — в том числе агенту чужого
+ * агентства, — хотя под формой было написано, что запись видят только
+ * автор и администратор. Интерфейс обещал, запрос не держал.
+ */
+const ACTIVITY_VISIBLE = `
+  a.agent_id = ?1
+  or exists (select 1 from agents vadm where vadm.id = ?1 and vadm.role = 'admin')
+  or (a.is_shared = 1 and exists (
+        select 1 from agents vme
+          join agents vauthor on vauthor.organization_id = vme.organization_id
+         where vme.id = ?1
+           and vme.organization_id is not null
+           and vme.org_confirmed = 1
+           and vauthor.org_confirmed = 1
+           and vauthor.id = a.agent_id))
+`;
+
 export async function activityFeed(
   entityType: string,
   entityId: string,
@@ -1974,11 +2003,35 @@ export async function activityFeed(
        from activities a
        left join agents ag on ag.id = a.agent_id
       where a.entity_type = ?2 and a.entity_id = ?3
+        and (${ACTIVITY_VISIBLE})
       order by coalesce(a.due_at, a.created_at) desc limit 200`,
     me.id, entityType, entityId, at,
   );
 
-  return rows.map(toActivity);
+  const items = rows.map(toActivity);
+  if (items.length === 0) return items;
+
+  // Вложения — вторым запросом по уже отобранным записям, а не join'ом:
+  // у записи их может быть несколько, и join размножил бы саму запись.
+  // Проверять права на вложения отдельно не нужно: записи здесь уже
+  // прошли проверку видимости, а вложение видно тем же, кому запись.
+  const files = await all<{ id: string; entity_id: string; note: string | null;
+    uploaded_by_agent_id: string }>(
+    `select id, entity_id, note, uploaded_by_agent_id from proofs
+      where entity_type = 'activity'
+        and entity_id in (${holders(items.length)})
+      order by created_at`,
+    ...items.map((i) => i.id),
+  );
+
+  const byActivity = new Map<string, ActivityFile[]>();
+  for (const f of files) {
+    const list = byActivity.get(f.entity_id) ?? [];
+    list.push({ id: f.id, note: f.note, mine: f.uploaded_by_agent_id === me.id });
+    byActivity.set(f.entity_id, list);
+  }
+
+  return items.map((i) => ({ ...i, files: byActivity.get(i.id) ?? [] }));
 }
 
 /** Личный список задач: свои незакрытые, по сроку. */

@@ -16,8 +16,6 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import { Offers } from './Offers';
-import { Proofs } from '../../Proofs';
-import { proofsOf } from '@/lib/db/proofs';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
@@ -64,7 +62,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const me = await currentAgent();
   const canTrack = me?.id === requirement.agent_id || me?.role === 'admin';
 
-  const [matches, objects, colleagues, activities, pick, offers, proofs] = await Promise.all([
+  const [matches, objects, colleagues, activities, pick, offers] = await Promise.all([
     requirementMatches(id),
     // Объекты того же направления: подбор аренды к покупке бессмыслен, и
     // слой доступа такой подбор всё равно отклонит.
@@ -75,9 +73,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     // КП этой заявки. Сбой не должен ронять карточку: подборы и лента
     // важнее списка ссылок.
     offersOf(id).catch(() => []),
-    // Переписки видит не всякий: чужому агенту список просто не придёт,
-    // и блок не покажется вовсе.
-    proofsOf('requirement', id).catch(() => null),
   ]);
 
 
@@ -241,12 +236,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         <Offers requirementId={requirement.id} offers={offers} origin={SITE_URL} />
       ) : null}
 
-      {/* Переписки и согласия: доказательство договорённости с клиентом.
-          Наружу не уходят никогда — свой маршрут отдачи с проверкой. */}
-      {proofs ? (
-        <Proofs entityType="requirement" entityId={requirement.id}
-                proofs={proofs} isAdmin={me?.role === 'admin'} />
-      ) : null}
 
       {/* Кнопкой и первой, как на карточке объекта: редактирование — самое
           частое действие, и строчной ссылкой под остальными оно терялось. */}

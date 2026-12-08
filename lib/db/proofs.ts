@@ -2,7 +2,7 @@ import 'server-only';
 import { env } from 'cloudflare:workers';
 import { all, batch, newId, now, one, stmt } from './sql';
 import { auditStmt } from './audit';
-import { isAdmin, requireAdmin, requireAgent } from './session';
+import { isAdmin, requireAgent } from './session';
 import { sniff } from './photos';
 import { Forbidden, Invalid, NotFound } from './errors';
 
@@ -31,10 +31,10 @@ const MAX_BYTES = 10 * 1024 * 1024;
 /** Сколько снимков на одну запись. Переписка — не фотоальбом. */
 export const MAX_PER_ENTITY = 12;
 
-export type ProofEntity = 'object' | 'requirement';
+export type ProofEntity = 'object' | 'requirement' | 'activity';
 
 export const isProofEntity = (v: unknown): v is ProofEntity =>
-  v === 'object' || v === 'requirement';
+  v === 'object' || v === 'requirement' || v === 'activity';
 
 export type ProofRow = {
   id: string;
@@ -67,6 +67,14 @@ async function keeperOf(
   entityType: ProofEntity,
   entityId: string,
 ): Promise<string | null> {
+  if (entityType === 'activity') {
+    const row = await one<{ agent_id: string | null }>(
+      'select agent_id from activities where id = ?', entityId,
+    );
+    if (!row) throw new NotFound('Запись не найдена');
+    return row.agent_id;
+  }
+
   if (entityType === 'requirement') {
     const row = await one<{ agent_id: string | null }>(
       'select agent_id from requirements where id = ?', entityId,
@@ -94,6 +102,17 @@ export async function canSeeProofs(
 ): Promise<boolean> {
   const me = await requireAgent();
   if (me.role === 'admin') return true;
+
+  // Вложение видно ровно тому, кому видна сама запись: личная заметка не
+  // должна выдавать свой файл коллеге, которому не видна и строка.
+  if (entityType === 'activity') {
+    const row = await one<{ agent_id: string | null; is_shared: number }>(
+      'select agent_id, is_shared from activities where id = ?', entityId,
+    );
+    if (!row) throw new NotFound('Запись не найдена');
+    if (row.agent_id === me.id) return true;
+    if (row.is_shared !== 1) return false;
+  }
 
   const keeper = await keeperOf(entityType, entityId);
   if (!keeper) return false;
@@ -228,22 +247,28 @@ export async function readProof(id: string): Promise<{
 }
 
 /**
- * Удалить снимок — ТОЛЬКО админ.
+ * Удалить вложение — тот, кто его загрузил, или админ.
  *
- * Решение владельца: доказательство не должен стирать тот, кому оно
- * невыгодно. Агент, загрузивший снимок по ошибке, просит админа — цена
- * этого неудобства меньше, чем цена тихо исчезнувшего согласия.
+ * Решение владельца, 08.12.2026: вложения стали частью записи ленты, а
+ * свою запись человек правит сам. Накануне правило было строже — удалял
+ * только админ, чтобы доказательство не стёр тот, кому оно невыгодно, —
+ * и эта забота никуда не делась: в журнале остаётся, кто и что удалил,
+ * вместе с подписью файла.
  */
 export async function deleteProof(id: string): Promise<void> {
-  const admin = await requireAdmin();
+  const me = await requireAgent();
 
   const row = await one<ProofRow>('select * from proofs where id = ?', id);
   if (!row) throw new NotFound('Снимок не найден');
 
+  if (row.uploaded_by_agent_id !== me.id && !(await isAdmin())) {
+    throw new Forbidden('Удалить вложение может тот, кто его загрузил, или админ');
+  }
+
   await bucket().delete(row.storage_key);
   await batch([
     stmt('delete from proofs where id = ?', id),
-    auditStmt('proofs', id, 'delete', admin.id, {
+    auditStmt('proofs', id, 'delete', me.id, {
       entity_type: row.entity_type, entity_id: row.entity_id, note: row.note,
     }),
   ]);

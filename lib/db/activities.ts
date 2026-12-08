@@ -105,6 +105,11 @@ export type NewActivity = {
   entity_id: string;
   body?: string | null;
   due_at?: string | null;
+  /**
+   * Видна ли запись агентству. По умолчанию ДА: обычная заметка об
+   * объекте — рабочее знание команды. Личная запись — осознанный выбор,
+   * и в форме это галочка «только для себя».
+   */
   is_shared?: boolean;
   /** Кому задача. По умолчанию себе. */
   agent_id?: string | null;
@@ -136,7 +141,7 @@ export async function createActivity(input: NewActivity): Promise<ActivityRow> {
        values (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
       id, input.kind, input.entity_type, input.entity_id, owner,
       (input.body ?? '').trim() || null, input.due_at ?? null,
-      flag(input.is_shared ?? false), at, at,
+      flag(input.is_shared ?? true), at, at,
     ),
     auditStmt('activities', id, 'insert', agent.id, {
       kind: input.kind, entity_type: input.entity_type,
