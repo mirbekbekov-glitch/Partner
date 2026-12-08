@@ -1160,11 +1160,13 @@ a.tbl-sub:hover { color: var(--accent); }
  * ЧТО С НИМ ДЕЛАЛИ. Ничего не убрано: редкое ушло под раскрытие.
  */
 
-/* Полоса контента. В кабинете страницы идут во всю ширину — так ведут
-   себя таблицы, которым ширина нужна. Карточке она во вред: на широком
-   мониторе строка описания разъезжается знаков на двести, и глаз теряет
-   начало следующей. */
-.obj-page { max-width: 1400px; }
+/* Ширина — как у остальных страниц кабинета, во всю.
+ *
+ * Сперва я ограничил карточку 1400 px ради читаемости строки. На
+ * широком мониторе это дало полосу пустоты справа шириной с саму
+ * колонку: ограничение, задуманное как забота, выглядело как
+ * недоделанная вёрстка. Длинных строк тут всё равно нет — описание
+ * свёрнуто, а колонка сведений занимает две пятых. */
 
 /* Шапка: подпись, название, цена. Цена рядом с названием, а не под ним
    отдельной строкой в полтора сантиметра высотой — она важна, но это
@@ -1176,6 +1178,12 @@ a.tbl-sub:hover { color: var(--accent); }
 
 /* Две колонки 40/60: сведения слева узкой колонкой, работа справа. */
 .obj-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 20px; }
+
+/* Форма записи — во всю колонку. Общее правило держит формы в 880 px,
+   чтобы поля не растягивались на весь экран; здесь колонка сама и есть
+   та читаемая ширина, а ограничение поверх неё оставляло справа
+   пустоту. */
+.obj-split form.stack.card { max-width: none; }
 @media (max-width: 1000px) { .obj-split { grid-template-columns: minmax(0, 1fr); } }
 
 .obj-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
@@ -1249,3 +1257,41 @@ a.tbl-sub:hover { color: var(--accent); }
 }
 .feed-pick button[aria-pressed='true'] { background: var(--sunk); color: var(--fg); font-weight: 600; }
 .feed-pick button:hover { color: var(--fg); }
+
+
+/* ─────────────────── Лента: событие как событие ───────────────────
+ *
+ * Запись была строкой текста с полоской слева: ни даты, ни имени, ни
+ * границы между соседними. Рядом с подписанными звонками это читалось
+ * как черновик — и было им: своя запись не подписывалась вовсе.
+ */
+.act {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+/* Шапка события: вид, когда, кто. Одной строкой с переносом — на узком
+   экране имя уходит вниз, а не растягивает карточку. */
+.act-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.act-when { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .9rem; }
+.act-who { color: var(--muted); font-size: .9rem; }
+
+/* Звонок в общей ленте — та же карточка, чтобы лента была ровной. */
+.act.call .call-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+
+/* Действия над записью — тише самой записи: это не то, ради чего её
+   читают. Проявляются при наведении, но на ощупь доступны всегда. */
+.act .actions { margin-top: 8px; opacity: .7; }
+.act:hover .actions, .act:focus-within .actions { opacity: 1; }
+
+/* Выбор файла. Голый input[type=file] выглядел ровно так, как его
+   рисует браузер, — серой кнопкой чужого вида посреди наших полей. */
+.file-pick { display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 7px 12px; border: 1px dashed var(--line); border-radius: var(--r-md);
+  background: var(--sunk); color: var(--muted); font-size: .9rem; }
+.file-pick:hover { color: var(--fg); border-color: var(--muted); }
+.file-pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }

@@ -133,10 +133,17 @@ export { activityWhen } from '@/lib/activity-format';
 function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
   return (
     <div className="act">
-      <div className="row">
+      {/* КОГДА И КТО — у каждой записи, и у своей тоже.
+          Подпись стояла только под чужими: своя запись висела без даты
+          и без имени, и через неделю нельзя было сказать, когда её
+          сделали. В ленте, где рядом лежат звонки с точным временем,
+          это особенно заметно — событие без времени выпадает из
+          порядка, ради которого ленту и читают. */}
+      <div className="act-head">
         <span className="tag">{KIND_RU[a.kind] ?? a.kind}</span>
+        <span className="act-when">{when(a.created_at)}</span>
+        <span className="act-who">{a.agent_name ?? (a.mine ? 'вы' : '—')}</span>
         <ActivityMeta a={a} />
-        {!a.mine ? <span className="key">{a.agent_name}</span> : null}
       </div>
 
       {a.body ? <p className="act-body">{a.body}</p> : null}
@@ -211,19 +218,22 @@ export function Activities({
           ...result.added!,
           done: false,
           done_at: null,
-          agent_name: null,
           mine: true,
           overdue: false,
         }, ...list]);
         // Форма чистится здесь же: оставшийся текст и выбранный файл
         // тоже читаются как «не отправилось».
         formRef.current?.reset();
+        setPicked(0);
       }
       return result;
     },
     { error: null },
   );
   const [kind, setKind] = useState('note');
+  // Сколько файлов выбрано — подписью на кнопке: спрятанное поле иначе
+  // не даёт понять, прикрепилось ли что-нибудь.
+  const [picked, setPicked] = useState(0);
 
   /* ЧТО ПОКАЗЫВАТЬ В ЛЕНТЕ.
    *
@@ -333,9 +343,16 @@ export function Activities({
         {/* Файл выбирается вместе с записью и уезжает тем же
             отправлением: снимок переписки и строка о ней — это одно
             событие, и разносить их по двум шагам значит получать записи
-            без снимков и снимки без объяснения. */}
-        <input type="file" name="files" multiple accept="image/*"
-               aria-label="Файлы и снимки" />
+            без снимков и снимки без объяснения.
+
+            Поле спрятано внутрь подписи: голая кнопка браузера рисуется
+            его собственным видом и выглядела среди наших полей чужой. */}
+        <label className="file-pick">
+          <input type="file" name="files" multiple accept="image/*"
+                 aria-label="Файлы и снимки"
+                 onChange={(e) => setPicked(e.target.files?.length ?? 0)} />
+          {picked > 0 ? `Выбрано файлов: ${picked}` : 'Прикрепить снимок или файл'}
+        </label>
 
         <label className="check">
           <input type="checkbox" name="is_private" /> только для себя

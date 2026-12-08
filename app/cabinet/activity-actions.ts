@@ -5,6 +5,7 @@ import {
   createActivity, deleteActivity as removeActivity, setActivityDone,
   reassignActivity as handOver,
 } from '@/lib/db/activities';
+import { currentAgent } from '@/lib/db/session';
 import { putProof } from '@/lib/db/proofs';
 import { attempt } from '@/lib/db/report';
 
@@ -21,6 +22,8 @@ export type ActivityResult = {
   added?: {
     id: string; kind: string; body: string | null; due_at: string | null;
     is_shared: boolean; created_at: string;
+    /** Имя написавшего: лента подписывает каждую запись, и свою тоже. */
+    agent_name: string | null;
     files: Array<{ id: string; note: string | null; mine: boolean }>;
   };
 };
@@ -78,10 +81,16 @@ export async function addActivity(formData: FormData): Promise<ActivityResult> {
       saved.push({ id: proof.id, note: proof.note, mine: true });
     }
 
+    // Имя берём у сессии: только что записанная строка должна быть
+    // подписана так же, как все остальные, иначе своя запись выглядит
+    // чужеродной до перезагрузки страницы.
+    const me = await currentAgent();
+
     added = {
       id: activity.id, kind: activity.kind, body: activity.body,
       due_at: activity.due_at, is_shared: activity.is_shared === 1,
-      created_at: activity.created_at, files: saved,
+      created_at: activity.created_at, agent_name: me?.full_name ?? null,
+      files: saved,
     };
   });
 
