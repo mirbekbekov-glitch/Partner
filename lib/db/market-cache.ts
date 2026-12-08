@@ -96,6 +96,17 @@ async function recompute(o: ObjectForMarket): Promise<MarketView> {
 
   const at = now();
 
+  // В ответе оценки лежит ВЕСЬ разбор — сотни объявлений, по которым она
+  // построена, вместе с их текстом. На карточке он не показывается
+  // вовсе (ссылка «смотреть весь расчёт» ведёт на страницу оценки, и там
+  // считается заново), а в хранении это 1,1 МБ на объект: на семьдесят
+  // объектов — восемьдесят мегабайт базы ради строки «на 76% выше
+  // рынка». Поэтому храним выводы, а разбор отбрасываем.
+  const slim = priced === null ? null : {
+    ...priced,
+    valuation: priced.valuation === null ? null : { ...priced.valuation, used: [] },
+  };
+
   await batch([stmt(
     `insert into market_estimates (object_id, fingerprint, valuation_json,
                                    lookalikes_json, computed_at)
@@ -106,7 +117,7 @@ async function recompute(o: ObjectForMarket): Promise<MarketView> {
        lookalikes_json = excluded.lookalikes_json,
        computed_at = excluded.computed_at`,
     o.id, fingerprintOf(o),
-    priced === null ? null : JSON.stringify(priced),
+    slim === null ? null : JSON.stringify(slim),
     lookalikes === null ? null : JSON.stringify(lookalikes),
     at,
   )]).catch(() => {});

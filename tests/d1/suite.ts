@@ -6478,9 +6478,14 @@ export default {
       check('первый раз считается и запоминается', first.computed_at !== null);
 
       const stored = await db.prepare(
-        'select computed_at from market_estimates where object_id = ?',
-      ).bind(cached.id).first<{ computed_at: string }>();
+        'select computed_at, length(valuation_json) as bytes'
+        + ' from market_estimates where object_id = ?',
+      ).bind(cached.id).first<{ computed_at: string; bytes: number | null }>();
       check('ответ лежит в базе', stored !== null);
+      // Весь разбор в ответе оценки — сотни объявлений с текстом, 1,1 МБ
+      // на объект. Храним выводы, а не разбор.
+      check('и весит он немного, без разбора по объявлениям',
+        (stored?.bytes ?? 0) < 4000, `${stored?.bytes} байт`);
 
       const second = await marketView({ ...cached, price: 50_000 });
       check('второй раз берётся сохранённое, а не считается заново',
