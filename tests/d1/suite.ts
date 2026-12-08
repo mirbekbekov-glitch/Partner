@@ -191,7 +191,7 @@ import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
-import { callRecording, contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
+import { callRecording, contactCalls, firstCallAt, lastCallAt, saveCalls } from '@/lib/db/calls';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -7685,6 +7685,13 @@ export default {
     const mzCursor = await lastCallAt();
     check('курсор добора выводится из самих звонков',
       mzCursor === new Date(1_764_500_000 * 1000).toISOString(), String(mzCursor));
+
+    // Граница добора истории назад: самый ранний звонок, а не самый
+    // поздний. Перепутать их значит либо топтаться на месте, либо
+    // считать историю добранной, не начав.
+    const mzOldest = await firstCallAt();
+    check('граница истории — самый ранний звонок',
+      mzOldest !== null && mzOldest <= (mzCursor ?? ''), String(mzOldest));
 
     // --- Запись разговора отдаётся только тому, кому открыт контакт ------
     //

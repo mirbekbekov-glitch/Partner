@@ -190,6 +190,18 @@ async function saveChunk(calls: Call[]): Promise<number> {
  * не записались, и дыру уже ничем не видно. Здесь курсор ВЫВОДИТСЯ из
  * самих данных, поэтому разойтись ему не с чем.
  */
+/**
+ * Самый РАННИЙ записанный звонок — граница добора истории назад.
+ *
+ * Телефония подключена позже, чем начались разговоры, и в Битриксе у
+ * старых сделок звонки есть, а у нас их нет. Поэтому прогон, кроме
+ * свежих, берёт понемногу и старые — отсюда он знает, где остановился.
+ */
+export async function firstCallAt(): Promise<string | null> {
+  const row = await one<{ at: string | null }>('select min(started_at) as at from calls');
+  return row?.at ?? null;
+}
+
 export async function lastCallAt(): Promise<string | null> {
   const row = await one<{ at: string | null }>('select max(started_at) as at from calls');
   return row?.at ?? null;
