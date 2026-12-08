@@ -1,5 +1,6 @@
 'use client';
 
+import { whenDate } from '@/lib/when';
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { BoardScroller } from './BoardScroller';
@@ -246,7 +247,7 @@ export function Board(
       {/* Кто ведёт и с какого дня заявка висит: давность видна сразу,
           без захода в карточку. */}
       <p className="key board-line">
-        ведёт {r.agent_name ?? '—'} · с {new Date(r.origin_at ?? r.created_at).toLocaleDateString('ru-RU')}
+        ведёт {r.agent_name ?? '—'} · с {whenDate(r.origin_at ?? r.created_at)}
       </p>
 
       {/* ЭТАП — одним списком, а не рядом кнопок. Пока этапов было три,

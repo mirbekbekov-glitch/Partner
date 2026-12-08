@@ -1,5 +1,6 @@
 'use client';
 
+import { when } from '@/lib/when';
 import { useActionState, useState } from 'react';
 import { buildOffer, dropOffer, type OfferResult } from '../offer-actions';
 import type { OfferSummary } from '@/lib/db/offers';
@@ -76,7 +77,7 @@ export function Offers({
                 {o.rejected > 0 ? ` · не подошло ${o.rejected}` : ''}
                 {' · '}
                 {o.opened_at
-                  ? `открыто ${new Date(o.opened_at).toLocaleString('ru-RU')}`
+                  ? `открыто ${when(o.opened_at)}`
                   : 'клиент ещё не открывал'}
               </p>
               <form action={drop} style={{ display: 'inline' }}

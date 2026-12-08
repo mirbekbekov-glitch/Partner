@@ -1,3 +1,4 @@
+import { whenDate, whenOrDash } from '@/lib/when';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -30,9 +31,6 @@ import { phoneText, telHref } from '@/lib/contact-links';
 
 const money = (v: number | null, c = 'USD') =>
   v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
-
-const when = (v: string | null) =>
-  v == null ? '—' : new Date(v).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
 /**
  * Заголовок вкладки — слова клиента. Пять открытых заявок назывались
@@ -110,7 +108,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     { label: 'Для чего', value: requirement.purpose
       ? (PURPOSE_LABEL[requirement.purpose] ?? requirement.purpose) : '' },
     { label: 'Срок', value: requirement.deadline
-      ? new Date(requirement.deadline).toLocaleDateString('ru-RU') : '' },
+      ? whenDate(requirement.deadline) : '' },
   ].filter((f) => f.value);
 
   return (
@@ -128,7 +126,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         {' · '}
         <span className="tag" data-tone={demandStageTone(requirement.stage)}>{demandStageTitle(requirement.deal_type, requirement.stage)}</span>
         {' · заведена '}
-        {new Date(requirement.origin_at ?? requirement.created_at).toLocaleDateString('ru-RU')}
+        {whenDate(requirement.origin_at ?? requirement.created_at)}
       </p>
       <h1 className="req-wish">
         {wish || facts.map((f) => f.value).join(' · ') || 'Пожелания не записаны'}
@@ -209,7 +207,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             <>
               <span className="ok">включено</span>
               <span className="tbl-note">
-                проверено {when(requirement.tracked_checked_at)} · новые
+                проверено {whenOrDash(requirement.tracked_checked_at)} · новые
                 подходящие объекты придут задачей
               </span>
             </>
@@ -292,14 +290,14 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             </div>
             <div className="row" style={{ marginTop: 6 }}>
               <span className="key">показ</span>
-              <span>{when(m.showing_at)}</span>
+              <span>{whenOrDash(m.showing_at)}</span>
               <span className="key">комиссия</span>
               <span>
                 {money(m.commission_total)}
                 {m.deal_status !== 'closed' ? ' (индикативно)' : ''}
               </span>
               <span className="key">актуально на</span>
-              <span>{when(m.actual_at)}</span>
+              <span>{whenOrDash(m.actual_at)}</span>
               {m.deal_id ? <span className="tag">сделка: {m.deal_status}</span> : null}
             </div>
             {m.rejection_reason ? (
