@@ -12,7 +12,7 @@ import { transferContact } from '../../transfer-actions';
 import { ContactForm, type ContactDraft } from '../ContactForm';
 import { ROLE_RU } from '@/lib/contact-roles';
 import { Phones } from '../Phones';
-import { Calls } from '../Calls';
+import { Calls } from '../../Calls';
 import { contactCalls } from '@/lib/db/calls';
 import { MergeForm } from '../MergeForm';
 import { Ownerships, type OwnershipRow, type LinkableObject } from '../Ownerships';
