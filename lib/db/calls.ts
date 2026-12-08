@@ -389,3 +389,21 @@ export async function contactsCalls(ids: string[], limit = 50): Promise<CallRow[
     limit,
   );
 }
+
+/**
+ * Момент самого раннего звонка, пришедшего НЕ из переноса.
+ *
+ * Граница переноса истории. МоиЗвонки везут звонки к нам сами с того
+ * дня, как их подключили; Битрикс знает те же дни тоже. Один разговор,
+ * записанный дважды под разными ключами, превратился бы на карточке в
+ * два звонка подряд — и агент решил бы, что клиенту звонили два раза.
+ *
+ * Поэтому перенос берёт только то, что было ДО этой отметки, а живой
+ * источник остаётся один.
+ */
+export async function firstLiveCallAt(): Promise<string | null> {
+  const row = await one<{ at: string | null }>(
+    `select min(started_at) as at from calls where external_id not like 'bx:%'`,
+  );
+  return row?.at ?? null;
+}

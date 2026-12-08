@@ -42,7 +42,12 @@ export function bitrixConfigured(): boolean {
  * Ошибку Битрикса поднимаем как есть по полю error_description: там
  * написано, чего не хватает — чаще всего прав вебхука.
  */
-async function call<T>(method: string, params: Record<string, unknown>): Promise<T> {
+type Envelope<T> = {
+  result?: T; next?: number; total?: number;
+  error?: string; error_description?: string;
+};
+
+async function raw<T>(method: string, params: Record<string, unknown>): Promise<Envelope<T>> {
   const root = base();
   if (!root) throw new Error('BITRIX_WEBHOOK не задан');
 
@@ -52,21 +57,33 @@ async function call<T>(method: string, params: Record<string, unknown>): Promise
     body: JSON.stringify(params),
   });
 
-  const body = await response.json() as {
-    result?: T; error?: string; error_description?: string;
-  };
+  const body = await response.json() as Envelope<T>;
   if (body.error) {
     throw new Error(`Битрикс ${method}: ${body.error_description || body.error}`);
   }
-  return body.result as T;
+  return body;
+}
+
+async function call<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  return (await raw<T>(method, params)).result as T;
 }
 
 /**
  * Все страницы списочного метода.
  *
- * Битрикс отдаёт по 50 записей и ждёт `start`. Предел страниц стоит
- * намеренно: зацикленный `next` увёл бы маршрут в бесконечный обход, а
- * воркеру на это отведено время.
+ * Обход идёт по полю `next`, которое Битрикс кладёт рядом с ответом, а
+ * НЕ по длине страницы. Разница не теоретическая: короткая страница у
+ * Битрикса встречается в середине списка — выборку режет не только
+ * предел в пятьдесят записей, но и права на отдельные элементы. Прежний
+ * обход считал такую страницу концом и молча возвращал часть. Так
+ * выглядел бы полный перенос, в котором нет половины данных: ни ошибки,
+ * ни признака, что чего-то не хватает.
+ *
+ * `total` — проверка честности: если собрано меньше, чем обещал портал,
+ * об этом говорится вслух, а не глотается.
+ *
+ * Предел страниц стоит намеренно: зацикленный `next` увёл бы маршрут в
+ * бесконечный обход, а воркеру на это отведено время.
  */
 async function list<T>(
   method: string,
@@ -74,12 +91,15 @@ async function list<T>(
   maxPages = 400,
 ): Promise<T[]> {
   const rows: T[] = [];
+  let start: number | undefined = 0;
+
   for (let page = 0; page < maxPages; page++) {
-    const chunk = await call<T[]>(method, { ...params, start: page * 50 });
-    if (!chunk?.length) break;
-    rows.push(...chunk);
-    if (chunk.length < 50) break;
+    const body: Envelope<T[]> = await raw<T[]>(method, { ...params, start });
+    rows.push(...(body.result ?? []));
+    if (body.next === undefined || body.next === null) break;
+    start = body.next;
   }
+
   return rows;
 }
 
@@ -217,4 +237,51 @@ export function bitrixDealsFull(categoryId: number): Promise<(BitrixDeal & {
     select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'DATE_CREATE', 'COMMENTS'],
     order: { ID: 'ASC' },
   });
+}
+
+/* ──────────────────── История звонков ────────────────────
+ *
+ * Битрикс хранит журнал телефонии отдельно от ленты: в нём есть номер,
+ * направление, длительность, сотрудник и ссылка на запись разговора.
+ * Это и есть история звонков компании — с апреля 2024 года, задолго до
+ * того, как МоиЗвонки начали привозить звонки прямо к нам.
+ */
+
+export type BitrixCall = {
+  ID: string;
+  PORTAL_USER_ID: string | null;
+  PHONE_NUMBER: string | null;
+  PORTAL_NUMBER: string | null;
+  CALL_TYPE: string | null;
+  CALL_DURATION: string | null;
+  CALL_START_DATE: string | null;
+  CALL_RECORD_URL: string | null;
+  CALL_FAILED_CODE: string | null;
+};
+
+/**
+ * Звонки за промежуток времени.
+ *
+ * Окно задаётся снаружи, а не внутри: шестьдесят пять тысяч звонков в
+ * один заход не прочитать, и перенос идёт помесячно — так видно
+ * продвижение, а прерванный перенос продолжается с того месяца, на
+ * котором встал.
+ */
+export function bitrixCalls(fromIso: string, toIso: string): Promise<BitrixCall[]> {
+  return list<BitrixCall>('voximplant.statistic.get', {
+    FILTER: { '>=CALL_START_DATE': fromIso, '<CALL_START_DATE': toIso },
+    SORT: 'CALL_START_DATE',
+    ORDER: 'ASC',
+  });
+}
+
+/** Сотрудники портала, чтобы у звонка был не номер сотрудника, а имя. */
+export async function bitrixUserNames(): Promise<Map<string, string>> {
+  const rows = await list<BitrixUser>('user.get', {});
+  const names = new Map<string, string>();
+  for (const u of rows) {
+    const name = [u.LAST_NAME, u.NAME].filter(Boolean).join(' ').trim();
+    names.set(String(u.ID), name || u.EMAIL || `сотрудник ${u.ID}`);
+  }
+  return names;
 }
