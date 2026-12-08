@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   addActivity,
   toggleActivity,
@@ -170,8 +171,24 @@ export function Activities({
   rows: ActivityRow[];
   colleagues?: Colleague[];
 }) {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // revalidatePath на стороне сервера ленту не обновлял: запись
+  // сохранялась, а на экране ничего не происходило, пока человек не
+  // перезагрузит страницу. Для пишущего это неотличимо от потерянной
+  // записи — он напишет её второй раз. Поэтому обновление страницы
+  // просим явно, и тогда же чистим форму: текст и выбранный файл,
+  // оставшиеся в полях, выглядят как «не отправилось».
   const [state, formAction, pending] = useActionState<ActivityResult, FormData>(
-    async (_p, fd) => addActivity(fd),
+    async (_p, fd) => {
+      const result = await addActivity(fd);
+      if (!result.error) {
+        formRef.current?.reset();
+        router.refresh();
+      }
+      return result;
+    },
     { error: null },
   );
   const [kind, setKind] = useState('note');
@@ -183,7 +200,7 @@ export function Activities({
     <>
       <h2>Активности ({open.length})</h2>
 
-      <form action={formAction} className="stack card">
+      <form ref={formRef} action={formAction} className="stack card">
         <input type="hidden" name="entity_type" value={entityType} />
         <input type="hidden" name="entity_id" value={entityId} />
 
