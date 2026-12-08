@@ -68,7 +68,7 @@ export async function GET(request: Request) {
   const to = Date.now() + 5 * 60 * 1000;
 
   try {
-    const { calls, skipped, truncated } = await fetchCalls(
+    const { calls, skipped, truncated, unknownDirections } = await fetchCalls(
       settings.config,
       Math.floor(from / 1000),
       Math.floor(to / 1000),
@@ -88,6 +88,10 @@ export async function GET(request: Request) {
       // продолжит с того же окна, но если это повторяется — историю
       // надо добрать руками с параметром `days`.
       truncated,
+      // Непонятые значения направления — только когда они есть. Пока
+      // строка пуста, её не видно; появилась — значит, у сервиса есть
+      // значение, которого мы не знаем, и видно, какое именно.
+      ...(Object.keys(unknownDirections).length ? { направления: unknownDirections } : {}),
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : 'не удалось забрать звонки';

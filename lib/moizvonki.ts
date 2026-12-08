@@ -322,8 +322,21 @@ export async function fetchCalls(
   fromTs: number,
   toTs: number,
   { pageSize = 500, maxPages = 20 }: { pageSize?: number; maxPages?: number } = {},
-): Promise<{ calls: Call[]; skipped: number; truncated: boolean }> {
+): Promise<{
+  calls: Call[];
+  skipped: number;
+  truncated: boolean;
+  /**
+   * Сырые значения поля direction у звонков, направление которых мы не
+   * поняли, и сколько их. Нужно ровно затем, чтобы не гадать: у сервиса
+   * это число, документации нет, и единственный способ узнать его
+   * значения — посмотреть, что он прислал на самом деле. Пусто, когда
+   * поняты все: лишней строки в журнале не будет.
+   */
+  unknownDirections: Record<string, number>;
+}> {
   const calls: Call[] = [];
+  const unknownDirections: Record<string, number> = {};
   let skipped = 0;
   let offset = 0;
   let truncated = false;
@@ -340,21 +353,26 @@ export async function fetchCalls(
     const results = Array.isArray(body?.results) ? body.results : [];
     for (const raw of results) {
       const call = toCall(raw);
-      if (call) calls.push(call);
-      else skipped++;
+      if (call) {
+        calls.push(call);
+        if (call.direction === 'unknown') {
+          const seen = JSON.stringify((raw as RawCall).direction ?? null);
+          unknownDirections[seen] = (unknownDirections[seen] ?? 0) + 1;
+        }
+      } else skipped++;
     }
 
-    if (!body?.results_remains) return { calls, skipped, truncated };
+    if (!body?.results_remains) return { calls, skipped, truncated, unknownDirections };
 
     const next = body.results_next_offset ?? 0;
     // Сдвига нет — остановка. Иначе тот же запрос пошёл бы по кругу.
-    if (next === offset) return { calls, skipped, truncated };
+    if (next === offset) return { calls, skipped, truncated, unknownDirections };
     offset = next;
 
     if (page === maxPages - 1) truncated = true;
   }
 
-  return { calls, skipped, truncated };
+  return { calls, skipped, truncated, unknownDirections };
 }
 
 /**
