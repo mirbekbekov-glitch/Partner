@@ -2031,3 +2031,12 @@ a.agent-row:hover { background: var(--sunk); }
 .kp-react:hover { border-color: var(--steel); }
 .kp-liked.is-on { background: var(--ok-bg); border-color: var(--ok-fg); color: var(--ok-fg); }
 .kp-rejected.is-on { background: var(--sunk); border-color: var(--steel); color: var(--muted); }
+
+/* --- Расшифровка разговора ----------------------------------------------- */
+/* Свёрнута: в таблице звонков важна строка, а не абзац. Первая фраза в
+   заголовке — чтобы понять, о чём разговор, не разворачивая. */
+.transcript { max-width: 46ch; }
+.transcript summary { cursor: pointer; color: var(--muted); }
+.transcript summary:hover { color: var(--fg); }
+.transcript p { margin: 8px 0 0; white-space: pre-wrap; }
+.transcript .hint { font-size: 0.8125rem; }
