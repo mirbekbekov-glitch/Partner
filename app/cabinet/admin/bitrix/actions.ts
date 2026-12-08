@@ -2,8 +2,12 @@
 
 import { requireAdmin } from '@/lib/db/session';
 import {
-  bitrixActivities, bitrixCategories, bitrixComments, bitrixConfigured, bitrixDealsFull,
+  bitrixActivities, bitrixCalls, bitrixCategories, bitrixComments, bitrixConfigured,
+  bitrixDealsFull, bitrixUserNames,
 } from '@/lib/bitrix';
+import { toCall } from '@/lib/bitrix-calls';
+import { firstLiveCallAt, saveCalls } from '@/lib/db/calls';
+import type { Call } from '@/lib/moizvonki';
 
 /**
  * Действия страницы переноса из Битрикса.
@@ -106,6 +110,80 @@ export async function peek(_prev: Said | null, form: FormData): Promise<Said> {
     }
 
     return { ok: true, text: lines.join('\n') };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/**
+ * Где кончается история и начинается живой источник.
+ *
+ * Страница спрашивает это перед переносом, чтобы знать, по какой месяц
+ * идти: звонки, которые уже везут МоиЗвонки, из Битрикса не берутся.
+ */
+export async function callsBoundary(): Promise<{ ok: boolean; text: string; until?: string }> {
+  try {
+    await requireAdmin();
+    const at = await firstLiveCallAt();
+    return {
+      ok: true,
+      until: at ?? new Date().toISOString(),
+      text: at
+        ? `Живые звонки в базе с ${new Date(at).toLocaleDateString('ru-RU', { timeZone: 'Asia/Bishkek' })}. Переносим то, что было раньше.`
+        : 'Живых звонков в базе нет — переносим всё.',
+    };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/** Имена сотрудников портала — читаются один раз на весь перенос. */
+let names: Map<string, string> | null = null;
+
+/**
+ * Перенос звонков за один месяц.
+ *
+ * Помесячно, а не целиком: в журнале Битрикса шестьдесят пять тысяч
+ * разговоров с апреля 2024-го, и один заход за всем сразу не уложится
+ * ни во время воркера, ни в предел запросов к порталу. Месяц —
+ * естественная порция: видно продвижение, а прерванный перенос
+ * продолжается с того месяца, на котором встал, и ничего не задваивает:
+ * ключом стоит номер звонка в Битриксе.
+ */
+export async function importCallMonth(
+  month: string,
+  untilIso: string,
+): Promise<{ ok: boolean; text: string; read?: number; created?: number }> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, text: 'Месяц не в том виде.' };
+
+    const from = `${month}-01T00:00:00`;
+    const [y, m] = month.split('-').map(Number);
+    const nextMonth = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+    const to = `${nextMonth}-01T00:00:00`;
+
+    const rows = await bitrixCalls(from, to);
+
+    if (!names) names = await bitrixUserNames().catch(() => new Map());
+
+    const until = new Date(untilIso).getTime();
+    const calls: Call[] = [];
+    for (const row of rows) {
+      const call = toCall(row, names.get(String(row.PORTAL_USER_ID ?? '')));
+      // Граница: то, что уже везут МоиЗвонки, из Битрикса не берём.
+      if (call && new Date(call.startedAt).getTime() < until) calls.push(call);
+    }
+
+    const saved = await saveCalls(calls);
+    return {
+      ok: true,
+      read: rows.length,
+      created: saved.created,
+      text: `${month}: прочитано ${rows.length}, записано новых ${saved.created}.`,
+    };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
   }

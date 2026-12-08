@@ -28,6 +28,7 @@ import {
   setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
+import { toCall as bitrixToCall } from '@/lib/bitrix-calls';
 import { forgetMarketView, marketView } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
@@ -9742,6 +9743,42 @@ export default {
       await loginAs(db, colB);
       await clearMyOrganization();
       check('ушёл из агентства — собственники коллег снова закрыты', await hiddenFor(colB));
+    }
+
+    // ПЕРЕНОС ЗВОНКОВ ИЗ БИТРИКСА.
+    //
+    // Разбор чужого журнала — то место, где ошибка не падает, а тихо
+    // искажает: перепутанное направление или потерянный часовой пояс
+    // выглядят правдоподобно и не проверяются ничем.
+    {
+      const row = {
+        ID: '130642', PORTAL_USER_ID: '18', PHONE_NUMBER: '+996701711025',
+        PORTAL_NUMBER: '+996705804402', CALL_TYPE: '1', CALL_DURATION: '82',
+        CALL_START_DATE: '2026-12-08T11:22:13+03:00',
+        CALL_RECORD_URL: 'https://example.invalid/a.mp3', CALL_FAILED_CODE: '200',
+      };
+
+      const call = bitrixToCall(row, 'Исмаилов Нурлан');
+      check('звонок Битрикса разобран', call !== null);
+      check('ключ переноса отличим от живого источника',
+        call?.externalId === 'bx:130642');
+      check('у Битрикса 1 — это исходящий', call?.direction === 'out');
+      check('входящий с перенаправлением — тоже входящий',
+        bitrixToCall({ ...row, CALL_TYPE: '3' })?.direction === 'in');
+      check('неизвестное направление не выдаётся за входящий',
+        bitrixToCall({ ...row, CALL_TYPE: '9' })?.direction === 'unknown');
+      check('время приведено к UTC, а не записано со смещением',
+        call?.startedAt === '2026-12-08T08:22:13.000Z', call?.startedAt);
+      check('разговор длиной 82 секунды считается отвеченным',
+        call?.answered === true && call?.duration === 82);
+      check('нулевая длительность — не отвечен',
+        bitrixToCall({ ...row, CALL_DURATION: '0' })?.answered === false);
+      check('звонок без номера не запись, а мусор',
+        bitrixToCall({ ...row, PHONE_NUMBER: '' }) === null);
+      check('имя сотрудника попадает в «чей звонок»',
+        call?.userAccount === 'Исмаилов Нурлан');
+      check('без имени остаётся хотя бы номер сотрудника портала',
+        bitrixToCall(row)?.userAccount === 'Битрикс 18');
     }
 
 
