@@ -140,12 +140,14 @@ async function saveChunk(calls: Call[]): Promise<number> {
 
     return stmt(
       `insert into calls (
-         id, external_id, direction, client_phone, client_phone_normalized,
-         src_phone, agent_id, user_account, contact_id, answered, duration,
-         started_at, answered_at, ended_at, recording_url, created_at, updated_at
-       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         id, external_id, direction, direction_raw, client_phone,
+         client_phone_normalized, src_phone, agent_id, user_account, contact_id,
+         answered, duration, started_at, answered_at, ended_at, recording_url,
+         created_at, updated_at
+       ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        on conflict (external_id) do update set
          direction     = excluded.direction,
+         direction_raw = coalesce(excluded.direction_raw, calls.direction_raw),
          src_phone     = excluded.src_phone,
          agent_id      = coalesce(excluded.agent_id, calls.agent_id),
          user_account  = coalesce(excluded.user_account, calls.user_account),
@@ -159,6 +161,7 @@ async function saveChunk(calls: Call[]): Promise<number> {
       newId(),
       c.externalId,
       c.direction,
+      c.directionRaw,
       c.clientPhone,
       normalized,
       c.srcPhone,

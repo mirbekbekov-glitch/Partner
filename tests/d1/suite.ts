@@ -7532,6 +7532,14 @@ export default {
       toCall(rawCall({ direction: 7 }))?.direction === 'unknown'
       && toCall(rawCall({ direction: undefined }))?.direction === 'unknown');
 
+    // Присланное значение сохраняется как есть — иначе непонятное
+    // направление остаётся непонятным навсегда: по 'unknown' не узнать,
+    // что прислал сервис.
+    check('разбор: сырое направление сохраняется',
+      toCall(rawCall({ direction: 7 }))?.directionRaw === '7'
+      && toCall(rawCall({ direction: undefined }))?.directionRaw === null
+      && toCall(rawCall())?.directionRaw === '1');
+
     check('разбор: unix-секунды становятся ISO',
       toCall(rawCall())?.startedAt === new Date(1_764_500_000 * 1000).toISOString());
 
