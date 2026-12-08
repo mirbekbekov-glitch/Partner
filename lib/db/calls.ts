@@ -277,16 +277,25 @@ export async function contactCalls(contactId: string, limit = 50): Promise<CallR
  *
  * Пропущенные (`answered = 0`) не берём вовсе: запись у них — гудки,
  * расшифровывать нечего, а деньги и нейроны те же.
+ *
+ * `since` — граница «новых». Старые разговоры уже отслушаны: кто хотел
+ * узнать, о чём они, узнал это месяц назад, и расшифровывать их значит
+ * платить за ответ на вопрос, которого никто не задаёт.
  */
-export async function callsToTranscribe(limit: number): Promise<{ id: string; url: string }[]> {
+export async function callsToTranscribe(
+  limit: number,
+  since: string,
+): Promise<{ id: string; url: string }[]> {
   return all<{ id: string; url: string }>(
     `select id, recording_url as url
        from calls
       where recording_url is not null and recording_url <> ''
         and transcript is null and transcript_error is null
         and answered = 1 and coalesce(duration, 0) > 0
+        and started_at >= ?
       order by started_at desc
       limit ?`,
+    since,
     limit,
   );
 }

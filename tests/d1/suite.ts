@@ -7731,14 +7731,18 @@ export default {
     // В очередь берутся только те звонки, где есть что расшифровывать:
     // запись, ответ и ненулевой разговор. Гудки пропущенного звонка
     // стоят тех же денег, что и разговор, а слов в них нет.
-    const mzQueue = await callsToTranscribe(50);
+    const mzQueue = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
+    // Старые разговоры не расшифровываются: они уже отслушаны.
+    check('звонок старше границы в очередь не идёт',
+      (await callsToTranscribe(50, '2099-01-01T00:00:00.000Z')).length === 0);
+
     check('в очередь на расшифровку — только записанные разговоры',
       mzQueue.some((r) => r.id === mzWithRec!.id)
       && !mzQueue.some((r) => r.id === mzNoRec!.id),
       JSON.stringify(mzQueue.map((r) => r.id)));
 
     await saveTranscript(mzWithRec!.id, { text: 'Здравствуйте, по дому на Манаса.' });
-    const mzAfter = await callsToTranscribe(50);
+    const mzAfter = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
     check('расшифрованный звонок в очередь больше не попадает',
       !mzAfter.some((r) => r.id === mzWithRec!.id));
     check('расшифровка видна в карточке контакта',
@@ -7748,7 +7752,7 @@ export default {
     // Неудача запоминается причиной: иначе прогон брал бы одну и ту же
     // нескачиваемую запись каждые четверть часа до конца времён.
     await saveTranscript(mzWithRec!.id, { error: 'запись не скачалась: 404' });
-    const mzFailed = await callsToTranscribe(50);
+    const mzFailed = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
     check('после отказа звонок в очередь не возвращается',
       !mzFailed.some((r) => r.id === mzWithRec!.id));
 
