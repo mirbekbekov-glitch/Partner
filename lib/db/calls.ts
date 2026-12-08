@@ -191,6 +191,18 @@ async function saveChunk(calls: Call[]): Promise<number> {
  * самих данных, поэтому разойтись ему не с чем.
  */
 /**
+ * Самый ранний звонок, записанный ДО того, как мы стали хранить
+ * присланное направление. Такие строки прогон перечитывает у сервиса:
+ * иначе их направление осталось бы неизвестным навсегда.
+ */
+export async function oldestWithoutRaw(): Promise<string | null> {
+  const row = await one<{ at: string | null }>(
+    "select min(started_at) as at from calls where direction_raw is null",
+  );
+  return row?.at ?? null;
+}
+
+/**
  * Самый РАННИЙ записанный звонок — граница добора истории назад.
  *
  * Телефония подключена позже, чем начались разговоры, и в Битриксе у
