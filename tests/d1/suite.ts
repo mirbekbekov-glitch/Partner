@@ -194,7 +194,8 @@ import {
 } from '@/lib/market/valuation';
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import {
-  callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt, saveCalls,
+  CALLS_SHOWN, callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt,
+  saveCalls,
   saveTranscript,
 } from '@/lib/db/calls';
 import { speechLike } from '@/lib/ai/transcribe';
@@ -7668,6 +7669,18 @@ export default {
     const stillTwo = await contactCalls(mzCaller.id);
     check('чужой номер в историю контакта не попадает',
       stillTwo.length === 2, String(stillTwo.length));
+
+    // --- Сколько разговоров показывает карточка --------------------------
+    //
+    // Предел был пятьдесят — число из тех времён, когда звонков в базе
+    // было полторы сотни за неделю. После переноса истории их шестьдесят
+    // четыре тысячи, и карточка собственника со ста восемьюдесятью тремя
+    // разговорами показывала пятьдесят, подписывая их «Звонки (50)». Это
+    // не сокращение, а неверное число: агент решал, что видит всё.
+    check('карточка показывает триста разговоров, а не полсотни',
+      CALLS_SHOWN === 300, String(CALLS_SHOWN));
+    check('предел всё же есть и слушается',
+      (await contactCalls(mzCaller.id, 1)).length === 1);
 
     // --- Связь с сотрудником по почте ------------------------------------
     await saveCalls([callOf({ db_call_id: 'mz-4', user_account: 'ANNA@example.kg' })]);

@@ -233,7 +233,24 @@ export async function lastCallAt(): Promise<string | null> {
  * Номер с пустой нормализацией (иностранный из одних цифр) в поиск не
  * идёт: пустая строка совпала бы со всеми такими же.
  */
-export async function contactCalls(contactId: string, limit = 50): Promise<CallRow[]> {
+/**
+ * Сколько разговоров карточка показывает целиком.
+ *
+ * Было пятьдесят — предел, взятый, когда звонков в базе было полторы
+ * сотни за неделю. После переноса истории из Битрикса их шестьдесят
+ * четыре тысячи, и у девятнадцати контактов из двух с лишним тысяч
+ * разговоров больше полусотни; у самого разговорчивого — сто
+ * восемьдесят три. Карточка показывала пятьдесят и писала «Звонки
+ * (50)»: не сокращение, а неверное число.
+ *
+ * Триста — с запасом над тем, что есть, и всё же предел: номер, по
+ * которому однажды будут звонить тысячами, не должен превращать
+ * карточку в бесконечную ленту. Что предел сработал, карточка говорит
+ * вслух.
+ */
+export const CALLS_SHOWN = 300;
+
+export async function contactCalls(contactId: string, limit = CALLS_SHOWN): Promise<CallRow[]> {
   return all<CallRow>(
     `select c.id, c.direction, c.client_phone, c.answered, c.duration,
             c.started_at, c.user_account, c.transcript,
@@ -365,7 +382,7 @@ export async function callRecording(callId: string): Promise<string> {
  * Пустой список — пустой ответ без запроса. `in ()` SQLite не понимает,
  * а собирать запрос ради заведомо пустого результата незачем.
  */
-export async function contactsCalls(ids: string[], limit = 50): Promise<CallRow[]> {
+export async function contactsCalls(ids: string[], limit = CALLS_SHOWN): Promise<CallRow[]> {
   const clean = [...new Set(ids.filter(Boolean))];
   if (clean.length === 0) return [];
 

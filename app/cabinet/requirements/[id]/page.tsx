@@ -18,7 +18,7 @@ import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import { Offers } from './Offers';
 import { Calls } from '../../Calls';
-import { contactCalls } from '@/lib/db/calls';
+import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
@@ -78,7 +78,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     // который агент вёл по этой самой заявке, приходилось искать через
     // карточку контакта. Сбой не должен ронять карточку: заявка важнее
     // списка звонков.
-    contactCalls(requirement.contact_id).catch(() => []),
+    contactCalls(requirement.contact_id, CALLS_SHOWN + 1).catch(() => []),
   ]);
 
 
@@ -209,7 +209,9 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
               запись разговора не менее чувствительна, чем телефон. */}
           {clientName ? (
             <div style={{ marginTop: 24 }}>
-              <Calls rows={calls ?? []} empty="Звонков по номеру этого клиента нет." />
+              <Calls rows={(calls ?? []).slice(0, CALLS_SHOWN)}
+                     more={(calls ?? []).length > CALLS_SHOWN}
+                     empty="Звонков по номеру этого клиента нет." />
             </div>
           ) : null}
         </div>

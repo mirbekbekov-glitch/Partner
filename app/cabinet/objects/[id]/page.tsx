@@ -34,7 +34,7 @@ import { FlashToast } from '../../FlashToast';
 import { DeleteObject } from '../DeleteObject';
 import { transferObject } from '../../transfer-actions';
 import { telHref, phoneText } from '@/lib/contact-links';
-import { contactsCalls } from '@/lib/db/calls';
+import { CALLS_SHOWN, contactsCalls } from '@/lib/db/calls';
 
 /**
  * Этапы объекта — те же, что колонки доски предложения.
@@ -157,9 +157,17 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   //
   // Вторым запросом, а не внутри Promise.all: список людей нужен, чтобы
   // знать, чьи номера спрашивать. Сбой не роняет карточку.
-  const calls = await contactsCalls(
+  //
+  // Спрашиваем на один больше, чем покажем: лишний нужен только чтобы
+  // узнать, что разговоров больше, и сказать об этом. Без него счётчик
+  // «звонки (50)» у объекта, где их сто двадцать четыре, читался бы как
+  // полное число — и это было бы неправдой, а не сокращением.
+  const callRows = await contactsCalls(
     people.map((m) => m.contact_id).filter(Boolean) as string[],
+    CALLS_SHOWN + 1,
   ).catch(() => []);
+  const calls = callRows.slice(0, CALLS_SHOWN);
+  const moreCalls = callRows.length > CALLS_SHOWN;
 
   if (!object) notFound();
 
@@ -434,6 +442,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
             calls={people.some((m) => m.contact_id) ? (calls ?? []) : undefined}
+            moreCalls={moreCalls}
           />
         </div>
       </div>
