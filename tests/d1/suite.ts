@@ -28,6 +28,7 @@ import {
   setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
+import { forgetMarketView, marketView } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
   createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
@@ -6461,6 +6462,40 @@ export default {
 
     check('поднятие цены тоже названо',
       marksOf({ risePercent: 4 }).includes('цена поднималась на 4%'));
+
+    // --- считанное по рынку хранится и не считается дважды ----------
+    //
+    // Пересчёт читает тысячи объявлений, и на карточке он занимал
+    // секунды при КАЖДОМ открытии.
+    {
+      await loginAs(db, anna);
+      const cached = await createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Кэшевая 1', city: 'Бишкек',
+        area: 50, rooms: 2, price_minor: 5_000_000, currency: 'USD',
+      });
+
+      const first = await marketView({ ...cached, price: 50_000 });
+      check('первый раз считается и запоминается', first.computed_at !== null);
+
+      const stored = await db.prepare(
+        'select computed_at from market_estimates where object_id = ?',
+      ).bind(cached.id).first<{ computed_at: string }>();
+      check('ответ лежит в базе', stored !== null);
+
+      const second = await marketView({ ...cached, price: 50_000 });
+      check('второй раз берётся сохранённое, а не считается заново',
+        second.computed_at === first.computed_at);
+
+      // Сменилась цена — отпечаток другой, и старое не годится.
+      const repriced = await marketView({ ...cached, price: 61_000 });
+      check('после смены цены считается заново',
+        repriced.computed_at !== first.computed_at);
+
+      await forgetMarketView(cached.id);
+      check('«пересчитать» забывает сохранённое',
+        (await db.prepare('select 1 as x from market_estimates where object_id = ?')
+          .bind(cached.id).first()) === null);
+    }
 
     // --- резкая перемена цены: исправление, а не уступка -------------
     //

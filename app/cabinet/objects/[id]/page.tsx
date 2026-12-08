@@ -13,7 +13,9 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { canEditObject } from '@/lib/db/access';
 import { currentAgent } from '@/lib/db/session';
 import { inFeed } from '@/lib/feed';
-import { estimate, marketLookalikes } from '@/lib/db/market';
+import { marketView } from '@/lib/db/market-cache';
+import { recountMarket } from '../form-actions';
+import { activityWhen } from '@/lib/activity-format';
 import { exportState } from '@/lib/db/feed-log';
 import { awayFromMarket } from '@/lib/market/valuation';
 import { missingFields } from '@/lib/mhouse-feed';
@@ -193,20 +195,11 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // наши факты, а «объявление опубликовано» знает только площадка.
   const exported = await exportState(object.id).catch(() => null);
 
-  const KINDS_WITH_MARKET = ['flat', 'room', 'house', 'land', 'commercial'];
-  const lookalikes = await marketLookalikes(object).catch(() => null);
-  const priced = object.area && KINDS_WITH_MARKET.includes(object.kind)
-    ? await estimate({
-      deal: object.deal_type,
-      kind: object.kind as 'flat' | 'room' | 'house' | 'land' | 'commercial',
-      city: object.city,
-      zone: object.zone,
-      rooms: object.rooms,
-      area: object.area,
-      currency: object.currency === 'KGS' ? 'KGS' : 'USD',
-      period: object.deal_type === 'rent' ? 'month' : null,
-    }).catch(() => null)
-    : null;
+  // Считанное по рынку берётся сохранённым: пересчёт читает 13 600
+  // живых объявлений и занимает секунды, а на каждой отрисовке он не
+  // нужен — рынок обновляется обходом раз в сутки. Пересчёт случится
+  // сам, если сменилась цена или площадь, и по кнопке «пересчитать».
+  const { priced, lookalikes, computed_at: marketAt } = await marketView(object);
 
   const away = priced?.valuation
     ? awayFromMarket(Math.round(object.price * 100), priced.valuation)
@@ -569,6 +562,20 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           «похоже» и список совпавших признаков — решает человек. */}
       <div className="card">
         <h2>Проверка по площадкам</h2>
+
+        {/* Когда считали — рядом с самим ответом: «на 76% выше рынка»
+            без даты не отличить от сегодняшнего, а рынок за неделю
+            уходит. Кнопка рядом, потому что первое желание при
+            несогласии с числом — пересчитать. */}
+        {marketAt ? (
+          <p className="key">
+            Посчитано {activityWhen(marketAt)}.{' '}
+            <form action={recountMarket} style={{ display: 'inline' }}>
+              <input type="hidden" name="id" value={object.id} />
+              <button type="submit" className="ghost">пересчитать</button>
+            </form>
+          </p>
+        ) : null}
 
         {away !== null && priced?.valuation ? (
           <p>
