@@ -1205,12 +1205,52 @@ a.tbl-sub:hover { color: var(--accent); }
   color: var(--muted); margin-bottom: 2px; }
 .obj-facts dd { margin: 0; font-size: .98rem; font-weight: 600; }
 
-/* Фото — превью, а не обложка. Было до 340 px высотой и занимало
-   первый экран целиком. */
-.obj-shot { width: 100%; height: 160px; object-fit: cover; border-radius: var(--r-md);
-  display: block; }
-.obj-shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.obj-shots img { width: 72px; height: 54px; object-fit: cover; border-radius: var(--r-sm); display: block; }
+/* ─────────────────────────── Снимки ───────────────────────────
+ *
+ * Превью, а не обложка: фото было до 340 px высотой и занимало первый
+ * экран целиком. И кликабельное: до этого щёлкнуть было некуда.
+ */
+.shot-main { position: relative; display: block; width: 100%; padding: 0; border: 0;
+  background: none; cursor: zoom-in; border-radius: var(--r-md); overflow: hidden; }
+.shot-main img { width: 100%; height: 170px; object-fit: cover; display: block; }
+.shot-main:hover img { filter: brightness(1.04); }
+.shot-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Сколько всего снимков — углом на превью: иначе о второй фотографии
+   узнаёшь, только раскрыв полосу. */
+.shot-count { position: absolute; right: 8px; bottom: 8px;
+  padding: 2px 8px; border-radius: var(--r-full); font-size: .78rem; font-weight: 600;
+  background: rgba(0,0,0,.55); color: #fff; }
+
+.shot-strip { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; padding-bottom: 2px; }
+.shot-strip button { flex: 0 0 auto; padding: 0; border: 0; background: none;
+  cursor: zoom-in; border-radius: var(--r-sm); overflow: hidden; }
+.shot-strip img { width: 76px; height: 57px; object-fit: cover; display: block; }
+.shot-strip button:hover img { filter: brightness(1.06); }
+.shot-strip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Просмотр во весь экран. Тёмная подложка намеренно: снимок квартиры
+   светлый, и светлая оправа гасит и его, и глаз. */
+.shot-view { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  background: rgba(14,17,22,.88); padding: 32px; cursor: zoom-out; }
+.shot-view img { max-width: 100%; max-height: 100%; object-fit: contain;
+  border-radius: var(--r-md); cursor: default; }
+
+.shot-view button { position: absolute; border: 0; cursor: pointer; color: #fff;
+  background: rgba(255,255,255,.14); border-radius: var(--r-full); line-height: 1; }
+.shot-view button:hover { background: rgba(255,255,255,.26); }
+.shot-x { top: 16px; right: 16px; width: 40px; height: 40px; font-size: 1.1rem; }
+.shot-prev, .shot-next { top: 50%; transform: translateY(-50%);
+  width: 48px; height: 48px; font-size: 2rem; padding-bottom: 6px; }
+.shot-prev { left: 16px; }
+.shot-next { right: 16px; }
+.shot-at { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+  color: #fff; font-size: .9rem; font-variant-numeric: tabular-nums; opacity: .85; }
+
+@media (max-width: 560px) {
+  .shot-view { padding: 12px; }
+  .shot-prev, .shot-next { width: 40px; height: 40px; font-size: 1.6rem; }
+}
 
 /* Раскрытия: «Все параметры», «Показать описание». Один вид на оба,
    чтобы вторичное выглядело вторичным. */

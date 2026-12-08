@@ -27,6 +27,7 @@ import { ObjectActions } from '../ObjectActions';
 import { MandateForm } from '../MandateForm';
 import { TourEditor } from '../TourEditor';
 import { PhotoEditor } from '../PhotoEditor';
+import { Gallery } from '../Gallery';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
@@ -317,27 +318,12 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           <section className="obj-panel">
             <h3>Объект</h3>
 
-            {/* ФОТО — ПРЕВЬЮ. Было во всю колонку высотой до 340 px и
-                съедало первый экран; характеристики и контакты
-                начинались за сгибом. Остальные снимки — под раскрытием,
-                доступ к ним не потерян. */}
-            {object.photos.length > 0 ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className="obj-shot" src={object.photos[0]} alt={`Фото: ${object.address}`} />
-                {object.photos.length > 1 ? (
-                  <details className="obj-more">
-                    <summary>Ещё {object.photos.length - 1} фото</summary>
-                    <div className="obj-shots">
-                      {object.photos.slice(1).map((url, i) => (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img key={url} src={url} alt={`Фото ${i + 2}: ${object.address}`} />
-                      ))}
-                    </div>
-                  </details>
-                ) : null}
-              </>
-            ) : null}
+            {/* СНИМКИ. Были картинкой без ссылки и рядом миниатюр под
+                раскрытием: щёлкнуть некуда, а разглядеть планировку
+                можно было только уйдя в редактирование. И в карточке, и
+                там грузился полный файл — по полтора мегабайта на
+                снимок ради двухсот пикселей на экране. */}
+            <Gallery photos={object.photos} alt={object.address} />
 
             <dl className="obj-facts" style={{ marginTop: object.photos.length ? 14 : 0 }}>
               {objectFacts.map((f) => (
