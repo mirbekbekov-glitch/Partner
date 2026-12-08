@@ -1,6 +1,6 @@
 import { denyCron } from '@/lib/cron-auth';
-import { lastCallAt, saveCalls } from '@/lib/db/calls';
-import { configShape, fetchCalls, moizvonkiConfig } from '@/lib/moizvonki';
+import { firstCallAt, lastCallAt, saveCalls } from '@/lib/db/calls';
+import { configShape, fetchCalls, moizvonkiConfig, type MoizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +39,54 @@ const OVERLAP_MS = 3 * 60 * 60 * 1000;
  */
 const COLD_START_DAYS = 7;
 
+/**
+ * Докуда добирать историю назад и каким шагом.
+ *
+ * Телефония подключена позже, чем начались разговоры: у сделки в
+ * Битриксе звонок от 1 октября с записью есть, а у нас его нет. Своей
+ * историей МоиЗвонки делятся по тому же запросу, что и свежими
+ * звонками, поэтому догонять её отдельным ключом не нужно.
+ *
+ * Шагом по неделе и по одному окну за прогон, а не всё сразу: разом это
+ * тысячи звонков, не укладывающиеся ни в одно расписание. За сутки
+ * прогонов хватает, чтобы дойти до полугода, и это происходит само —
+ * без ручного запуска с ключом.
+ */
+const HISTORY_DAYS = 180;
+const HISTORY_STEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Один шаг назад по истории: неделя перед самым ранним известным
+ * звонком. Возвращает null, когда добирать больше нечего — истории на
+ * глубину HISTORY_DAYS уже столько, сколько её у сервиса есть.
+ *
+ * Ошибку шага наружу не выпускаем: добор истории — дело не срочное, а
+ * свежие звонки к этому времени уже записаны, и ронять из-за истории
+ * весь прогон значит терять их.
+ */
+async function backfill(config: MoizvonkiConfig) {
+  const first = await firstCallAt();
+  if (!first) return null;
+
+  const floor = Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const to = Date.parse(first);
+  if (!Number.isFinite(to) || to <= floor) return null;
+
+  const from = Math.max(floor, to - HISTORY_STEP_MS);
+
+  try {
+    const { calls, skipped } = await fetchCalls(
+      config,
+      Math.floor(from / 1000),
+      Math.floor(to / 1000),
+    );
+    const { created } = await saveCalls(calls);
+    return { from: new Date(from).toISOString(), created, skipped };
+  } catch (e) {
+    return { from: new Date(from).toISOString(), error: e instanceof Error ? e.message : 'не вышло' };
+  }
+}
+
 export async function GET(request: Request) {
   const denied = denyCron(request);
   if (denied) return Response.json({ error: denied }, { status: 401 });
@@ -75,6 +123,7 @@ export async function GET(request: Request) {
     );
 
     const { received, created } = await saveCalls(calls);
+    const history = days ? null : await backfill(settings.config);
 
     return Response.json({
       from: new Date(from).toISOString(),
@@ -92,6 +141,9 @@ export async function GET(request: Request) {
       // строка пуста, её не видно; появилась — значит, у сервиса есть
       // значение, которого мы не знаем, и видно, какое именно.
       ...(Object.keys(unknownDirections).length ? { направления: unknownDirections } : {}),
+      // Шаг добора истории — пока она не добрана до конца. Когда дошли
+      // до края, строки нет: о законченном деле писать нечего.
+      ...(history ? { история: history } : {}),
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : 'не удалось забрать звонки';
