@@ -239,6 +239,8 @@ export function CabinetSidebar({
                 'Связь с группой: проверка и сообщение')}
               {link('/cabinet/admin/threads', 'Threads', AtSign, false,
                 'Публикации объектов в Threads')}
+              {link('/cabinet/admin/calls', 'Звонки', PhoneCall, false,
+                'Почему разговор появляется не сразу')}
               {link('/cabinet/admin/bitrix', 'Битрикс24', Database, false,
                 'Что осталось в ленте сделок старой CRM')}
               {link('/cabinet/admin/health', 'Состояние', Activity, false,
