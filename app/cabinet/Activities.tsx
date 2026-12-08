@@ -391,9 +391,14 @@ export function Activities({
                   + 'этого объекта. Запись заводят здесь, звонки появляются сами.'}
           </p>
         ) : (
-          merged.map((e) => (e.act
-            ? <Row key={e.act.id} a={e.act} colleagues={colleagues} />
-            : <div key={`call-${e.call!.id}`} className="act call"><CallItem r={e.call!} /></div>))
+          /* Лента с направляющей: события нанизаны на одну линию, у
+             каждого своя засечка. Порядок виден краем глаза, не читая
+             дат, — а именно за порядком сюда и приходят. */
+          <div className="feed">
+            {merged.map((e) => (e.act
+              ? <Row key={e.act.id} a={e.act} colleagues={colleagues} />
+              : <div key={`call-${e.call!.id}`} className="act call"><CallItem r={e.call!} /></div>))}
+          </div>
         )
       ) : (
         <>
