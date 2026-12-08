@@ -28,6 +28,7 @@ import {
   setObjectContractConfirmed, terminateMandate,
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
+import { when, whenDate } from '@/lib/when';
 import { forgetMarketView, marketView } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
@@ -9795,6 +9796,24 @@ export default {
       await loginAs(db, colB);
       await clearMyOrganization();
       check('ушёл из агентства — собственники коллег снова закрыты', await hiddenFor(colB));
+    }
+
+    // ВРЕМЯ ПО БИШКЕКУ, А НЕ ПО ГРИНВИЧУ.
+    //
+    // Страницы собирает воркер, у которого пояс UTC, и без явного
+    // указания всё в кабинете уезжало на шесть часов назад. Ошибка
+    // тихая: число на экране выглядит настоящим. Проверка держит пояс
+    // на месте — звонок, начавшийся в 06:54 UTC, показывается как 12:54.
+    {
+      check(
+        'время показывается по Бишкеку, а не по UTC',
+        when('2026-12-01T06:54:26.000Z').includes('12:54'),
+        when('2026-12-01T06:54:26.000Z'),
+      );
+      check(
+        'пустое время не превращается в «1 января 1970»',
+        when(null) === '' && whenDate('') === '',
+      );
     }
 
 

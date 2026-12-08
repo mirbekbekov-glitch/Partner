@@ -1,3 +1,4 @@
+import { whenDate } from '@/lib/when';
 import Link from 'next/link';
 import { requireAgent } from '@/lib/db/session';
 import { estimate, marketCities, marketUpdatedAt, type ValueSpec } from '@/lib/db/market';
@@ -150,7 +151,7 @@ export default async function AssistantPage({
       <p className="tbl-note">
         Считается по объявлениям house.kg, собранным в наш индекс.{' '}
         {updatedAt
-          ? `Индекс обновлялся ${new Date(updatedAt).toLocaleDateString('ru-RU')}.`
+          ? `Индекс обновлялся ${whenDate(updatedAt)}.`
           : 'Индекс пока пуст: обход ещё не отрабатывал.'}
       </p>
 
