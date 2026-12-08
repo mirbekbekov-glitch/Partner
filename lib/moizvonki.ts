@@ -201,6 +201,8 @@ type RawCall = {
 export type Call = {
   externalId: string;
   direction: 'in' | 'out' | 'unknown';
+  /** Присланное значение направления как есть — см. 0047_call_direction_raw.sql. */
+  directionRaw: string | null;
   clientPhone: string;
   srcPhone: string | null;
   userAccount: string | null;
@@ -284,6 +286,7 @@ export function toCall(input: unknown): Call | null {
   return {
     externalId,
     direction: direction(raw.direction),
+    directionRaw: raw.direction == null ? null : String(raw.direction),
     clientPhone,
     srcPhone: text(raw.src_number) || null,
     userAccount: text(raw.user_account) || null,
