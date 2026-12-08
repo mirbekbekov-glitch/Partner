@@ -33,7 +33,7 @@ function fail(e: unknown): Response {
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -43,9 +43,19 @@ export async function GET(
     // Запрос к провайдеру идёт БЕЗ наших ключей: ссылка на запись
     // самодостаточна, а ключ API здесь не нужен и не должен уезжать
     // наружу вместе с запросом за файлом.
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    //
+    // Запрос куска (Range) передаётся провайдеру как есть, а его ответ
+    // возвращается со своим кодом и заголовками. Без этого проигрыватель
+    // на карточке играет только с начала: перемотка — это и есть запрос
+    // куска, и отвечать на него целым файлом значит её отключить.
+    const range = request.headers.get('range');
+    const upstream = await fetch(url, {
+      headers: range ? { range } : undefined,
+      signal: AbortSignal.timeout(30_000),
+    });
 
     if (!upstream.ok || !upstream.body) {
+      // 206 (кусок) сюда не попадает: response.ok истинно для 200–299.
       return NextResponse.json(
         { error: 'Провайдер не отдал запись разговора.' },
         { status: 502 },
@@ -54,18 +64,26 @@ export async function GET(
 
     // Тело переливается потоком, а не читается в память: запись часового
     // разговора в Worker целиком не поместится, да и незачем.
-    return new Response(upstream.body, {
-      headers: {
-        'content-type': upstream.headers.get('content-type') ?? 'audio/mpeg',
-        // Записи разговоров не кешируются ни браузером, ни посредниками:
-        // кеш — это ещё одна копия того, что мы только что перестали
-        // раздавать ссылкой.
-        'cache-control': 'private, no-store',
-        // Имя файла при сохранении: без него браузер предложит сохранить
-        // файл с именем «recording».
-        'content-disposition': `inline; filename="call-${id}.mp3"`,
-      },
-    });
+    const headers: Record<string, string> = {
+      'content-type': upstream.headers.get('content-type') ?? 'audio/mpeg',
+      // Записи разговоров не кешируются ни браузером, ни посредниками:
+      // кеш — это ещё одна копия того, что мы только что перестали
+      // раздавать ссылкой.
+      'cache-control': 'private, no-store',
+      // Имя файла при сохранении: без него браузер предложит сохранить
+      // файл с именем «recording».
+      'content-disposition': `inline; filename="call-${id}.mp3"`,
+    };
+
+    // Границы куска и признак поддержки перемотки — от провайдера, без
+    // пересчёта: считать их самим значит разойтись с телом, которое мы
+    // переливаем не глядя.
+    for (const name of ['content-range', 'accept-ranges', 'content-length']) {
+      const value = upstream.headers.get(name);
+      if (value) headers[name] = value;
+    }
+
+    return new Response(upstream.body, { status: upstream.status, headers });
   } catch (e) {
     return fail(e);
   }

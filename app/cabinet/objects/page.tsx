@@ -1,3 +1,4 @@
+import { whenDate } from '@/lib/when';
 import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
@@ -230,7 +231,7 @@ export default async function ObjectsList({
       {f.sort === 'price' ? (
         <p className="tbl-note">
           {rate
-            ? `Цены сведены к сому по курсу Нацбанка: ${rate.som_per_unit} с за доллар на ${new Date(rate.as_of).toLocaleDateString('ru-RU')}.`
+            ? `Цены сведены к сому по курсу Нацбанка: ${rate.som_per_unit} с за доллар на ${whenDate(rate.as_of)}.`
             : 'Курса Нацбанка в базе нет, поэтому порядок считается по самому числу и смешивает валюты.'}
         </p>
       ) : null}

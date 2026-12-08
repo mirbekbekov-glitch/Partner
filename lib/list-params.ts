@@ -1,3 +1,4 @@
+import { whenDate } from './when';
 /**
  * Разбор фильтров из строки запроса.
  *
@@ -140,7 +141,7 @@ export const money = (v: number | null, c = 'USD') =>
  * мелкие подписи.
  */
 export const day = (v: string | null) =>
-  v == null ? '—' : new Date(v).toLocaleDateString('ru-RU', { dateStyle: 'short' });
+  whenDate(v) || '—';
 
 /**
  * Ссылка на тот же список, отсортированный по колонке.

@@ -222,10 +222,17 @@ export type Call = {
  * второе, сказанное наугад, потом никто не перепроверит. Поэтому в схеме
  * есть 'unknown'.
  */
+/**
+ * У МоиЗвонки 0 — входящий, 1 — исходящий (см. 0048_call_direction_meaning.sql:
+ * сверено с Битриксом, где те же звонки подписаны словами).
+ *
+ * Прочее остаётся неизвестным: «не знаю» и «входящий» — разные
+ * утверждения, и второе, сказанное наугад, потом никто не перепроверит.
+ */
 function direction(value: RawCall['direction']): Call['direction'] {
   const n = typeof value === 'string' ? Number(value) : value;
-  if (n === 1) return 'in';
-  if (n === 2) return 'out';
+  if (n === 0) return 'in';
+  if (n === 1) return 'out';
   return 'unknown';
 }
 

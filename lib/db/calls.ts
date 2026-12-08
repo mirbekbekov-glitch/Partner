@@ -1,5 +1,5 @@
 import 'server-only';
-import { all, batch, newId, now, one, stmt } from './sql';
+import { all, batch, newId, now, one, run, stmt } from './sql';
 import { normalizePhone } from './normalize';
 import { canSeeContact } from './access';
 import { Forbidden, NotFound } from './errors';
@@ -38,6 +38,8 @@ export type CallRow = {
   has_recording: number;
   agent_name: string | null;
   user_account: string | null;
+  /** Расшифровка разговора словами; null — пока не расшифрован. */
+  transcript: string | null;
 };
 
 /**
@@ -190,6 +192,30 @@ async function saveChunk(calls: Call[]): Promise<number> {
  * не записались, и дыру уже ничем не видно. Здесь курсор ВЫВОДИТСЯ из
  * самих данных, поэтому разойтись ему не с чем.
  */
+/**
+ * Самый ранний звонок, записанный ДО того, как мы стали хранить
+ * присланное направление. Такие строки прогон перечитывает у сервиса:
+ * иначе их направление осталось бы неизвестным навсегда.
+ */
+export async function oldestWithoutRaw(): Promise<string | null> {
+  const row = await one<{ at: string | null }>(
+    "select min(started_at) as at from calls where direction_raw is null",
+  );
+  return row?.at ?? null;
+}
+
+/**
+ * Самый РАННИЙ записанный звонок — граница добора истории назад.
+ *
+ * Телефония подключена позже, чем начались разговоры, и в Битриксе у
+ * старых сделок звонки есть, а у нас их нет. Поэтому прогон, кроме
+ * свежих, берёт понемногу и старые — отсюда он знает, где остановился.
+ */
+export async function firstCallAt(): Promise<string | null> {
+  const row = await one<{ at: string | null }>('select min(started_at) as at from calls');
+  return row?.at ?? null;
+}
+
 export async function lastCallAt(): Promise<string | null> {
   const row = await one<{ at: string | null }>('select max(started_at) as at from calls');
   return row?.at ?? null;
@@ -210,7 +236,7 @@ export async function lastCallAt(): Promise<string | null> {
 export async function contactCalls(contactId: string, limit = 50): Promise<CallRow[]> {
   return all<CallRow>(
     `select c.id, c.direction, c.client_phone, c.answered, c.duration,
-            c.started_at, c.user_account,
+            c.started_at, c.user_account, c.transcript,
             case when c.recording_url is null or c.recording_url = ''
                  then 0 else 1 end as has_recording,
             a.full_name as agent_name
@@ -245,6 +271,55 @@ export async function contactCalls(contactId: string, limit = 50): Promise<CallR
  * админ: отказать совсем значило бы, что агент не может переслушать свой
  * собственный разговор.
  */
+/**
+ * Звонки, которым нужна расшифровка: с записью, без текста и без
+ * прошлой неудачи. Свежие вперёд — их и открывают.
+ *
+ * Пропущенные (`answered = 0`) не берём вовсе: запись у них — гудки,
+ * расшифровывать нечего, а деньги и нейроны те же.
+ *
+ * `since` — граница «новых». Старые разговоры уже отслушаны: кто хотел
+ * узнать, о чём они, узнал это месяц назад, и расшифровывать их значит
+ * платить за ответ на вопрос, которого никто не задаёт.
+ */
+export async function callsToTranscribe(
+  limit: number,
+  since: string,
+): Promise<{ id: string; url: string }[]> {
+  return all<{ id: string; url: string }>(
+    `select id, recording_url as url
+       from calls
+      where recording_url is not null and recording_url <> ''
+        and transcript is null and transcript_error is null
+        and answered = 1 and coalesce(duration, 0) > 0
+        and started_at >= ?
+      order by started_at desc
+      limit ?`,
+    since,
+    limit,
+  );
+}
+
+/** Итог расшифровки: текст или причина, по которой его нет. */
+export async function saveTranscript(
+  id: string,
+  result: { text: string } | { error: string },
+): Promise<void> {
+  const at = now();
+  if ('text' in result) {
+    await run(
+      'update calls set transcript = ?, transcript_at = ?, transcript_error = null, updated_at = ? where id = ?',
+      result.text, at, at, id,
+    );
+    return;
+  }
+
+  await run(
+    'update calls set transcript_error = ?, transcript_at = ?, updated_at = ? where id = ?',
+    result.error, at, at, id,
+  );
+}
+
 export async function callRecording(callId: string): Promise<string> {
   const agent = await requireAgent();
 
@@ -297,7 +372,7 @@ export async function contactsCalls(ids: string[], limit = 50): Promise<CallRow[
   const holes = clean.map(() => '?').join(', ');
   return all<CallRow>(
     `select c.id, c.direction, c.client_phone, c.answered, c.duration,
-            c.started_at, c.user_account,
+            c.started_at, c.user_account, c.transcript,
             case when c.recording_url is null or c.recording_url = ''
                  then 0 else 1 end as has_recording,
             a.full_name as agent_name

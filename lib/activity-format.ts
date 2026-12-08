@@ -6,5 +6,4 @@
  * вызывая оттуда функцию, звала не её, а ссылку на клиентский модуль —
  * страница падала с 500, как только у агента появлялась запись с датой.
  */
-export const activityWhen = (v: string | null) =>
-  v == null ? '' : new Date(v).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+export { when as activityWhen } from './when';

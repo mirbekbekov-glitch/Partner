@@ -29,6 +29,7 @@ import {
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
 import { toCall as bitrixToCall } from '@/lib/bitrix-calls';
+import { when, whenDate } from '@/lib/when';
 import { forgetMarketView, marketView } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
@@ -192,7 +193,11 @@ import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
-import { callRecording, contactCalls, lastCallAt, saveCalls } from '@/lib/db/calls';
+import {
+  callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt, saveCalls,
+  saveTranscript,
+} from '@/lib/db/calls';
+import { speechLike } from '@/lib/ai/transcribe';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -7565,13 +7570,13 @@ export default {
     }
 
     check('разбор: 1 — входящий, 2 — исходящий',
-      toCall(rawCall())?.direction === 'in'
-      && toCall(rawCall({ direction: 2 }))?.direction === 'out');
+      toCall(rawCall({ direction: 0 }))?.direction === 'in'
+      && toCall(rawCall())?.direction === 'out');
 
     // Неизвестное направление НЕ подменяется входящим: «не знаю» и
     // «входящий» — разные утверждения.
     check('разбор: неизвестное направление остаётся неизвестным',
-      toCall(rawCall({ direction: 7 }))?.direction === 'unknown'
+      toCall(rawCall({ direction: 2 }))?.direction === 'unknown'
       && toCall(rawCall({ direction: undefined }))?.direction === 'unknown');
 
     // Присланное значение сохраняется как есть — иначе непонятное
@@ -7687,6 +7692,13 @@ export default {
     check('курсор добора выводится из самих звонков',
       mzCursor === new Date(1_764_500_000 * 1000).toISOString(), String(mzCursor));
 
+    // Граница добора истории назад: самый ранний звонок, а не самый
+    // поздний. Перепутать их значит либо топтаться на месте, либо
+    // считать историю добранной, не начав.
+    const mzOldest = await firstCallAt();
+    check('граница истории — самый ранний звонок',
+      mzOldest !== null && mzOldest <= (mzCursor ?? ''), String(mzOldest));
+
     // --- Запись разговора отдаётся только тому, кому открыт контакт ------
     //
     // Ссылка провайдера открывается без авторизации, то есть работает как
@@ -7716,6 +7728,48 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Расшифровка -----------------------------------------------------
+    //
+    // В очередь берутся только те звонки, где есть что расшифровывать:
+    // запись, ответ и ненулевой разговор. Гудки пропущенного звонка
+    // стоят тех же денег, что и разговор, а слов в них нет.
+    const mzQueue = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
+    // Мусор модели не идёт в расшифровку. Он опаснее пустоты: пустое
+    // видно сразу, а связная выдумка притворяется разговором.
+    check('титры с видео — не расшифровка',
+      !speechLike('Субтитры делал DimaTorzok Субтитры делал DimaTorzok Субтитры делал DimaTorzok'));
+    check('зацикленное слово — не расшифровка',
+      !speechLike('алло алло алло алло алло алло алло алло алло алло алло да'));
+    check('пустое и знаки препинания — не расшифровка',
+      !speechLike('') && !speechLike('... !!'));
+    check('настоящий разговор проходит',
+      speechLike('Алло, здравствуйте. Я вам вчера писал по поводу вашего объекта,'
+        + ' вы просили позвонить сегодня. Квартира ещё сдаётся?'));
+
+    // Старые разговоры не расшифровываются: они уже отслушаны.
+    check('звонок старше границы в очередь не идёт',
+      (await callsToTranscribe(50, '2099-01-01T00:00:00.000Z')).length === 0);
+
+    check('в очередь на расшифровку — только записанные разговоры',
+      mzQueue.some((r) => r.id === mzWithRec!.id)
+      && !mzQueue.some((r) => r.id === mzNoRec!.id),
+      JSON.stringify(mzQueue.map((r) => r.id)));
+
+    await saveTranscript(mzWithRec!.id, { text: 'Здравствуйте, по дому на Манаса.' });
+    const mzAfter = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
+    check('расшифрованный звонок в очередь больше не попадает',
+      !mzAfter.some((r) => r.id === mzWithRec!.id));
+    check('расшифровка видна в карточке контакта',
+      (await contactCalls(mzCaller.id))
+        .find((r) => r.id === mzWithRec!.id)?.transcript === 'Здравствуйте, по дому на Манаса.');
+
+    // Неудача запоминается причиной: иначе прогон брал бы одну и ту же
+    // нескачиваемую запись каждые четверть часа до конца времён.
+    await saveTranscript(mzWithRec!.id, { error: 'запись не скачалась: 404' });
+    const mzFailed = await callsToTranscribe(50, '2000-01-01T00:00:00.000Z');
+    check('после отказа звонок в очередь не возвращается',
+      !mzFailed.some((r) => r.id === mzWithRec!.id));
 
     // Борис контакт Анны не видит — значит не слышит и разговор с ним.
     await loginAs(db, boris);
@@ -9779,6 +9833,24 @@ export default {
         call?.userAccount === 'Исмаилов Нурлан');
       check('без имени остаётся хотя бы номер сотрудника портала',
         bitrixToCall(row)?.userAccount === 'Битрикс 18');
+    }
+
+    // ВРЕМЯ ПО БИШКЕКУ, А НЕ ПО ГРИНВИЧУ.
+    //
+    // Страницы собирает воркер, у которого пояс UTC, и без явного
+    // указания всё в кабинете уезжало на шесть часов назад. Ошибка
+    // тихая: число на экране выглядит настоящим. Проверка держит пояс
+    // на месте — звонок, начавшийся в 06:54 UTC, показывается как 12:54.
+    {
+      check(
+        'время показывается по Бишкеку, а не по UTC',
+        when('2026-12-01T06:54:26.000Z').includes('12:54'),
+        when('2026-12-01T06:54:26.000Z'),
+      );
+      check(
+        'пустое время не превращается в «1 января 1970»',
+        when(null) === '' && whenDate('') === '',
+      );
     }
 
 

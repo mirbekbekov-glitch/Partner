@@ -1,3 +1,4 @@
+import { when } from '@/lib/when';
 import { takeNewPullers } from '@/lib/db/feed-log';
 import { denyCron } from '@/lib/cron-auth';
 import { leadsChat, sendTelegram } from '@/lib/telegram-send';
@@ -51,9 +52,7 @@ export async function GET(request: Request) {
       `📥 За фидом ${FEED[pull.channel] ?? pull.channel} пришёл кто-то новый`,
       '',
       `Назвался: ${pull.agent?.trim() || 'без имени'}`,
-      `Когда: ${new Date(pull.at).toLocaleString('ru-RU', {
-        dateStyle: 'short', timeStyle: 'short',
-      })}`,
+      `Когда: ${when(pull.at)}`,
       `Заходов всего: ${pull.pulls}`,
       '',
       'Площадка это или нет — проверить нельзя: имя взято из того, чем'

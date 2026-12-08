@@ -1,3 +1,4 @@
+import { whenDate } from '@/lib/when';
 import Link from 'next/link';
 import { requireAgent } from '@/lib/db/session';
 import { marketCities, marketUpdatedAt, ownerLeads, type OwnerFilter } from '@/lib/db/market';
@@ -64,7 +65,7 @@ export default async function OwnersPage({
         Объявления от хозяев, которые висят давно или дешевеют — то есть
         тех, кто устал продавать сам.{' '}
         {updatedAt
-          ? `Индекс обновлялся ${new Date(updatedAt).toLocaleDateString('ru-RU')}.`
+          ? `Индекс обновлялся ${whenDate(updatedAt)}.`
           : 'Индекс пока пуст: обход ещё не отрабатывал.'}
       </p>
 

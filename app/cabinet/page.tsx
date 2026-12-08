@@ -1,3 +1,4 @@
+import { when } from '@/lib/when';
 import Link from 'next/link';
 import {
   cabinetCounters, myActivities, myActivityCounts, leadFeed, recentActivity,
@@ -21,9 +22,6 @@ const ENTITY_PATH: Record<string, string> = {
 const LEAD_STATUS_RU: Record<string, string> = {
   new: 'новая', in_work: 'в работе', done: 'отработана', spam: 'спам',
 };
-
-const when = (v: string | null) =>
-  v == null ? '' : new Date(v).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
 /**
  * Главная кабинета.

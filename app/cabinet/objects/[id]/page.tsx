@@ -1,3 +1,4 @@
+import { whenDate, whenOrDash } from '@/lib/when';
 import Link from 'next/link';
 import { stateLabel } from '@/lib/object-state';
 import { StageBar, type Stage } from '../../StageBar';
@@ -97,9 +98,6 @@ const zonesOf = (v: string | null): string[] => {
     return [];
   }
 };
-
-const when = (v: string | null) =>
-  v == null ? '—' : new Date(v).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
 /**
  * Чем назвался забравший фид — в скобках после даты.
@@ -394,9 +392,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           <span className="key">Публикация</span>
           <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
           <span className="key">Опубликован</span>
-          <span>{when(object.published_at)}</span>
+          <span>{whenOrDash(object.published_at)}</span>
           <span className="key">Актуально на</span>
-          <span>{when(object.actual_at)}</span>
+          <span>{whenOrDash(object.actual_at)}</span>
         </div>
         {/* Выгрузка на площадки. Две разные причины не доехать, и обе
             должны быть видны тому, кто может их закрыть: вид объекта,
@@ -433,14 +431,14 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             {exported.exportedAt && exported.status === 'exported' ? (
               <span>
                 в выгрузке с{' '}
-                {new Date(exported.exportedAt).toLocaleDateString('ru-RU')}
+                {whenDate(exported.exportedAt)}
                 {exported.lastPullAt
-                  ? ` · фид забирали ${when(exported.lastPullAt)}${puller(exported.lastPullAgent)}`
+                  ? ` · фид забирали ${whenOrDash(exported.lastPullAt)}${puller(exported.lastPullAgent)}`
                   : ' · но фид ещё ни разу никто не забирал'}
               </span>
             ) : exported.lastPullAt ? (
               <span className="tbl-note">
-                в выгрузку не уходил; фид забирали {when(exported.lastPullAt)}
+                в выгрузку не уходил; фид забирали {whenOrDash(exported.lastPullAt)}
                 {puller(exported.lastPullAgent)}
               </span>
             ) : (
@@ -477,7 +475,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               {mandate.valid_to ? (
                 <>
                   <span className="key">до</span>
-                  <span>{new Date(mandate.valid_to).toLocaleDateString('ru-RU')}</span>
+                  <span>{whenDate(mandate.valid_to)}</span>
                 </>
               ) : null}
               {/* Комиссия и доля партнёра — условие, ради которого
@@ -728,7 +726,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               <span className="key">ведёт</span>
               <span>{m.closing_agent_name ?? '—'}</span>
               <span className="key">показ</span>
-              <span>{when(m.showing_at)}</span>
+              <span>{whenOrDash(m.showing_at)}</span>
               <span className="key">комиссия</span>
               <span>
                 {money(m.commission_total)}

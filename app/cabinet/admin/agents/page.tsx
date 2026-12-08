@@ -1,3 +1,4 @@
+import { whenDateLong } from '@/lib/when';
 import { listAgents } from '@/lib/db/agents';
 
 type Row = Awaited<ReturnType<typeof listAgents>>[number];
@@ -13,7 +14,7 @@ const STATUS_RU: Record<string, string> = {
 };
 
 const when = (v: string | null) =>
-  v == null ? '—' : new Date(v).toLocaleDateString('ru-RU', { dateStyle: 'medium' });
+  whenDateLong(v) || '—';
 
 
 export default async function AgentsAdminPage() {
