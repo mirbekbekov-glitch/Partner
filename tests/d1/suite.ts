@@ -203,6 +203,7 @@ import {
 } from '@/lib/db/calls';
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
+import { priceAdvice } from '@/lib/price-advice';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -7833,6 +7834,60 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Предложение по цене ----------------------------------------------
+    //
+    // Молодое объявление ничего о цене не говорит: советовать снижение
+    // на третий день — значит советовать его всем подряд.
+    const paBase = {
+      dealType: 'sale' as const, priceMinor: 100_000_00, views: 0, showings: 0,
+      fits: 0, tooDear: null, market: null,
+    };
+    check('по молодому объявлению судить рано',
+      priceAdvice({ ...paBase, days: 10 }).verdict === 'early');
+
+    // Цена в рынке — держим, даже когда объявление давно висит: причина
+    // тогда не в цене, и снижение её не найдёт.
+    check('цена в рынке — не повод снижать',
+      priceAdvice({ ...paBase, days: 60, market: { awayPercent: 2, midMinor: 99_000_00, count: 12 } })
+        .verdict === 'hold');
+
+    const paCut = priceAdvice({
+      ...paBase, days: 60,
+      market: { awayPercent: 12, midMinor: 92_300_00, count: 12 },
+    });
+    check('выше рынка — предложение снизить до середины',
+      paCut.verdict === 'cut' && paCut.priceMinor === 92_500_00,
+      JSON.stringify(paCut));
+
+    // Глубже предела не советуем: это уже не поправка цены, а другой
+    // разговор, и вести его в карточке нечестно.
+    const paDeep = priceAdvice({
+      ...paBase, days: 60,
+      market: { awayPercent: 60, midMinor: 40_000_00, count: 9 },
+    });
+    check('глубже предела не советуем',
+      paDeep.verdict === 'cut' && paDeep.priceMinor === 85_000_00,
+      JSON.stringify(paDeep));
+
+    // Заявки, где сошлось всё кроме бюджета, — довод сильнее рынка:
+    // это не предположение, а люди с деньгами.
+    const paDemand = priceAdvice({
+      ...paBase, days: 60, tooDear: { count: 3, topBudgetMinor: 95_000_00 },
+    });
+    check('дорог троим — предложение по их бюджету',
+      paDemand.verdict === 'cut' && paDemand.priceMinor === 95_000_00
+      && paDemand.reasons.some((r) => r.includes('попадёт ещё в 3')),
+      JSON.stringify(paDemand));
+
+    // Смотрят, но не приходят — предупреждение, что дело может быть не
+    // в цене. Молчать об этом нельзя: снижение тут ничего не исправит.
+    const paViews = priceAdvice({
+      ...paBase, days: 60, views: 40,
+      market: { awayPercent: 12, midMinor: 92_000_00, count: 12 },
+    });
+    check('много просмотров без показов — отдельная причина',
+      paViews.reasons.some((r) => r.includes('фотографиях')));
 
     // --- Просмотры объявления ---------------------------------------------
     //

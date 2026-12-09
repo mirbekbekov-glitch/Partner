@@ -8,9 +8,12 @@ import { moveObjectStage } from '../../funnels/supply-actions';
 import { KIND_LABEL, PUBLICATION_TONE, areaText } from '@/lib/request-labels';
 import { notFound } from 'next/navigation';
 import {
-  activeMandateOf, activityFeed, objectCard, objectMatches, objectPeople, openRequirements,
+  activeMandateOf, activityFeed, demandFor, objectCard, objectMatches, objectPeople,
+  openRequirements,
 } from '@/lib/db/cabinet';
 import { objectViews, viewDay, viewsTotal } from '@/lib/db/views';
+import { priceAdvice } from '@/lib/price-advice';
+import { daysSince } from '@/lib/catalog-params';
 import { approvedColleagues } from '@/lib/db/agents';
 import { canEditObject } from '@/lib/db/access';
 import { currentAgent } from '@/lib/db/session';
@@ -136,7 +139,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   const me = await currentAgent();
   const isAdmin = me?.role === 'admin';
 
-  const [object, matches, requirements, mandate, canEdit, colleagues, activities, people] =
+  const [object, matches, requirements, mandate, canEdit, colleagues, activities, people,
+    views, demand] =
     await Promise.all([
       objectCard(id),
       objectMatches(id),
@@ -150,6 +154,13 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       approvedColleagues(),
       activityFeed('object', id),
       objectPeople(id),
+      // Просмотры объявления: отличают «не смотрят» от «смотрят, но не
+      // звонят» — выводы из этих двух случаев противоположные.
+      objectViews(id, 7),
+      // Спрос по заявкам: кому объект подходит и кому дорог. Довод «за
+      // эти деньги вас ждут трое» собственнику понятнее любого
+      // сравнения с рынком.
+      demandFor(id),
     ]);
 
   // Звонки по номерам людей объекта — собственника, совладельца,
@@ -217,6 +228,27 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // нужен — рынок обновляется обходом раз в сутки. Пересчёт случится
   // сам, если сменилась цена или площадь, и по кнопке «пересчитать».
   const { priced, lookalikes, computed_at: marketAt } = await marketView(object);
+
+  // Предложение по цене: всё то же, что агент и так видит на карточке,
+  // но сложенное в один вывод и в слова, которые можно произнести
+  // собственнику. Считается здесь, а не в компоненте: страница уже
+  // держит все числа, а второй источник правды разошёлся бы с первым.
+  const advice = priceAdvice({
+    dealType: object.deal_type as 'rent' | 'sale',
+    priceMinor: Math.round(object.price * 100),
+    days: object.published_at ? daysSince(object.published_at) : null,
+    views: viewsTotal(views),
+    showings: activities.filter((a) => a.kind === 'showing').length,
+    fits: demand?.fits ?? 0,
+    tooDear: demand?.tooDear ?? null,
+    market: priced?.valuation
+      ? {
+        awayPercent: awayFromMarket(Math.round(object.price * 100), priced.valuation),
+        midMinor: priced.valuation.midMinor,
+        count: priced.valuation.basis.count,
+      }
+      : null,
+  });
 
   const away = priced?.valuation
     ? awayFromMarket(Math.round(object.price * 100), priced.valuation)
@@ -443,6 +475,11 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           <span>{whenOrDash(object.published_at)}</span>
           <span className="key">Актуально на</span>
           <span>{whenOrDash(object.actual_at)}</span>
+          {/* Просмотры считаются с 9 декабря и задним числом не
+              добираются: у давних объявлений здесь ноль, и это не
+              поломка. */}
+          <span className="key">Просмотры за неделю</span>
+          <span>{viewsTotal(views)}</span>
         </div>
         {/* Выгрузка на площадки. Две разные причины не доехать, и обе
             должны быть видны тому, кто может их закрыть: вид объекта,
@@ -645,6 +682,26 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             </form>
           </p>
         ) : null}
+
+        {/* ПРЕДЛОЖЕНИЕ ПО ЦЕНЕ — первым, причины под ним.
+            Агент открывает карточку перед разговором с собственником, и
+            ему нужен вывод, а не чтение. Причины тут же, строкой ниже:
+            вывод без них — то же «надо снижать», от которого уходим. */}
+        <div className="advice">
+          {advice.verdict === 'cut' && advice.priceMinor ? (
+            <p className="warn">
+              <strong>Предложение: снизить до {money(advice.priceMinor / 100, object.currency)}</strong>
+            </p>
+          ) : advice.verdict === 'hold' ? (
+            <p className="ok"><strong>Цена держится</strong></p>
+          ) : null}
+
+          {advice.reasons.length > 0 ? (
+            <ul className="advice-why">
+              {advice.reasons.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+          ) : null}
+        </div>
 
         {away !== null && priced?.valuation ? (
           <p>
