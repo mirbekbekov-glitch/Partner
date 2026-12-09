@@ -10,6 +10,7 @@ import { notFound } from 'next/navigation';
 import {
   activeMandateOf, activityFeed, objectCard, objectMatches, objectPeople, openRequirements,
 } from '@/lib/db/cabinet';
+import { objectViews, viewDay, viewsTotal } from '@/lib/db/views';
 import { approvedColleagues } from '@/lib/db/agents';
 import { canEditObject } from '@/lib/db/access';
 import { currentAgent } from '@/lib/db/session';

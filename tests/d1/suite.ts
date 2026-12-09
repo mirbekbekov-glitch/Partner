@@ -202,6 +202,7 @@ import {
   saveTranscript,
 } from '@/lib/db/calls';
 import { speechLike } from '@/lib/ai/transcribe';
+import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -7832,6 +7833,27 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Просмотры объявления ---------------------------------------------
+    //
+    // День — бишкекский: вечерние просмотры, главные за сутки, при счёте
+    // по UTC попадали бы в завтра, и ряд «вчера против позавчера» врал бы
+    // ровно там, где его читают.
+    check('день просмотра — бишкекский, а не UTC',
+      viewDay(new Date('2026-12-09T20:30:00.000Z')) === '2026-12-10'
+      && viewDay(new Date('2026-12-09T17:30:00.000Z')) === '2026-12-09');
+
+    const vObject = (await db.prepare('select id from objects limit 1')
+      .first<{ id: string }>())!.id;
+    await recordView(vObject, '2026-12-08');
+    await recordView(vObject, '2026-12-08');
+    await recordView(vObject, '2026-12-09');
+    const vRows = await objectViews(vObject, 3650);
+    check('просмотры складываются по дням, свежие впереди',
+      vRows[0]?.day === '2026-12-09' && vRows[0]?.views === 1
+      && vRows[1]?.day === '2026-12-08' && vRows[1]?.views === 2,
+      JSON.stringify(vRows.slice(0, 3)));
+    check('за срок считается сумма', viewsTotal(vRows) === 3);
 
     // --- Расшифровка -----------------------------------------------------
     //
