@@ -1,0 +1,106 @@
+import 'server-only';
+import { all, batch, newId, now, stmt } from './sql';
+import { requireAdmin } from './session';
+import type { MatchRequirement } from '../bitrix-match';
+
+/**
+ * Перенос комментариев из ленты Битрикса в ленту заявки.
+ *
+ * Сцепка сделки с заявкой живёт отдельно, в lib/bitrix-match.ts: это
+ * правило, а не запись в базу. Здесь — только две стороны базы: отдать
+ * заявки для сцепки и положить то, что сцеплено.
+ *
+ * Перенос admin-only. Комментарий из Битрикса — рабочее знание
+ * агентства, и попадает в ленту общим (is_shared = 1): ровно так же эти
+ * записи читались в Битриксе всеми, кто открывал сделку.
+ */
+
+/** Заявки, пришедшие переносом: у остальных сцеплять нечего. */
+export async function requirementsForMatch(): Promise<MatchRequirement[]> {
+  await requireAdmin();
+  return all<MatchRequirement>(
+    `select id, requirements_text, origin_at
+       from requirements
+      where origin_at is not null
+        and requirements_text is not null`,
+  );
+}
+
+/** Автор и владелец заявки — чтобы запись ленты не осталась ничьей. */
+export async function requirementOwners(): Promise<Map<string, string>> {
+  await requireAdmin();
+  const rows = await all<{ id: string; agent_id: string }>(
+    'select id, agent_id from requirements',
+  );
+  return new Map(rows.map((r) => [r.id, r.agent_id]));
+}
+
+/** Наши агенты: имя в сравнимом виде → идентификатор. */
+export async function agentsByName(): Promise<Map<string, string>> {
+  await requireAdmin();
+  const rows = await all<{ id: string; full_name: string }>(
+    'select id, full_name from agents',
+  );
+  return new Map(rows.map((r) => [nameKey(r.full_name), r.id]));
+}
+
+/**
+ * Имя в сравнимом виде.
+ *
+ * В Битриксе сотрудник записан «Имя Фамилия», у нас — как завёл себя
+ * сам, и порядок слов сходится не всегда. Поэтому ключ — слова по
+ * алфавиту: «Ражапов Кайрат» и «Кайрат Ражапов» дают одно и то же.
+ */
+export function nameKey(name: string): string {
+  return name.toLowerCase().replace(/ё/g, 'е').split(/\s+/)
+    .filter(Boolean).sort().join(' ');
+}
+
+export type ImportedComment = {
+  /** Идентификатор комментария в Битриксе: защита от повторного прогона. */
+  externalId: string;
+  requirementId: string;
+  agentId: string;
+  body: string;
+  createdAt: string;
+};
+
+/**
+ * Положить перенесённые комментарии.
+ *
+ * Защита от двойной записи — уникальный external_id, а не проверка
+ * «есть ли уже»: прогон может идти частями и повторяться, и полагаться
+ * на то, что никто не нажал кнопку дважды, здесь нельзя.
+ */
+export async function saveComments(rows: ImportedComment[]): Promise<number> {
+  await requireAdmin();
+  if (rows.length === 0) return 0;
+
+  let written = 0;
+  for (let i = 0; i < rows.length; i += 100) {
+    const slice = rows.slice(i, i + 100);
+
+    // Сколько именно легло, батч не отвечает. Спрашиваем заранее, какие
+    // комментарии уже перенесены, и кладём остальные: `do nothing` ниже
+    // остаётся — он держит слово при двух прогонах разом, а этот запрос
+    // даёт честный счёт.
+    const holes = slice.map(() => '?').join(',');
+    const known = await all<{ external_id: string }>(
+      `select external_id from activities where external_id in (${holes})`,
+      ...slice.map((r) => r.externalId),
+    );
+    const seen = new Set(known.map((r) => r.external_id));
+    const fresh = slice.filter((r) => !seen.has(r.externalId));
+    if (fresh.length === 0) continue;
+
+    await batch(fresh.map((r) => stmt(
+      `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                               due_at, done, is_shared, external_id, created_at, updated_at)
+       values (?, 'note', 'requirement', ?, ?, ?, null, 0, 1, ?, ?, ?)
+       on conflict (external_id) do nothing`,
+      newId(), r.requirementId, r.agentId, r.body, r.externalId, r.createdAt, now(),
+    )));
+    written += fresh.length;
+  }
+  return written;
+}
