@@ -75,11 +75,11 @@ export default async function Favorites({
                 const facade = <Facade o={o} alt={d.drawingAlt} />;
                 return (
                   <li key={o.id} className="fav-item">
-                    <Link href={`/${lang}/objects/${o.id}`} className="fav-pic">
+                    <Link href={`/${lang}/objects/${o.slug ?? o.id}`} className="fav-pic">
                       {photo ? <Photo src={photo} fallback={facade} /> : facade}
                     </Link>
                     <div className="fav-body">
-                      <Link href={`/${lang}/objects/${o.id}`} className="fav-addr">
+                      <Link href={`/${lang}/objects/${o.slug ?? o.id}`} className="fav-addr">
                         {o.address}
                       </Link>
                       <p className="key">

@@ -85,11 +85,11 @@ export default async function OfferPage({
             return (
               <li key={item_id}
                   className={`fav-item kp-item${reaction ? ` is-${reaction}` : ''}`}>
-                <Link href={`/${lang}/objects/${o.id}`} className="fav-pic">
+                <Link href={`/${lang}/objects/${o.slug ?? o.id}`} className="fav-pic">
                   {photo ? <Photo src={photo} fallback={facade} /> : facade}
                 </Link>
                 <div className="fav-body">
-                  <Link href={`/${lang}/objects/${o.id}`} className="fav-addr">
+                  <Link href={`/${lang}/objects/${o.slug ?? o.id}`} className="fav-addr">
                     {o.address}
                   </Link>
                   <p className="key">

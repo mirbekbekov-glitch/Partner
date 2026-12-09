@@ -6,6 +6,8 @@ import { requireAdmin, requireAgent } from './session';
 import { canEditObject } from './access';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
+import { objectSlug } from '../slug';
+import { publicPlace } from '../address';
 import { isIntakeStage, isWithdrawReason, type IntakeStage } from '../object-state';
 import { deleteAllPhotos } from './photos';
 
@@ -50,6 +52,8 @@ export type ObjectRow = {
   district: string | null;
   micro_district: string | null;
   landmark: string | null;
+  /** Человекочитаемый адрес страницы. Выдаётся при первой публикации. */
+  slug: string | null;
   house_number: string | null;
   building_type: string | null;
   serie: string | null;
@@ -484,6 +488,37 @@ export async function updateObject(id: string, patch: ObjectPatch): Promise<Obje
  * админ. Иначе выходило бы, что править объект посторонний не может, а
  * снять его с каталога — может.
  */
+/**
+ * Свободный слаг для объекта.
+ *
+ * Собирается из публичного — вида сделки, типа, комнат, метров и
+ * ОРИЕНТИРА, а не адреса: слаг уходит в ссылку, то есть становится самой
+ * публичной строкой на сайте, и номер дома в нём обошёл бы инвариант 4
+ * разом.
+ *
+ * Занятый слаг получает номер. Счёт до сотни намеренно конечен:
+ * бесконечный цикл на запросах к базе страшнее, чем объявление, которое
+ * откроется по идентификатору.
+ */
+async function freeSlug(o: ObjectRow): Promise<string | null> {
+  const base = objectSlug({
+    deal_type: o.deal_type as 'rent' | 'sale',
+    kind: o.kind,
+    rooms: o.rooms,
+    area: o.area,
+    place: publicPlace(o),
+  });
+
+  for (let n = 1; n <= 100; n++) {
+    const tryIt = n === 1 ? base : `${base}-${n}`;
+    const taken = await one<{ id: string }>(
+      'select id from objects where slug = ? limit 1', tryIt,
+    );
+    if (!taken) return tryIt;
+  }
+  return null;
+}
+
 export async function publishObject(id: string): Promise<ObjectView> {
   const agent = await requireAgent();
 
@@ -503,6 +538,14 @@ export async function publishObject(id: string): Promise<ObjectView> {
     );
   }
 
+  // СЛАГ ВЫДАЁТСЯ ОДИН РАЗ, ПРИ ПЕРВОЙ ПУБЛИКАЦИИ, и больше не
+  // меняется. Соблазн пересчитывать его при каждой правке велик —
+  // поменяли комнатность, и адрес «2-komn» врёт. Но ссылку уже
+  // переслали клиенту и забрал робот: переименование страницы стоит
+  // дороже неточного слова в адресе. Актуальность живёт на самой
+  // странице, а не в её адресе.
+  const slug = before.slug ?? await freeSlug(before);
+
   const at = now();
   const stamps = stampTimestamps(before, { publication_state: 'published' }, at);
 
@@ -512,9 +555,10 @@ export async function publishObject(id: string): Promise<ObjectView> {
       // «продано собственником» на опубликованном объекте читалось бы
       // как ошибка. История перехода остаётся в журнале.
       `update objects set publication_state = 'published', published_at = ?,
+                          slug = coalesce(slug, ?),
                           withdrawn_reason = null, withdrawn_at = null,
                           updated_at = ? where id = ?`,
-      stamps.published_at, at, id,
+      stamps.published_at, slug, at, id,
     ),
     auditStmt('objects', id, 'update', agent.id, {
       publication_state: { from: before.publication_state, to: 'published' },

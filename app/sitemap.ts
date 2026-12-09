@@ -44,7 +44,7 @@ const MAX_OBJECTS = 6000;
  * зато снятый с публикации объект исчезает из карты сразу, а не через час.
  */
 
-type Row = { id: string; actual_at: string };
+type Row = { id: string; slug: string | null; actual_at: string };
 
 /**
  * Агенты, у которых есть что показать.
@@ -126,7 +126,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // что объявление живое, а не просто давно заведено.
     ...rows.flatMap((o) =>
       cluster(
-        (l) => `/${l}/objects/${o.id}`,
+        // Слаг, если он есть: карта сайта должна называть ту же страницу,
+        // что и ссылки на сайте, иначе робот видит два адреса одного
+        // объявления и считает их разными.
+        (l) => `/${l}/objects/${o.slug ?? o.id}`,
         new Date(o.actual_at),
         'weekly',
         0.8,
