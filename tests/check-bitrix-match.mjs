@@ -18,6 +18,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // снимаются построчно. Файл для того и держится без зависимостей.
 const ts = readFileSync(join(root, 'lib/bitrix-match.ts'), 'utf8');
 const js = ts
+  .replace(/^export type [^\n]*;\n/gm, '')
   .replace(/^export type [\s\S]*?\n};\n/gm, '')
   .replace(/^type [\s\S]*?\n};\n/gm, '')
   .replace(/: Pairing\['[a-zA-Z]+'\]/g, '')
@@ -27,10 +28,13 @@ const js = ts
   .replace(/\(title: string \| null\): string \| null/, '(title)')
   .replace(/\(dateCreate: string \| null\): string \| null/, '(dateCreate)')
   .replace(/\(title: string \| null, day: string \| null\): string \| null/, '(title, day)')
-  .replace(/const map = new Map<string, T\[\]>\(\);/, 'const map = new Map();');
+  .replace(/const map = new Map<string, T\[\]>\(\);/, 'const map = new Map();')
+  .replace(/\(name: string\): string\[\]/, '(name)')
+  .replace(/\(name: string \| null, agents: NamedAgent\[\]\): string \| null/, '(name, agents)')
+  .replace(/const hits: string\[\] = \[\];/, 'const hits = [];');
 
 const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
-const { titleOfRequirement, normTitle, dayOfBitrix, pairDeals } = mod;
+const { titleOfRequirement, normTitle, dayOfBitrix, pairDeals, matchPerson } = mod;
 
 let bad = 0;
 const ok = (name, got, want) => {
@@ -81,6 +85,23 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
                       [{ id: 'r1', requirements_text: null, origin_at: '2025-01-21' }]);
   ok('без заголовка или без даты ключа нет', p.keyless, { deals: 2, requirements: 1 });
   ok('и ничего не сцеплено', p.pairs, []);
+}
+
+// Кто написал: сведение имён сотрудника и агента.
+{
+  const agents = [
+    { id: 'a1', full_name: 'Жумакадыров Дастан Русланович' },
+    { id: 'a2', full_name: 'Нурлан Исмаилов' },
+    { id: 'a3', full_name: 'Ражапов Кайрат' },
+  ];
+  ok('отчество у нас не мешает', matchPerson('Жумакадыров Дастан', agents), 'a1');
+  ok('порядок слов не важен', matchPerson('Кайрат Ражапов', agents), 'a3');
+  ok('другое написание имени не сводится', matchPerson('Исмаилов Нурзлан', agents), null);
+  ok('одной фамилии мало', matchPerson('Жумакадыров', agents), null);
+  ok('однофамильцы — отказ, а не монетка', matchPerson('Ражапов Кайрат', [
+    ...agents, { id: 'a4', full_name: 'Ражапов Кайрат Бакытович' },
+  ]), null);
+  ok('пустое имя — никого', matchPerson(null, agents), null);
 }
 
 // Текст комментария: разметка снимается, смысл остаётся.

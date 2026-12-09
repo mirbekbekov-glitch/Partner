@@ -131,3 +131,50 @@ export function pairDeals(deals: MatchDeal[], reqs: MatchRequirement[]): Pairing
     keyless: { deals: d.keyless, requirements: r.keyless },
   };
 }
+
+/* ──────────────────── Кто написал ────────────────────
+ *
+ * Сотрудник Битрикса и наш агент — часто один человек, записанный
+ * по-разному: у нас «Жумакадыров Дастан Русланович», в портале
+ * «Жумакадыров Дастан». Сравнение слово в слово таких не сводит, и
+ * первый прогон переноса объявил чужими 106 комментариев из 120 —
+ * среди них написанные нашими же агентами.
+ *
+ * Правило: один человек, если набор слов одного имени целиком входит в
+ * набор слов другого и общих слов не меньше двух. Отчество лишним не
+ * мешает, а одной общей фамилии для признания мало.
+ *
+ * Разное НАПИСАНИЕ имени (Нурлан и Нурзлан) правило не сводит, и это
+ * намеренно: догадка о том, что это один человек, стоила бы чужой
+ * подписи под чужими словами. Такие остаются неопознанными и выводятся
+ * в отчёте прогона — человеку видно, кого свести руками.
+ */
+
+/** Слова имени: порядок не важен, регистр и «ё» тоже. */
+export function nameWords(name: string): string[] {
+  return name.toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+}
+
+export type NamedAgent = { id: string; full_name: string };
+
+/**
+ * Наш агент по имени из Битрикса. null — если не нашли или нашли
+ * нескольких: при двух кандидатах подпись была бы монеткой.
+ */
+export function matchPerson(name: string | null, agents: NamedAgent[]): string | null {
+  if (!name) return null;
+  const theirs = new Set(nameWords(name));
+  if (theirs.size === 0) return null;
+
+  const hits: string[] = [];
+  for (const agent of agents) {
+    const ours = new Set(nameWords(agent.full_name));
+    if (ours.size === 0) continue;
+
+    const common = [...theirs].filter((w) => ours.has(w)).length;
+    if (common < 2) continue;
+    if (common === theirs.size || common === ours.size) hits.push(agent.id);
+  }
+
+  return hits.length === 1 ? hits[0] : null;
+}
