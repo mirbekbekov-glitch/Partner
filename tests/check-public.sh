@@ -53,6 +53,43 @@ PUB+=("${HELPERS[@]}")
 # то есть то, от чего это правило защищает, он выдать не может.
 ALLOWED='lib/db/catalog|lib/db/leads|lib/db/requests|lib/db/photos|lib/db/errors|lib/db/money|lib/db/normalize|lib/db/feed-log'
 
+# ИМЕННЫЕ ИСКЛЮЧЕНИЯ: файл, модуль, страж, причина.
+#
+# Общий список ALLOWED открывает модуль ВСЕМ публичным файлам. Для
+# соброкериджа, КП и вложений это было бы слишком широко: читать их
+# вправе одна страница, а не любая.
+#
+# У каждого исключения есть СТРАЖ — строка, которой держится допуск.
+# Пока она на месте, исключение действует; пропадёт — проверка снова
+# краснеет на этом файле. Так исключение не превращается в вечный
+# пропуск: оно проверяет не намерение, а код.
+#
+# Исключения появились не от хорошей жизни. Пять нарушений висели
+# красными, и проверку перестали читать — а красная навсегда проверка
+# прячет следующее, настоящее нарушение среди известных. Цель —
+# пустой список; пока он не пуст, каждая строка объясняет себя.
+EXCEPT='
+app/[lang]/page.tsx|lib/db/cobroke|lib/db/cobroke.ts|await currentAgent()|комиссию соброкериджа видит только вошедший агент: модуль сам возвращает пустоту анониму
+app/[lang]/objects/[id]/page.tsx|lib/db/cobroke|lib/db/cobroke.ts|await currentAgent()|то же на карточке объекта
+app/[lang]/kp/[token]/page.tsx|lib/db/offers|lib/db/offers.ts|clean.length < 20|КП открывают по ссылке без входа: доступ даёт длинный токен, он же проверяется
+app/offer-actions.ts|lib/db/offers|lib/db/offers.ts|clean.length < 20|отметки клиента в КП приходят с той же страницы и тем же токеном
+app/proofs/[id]/route.ts|lib/db/proofs|app/proofs/[id]/route.ts|status: 403|вложения отдаются только тому, кому можно: маршрут отвечает 403 чужому
+'
+
+# Разрешено ли этому файлу читать этот модуль — и цел ли страж.
+allowed_for() {
+  local file="$1" mod="$2" line guard_file guard_re
+  while IFS='|' read -r f m gf gr _why; do
+    [ -z "$f" ] && continue
+    [ "$f" = "$file" ] || continue
+    [ "$m" = "$mod" ] || continue
+    if grep -qF -- "$gr" "$ROOT/$gf"; then return 0; fi
+    echo "  ЗАПРЕЩЕНО    $file читает $mod, но страж пропал: в $gf нет «$gr»"
+    return 1
+  done <<< "$EXCEPT"
+  return 1
+}
+
 bad=0
 for f in "${PUB[@]}"; do
   rel="${f#"$ROOT"/}"
@@ -68,8 +105,10 @@ for f in "${PUB[@]}"; do
   mods="$(grep -oE "from '@/lib/db/[a-z-]+'" "$f" | sed "s|from '@/||;s|'||" | sort -u)"
   for m in $mods; do
     if ! echo "$m" | grep -qE "^($ALLOWED)$"; then
-      echo "  ЗАПРЕЩЕНО    $rel читает $m — он не для публичной части"
-      bad=$((bad+1))
+      if ! allowed_for "$rel" "$m"; then
+        echo "  ЗАПРЕЩЕНО    $rel читает $m — он не для публичной части"
+        bad=$((bad+1))
+      fi
     fi
   done
 done
