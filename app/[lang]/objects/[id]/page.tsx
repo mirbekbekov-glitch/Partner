@@ -22,6 +22,7 @@ import { LeadForm } from '../../../LeadForm';
 import { ContactRow } from '../../../ContactRow';
 import { Tour360 } from '../../../Tour360';
 import { Gallery } from './Gallery';
+import { ViewCounter } from './ViewCounter';
 
 /* СТРАНИЦА ДИНАМИЧЕСКАЯ САМА ПО СЕБЕ: она читает searchParams (валюту,
  * выбранную в каталоге), и этого Next довольно, чтобы собирать её на
@@ -195,6 +196,9 @@ export default async function PublicObject({
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: schema }} />
       <CatalogHeader lang={lang} money={money} />
+      {/* Счётчик просмотров. Отмечает интерес к объявлению, по которому
+          потом видно, дело в цене или в фотографиях. Ничего не рисует. */}
+      <ViewCounter id={o.id} />
       <div className="wrap">
         <Link className="back" href={`/${lang}`}>{d.toAll}</Link>
 
