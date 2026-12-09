@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { catalogAgentById, catalogPage } from '@/lib/db/catalog';
 import { firstPhoto, publicMoney } from '@/lib/catalog-params';
@@ -14,7 +15,13 @@ import { Facade } from '../../../Facade';
 import { Photo } from '../../../Photo';
 import { ContactRow } from '../../../ContactRow';
 
-export const dynamic = 'force-dynamic';
+/* Страница агента динамическая, но своих динамических обращений у неё
+ * нет — ни searchParams, ни заголовков. Раньше её держал
+ * `force-dynamic`, и из-за него notFound() отдавал 200 OK на
+ * несуществующего агента.
+ *
+ * connection() делает ту же работу — говорит Next собирать страницу на
+ * каждый запрос, — но не ломает код ответа. */
 
 /**
  * Страница агента.
@@ -55,6 +62,10 @@ export default async function AgentPage({
 }: {
   params: Promise<{ lang: Lang; id: string }>;
 }) {
+  // Собирать на каждый запрос: список объектов агента меняется, и
+  // отданная из кеша страница показывала бы снятое с публикации.
+  await connection();
+
   const { lang, id } = await params;
   const d = t(lang);
   const found = await load(id);
