@@ -7389,6 +7389,10 @@ export default {
       // обо что, — и на боевом объекту так подошло 325 заявок из 1343.
       const demandBare = await demandFor(fitting.id);
       const demandNeeds = await demandFor(dear.id);
+      check('видно, у скольких из подходящих назван бюджет',
+        (demandBare?.fitsWithBudget ?? -1) >= 0
+        && (demandBare?.fitsWithBudget ?? 0) <= (demandBare?.fits ?? 0),
+        JSON.stringify(demandBare));
       check('заявка без условий не считается подходящей',
         (demandBare?.fits ?? 0) >= 1 && (demandBare?.fits ?? 0) < 50,
         JSON.stringify(demandBare));
@@ -7854,7 +7858,7 @@ export default {
     // на третий день — значит советовать его всем подряд.
     const paBase = {
       dealType: 'sale' as const, priceMinor: 100_000_00, views: 0, showings: 0,
-      fits: 0, tooDear: null, market: null,
+      fits: 0, fitsWithBudget: 0, tooDear: null, market: null,
     };
     check('по молодому объявлению судить рано',
       priceAdvice({ ...paBase, days: 10 }).verdict === 'early');

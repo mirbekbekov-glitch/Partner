@@ -1541,6 +1541,15 @@ const PICK_SHOW = 8;
  */
 export async function demandFor(objectId: string): Promise<{
   fits: number;
+  /**
+   * Сколько из них назвали бюджет.
+   *
+   * Без этого числа «подходит 167 заявок» звучит как очередь из
+   * покупателей, а на деле у большинства заполнено одно условие — вид
+   * недвижимости, — и «подходит» значит лишь «не противоречит». Агент
+   * должен видеть, какой доли этой сотни касается разговор о цене.
+   */
+  fitsWithBudget: number;
   tooDear: { count: number; topBudgetMinor: number } | null;
 } | null> {
   await asker();
@@ -1575,6 +1584,7 @@ export async function demandFor(objectId: string): Promise<{
   };
 
   let fits = 0;
+  let fitsWithBudget = 0;
   const dear: number[] = [];
 
   for (const r of rows) {
@@ -1605,7 +1615,11 @@ export async function demandFor(objectId: string): Promise<{
     if (criteria === 0) continue;
 
     const v = judge(req, obj, rate);
-    if (v.misses.length === 0 && v.unknown.length === 0) { fits++; continue; }
+    if (v.misses.length === 0 && v.unknown.length === 0) {
+      fits++;
+      if (req.budgetMin !== null || req.budgetMax !== null) fitsWithBudget++;
+      continue;
+    }
 
     // Дорог — значит промах РОВНО по бюджету и именно вверх: заявка с
     // бюджетом выше нашей цены тоже «мимо по бюджету», но снижение ей
@@ -1620,6 +1634,7 @@ export async function demandFor(objectId: string): Promise<{
 
   return {
     fits,
+    fitsWithBudget,
     tooDear: dear.length === 0 ? null
       : { count: dear.length, topBudgetMinor: Math.max(...dear) },
   };

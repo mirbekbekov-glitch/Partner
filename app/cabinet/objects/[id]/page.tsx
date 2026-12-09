@@ -240,6 +240,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
     views: viewsTotal(views),
     showings: activities.filter((a) => a.kind === 'showing').length,
     fits: demand?.fits ?? 0,
+    fitsWithBudget: demand?.fitsWithBudget ?? 0,
     tooDear: demand?.tooDear ?? null,
     market: priced?.valuation
       ? {
