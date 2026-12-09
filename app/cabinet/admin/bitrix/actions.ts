@@ -5,7 +5,13 @@ import {
   bitrixActivities, bitrixCalls, bitrixCategories, bitrixComments, bitrixConfigured,
   bitrixDealsFull, bitrixUserNames,
 } from '@/lib/bitrix';
+import { bitrixCommentsOf } from '@/lib/bitrix';
 import { toCall } from '@/lib/bitrix-calls';
+import { pairDeals } from '@/lib/bitrix-match';
+import { plainComment } from '@/lib/bitrix-text';
+import {
+  agentsByName, nameKey, requirementOwners, requirementsForMatch, saveComments,
+} from '@/lib/db/bitrix-comments';
 import { firstLiveCallAt, saveCalls } from '@/lib/db/calls';
 import type { Call } from '@/lib/moizvonki';
 
@@ -183,6 +189,141 @@ export async function importCallMonth(
       read: rows.length,
       created: saved.created,
       text: `${month}: прочитано ${rows.length}, записано новых ${saved.created}.`,
+    };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/* ───────────────── Перенос комментариев ─────────────────
+ *
+ * Перенос в декабре взял сделки и контакты и не взял ленту. Вернуть
+ * комментарии мешает одно: идентификатор сделки при переносе не
+ * сохранили, и какой сделке отвечает какая заявка, заранее неизвестно.
+ *
+ * Поэтому сперва СВЕРКА — она ничего не пишет и показывает, сколько
+ * сцепилось однозначно, сколько спорных и сколько осталось в стороне.
+ * Правило сцепки и его испытания живут в lib/bitrix-match.ts.
+ */
+
+/** Сцепить сделки воронки с заявками и показать, что вышло. */
+export async function matchReport(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+
+    const [deals, reqs] = await Promise.all([
+      bitrixDealsFull(category),
+      requirementsForMatch(),
+    ]);
+    const p = pairDeals(deals, reqs);
+
+    const lines = [
+      `Сделок в воронке ${category}: ${deals.length}. Заявок с пометкой переноса: ${reqs.length}.`,
+      `Сцеплено однозначно: ${p.pairs.length}.`,
+      `Спорных ключей (заголовок и день совпали у нескольких): ${p.ambiguous.length}.`,
+      `Сделок без заявки: ${p.dealsAlone}. Заявок без сделки этой воронки: ${p.requirementsAlone}.`,
+      `Без ключа (нет заголовка или даты): сделок ${p.keyless.deals}, заявок ${p.keyless.requirements}.`,
+    ];
+    if (p.ambiguous.length > 0) {
+      lines.push('', 'Спорные (первые десять):');
+      for (const a of p.ambiguous.slice(0, 10)) {
+        const [day, title] = a.key.split('\u0000');
+        lines.push(`  ${day} «${title}» — сделок ${a.deals}, заявок ${a.requirements}`);
+      }
+    }
+    return { ok: true, text: lines.join('\n') };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/** Сколько сделок берём за один прогон: больше воркер не успеет. */
+const PER_RUN = 200;
+
+/**
+ * Перенести комментарии сцепленных сделок.
+ *
+ * Прогон идёт окном: сделки берутся по порядку, начиная с указанного
+ * места. Так он укладывается во время воркера, а повторное нажатие
+ * безопасно — у каждой перенесённой записи стоит идентификатор
+ * комментария в Битриксе, и второй раз она не ляжет.
+ */
+export async function importComments(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+    const from = Math.max(0, Number(form.get('from') ?? 0) || 0);
+
+    const [deals, reqs, owners, agents, names] = await Promise.all([
+      bitrixDealsFull(category),
+      requirementsForMatch(),
+      requirementOwners(),
+      agentsByName(),
+      bitrixUserNames(),
+    ]);
+
+    const pairs = pairDeals(deals, reqs).pairs;
+    const window = pairs.slice(from, from + PER_RUN);
+    if (window.length === 0) {
+      return { ok: true, text: `Сцеплено сделок: ${pairs.length}. С места ${from} брать нечего — перенос закончен.` };
+    }
+
+    const byDeal = new Map(window.map((p) => [p.dealId, p.requirementId]));
+    const comments = await bitrixCommentsOf(window.map((p) => p.dealId));
+
+    const rows = [];
+    let empty = 0;
+    let ownerless = 0;
+
+    for (const [dealId, list] of comments) {
+      const requirementId = byDeal.get(dealId);
+      if (!requirementId) continue;
+
+      for (const c of list) {
+        const body = plainComment(c.COMMENT);
+        if (!body) { empty += 1; continue; }
+
+        // Автор: сотрудник Битрикса, если он есть у нас под тем же
+        // именем. Иначе запись достаётся владельцу заявки — ничьей
+        // записи в ленте быть не может, этого не позволяет схема.
+        const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
+        const byName = authorName ? agents.get(nameKey(authorName)) : undefined;
+        if (!byName) ownerless += 1;
+        const agentId = byName ?? owners.get(requirementId);
+        if (!agentId) continue;
+
+        rows.push({
+          externalId: `bx:comment:${c.ID}`,
+          requirementId,
+          agentId,
+          body,
+          createdAt: c.CREATED ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    const written = await saveComments(rows);
+    const done = from + window.length;
+    const left = Math.max(0, pairs.length - done);
+
+    return {
+      ok: true,
+      text: [
+        `Сцеплено сделок: ${pairs.length}. Прогон взял ${window.length}, с места ${from}.`,
+        `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
+        `Записано в ленту: ${written}. Было перенесено раньше: ${rows.length - written}.`,
+        `Автора не нашли у нас по имени: ${ownerless} — такие записи достались владельцу заявки.`,
+        left > 0
+          ? `Осталось сделок: ${left}. Нажмите ещё раз, поставив место ${done}.`
+          : 'Это были последние сцепленные сделки воронки.',
+      ].join('\n'),
     };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };

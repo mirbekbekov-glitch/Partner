@@ -1,6 +1,7 @@
 import { requireAdmin } from '@/lib/db/session';
 import { Peek } from './Peek';
 import { CallsImport } from './Calls';
+import { CommentsImport } from './Comments';
 
 export const metadata = { title: 'Битрикс24' };
 export const dynamic = 'force-dynamic';
@@ -43,6 +44,28 @@ export default async function BitrixPage() {
         </p>
 
         <Peek />
+      </div>
+
+      <div className="card stack">
+        <h2>Комментарии из ленты</h2>
+        <p>
+          Перенос взял из Битрикса сделки и контакты и не взял ленту:
+          комментарии, которые агенты писали руками по ходу работы, остались
+          там. Это переписка о клиенте — договорённости, отказы, причины.
+        </p>
+        <p className="key">
+          Идентификатор сделки при переносе не сохранили, поэтому сделка и
+          заявка сцепляются по заголовку и дню заведения. Сцепка строгая:
+          если один заголовок в один день встречается дважды, пара не
+          засчитывается. Чужой комментарий в чужой заявке хуже, чем
+          отсутствующий, — его уже не отличить от своего.
+        </p>
+        <p className="key">
+          Поэтому сперва сверка: она только читает и показывает, сколько
+          сцепилось однозначно и сколько осталось спорным.
+        </p>
+
+        <CommentsImport />
       </div>
 
       <div className="card stack">

@@ -221,6 +221,65 @@ export function bitrixComments(dealId: string): Promise<BitrixComment[]> {
   });
 }
 
+/**
+ * Комментарии многих сделок разом.
+ *
+ * По одному запросу на сделку перенос не уложится во время воркера:
+ * сделок больше тысячи. Битрикс умеет батч — до 50 команд за вызов, и
+ * это тот же метод, только собранный в строку запроса.
+ *
+ * Батч режет КАЖДУЮ команду на тех же 50 записях и своего `next` для
+ * вложенной команды не отдаёт. Поэтому сделки, у которых комментариев
+ * оказалось больше, дочитываются поштучно обычным постраничным обходом:
+ * `result_total` говорит, у кого именно. Молча отдать первые пятьдесят
+ * означало бы потерять самую живую переписку — ту, где её много.
+ */
+export async function bitrixCommentsOf(
+  dealIds: string[],
+): Promise<Map<string, BitrixComment[]>> {
+  const found = new Map<string, BitrixComment[]>();
+  const select = ['ID', 'ENTITY_ID', 'CREATED', 'AUTHOR_ID', 'COMMENT'];
+
+  for (let i = 0; i < dealIds.length; i += 50) {
+    const slice = dealIds.slice(i, i + 50);
+    const cmd: Record<string, string> = {};
+
+    for (const id of slice) {
+      const query = new URLSearchParams({
+        'filter[ENTITY_ID]': id,
+        'filter[ENTITY_TYPE]': 'deal',
+        'order[ID]': 'ASC',
+      });
+      for (const field of select) query.append('select[]', field);
+      cmd[`d${id}`] = `crm.timeline.comment.list?${query.toString()}`;
+    }
+
+    type BatchBody = {
+      result?: Record<string, BitrixComment[]>;
+      result_error?: Record<string, { error_description?: string; error?: string }>;
+      result_total?: Record<string, number>;
+    };
+    const body = await raw<BatchBody>('batch', { halt: 0, cmd });
+    const out = body.result ?? {};
+
+    const failed = Object.entries(out.result_error ?? {});
+    if (failed.length > 0) {
+      const [key, why] = failed[0];
+      throw new Error(
+        `Битрикс batch: сделка ${key.slice(1)} — ${why.error_description || why.error || 'без объяснения'}`,
+      );
+    }
+
+    for (const id of slice) {
+      const rows = (out.result ?? {})[`d${id}`] ?? [];
+      const total = (out.result_total ?? {})[`d${id}`] ?? rows.length;
+      found.set(id, total > rows.length ? await bitrixComments(id) : rows);
+    }
+  }
+
+  return found;
+}
+
 /** Сотрудники портала: идентификатор → имя. Нужны, чтобы у записи был автор. */
 export type BitrixUser = { ID: string; NAME: string; LAST_NAME: string; EMAIL: string | null };
 
