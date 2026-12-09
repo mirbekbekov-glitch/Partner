@@ -16,8 +16,15 @@
 # динамических обращений — searchParams, заголовков — или вызова
 # connection(). Он делает то же самое и код ответа не ломает.
 #
-# Проверка дешёвая и грубая: ищет два признака в одном файле. Так и
-# задумано — она ловит возврат к граблям, а не рассуждает о Next.
+# Та же беда приходит со второй стороны — через loading.tsx. App Router
+# раздаёт его всему поддереву сегмента, а не одной странице: оболочка со
+# скелетоном и кодом 200 уходит клиенту раньше, чем страница успевает
+# сказать notFound(). Именно так и случилось: loading.tsx каталога накрыл
+# заодно объявления и агентов. Скелетон, нужный одной странице, живёт
+# обычным компонентом внутри её Suspense.
+#
+# Проверка дешёвая и грубая: ищет признаки в файлах, не рассуждая о Next.
+# Так и задумано — она ловит возврат к граблям.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -28,6 +35,21 @@ while IFS= read -r f; do
   echo "  ЗАПРЕЩЕНО    ${f#"$ROOT"/} зовёт notFound() и объявлен force-dynamic — ответ будет 200, а не 404"
   bad=$((bad+1))
 done < <(find "$ROOT/app" -name '*.tsx' \
+  | grep -v '/app/cabinet/' | grep -v '/app/api/' | grep -v '/app/auth/' | sort)
+
+# loading.tsx над страницей, которая зовёт notFound()
+while IFS= read -r f; do
+  grep -q "notFound()" "$f" || continue
+  dir="$(dirname "$f")"
+  while [ "$dir" != "$ROOT" ]; do
+    if [ -f "$dir/loading.tsx" ]; then
+      echo "  ЗАПРЕЩЕНО    ${f#"$ROOT"/} зовёт notFound(), а выше лежит ${dir#"$ROOT"/}/loading.tsx — оболочка уйдёт с кодом 200"
+      bad=$((bad+1))
+      break
+    fi
+    dir="$(dirname "$dir")"
+  done
+done < <(find "$ROOT/app" -name 'page.tsx' \
   | grep -v '/app/cabinet/' | grep -v '/app/api/' | grep -v '/app/auth/' | sort)
 
 if [ "$bad" -gt 0 ]; then

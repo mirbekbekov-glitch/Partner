@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import {
@@ -23,6 +24,7 @@ import { CatalogFooter } from '../CatalogFooter';
 import { Facade } from '../Facade';
 import { FavButton } from '../FavButton';
 import { Photo } from '../Photo';
+import { CatalogSkeleton } from './CatalogSkeleton';
 
 export const dynamic = 'force-dynamic';
 
@@ -235,7 +237,23 @@ const Stair = () => (
   </span>
 );
 
-export default async function Catalog({
+/**
+ * Каталог сам оборачивает себя скелетоном. Граница Suspense стоит здесь,
+ * а не в loading.tsx, потому что loading.tsx накрывал заодно объявления
+ * и агентов и ломал им код ответа — см. CatalogSkeleton.tsx.
+ */
+export default function Catalog(props: {
+  params: Promise<{ lang: Lang }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <Suspense fallback={<CatalogSkeleton />}>
+      <CatalogBody {...props} />
+    </Suspense>
+  );
+}
+
+async function CatalogBody({
   params,
   searchParams,
 }: {
