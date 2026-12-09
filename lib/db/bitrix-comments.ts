@@ -55,10 +55,57 @@ export async function agentAliases(): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.name_key, r.agent_id]));
 }
 
+/**
+ * Наши контакты по нормализованным номерам.
+ *
+ * Сторона предложения цепляется к собственнику по телефону: заявок её
+ * сделкам не отвечает. Список номеров приходит из Битрикса, поэтому
+ * спрашиваем ровно их, а не всю книгу.
+ */
+export async function contactsByPhone(phones: string[]): Promise<Map<string, string[]>> {
+  await requireAdmin();
+  const found = new Map<string, string[]>();
+
+  for (let i = 0; i < phones.length; i += 200) {
+    const slice = phones.slice(i, i + 200);
+    const holes = slice.map(() => '?').join(',');
+    const rows = await all<{ phone_normalized: string; contact_id: string }>(
+      `select distinct phone_normalized, contact_id
+         from contact_phones where phone_normalized in (${holes})`,
+      ...slice,
+    );
+    for (const r of rows) {
+      const list = found.get(r.phone_normalized);
+      if (list) { if (!list.includes(r.contact_id)) list.push(r.contact_id); }
+      else found.set(r.phone_normalized, [r.contact_id]);
+    }
+  }
+  return found;
+}
+
+/** Кто ведёт контакт: запись ленты не может остаться ничьей. */
+export async function contactOwners(ids: string[]): Promise<Map<string, string>> {
+  await requireAdmin();
+  const found = new Map<string, string>();
+
+  for (let i = 0; i < ids.length; i += 200) {
+    const slice = ids.slice(i, i + 200);
+    const holes = slice.map(() => '?').join(',');
+    const rows = await all<{ id: string; owner_agent_id: string }>(
+      `select id, owner_agent_id from contacts where id in (${holes})`,
+      ...slice,
+    );
+    for (const r of rows) found.set(r.id, r.owner_agent_id);
+  }
+  return found;
+}
+
 export type ImportedComment = {
   /** Идентификатор комментария в Битриксе: защита от повторного прогона. */
   externalId: string;
-  requirementId: string;
+  /** Куда цепляем: заявка на стороне спроса, собственник на стороне предложения. */
+  entityType: 'requirement' | 'contact';
+  entityId: string;
   agentId: string;
   body: string;
   createdAt: string;
@@ -105,12 +152,12 @@ export async function saveComments(rows: ImportedComment[]): Promise<number> {
     await batch(slice.map((r) => stmt(
       `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
                                due_at, done, is_shared, external_id, created_at, updated_at)
-       values (?, 'note', 'requirement', ?, ?, ?, null, 0, 1, ?, ?, ?)
+       values (?, 'note', ?, ?, ?, ?, null, 0, 1, ?, ?, ?)
        on conflict (external_id) where external_id is not null
          do update set body = excluded.body,
                        agent_id = excluded.agent_id,
                        updated_at = excluded.updated_at`,
-      newId(), r.requirementId, r.agentId, r.body, r.externalId, r.createdAt, now(),
+      newId(), r.entityType, r.entityId, r.agentId, r.body, r.externalId, r.createdAt, now(),
     )));
   }
   return written;

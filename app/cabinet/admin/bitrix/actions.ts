@@ -3,14 +3,16 @@
 import { requireAdmin } from '@/lib/db/session';
 import {
   bitrixActivities, bitrixCalls, bitrixCategories, bitrixComments, bitrixConfigured,
-  bitrixDealsFull, bitrixUserNames,
+  bitrixContacts, bitrixDealsFull, bitrixUserNames,
 } from '@/lib/bitrix';
 import { bitrixCommentsOf } from '@/lib/bitrix';
 import { toCall } from '@/lib/bitrix-calls';
-import { matchPerson, pairDeals } from '@/lib/bitrix-match';
+import { matchPerson, pairByPhone, pairDeals, withTitle } from '@/lib/bitrix-match';
+import { normalizePhone } from '@/lib/db/normalize';
 import { plainComment } from '@/lib/bitrix-text';
 import {
-  agentAliases, agentsForMatch, requirementOwners, requirementsForMatch, saveComments,
+  agentAliases, agentsForMatch, contactOwners, contactsByPhone,
+  requirementOwners, requirementsForMatch, saveComments,
 } from '@/lib/db/bitrix-comments';
 import { firstLiveCallAt, saveCalls } from '@/lib/db/calls';
 import type { Call } from '@/lib/moizvonki';
@@ -317,7 +319,8 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
 
         rows.push({
           externalId: `bx:comment:${c.ID}`,
-          requirementId,
+          entityType: 'requirement' as const,
+          entityId: requirementId,
           agentId,
           body: signed,
           createdAt: c.CREATED ?? new Date().toISOString(),
@@ -333,6 +336,152 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
       ok: true,
       text: [
         `Сцеплено сделок: ${pairs.length}. Прогон взял ${window.length}, с места ${from}.`,
+        `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
+        `Записано впервые: ${written}. Переписано поверх прежнего переноса: ${rows.length - written}.`,
+        `Автора нет среди наших агентов: ${ownerless} — такие подписаны именем из Битрикса в самом тексте.`,
+        ...(strangers.size > 0 ? [
+          'Чьи это записи (кого стоит свести руками):',
+          ...[...strangers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
+            .map(([who, n]) => `  ${who} — ${n}`),
+        ] : []),
+        left > 0
+          ? `Осталось сделок: ${left}. Нажмите ещё раз, поставив место ${done}.`
+          : 'Это были последние сцепленные сделки воронки.',
+      ].join('\n'),
+    };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/* ──────────── Сторона предложения ────────────
+ *
+ * Воронки «Сдать в аренду» и «Продажа» сцепкой по заголовку дают ноль,
+ * и это верный ответ: их сделки — предложения собственников, а не
+ * заявки клиентов. При переносе из них получились СОБСТВЕННИКИ,
+ * склеенные по телефону. По телефону их и находим обратно.
+ */
+
+/** Сцепить сделки предложения с собственниками и показать, что вышло. */
+export async function supplyReport(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+
+    const p = await pairSupply(category);
+    return {
+      ok: true,
+      text: [
+        `Сделок в воронке ${category}: ${p.deals}.`,
+        `Сцеплено с собственниками: ${p.pairs.length}.`,
+        `Без контакта в Битриксе: ${p.noContact}. Контакт без номера: ${p.noPhone}.`,
+        `Номер есть, собственника у нас нет: ${p.unknownPhone}.`,
+        `Несколько наших контактов на одном номере: ${p.ambiguous}.`,
+        `Собственников, которых это касается: ${new Set(p.pairs.map((x) => x.contactId)).size}.`,
+      ].join('\n'),
+    };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/** Общая часть сверки и переноса: сцепка сделок воронки с собственниками. */
+async function pairSupply(category: number) {
+  const deals = await bitrixDealsFull(category);
+
+  // Телефоны контактов Битрикса: сделка знает контакт, а номер — у него.
+  const contactIds = [...new Set(deals.map((d) => d.CONTACT_ID).filter(Boolean))] as string[];
+  const theirs = await bitrixContacts(contactIds);
+
+  const phoneOfContact = new Map<string, string>();
+  for (const [id, c] of theirs) {
+    const raw = c.PHONE?.[0]?.VALUE ?? null;
+    const phone = raw ? normalizePhone(raw) : null;
+    if (phone) phoneOfContact.set(id, phone);
+  }
+
+  const ours = await contactsByPhone([...new Set(phoneOfContact.values())]);
+  return { deals: deals.length, ...pairByPhone(deals, phoneOfContact, ours) };
+}
+
+/** Перенести комментарии сделок предложения в карточки собственников. */
+export async function importSupply(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+    const from = Math.max(0, Number(form.get('from') ?? 0) || 0);
+
+    const [p, agents, aliases, names] = await Promise.all([
+      pairSupply(category),
+      agentsForMatch(),
+      agentAliases(),
+      bitrixUserNames(),
+    ]);
+
+    const window = p.pairs.slice(from, from + PER_RUN);
+    if (window.length === 0) {
+      return { ok: true, text: `Сцеплено сделок: ${p.pairs.length}. С места ${from} брать нечего — перенос закончен.` };
+    }
+
+    const owners = await contactOwners([...new Set(window.map((x) => x.contactId))]);
+    const byDeal = new Map(window.map((x) => [x.dealId, x]));
+    const comments = await bitrixCommentsOf(window.map((x) => x.dealId));
+
+    const rows = [];
+    const strangers = new Map<string, number>();
+    let empty = 0;
+    let ownerless = 0;
+
+    for (const [dealId, list] of comments) {
+      const pair = byDeal.get(dealId);
+      if (!pair) continue;
+
+      for (const c of list) {
+        const body = plainComment(c.COMMENT);
+        if (!body) { empty += 1; continue; }
+
+        const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
+        const byName = matchPerson(authorName ?? null, agents, aliases);
+        if (!byName) {
+          ownerless += 1;
+          const who = authorName ?? 'без имени';
+          strangers.set(who, (strangers.get(who) ?? 0) + 1);
+        }
+        const agentId = byName ?? owners.get(pair.contactId);
+        if (!agentId) continue;
+
+        // Заголовок сделки в начале: карточка собственника собирает
+        // комментарии по всем его объектам, и без него непонятно, о
+        // каком идёт речь.
+        const signed = byName
+          ? withTitle(pair.title, body)
+          : withTitle(pair.title, `${body}\n\n— ${authorName ?? 'автор неизвестен'}, Битрикс24`);
+
+        rows.push({
+          externalId: `bx:comment:${c.ID}`,
+          entityType: 'contact' as const,
+          entityId: pair.contactId,
+          agentId,
+          body: signed,
+          createdAt: c.CREATED ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    const written = await saveComments(rows);
+    const done = from + window.length;
+    const left = Math.max(0, p.pairs.length - done);
+
+    return {
+      ok: true,
+      text: [
+        `Сцеплено сделок: ${p.pairs.length}. Прогон взял ${window.length}, с места ${from}.`,
         `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
         `Записано впервые: ${written}. Переписано поверх прежнего переноса: ${rows.length - written}.`,
         `Автора нет среди наших агентов: ${ownerless} — такие подписаны именем из Битрикса в самом тексте.`,
