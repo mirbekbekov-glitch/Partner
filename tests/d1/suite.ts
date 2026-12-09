@@ -13,6 +13,7 @@ import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
+import { saveComments } from '@/lib/db/bitrix-comments';
 import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login';
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -9954,6 +9955,60 @@ export default {
         'пустое время не превращается в «1 января 1970»',
         when(null) === '' && whenDate('') === '',
       );
+    }
+
+    // ПЕРЕНЕСЁННЫЙ КОММЕНТАРИЙ НЕ ЛОЖИТСЯ ДВАЖДЫ.
+    //
+    // Перенос ленты Битрикса идёт окном и будет повторяться: по частям,
+    // после сбоя, после уточнения сцепки. Защита — уникальный
+    // external_id и `on conflict … do nothing`.
+    //
+    // Проверка написана после поломки на боевом: указатель по
+    // external_id частичный (`where external_id is not null`), а SQLite
+    // требует, чтобы цель `on conflict` повторяла и условие указателя.
+    // Без него первый же прогон отвечал «ON CONFLICT clause does not
+    // match any PRIMARY KEY or UNIQUE constraint» — и не записывал
+    // ничего. Набор этого не ловил: запрос собирался только на боевом.
+    {
+      const boss = await seedAgent(db, 'перенос-админ', 'admin');
+      await loginAs(db, boss);
+
+      const contactId = crypto.randomUUID();
+      await db.prepare(
+        `insert into contacts (id, name, owner_agent_id, created_at, updated_at)
+         values (?, 'Клиент переноса', ?, ?, ?)`,
+      ).bind(contactId, boss, iso(), iso()).run();
+
+      const reqId = crypto.randomUUID();
+      await db.prepare(
+        `insert into requirements (id, contact_id, deal_type, agent_id, created_at, updated_at)
+         values (?, ?, 'rent', ?, ?, ?)`,
+      ).bind(reqId, contactId, boss, iso(), iso()).run();
+
+      const row = {
+        externalId: 'bx:comment:777',
+        requirementId: reqId,
+        agentId: boss,
+        body: 'Созвон в пятницу',
+        createdAt: '2026-05-01T10:00:00Z',
+      };
+
+      const first = await saveComments([row]);
+      const second = await saveComments([row]);
+      const stored = await db.prepare(
+        'select count(*) as n from activities where external_id = ?',
+      ).bind(row.externalId).first<{ n: number }>();
+
+      check('перенесённый комментарий записан', first === 1, String(first));
+      check('повторный прогон ничего не добавляет', second === 0, String(second));
+      check('в ленте он ровно один', stored?.n === 1, String(stored?.n));
+
+      const seen = await db.prepare(
+        'select kind, entity_type, is_shared, body from activities where external_id = ?',
+      ).bind(row.externalId).first<{ kind: string; entity_type: string; is_shared: number; body: string }>();
+      check('лёг заметкой на заявку и виден агентству',
+        seen?.kind === 'note' && seen?.entity_type === 'requirement' && seen?.is_shared === 1,
+        JSON.stringify(seen));
     }
 
 
