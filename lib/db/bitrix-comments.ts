@@ -1,7 +1,7 @@
 import 'server-only';
 import { all, batch, newId, now, stmt } from './sql';
 import { requireAdmin } from './session';
-import type { MatchRequirement } from '../bitrix-match';
+import type { MatchRequirement, NamedAgent } from '../bitrix-match';
 
 /**
  * Перенос комментариев из ленты Битрикса в ленту заявки.
@@ -35,25 +35,10 @@ export async function requirementOwners(): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.id, r.agent_id]));
 }
 
-/** Наши агенты: имя в сравнимом виде → идентификатор. */
-export async function agentsByName(): Promise<Map<string, string>> {
+/** Наши агенты для сведения с сотрудниками портала. Правило — в bitrix-match. */
+export async function agentsForMatch(): Promise<NamedAgent[]> {
   await requireAdmin();
-  const rows = await all<{ id: string; full_name: string }>(
-    'select id, full_name from agents',
-  );
-  return new Map(rows.map((r) => [nameKey(r.full_name), r.id]));
-}
-
-/**
- * Имя в сравнимом виде.
- *
- * В Битриксе сотрудник записан «Имя Фамилия», у нас — как завёл себя
- * сам, и порядок слов сходится не всегда. Поэтому ключ — слова по
- * алфавиту: «Ражапов Кайрат» и «Кайрат Ражапов» дают одно и то же.
- */
-export function nameKey(name: string): string {
-  return name.toLowerCase().replace(/ё/g, 'е').split(/\s+/)
-    .filter(Boolean).sort().join(' ');
+  return all<NamedAgent>('select id, full_name from agents');
 }
 
 export type ImportedComment = {

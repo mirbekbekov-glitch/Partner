@@ -7,10 +7,10 @@ import {
 } from '@/lib/bitrix';
 import { bitrixCommentsOf } from '@/lib/bitrix';
 import { toCall } from '@/lib/bitrix-calls';
-import { pairDeals } from '@/lib/bitrix-match';
+import { matchPerson, pairDeals } from '@/lib/bitrix-match';
 import { plainComment } from '@/lib/bitrix-text';
 import {
-  agentsByName, nameKey, requirementOwners, requirementsForMatch, saveComments,
+  agentsForMatch, requirementOwners, requirementsForMatch, saveComments,
 } from '@/lib/db/bitrix-comments';
 import { firstLiveCallAt, saveCalls } from '@/lib/db/calls';
 import type { Call } from '@/lib/moizvonki';
@@ -265,7 +265,7 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
       bitrixDealsFull(category),
       requirementsForMatch(),
       requirementOwners(),
-      agentsByName(),
+      agentsForMatch(),
       bitrixUserNames(),
     ]);
 
@@ -279,6 +279,7 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
     const comments = await bitrixCommentsOf(window.map((p) => p.dealId));
 
     const rows = [];
+    const strangers = new Map<string, number>();
     let empty = 0;
     let ownerless = 0;
 
@@ -300,8 +301,12 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
         // настоящий автор подписывается в самом тексте: лента скажет
         // правду даже там, где поле автора сказать её не может.
         const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
-        const byName = authorName ? agents.get(nameKey(authorName)) : undefined;
-        if (!byName) ownerless += 1;
+        const byName = matchPerson(authorName ?? null, agents);
+        if (!byName) {
+          ownerless += 1;
+          const who = authorName ?? 'без имени';
+          strangers.set(who, (strangers.get(who) ?? 0) + 1);
+        }
         const agentId = byName ?? owners.get(requirementId);
         if (!agentId) continue;
 
@@ -330,6 +335,11 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
         `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
         `Записано впервые: ${written}. Переписано поверх прежнего переноса: ${rows.length - written}.`,
         `Автора нет среди наших агентов: ${ownerless} — такие подписаны именем из Битрикса в самом тексте.`,
+        ...(strangers.size > 0 ? [
+          'Чьи это записи (кого стоит свести руками):',
+          ...[...strangers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
+            .map(([who, n]) => `  ${who} — ${n}`),
+        ] : []),
         left > 0
           ? `Осталось сделок: ${left}. Нажмите ещё раз, поставив место ${done}.`
           : 'Это были последние сцепленные сделки воронки.',
