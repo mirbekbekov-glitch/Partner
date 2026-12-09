@@ -71,6 +71,12 @@ export type ImportedComment = {
  * Защита от двойной записи — уникальный external_id, а не проверка
  * «есть ли уже»: прогон может идти частями и повторяться, и полагаться
  * на то, что никто не нажал кнопку дважды, здесь нельзя.
+ *
+ * Условие `where external_id is not null` в `on conflict` повторяет
+ * условие указателя, и это обязательно: указатель частичный, а SQLite
+ * сопоставляет цель с указателем целиком. Без него запрос не выполняется
+ * вовсе — «ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE
+ * constraint». Проверено: набор роняет этот запрос без условия.
  */
 export async function saveComments(rows: ImportedComment[]): Promise<number> {
   await requireAdmin();
@@ -97,7 +103,7 @@ export async function saveComments(rows: ImportedComment[]): Promise<number> {
       `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
                                due_at, done, is_shared, external_id, created_at, updated_at)
        values (?, 'note', 'requirement', ?, ?, ?, null, 0, 1, ?, ?, ?)
-       on conflict (external_id) do nothing`,
+       on conflict (external_id) where external_id is not null do nothing`,
       newId(), r.requirementId, r.agentId, r.body, r.externalId, r.createdAt, now(),
     )));
     written += fresh.length;
