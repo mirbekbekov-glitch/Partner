@@ -9994,13 +9994,13 @@ export default {
       };
 
       const first = await saveComments([row]);
-      const second = await saveComments([row]);
+      const second = await saveComments([{ ...row, body: 'Созвон перенесён на понедельник' }]);
       const stored = await db.prepare(
         'select count(*) as n from activities where external_id = ?',
       ).bind(row.externalId).first<{ n: number }>();
 
       check('перенесённый комментарий записан', first === 1, String(first));
-      check('повторный прогон ничего не добавляет', second === 0, String(second));
+      check('повторный прогон не добавляет вторую запись', second === 0, String(second));
       check('в ленте он ровно один', stored?.n === 1, String(stored?.n));
 
       const seen = await db.prepare(
@@ -10009,6 +10009,11 @@ export default {
       check('лёг заметкой на заявку и виден агентству',
         seen?.kind === 'note' && seen?.entity_type === 'requirement' && seen?.is_shared === 1,
         JSON.stringify(seen));
+
+      // Повторный прогон переписывает перенесённое: хозяин такой записи
+      // в Битриксе, и уточнённый разбор должен до заявки доезжать.
+      check('повторный прогон обновляет текст',
+        seen?.body === 'Созвон перенесён на понедельник', String(seen?.body));
     }
 
 

@@ -291,19 +291,29 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
         if (!body) { empty += 1; continue; }
 
         // Автор: сотрудник Битрикса, если он есть у нас под тем же
-        // именем. Иначе запись достаётся владельцу заявки — ничьей
-        // записи в ленте быть не может, этого не позволяет схема.
+        // именем. В портале сотрудников больше, чем агентов у нас, и
+        // чаще всего его там НЕТ.
+        //
+        // Запись при этом достаётся владельцу заявки — ничьей записи в
+        // ленте быть не может, этого не позволяет схема. Но тогда в
+        // ленте стояло бы имя человека, который этого не писал. Поэтому
+        // настоящий автор подписывается в самом тексте: лента скажет
+        // правду даже там, где поле автора сказать её не может.
         const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
         const byName = authorName ? agents.get(nameKey(authorName)) : undefined;
         if (!byName) ownerless += 1;
         const agentId = byName ?? owners.get(requirementId);
         if (!agentId) continue;
 
+        const signed = byName
+          ? body
+          : `${body}\n\n— ${authorName ?? 'автор неизвестен'}, Битрикс24`;
+
         rows.push({
           externalId: `bx:comment:${c.ID}`,
           requirementId,
           agentId,
-          body,
+          body: signed,
           createdAt: c.CREATED ?? new Date().toISOString(),
         });
       }
@@ -318,8 +328,8 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
       text: [
         `Сцеплено сделок: ${pairs.length}. Прогон взял ${window.length}, с места ${from}.`,
         `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
-        `Записано в ленту: ${written}. Было перенесено раньше: ${rows.length - written}.`,
-        `Автора не нашли у нас по имени: ${ownerless} — такие записи достались владельцу заявки.`,
+        `Записано впервые: ${written}. Переписано поверх прежнего переноса: ${rows.length - written}.`,
+        `Автора нет среди наших агентов: ${ownerless} — такие подписаны именем из Битрикса в самом тексте.`,
         left > 0
           ? `Осталось сделок: ${left}. Нажмите ещё раз, поставив место ${done}.`
           : 'Это были последние сцепленные сделки воронки.',

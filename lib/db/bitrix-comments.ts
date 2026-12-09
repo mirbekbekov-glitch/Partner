@@ -72,6 +72,13 @@ export type ImportedComment = {
  * «есть ли уже»: прогон может идти частями и повторяться, и полагаться
  * на то, что никто не нажал кнопку дважды, здесь нельзя.
  *
+ * Повторный прогон ПЕРЕПИСЫВАЕТ перенесённое, а не пропускает. Запись с
+ * external_id — зеркало ленты Битрикса, и хозяин у неё там: если разбор
+ * текста или сопоставление автора стали точнее, заявка должна получить
+ * исправленное, а не остаться с первой попыткой навсегда. Своих записей
+ * это не касается — у них external_id пуст, и под условие они не
+ * подходят.
+ *
  * Условие `where external_id is not null` в `on conflict` повторяет
  * условие указателя, и это обязательно: указатель частичный, а SQLite
  * сопоставляет цель с указателем целиком. Без него запрос не выполняется
@@ -86,27 +93,26 @@ export async function saveComments(rows: ImportedComment[]): Promise<number> {
   for (let i = 0; i < rows.length; i += 100) {
     const slice = rows.slice(i, i + 100);
 
-    // Сколько именно легло, батч не отвечает. Спрашиваем заранее, какие
-    // комментарии уже перенесены, и кладём остальные: `do nothing` ниже
-    // остаётся — он держит слово при двух прогонах разом, а этот запрос
-    // даёт честный счёт.
+    // Сколько записей НОВЫХ, батч не отвечает: он не возвращает, что
+    // легло, а что переписалось. Спрашиваем заранее.
     const holes = slice.map(() => '?').join(',');
     const known = await all<{ external_id: string }>(
       `select external_id from activities where external_id in (${holes})`,
       ...slice.map((r) => r.externalId),
     );
     const seen = new Set(known.map((r) => r.external_id));
-    const fresh = slice.filter((r) => !seen.has(r.externalId));
-    if (fresh.length === 0) continue;
+    written += slice.filter((r) => !seen.has(r.externalId)).length;
 
-    await batch(fresh.map((r) => stmt(
+    await batch(slice.map((r) => stmt(
       `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
                                due_at, done, is_shared, external_id, created_at, updated_at)
        values (?, 'note', 'requirement', ?, ?, ?, null, 0, 1, ?, ?, ?)
-       on conflict (external_id) where external_id is not null do nothing`,
+       on conflict (external_id) where external_id is not null
+         do update set body = excluded.body,
+                       agent_id = excluded.agent_id,
+                       updated_at = excluded.updated_at`,
       newId(), r.requirementId, r.agentId, r.body, r.externalId, r.createdAt, now(),
     )));
-    written += fresh.length;
   }
   return written;
 }
