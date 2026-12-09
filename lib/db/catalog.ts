@@ -31,6 +31,9 @@ const COLUMNS = [
   // отдельным полем «номер дома»: по нему собственник находится за один
   // щелчок. Решение владельца, 07.12.2026, см. lib/address.ts.
   'landmark', 'city', 'zone',
+  // Слаг публичен по определению: он и есть адрес страницы. Строится
+  // только из того, что витрина и так показывает, — см. lib/slug.ts.
+  'slug',
   'rooms', 'area', 'floor', 'floors_total',
   'price_minor', 'currency', 'photos', 'description',
   'published_at', 'actual_at',
@@ -73,6 +76,8 @@ export type CatalogRow = {
   term_days_max: number | null;
   /** Ориентир — то, что заменяет адрес наружу. Пусто — район. */
   landmark: string | null;
+  /** Человекочитаемый адрес страницы. Пусто — ссылка идёт по идентификатору. */
+  slug: string | null;
   /** Только для вычистки описания. Наружу не уходит — см. view(). */
   exact_address: string;
   exact_house: string | null;
@@ -501,11 +506,19 @@ export async function catalogCount(query: CatalogQuery = {}): Promise<number> {
  * обязана ответить 404. Это же закрывает выяснение существования черновика
  * по прямой ссылке.
  */
-export async function catalogObject(id: string): Promise<CatalogItem | null> {
+/**
+ * Объявление по слагу ИЛИ по идентификатору.
+ *
+ * Оба намеренно: ссылки с хешем уже разошлись по перепискам и выдаче, и
+ * сломать их значило бы обменять старых посетителей на красоту адреса.
+ * Страница, получив идентификатор, уводит на слаг постоянным
+ * перенаправлением — вес ссылки переезжает, а человек попадает куда шёл.
+ */
+export async function catalogObject(key: string): Promise<CatalogItem | null> {
   const row = await one<CatalogRow>(
     `select ${SELECT} from objects o
-      where o.id = ? and o.publication_state = 'published'`,
-    id,
+      where (o.slug = ? or o.id = ?) and o.publication_state = 'published'`,
+    key, key,
   );
   return row ? view(row) : null;
 }
@@ -533,9 +546,9 @@ export async function catalogByIds(ids: string[]): Promise<CatalogItem[]> {
   return wanted.map((id) => byId.get(id)).filter((v): v is CatalogItem => v !== undefined);
 }
 
-export async function publishedIds(): Promise<Array<{ id: string; actual_at: string }>> {
+export async function publishedIds(): Promise<Array<{ id: string; slug: string | null; actual_at: string }>> {
   return all(
-    `select o.id, o.actual_at from objects o
+    `select o.id, o.slug, o.actual_at from objects o
       where o.publication_state = 'published' order by o.actual_at desc limit 5000`,
   );
 }

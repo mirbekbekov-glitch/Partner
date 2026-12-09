@@ -108,7 +108,7 @@ export default async function AgentPage({
             const facade = <Facade o={o} variant={0} alt={d.drawingAlt} />;
 
             return (
-              <Link key={o.id} href={`/${lang}/objects/${o.id}`} className="card-obj">
+              <Link key={o.id} href={`/${lang}/objects/${o.slug ?? o.id}`} className="card-obj">
                 <div className="pic">
                   {photo ? <Photo src={thumbOf(photo)} fallback={facade} /> : facade}
                 </div>

@@ -29,6 +29,7 @@ import {
 } from '@/lib/db/mandates';
 import { canSeeContact } from '@/lib/db/access';
 import { toCall as bitrixToCall } from '@/lib/bitrix-calls';
+import { objectSlug } from '@/lib/slug';
 import { when, whenDate } from '@/lib/when';
 import { forgetMarketView, marketView } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
@@ -7739,6 +7740,36 @@ export default {
       await loginAs(db, anna);
       check('свой звонок на месте',
         (await newCalls()).some((r) => r.phone_normalized === '770554433'));
+    }
+
+    // --- СЛАГ В АДРЕСЕ ОБЪЯВЛЕНИЯ --------------------------------------
+    //
+    // Слаг уходит в ссылку, то есть становится самой публичной строкой
+    // на сайте. Поэтому первая проверка — не о красоте, а о том, что он
+    // не выносит наружу точный адрес: это обошло бы инвариант 4 разом.
+    {
+      check('слаг говорит, что внутри',
+        objectSlug({ deal_type: 'rent', kind: 'commercial', area: 25,
+          place: 'Шабдан баатыра / Курманжан Датка' })
+          === 'arenda-kommercheskaya-25-m2-shabdan-baatyra-kurmanzhan-datka',
+        objectSlug({ deal_type: 'rent', kind: 'commercial', area: 25,
+          place: 'Шабдан баатыра / Курманжан Датка' }));
+
+      check('комнаты и метры попадают в адрес',
+        objectSlug({ deal_type: 'sale', kind: 'flat', rooms: 2, area: 68, place: 'Южные ворота' })
+          === 'prodazha-kvartira-2-komn-68-m2-yuzhnye-vorota');
+
+      // Кыргызские буквы в адресах Бишкека встречаются постоянно.
+      check('кыргызские буквы не ломают адрес',
+        objectSlug({ deal_type: 'rent', kind: 'flat', place: 'Чүй / Көкө-Жар' })
+          === 'arenda-kvartira-chui-koko-zhar',
+        objectSlug({ deal_type: 'rent', kind: 'flat', place: 'Чүй / Көкө-Жар' }));
+
+      check('пустое место не оставляет хвоста из дефисов',
+        objectSlug({ deal_type: 'rent', kind: 'flat', place: null }) === 'arenda-kvartira');
+
+      check('мусор вместо места даёт годный адрес, а не пустой',
+        /^[a-z0-9-]+$/.test(objectSlug({ deal_type: 'sale', kind: 'land', place: '!!! ???' })));
     }
 
     // --- Связь с сотрудником по почте ------------------------------------

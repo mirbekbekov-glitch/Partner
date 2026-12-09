@@ -45,6 +45,8 @@ export async function generateMetadata(
 
 type Row = {
   id: string;
+  /** Адрес страницы: слаг, если выдан. Пусто — ссылка по идентификатору. */
+  slug: string | null;
   kind: string;
   panoramas: { url: string; room: string; w: number; h: number }[];
   /** Нужен для подписи вида: склад вместо «коммерческой». */
@@ -555,7 +557,7 @@ export default async function Catalog({
                     им достаётся класс .appear и индекс --i для волны. Всё
                     ниже сгиба и на следующих страницах появляется сразу. */}
                 <Link className={i < 8 ? 'item appear' : 'item'}
-                      href={`/${lang}/objects/${o.id}`}
+                      href={`/${lang}/objects/${o.slug ?? o.id}`}
                       style={i < 8 ? ({ '--i': i } as React.CSSProperties) : undefined}>
                   <Stair />
                   <div className="pic">

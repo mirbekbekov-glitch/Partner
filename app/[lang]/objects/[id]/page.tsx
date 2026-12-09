@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { catalogObject, catalogAgent, catalogRate } from '@/lib/db/catalog';
 import {
@@ -84,8 +84,11 @@ export async function generateMetadata(
     title,
     description,
     alternates: {
-      canonical: `/${lang}/objects/${id}`,
-      languages: Object.fromEntries(LANGS.map((l) => [l, `/${l}/objects/${id}`])),
+      // Канонический адрес — слаг: он и есть страница. По
+      // идентификатору сюда ещё приходят со старых ссылок, и робот
+      // должен знать, какой из двух адресов считать настоящим.
+      canonical: `/${lang}/objects/${o.slug ?? id}`,
+      languages: Object.fromEntries(LANGS.map((l) => [l, `/${l}/objects/${o.slug ?? id}`])),
     },
     // Превью при пересылке: фотография самого объекта говорит получателю
     // больше любой нарисованной карточки. Если фотографии нет, ключ
@@ -93,7 +96,7 @@ export async function generateMetadata(
     // app/opengraph-image.tsx, а не пустое место.
     openGraph: {
       type: 'website',
-      url: `/${lang}/objects/${id}`,
+      url: `/${lang}/objects/${o.slug ?? id}`,
       title,
       description,
       ...(photo ? { images: [{ url: photo, alt: o.address }] } : {}),
@@ -121,6 +124,16 @@ export default async function PublicObject({
   // Снятый с публикации объект исчезает из витрины, и страница честно
   // становится 404 — вместо того чтобы показывать устаревшую цену.
   if (!o) notFound();
+
+  /* СТАРАЯ ССЫЛКА УВОДИТ НА НОВУЮ.
+   *
+   * Ссылки с хешем уже разошлись по перепискам и поисковой выдаче.
+   * Сломать их значило бы обменять живых посетителей на красоту адреса,
+   * поэтому страница открывается по обоим — но по идентификатору не
+   * остаётся: перенаправление постоянное, и вес ссылки переезжает на
+   * слаг вместо того, чтобы делиться между двумя адресами одного
+   * объявления. */
+  if (o.slug && id !== o.slug) permanentRedirect(`/${lang}/objects/${o.slug}`);
 
   // Соброкеридж — отдельным запросом, со своим условием доступа. Сбой не
   // должен ронять страницу объекта: без доли она остаётся объявлением.
@@ -292,7 +305,7 @@ export default async function PublicObject({
                   message={d.waText(
                     o.address,
                     publicMoney(lang, o.price, o.currency),
-                    siteUrl(`/${lang}/objects/${o.id}`),
+                    siteUrl(`/${lang}/objects/${o.slug ?? o.id}`),
                   )}
                 />
                 {agent.certificate_no ? (
