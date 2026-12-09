@@ -1525,6 +1525,93 @@ const PICK_LOOK = 400;
 const PICK_SHOW = 8;
 
 /**
+ * Спрос на объект: кому он подходит и кому дорог.
+ *
+ * Обратная сторона подбора. Подбор отвечает «что предложить этому
+ * клиенту», а здесь — «кому нужен этот объект», и считается тем же
+ * разбором (judge), чтобы два экрана не разошлись в оценке одной пары.
+ *
+ * ВТОРАЯ ГРУППА — ГЛАВНАЯ. Это заявки, где сошлось всё, кроме бюджета,
+ * и объект им дорог. Их наибольший бюджет — цена, по которой покупатель
+ * есть уже сейчас, а не предположение о рынке. Такой довод собственнику
+ * понятнее любого сравнения: «за эти деньги вас ждут трое».
+ *
+ * Заявки без бюджета в эту группу не попадают вовсе — не потому, что их
+ * мало жаль, а потому что промах по незаполненному полю не промах.
+ */
+export async function demandFor(objectId: string): Promise<{
+  fits: number;
+  tooDear: { count: number; topBudgetMinor: number } | null;
+} | null> {
+  await asker();
+
+  const o = await one<{
+    deal_type: 'rent' | 'sale'; kind: string; address: string; zone: string | null;
+    rooms: number | null; area: number | null; price: number; currency: string;
+  }>(
+    `select deal_type, kind, address, zone, rooms, area,
+            price_minor / 100.0 as price, currency
+       from objects where id = ?`,
+    objectId,
+  );
+  if (!o) return null;
+
+  const rows = await all<{
+    budget_min_minor: number | null; budget_max_minor: number | null;
+    budget_currency: string; zones: string; rooms: string; kinds: string;
+    area_min: number | null; area_max: number | null;
+  }>(
+    `select budget_min_minor, budget_max_minor, budget_currency,
+            zones, rooms, kinds, area_min, area_max
+       from requirements
+      where deal_type = ? and status not in ('closed', 'lost')`,
+    o.deal_type,
+  );
+
+  const rate = (await usdRate())?.som_per_unit ?? null;
+  const obj: MatchObject = {
+    deal_type: o.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+    rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
+  };
+
+  let fits = 0;
+  const dear: number[] = [];
+
+  for (const r of rows) {
+    const req: MatchRequirement = {
+      deal_type: o.deal_type,
+      budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
+      budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+      budgetCurrency: r.budget_currency,
+      zones: jsonArray<string>(r.zones),
+      rooms: jsonArray<number>(r.rooms),
+      kinds: jsonArray<string>(r.kinds),
+      areaMin: r.area_min,
+      areaMax: r.area_max,
+    };
+
+    const v = judge(req, obj, rate);
+    if (v.misses.length === 0 && v.unknown.length === 0) { fits++; continue; }
+
+    // Дорог — значит промах РОВНО по бюджету и именно вверх: заявка с
+    // бюджетом выше нашей цены тоже «мимо по бюджету», но снижение ей
+    // ничем не поможет.
+    if (v.misses.length === 1 && v.misses[0] === 'budget' && v.unknown.length === 0
+        && r.budget_max_minor !== null
+        && r.budget_max_minor < Math.round(o.price * 100)
+        && r.budget_currency === o.currency) {
+      dear.push(r.budget_max_minor);
+    }
+  }
+
+  return {
+    fits,
+    tooDear: dear.length === 0 ? null
+      : { count: dear.length, topBudgetMinor: Math.max(...dear) },
+  };
+}
+
+/**
  * Автоподбор под потребность: что предложить и почему.
  *
  * Раньше кнопка подбора давала выпадающий список из двухсот объектов
