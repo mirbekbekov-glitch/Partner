@@ -10,7 +10,7 @@ import { toCall } from '@/lib/bitrix-calls';
 import { matchPerson, pairDeals } from '@/lib/bitrix-match';
 import { plainComment } from '@/lib/bitrix-text';
 import {
-  agentsForMatch, requirementOwners, requirementsForMatch, saveComments,
+  agentAliases, agentsForMatch, requirementOwners, requirementsForMatch, saveComments,
 } from '@/lib/db/bitrix-comments';
 import { firstLiveCallAt, saveCalls } from '@/lib/db/calls';
 import type { Call } from '@/lib/moizvonki';
@@ -261,11 +261,12 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
     if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
     const from = Math.max(0, Number(form.get('from') ?? 0) || 0);
 
-    const [deals, reqs, owners, agents, names] = await Promise.all([
+    const [deals, reqs, owners, agents, aliases, names] = await Promise.all([
       bitrixDealsFull(category),
       requirementsForMatch(),
       requirementOwners(),
       agentsForMatch(),
+      agentAliases(),
       bitrixUserNames(),
     ]);
 
@@ -301,7 +302,7 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
         // настоящий автор подписывается в самом тексте: лента скажет
         // правду даже там, где поле автора сказать её не может.
         const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
-        const byName = matchPerson(authorName ?? null, agents);
+        const byName = matchPerson(authorName ?? null, agents, aliases);
         if (!byName) {
           ownerless += 1;
           const who = authorName ?? 'без имени';

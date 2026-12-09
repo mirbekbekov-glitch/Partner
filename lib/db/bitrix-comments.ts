@@ -41,6 +41,20 @@ export async function agentsForMatch(): Promise<NamedAgent[]> {
   return all<NamedAgent>('select id, full_name from agents');
 }
 
+/**
+ * Имена, про которые человек сказал, что это один и тот же агент.
+ *
+ * Правило сцепки имён сводит отчество и порядок слов, но не разное
+ * написание. Здесь лежат решения, принятые руками, — они старше правила.
+ */
+export async function agentAliases(): Promise<Map<string, string>> {
+  await requireAdmin();
+  const rows = await all<{ name_key: string; agent_id: string }>(
+    'select name_key, agent_id from agent_aliases',
+  );
+  return new Map(rows.map((r) => [r.name_key, r.agent_id]));
+}
+
 export type ImportedComment = {
   /** Идентификатор комментария в Битриксе: защита от повторного прогона. */
   externalId: string;

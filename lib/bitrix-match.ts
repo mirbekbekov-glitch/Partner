@@ -146,13 +146,19 @@ export function pairDeals(deals: MatchDeal[], reqs: MatchRequirement[]): Pairing
  *
  * Разное НАПИСАНИЕ имени (Нурлан и Нурзлан) правило не сводит, и это
  * намеренно: догадка о том, что это один человек, стоила бы чужой
- * подписи под чужими словами. Такие остаются неопознанными и выводятся
- * в отчёте прогона — человеку видно, кого свести руками.
+ * подписи под чужими словами. Такие выводятся в отчёте прогона, и
+ * свести их — решение человека; оно хранится в agent_aliases и здесь
+ * имеет преимущество перед любым правилом.
  */
 
 /** Слова имени: порядок не важен, регистр и «ё» тоже. */
 export function nameWords(name: string): string[] {
   return name.toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+}
+
+/** Имя одной строкой для поиска по решениям человека: слова по алфавиту. */
+export function nameKey(name: string): string {
+  return nameWords(name).sort().join(' ');
 }
 
 export type NamedAgent = { id: string; full_name: string };
@@ -161,8 +167,18 @@ export type NamedAgent = { id: string; full_name: string };
  * Наш агент по имени из Битрикса. null — если не нашли или нашли
  * нескольких: при двух кандидатах подпись была бы монеткой.
  */
-export function matchPerson(name: string | null, agents: NamedAgent[]): string | null {
+export function matchPerson(
+  name: string | null,
+  agents: NamedAgent[],
+  aliases?: Map<string, string>,
+): string | null {
   if (!name) return null;
+
+  // Решение человека старше любого правила: если кто-то сказал, что это
+  // один и тот же человек, спорить не о чем.
+  const decided = aliases?.get(nameKey(name));
+  if (decided) return decided;
+
   const theirs = new Set(nameWords(name));
   if (theirs.size === 0) return null;
 

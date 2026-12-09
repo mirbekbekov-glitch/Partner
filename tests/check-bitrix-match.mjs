@@ -8,33 +8,20 @@
  * Поэтому испытываем прежде всего отказы: одинаковые заголовки, разные
  * дни, пустые половины ключа.
  */
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// Модуль на TypeScript, сборки ради одного теста не заводим: типы
-// снимаются построчно. Файл для того и держится без зависимостей.
-const ts = readFileSync(join(root, 'lib/bitrix-match.ts'), 'utf8');
-const js = ts
-  .replace(/^export type [^\n]*;\n/gm, '')
-  .replace(/^export type [\s\S]*?\n};\n/gm, '')
-  .replace(/^type [\s\S]*?\n};\n/gm, '')
-  .replace(/: Pairing\['[a-zA-Z]+'\]/g, '')
-  .replace(/<T>\(rows: T\[\], key: \(row: T\) => string \| null\)/, '(rows, key)')
-  .replace(/\(deals: MatchDeal\[\], reqs: MatchRequirement\[\]\): Pairing/, '(deals, reqs)')
-  .replace(/\(text: string \| null\): string \| null/, '(text)')
-  .replace(/\(title: string \| null\): string \| null/, '(title)')
-  .replace(/\(dateCreate: string \| null\): string \| null/, '(dateCreate)')
-  .replace(/\(title: string \| null, day: string \| null\): string \| null/, '(title, day)')
-  .replace(/const map = new Map<string, T\[\]>\(\);/, 'const map = new Map();')
-  .replace(/\(name: string\): string\[\]/, '(name)')
-  .replace(/\(name: string \| null, agents: NamedAgent\[\]\): string \| null/, '(name, agents)')
-  .replace(/const hits: string\[\] = \[\];/, 'const hits = [];');
-
-const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
-const { titleOfRequirement, normTitle, dayOfBitrix, pairDeals, matchPerson } = mod;
+// Модули берутся КАК ЕСТЬ: Node снимает типы сам. Раньше они снимались
+// построчно регулярками, и это дважды ломалось от безобидной правки в
+// исходнике — проверка падала не потому, что правило неверно, а потому
+// что не разобрался разбор. Такая проверка хуже отсутствующей: она
+// кричит не о том.
+const {
+  titleOfRequirement, normTitle, dayOfBitrix, pairDeals, matchPerson,
+} = await import(join(root, 'lib/bitrix-match.ts'));
+const { plainComment } = await import(join(root, 'lib/bitrix-text.ts'));
 
 let bad = 0;
 const ok = (name, got, want) => {
@@ -96,7 +83,11 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
   ];
   ok('отчество у нас не мешает', matchPerson('Жумакадыров Дастан', agents), 'a1');
   ok('порядок слов не важен', matchPerson('Кайрат Ражапов', agents), 'a3');
-  ok('другое написание имени не сводится', matchPerson('Исмаилов Нурзлан', agents), null);
+  ok('другое написание имени само не сводится', matchPerson('Исмаилов Нурзлан', agents), null);
+  ok('но решение человека сильнее правила',
+    matchPerson('Исмаилов Нурзлан', agents, new Map([['исмаилов нурзлан', 'a2']])), 'a2');
+  ok('решение не зависит от порядка слов',
+    matchPerson('Нурзлан Исмаилов', agents, new Map([['исмаилов нурзлан', 'a2']])), 'a2');
   ok('одной фамилии мало', matchPerson('Жумакадыров', agents), null);
   ok('однофамильцы — отказ, а не монетка', matchPerson('Ражапов Кайрат', [
     ...agents, { id: 'a4', full_name: 'Ражапов Кайрат Бакытович' },
@@ -105,15 +96,6 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
 }
 
 // Текст комментария: разметка снимается, смысл остаётся.
-const tsText = readFileSync(join(root, 'lib/bitrix-text.ts'), 'utf8');
-const { plainComment } = await import(
-  `data:text/javascript;base64,${Buffer.from(
-    tsText
-      .replace(/\(raw: string \| null\): string/, '(raw)')
-      .replace(/\(_m, href: string, inner: string\)/, '(_m, href, inner)'),
-  ).toString('base64')}`
-);
-
 ok('BB-коды снимаются', plainComment('[B]Созвон[/B] в пятницу'), 'Созвон в пятницу');
 ok('ссылка сохраняет адрес',
   plainComment('смотри [URL=https://e.kg/1]тут[/URL]'), 'смотри тут (https://e.kg/1)');
