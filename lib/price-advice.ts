@@ -50,6 +50,8 @@ export type Evidence = {
   showings: number;
   /** Открытых заявок, которым объект подходит целиком. */
   fits: number;
+  /** Сколько из них назвали бюджет — то есть о скольких речь при разговоре о цене. */
+  fitsWithBudget: number;
   /**
    * Заявки, где сошлось всё, кроме бюджета, и объект им дорог. Цена —
    * наибольший бюджет в этой группе: столько готовы платить прямо
@@ -91,7 +93,13 @@ export function priceAdvice(e: Evidence): Advice {
   if (e.days !== null) reasons.push(`в продаже ${e.days} ${dayWord(e.days)}`);
   if (e.views > 0) reasons.push(`просмотров за неделю: ${e.views}`);
   if (e.showings > 0) reasons.push(`показов записано: ${e.showings}`);
-  if (e.fits > 0) reasons.push(`подходит ${e.fits} ${reqWord(e.fits)} из базы`);
+  // С оговоркой о бюджете: «подходит 167 заявок» без неё звучит как
+  // очередь из покупателей, а у большинства заполнено одно условие, и
+  // «подходит» значит лишь «не противоречит».
+  if (e.fits > 0) {
+    reasons.push(`подходит ${e.fits} ${reqWord(e.fits)} из базы`
+      + (e.fitsWithBudget < e.fits ? ` (бюджет назван в ${e.fitsWithBudget})` : ''));
+  }
   if (e.market) {
     reasons.push(e.market.awayPercent === 0
       ? `цена в рынке — по ${e.market.count} похожим объявлениям`
