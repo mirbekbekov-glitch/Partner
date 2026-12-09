@@ -20,6 +20,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // кричит не о том.
 const {
   titleOfRequirement, normTitle, dayOfBitrix, pairDeals, matchPerson,
+  pairByPhone, withTitle,
 } = await import(join(root, 'lib/bitrix-match.ts'));
 const { plainComment } = await import(join(root, 'lib/bitrix-text.ts'));
 
@@ -93,6 +94,33 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
     ...agents, { id: 'a4', full_name: 'Ражапов Кайрат Бакытович' },
   ]), null);
   ok('пустое имя — никого', matchPerson(null, agents), null);
+}
+
+// Сторона предложения: сцепка собственника по телефону.
+{
+  const deals = [
+    { ID: '1', TITLE: 'Квартира Киевская', CONTACT_ID: 'b1' },
+    { ID: '2', TITLE: 'Без контакта', CONTACT_ID: null },
+    { ID: '3', TITLE: 'Контакт без номера', CONTACT_ID: 'b2' },
+    { ID: '4', TITLE: 'Чужой номер', CONTACT_ID: 'b3' },
+    { ID: '5', TITLE: 'Номер на двоих', CONTACT_ID: 'b4' },
+  ];
+  const phones = new Map([['b1', '700111222'], ['b3', '700999888'], ['b4', '700555444']]);
+  const ours = new Map([['700111222', ['c1']], ['700555444', ['c7', 'c8']]]);
+  const p = pairByPhone(deals, phones, ours);
+
+  ok('сделка собственника цепляется по телефону',
+    p.pairs, [{ dealId: '1', contactId: 'c1', title: 'Квартира Киевская' }]);
+  ok('сделка без контакта посчитана отдельно', p.noContact, 1);
+  ok('контакт без номера посчитан отдельно', p.noPhone, 1);
+  ok('незнакомый номер посчитан отдельно', p.unknownPhone, 1);
+  ok('два контакта на номере — отказ, а не монетка', p.ambiguous, 1);
+
+  ok('запись начинается с объекта',
+    withTitle('Квартира Киевская', 'договорились на 15 число'),
+    '«Квартира Киевская»\n\nдоговорились на 15 число');
+  ok('без заголовка текст не обрастает кавычками',
+    withTitle(null, 'договорились'), 'договорились');
 }
 
 // Текст комментария: разметка снимается, смысл остаётся.

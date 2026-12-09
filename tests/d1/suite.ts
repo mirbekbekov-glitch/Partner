@@ -10077,7 +10077,8 @@ export default {
 
       const row = {
         externalId: 'bx:comment:777',
-        requirementId: reqId,
+        entityType: 'requirement' as const,
+        entityId: reqId,
         agentId: boss,
         body: 'Созвон в пятницу',
         createdAt: '2026-05-01T10:00:00Z',

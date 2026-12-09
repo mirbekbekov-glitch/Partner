@@ -194,3 +194,73 @@ export function matchPerson(
 
   return hits.length === 1 ? hits[0] : null;
 }
+
+/* ──────────── Сторона предложения: сцепка по телефону ────────────
+ *
+ * Сделки воронок «Сдать в аренду» и «Продажа» — это не заявки клиентов,
+ * а предложения собственников. Заявок им не отвечает, и сцепка по
+ * заголовку возвращает ноль: при переносе из таких сделок получились
+ * СОБСТВЕННИКИ, склеенные по телефону.
+ *
+ * Поэтому и сцепка здесь по телефону, а не по тексту. Ключ крепче:
+ * заголовок пишется руками и повторяется, номер — нет. Зато один
+ * собственник держит несколько сделок, и его карточка собирает
+ * комментарии по всем — поэтому заголовок сделки идёт в начало записи,
+ * иначе непонятно, о какой квартире речь.
+ */
+
+export type PhoneDeal = { ID: string; TITLE: string | null; CONTACT_ID: string | null };
+
+export type PhonePairing = {
+  pairs: { dealId: string; contactId: string; title: string | null }[];
+  /** У сделки в Битриксе не привязан контакт. */
+  noContact: number;
+  /** Контакт есть, телефона у него нет. */
+  noPhone: number;
+  /** Телефон есть, но такого собственника у нас нет. */
+  unknownPhone: number;
+  /** На номере у нас несколько контактов: кому класть — непонятно. */
+  ambiguous: number;
+};
+
+/**
+ * Сцепить сделки предложения с нашими собственниками по телефону.
+ *
+ * Несколько наших контактов на одном номере — отказ, а не выбор
+ * наугад: цена ошибки та же, что и на стороне спроса.
+ */
+export function pairByPhone(
+  deals: PhoneDeal[],
+  phoneOfContact: Map<string, string>,
+  oursByPhone: Map<string, string[]>,
+): PhonePairing {
+  const out: PhonePairing = {
+    pairs: [], noContact: 0, noPhone: 0, unknownPhone: 0, ambiguous: 0,
+  };
+
+  for (const deal of deals) {
+    if (!deal.CONTACT_ID) { out.noContact += 1; continue; }
+
+    const phone = phoneOfContact.get(String(deal.CONTACT_ID));
+    if (!phone) { out.noPhone += 1; continue; }
+
+    const ours = oursByPhone.get(phone);
+    if (!ours || ours.length === 0) { out.unknownPhone += 1; continue; }
+    if (ours.length > 1) { out.ambiguous += 1; continue; }
+
+    out.pairs.push({ dealId: deal.ID, contactId: ours[0], title: deal.TITLE });
+  }
+
+  return out;
+}
+
+/**
+ * Запись в карточке собственника начинается с объекта.
+ *
+ * Карточка собирает комментарии по всем его сделкам, и без заголовка
+ * «договорились на 15 числа» не сказало бы, о какой квартире речь.
+ */
+export function withTitle(title: string | null, body: string): string {
+  const head = (title ?? '').trim();
+  return head ? `«${head}»\n\n${body}` : body;
+}
