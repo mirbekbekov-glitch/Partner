@@ -1,3 +1,5 @@
+-- повторный прогон: безопасен — разбор касается только потребностей,
+--   заведённых до 9 декабря 2026; новые записи он не трогает.
 -- КОГДА ЗАЯВКА ПОЯВИЛАСЬ НА САМОМ ДЕЛЕ.
 --
 -- created_at у перенесённых заявок — день импорта: у всех 1343 стоит
@@ -26,6 +28,7 @@ update requirements
          || '-' ||
          substr(substr(requirements_text, instr(requirements_text, 'заведена ') + 9, 10), 1, 2)
  where origin_at is null
+   and created_at < '2026-12-09T00:00:00Z'
    and instr(requirements_text, 'заведена ') > 0
    and substr(requirements_text, instr(requirements_text, 'заведена ') + 9, 10)
        glob '[0-3][0-9].[0-1][0-9].20[0-9][0-9]';
