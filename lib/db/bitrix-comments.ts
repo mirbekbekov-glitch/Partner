@@ -15,6 +15,16 @@ import type { MatchRequirement, NamedAgent } from '../bitrix-match';
  * записи читались в Битриксе всеми, кто открывал сделку.
  */
 
+/**
+ * Сколько значений влезает в один запрос со списком.
+ *
+ * D1 не берёт больше сотни привязанных значений в одном запросе, и
+ * узнаёшь об этом только на настоящем объёме: «too many SQL variables».
+ * Сверка по воронке предложения спрашивает тысячи номеров разом — на
+ * двух сотнях она и упала.
+ */
+const PER_QUERY = 50;
+
 /** Заявки, пришедшие переносом: у остальных сцеплять нечего. */
 export async function requirementsForMatch(): Promise<MatchRequirement[]> {
   await requireAdmin();
@@ -66,8 +76,8 @@ export async function contactsByPhone(phones: string[]): Promise<Map<string, str
   await requireAdmin();
   const found = new Map<string, string[]>();
 
-  for (let i = 0; i < phones.length; i += 200) {
-    const slice = phones.slice(i, i + 200);
+  for (let i = 0; i < phones.length; i += PER_QUERY) {
+    const slice = phones.slice(i, i + PER_QUERY);
     const holes = slice.map(() => '?').join(',');
     const rows = await all<{ phone_normalized: string; contact_id: string }>(
       `select distinct phone_normalized, contact_id
@@ -88,8 +98,8 @@ export async function contactOwners(ids: string[]): Promise<Map<string, string>>
   await requireAdmin();
   const found = new Map<string, string>();
 
-  for (let i = 0; i < ids.length; i += 200) {
-    const slice = ids.slice(i, i + 200);
+  for (let i = 0; i < ids.length; i += PER_QUERY) {
+    const slice = ids.slice(i, i + PER_QUERY);
     const holes = slice.map(() => '?').join(',');
     const rows = await all<{ id: string; owner_agent_id: string }>(
       `select id, owner_agent_id from contacts where id in (${holes})`,
@@ -136,8 +146,8 @@ export async function saveComments(rows: ImportedComment[]): Promise<number> {
   if (rows.length === 0) return 0;
 
   let written = 0;
-  for (let i = 0; i < rows.length; i += 100) {
-    const slice = rows.slice(i, i + 100);
+  for (let i = 0; i < rows.length; i += PER_QUERY) {
+    const slice = rows.slice(i, i + PER_QUERY);
 
     // Сколько записей НОВЫХ, батч не отвечает: он не возвращает, что
     // легло, а что переписалось. Спрашиваем заранее.
