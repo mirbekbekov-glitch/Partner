@@ -1590,6 +1590,20 @@ export async function demandFor(objectId: string): Promise<{
       areaMax: r.area_max,
     };
 
+    // ЗАЯВКА БЕЗ УСЛОВИЙ ПОДХОДИТ ВСЕМУ, и это не совпадение, а пустая
+    // строка в базе: ни бюджета, ни района, ни комнат. Разбор честно
+    // отвечает «промахов нет» — промахнуться не обо что, — и без этой
+    // проверки объекту «подходило» 325 заявок из 1343. Число, которое
+    // агент не может повторить глазами, хуже отсутствующего: один раз
+    // ему поверят, второй раз перестанут верить и остальным.
+    const criteria =
+      (req.budgetMin !== null || req.budgetMax !== null ? 1 : 0)
+      + (req.zones.length ? 1 : 0)
+      + (req.rooms.length ? 1 : 0)
+      + (req.kinds.length ? 1 : 0)
+      + (req.areaMin !== null || req.areaMax !== null ? 1 : 0);
+    if (criteria === 0) continue;
+
     const v = judge(req, obj, rate);
     if (v.misses.length === 0 && v.unknown.length === 0) { fits++; continue; }
 
