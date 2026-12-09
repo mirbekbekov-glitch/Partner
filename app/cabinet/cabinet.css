@@ -1397,8 +1397,24 @@ a.tbl-sub:hover { color: var(--accent); }
 .call-new-form { margin-top: 10px; display: grid; gap: 8px; }
 .call-new-form input[type='text'] { width: 100%; }
 
-/* Четыре воронки и отказ. Отказ отделён: он тоже разбор, но ничего не
-   заводит, и путать его с остальными нельзя. */
+/* Четыре воронки и отказ.
+ *
+ * Кнопки ТИХИЕ, хотя это и главное действие карточки. Главного здесь
+ * четыре, и выделить яркостью нечего: «Снять» ничем не важнее
+ * «Продать». Четыре красные кнопки в ряд спорили бы друг с другом и
+ * заставляли читать каждую, вместо того чтобы выбрать нужную.
+ *
+ * Отказ отделён отступом и ещё тише: он тоже разбор, но ничего не
+ * заводит, и путать его с остальными нельзя. */
 .call-new-pick { display: flex; flex-wrap: wrap; gap: 6px; }
-.call-new-pick button { padding: 6px 12px; font-size: .9rem; }
-.call-new-pick button[value='skip'] { margin-left: auto; }
+.call-new-pick button {
+  padding: 7px 14px; font-size: .92rem; font-weight: 600;
+  background: var(--panel); color: var(--fg);
+  border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.call-new-pick button:hover { background: var(--sunk); border-color: var(--muted); }
+.call-new-pick button[value='skip'] {
+  margin-left: auto; font-weight: 400; color: var(--muted);
+  background: none; border-color: transparent;
+}
+.call-new-pick button[value='skip']:hover { color: var(--fg); background: var(--sunk); }
