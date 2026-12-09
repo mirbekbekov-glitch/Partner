@@ -205,6 +205,9 @@ import {
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
+import {
+  decideProposal, proposalByToken, proposalsOf, proposePrice,
+} from '@/lib/db/price-proposals';
 import { POST as moizvonkiWebhook } from '@/app/api/moizvonki/webhook/route';
 
 type Result = { name: string; ok: boolean; note?: string };
@@ -7851,6 +7854,61 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Предложение цены собственнику ------------------------------------
+    //
+    // Согласие собственника до сих пор жило в телефоне агента: цену
+    // меняли, а доказать, что её согласовывали, было нечем.
+    {
+      const ppOwner = await createContact({ kind: 'person', name: 'Хозяин Цены' });
+      const ppObject = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Ахунбаева 1',
+        price_minor: 50_000_00, currency: 'KGS', owner_contact_id: ppOwner.id,
+      } as Parameters<typeof createObject>[0]);
+
+      const proposal = await proposePrice(ppObject.id, 45_000_00, ['в аренде 40 дней']);
+      check('предложение создаётся со снимком доводов и старой цены',
+        proposal.status === 'pending' && proposal.was_price_minor === 50_000_00
+        && proposal.price_minor === 45_000_00 && proposal.reasons[0] === 'в аренде 40 дней',
+        JSON.stringify(proposal));
+
+      // Пока ответа нет — цена прежняя. Иначе ссылка была бы
+      // уведомлением о свершившемся, а не вопросом.
+      const stillOld = await db.prepare('select price_minor from objects where id = ?')
+        .bind(ppObject.id).first<{ price_minor: number }>();
+      check('до ответа цена не меняется', stillOld?.price_minor === 50_000_00);
+
+      // Второе предложение отменяет первое: собственник с двумя
+      // ссылками согласится на ту, что откроет первой.
+      const second = await proposePrice(ppObject.id, 47_000_00, []);
+      const list = await proposalsOf(ppObject.id);
+      check('открытое предложение одно',
+        list.filter((x) => x.status === 'pending').length === 1
+        && list.find((x) => x.id === proposal.id)?.status === 'cancelled',
+        JSON.stringify(list.map((x) => x.status)));
+
+      // Токен — единственный ключ: собственник не входит в систему.
+      const byToken = await proposalByToken(second.token);
+      check('предложение открывается по токену без входа',
+        byToken?.id === second.id && byToken?.address === 'Ахунбаева 1');
+      check('чужой токен не открывает ничего',
+        (await proposalByToken('a'.repeat(40))) === null);
+
+      const approved = await decideProposal(second.token, 'approved');
+      const after = await db.prepare('select price_minor from objects where id = ?')
+        .bind(ppObject.id).first<{ price_minor: number }>();
+      check('согласие меняет цену в тот же миг',
+        approved?.status === 'approved' && after?.price_minor === 47_000_00,
+        JSON.stringify({ status: approved?.status, price: after?.price_minor }));
+
+      // Второй переход по той же ссылке ничего не меняет: письмо могли
+      // открыть дважды, а цену второй раз менять нельзя.
+      const again = await decideProposal(second.token, 'declined');
+      const unchanged = await db.prepare('select price_minor from objects where id = ?')
+        .bind(ppObject.id).first<{ price_minor: number }>();
+      check('повторный ответ не переигрывает решение',
+        again?.status === 'approved' && unchanged?.price_minor === 47_000_00);
+    }
 
     // --- Предложение по цене ----------------------------------------------
     //
