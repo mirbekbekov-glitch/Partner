@@ -4,6 +4,8 @@ import {
   type RequirementListItem, type SupplyListItem,
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
+import { NewCalls } from './NewCalls';
+import { newCalls, newCallsCount, type NewCallRow } from '@/lib/db/calls';
 import { SupplyBoard } from './SupplyBoard';
 import { DEMAND_LOCKED, DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { parseFilters } from '@/lib/list-params';
@@ -30,6 +32,16 @@ const FUNNELS = [
   { key: 'buy', label: 'Покупка', side: 'demand', deal: 'sale' },
   { key: 'sell', label: 'Продажа', side: 'supply', deal: 'sale' },
 ] as const;
+
+/**
+ * Пятая вкладка — то, что ещё не стало ни спросом, ни предложением.
+ *
+ * Звонок с незнакомого номера не воронка и не этап: по нему неизвестно
+ * даже, клиент это или собственник. Он стоит ПЕРЕД четырьмя воронками,
+ * потому что из него они и начинаются — агент разбирает звонок и тем
+ * самым заводит заявку или собственника.
+ */
+const CALLS_TAB = 'calls';
 
 type FunnelKey = (typeof FUNNELS)[number]['key'];
 
@@ -63,6 +75,7 @@ export default async function Funnels({
 }) {
   const sp = await searchParams;
   const asked = typeof sp.f === 'string' ? sp.f : null;
+  const onCalls = asked === CALLS_TAB;
   const current = FUNNELS.find((f) => f.key === asked) ?? FUNNELS[0];
   const q = (typeof sp.q === 'string' ? sp.q : '').trim();
   /* Отбор по полям — те же параметры адреса, что в списках потребностей и
@@ -89,6 +102,18 @@ export default async function Funnels({
     rent_in: 0, rent_out: 0, buy: 0, sell: 0,
   };
   let error: string | null = null;
+  let calls: NewCallRow[] = [];
+  let callsWaiting = 0;
+
+  // Счётчик новых звонков считается всегда, как и подписи воронок:
+  // вкладка, в которую не заходили, обязана сказать, сколько в ней
+  // работы. Сбой не роняет доску — воронки важнее колонки разбора.
+  try {
+    callsWaiting = await newCallsCount();
+    if (onCalls) calls = await newCalls();
+  } catch {
+    callsWaiting = 0;
+  }
 
   try {
     // Подписи вкладок считаются всегда: воронка, в которую не заходили,
@@ -97,7 +122,7 @@ export default async function Funnels({
       Promise.all(FUNNELS.map((f) => (f.side === 'demand'
         ? requirementStageCounts(f.deal)
         : supplyStageCounts(f.deal)))),
-      current.side === 'demand'
+      onCalls ? Promise.resolve([]) : current.side === 'demand'
         ? Promise.all([
           ...DEMAND_STAGES[current.deal].map((s) => s.key),
           ...DEMAND_LOCKED.filter((s) => s.key === 'in_deal').map((s) => s.key),
@@ -115,7 +140,9 @@ export default async function Funnels({
     FUNNELS.forEach((f, i) => { tallies[f.key] = sum(tabs[i]); });
     counts = tabs[FUNNELS.indexOf(current)];
 
-    if (current.side === 'demand') {
+    if (onCalls) {
+      // Колонка разбора живёт своей жизнью: ни этапов, ни отбора.
+    } else if (current.side === 'demand') {
       const pages = board as Array<Awaited<ReturnType<typeof requirementList>>>;
       demandRows = pages.flatMap((pg) => pg.rows);
       total = pages.reduce((a, pg) => a + pg.total, 0);
@@ -159,6 +186,7 @@ export default async function Funnels({
 
           Форма несёт воронку скрытым полем: иначе поиск с вкладки
           «Продажа» выбрасывал бы на первую вкладку. */}
+      {onCalls ? null : (
       <form className="filters" method="get">
         <input type="hidden" name="f" value={current.key} />
         <label className="fld">
@@ -226,8 +254,9 @@ export default async function Funnels({
           </a>
         ) : null}
       </form>
+      )}
 
-      {filtered ? (
+      {!onCalls && filtered ? (
         <p className="sub">
           Найдено {total}. В колонках — сколько найдено в этапе; на вкладках —
           вся воронка.
@@ -235,6 +264,13 @@ export default async function Funnels({
       ) : null}
 
       <nav className="tabs" aria-label="Воронка">
+        <Link
+          href={`${BASE}?f=${CALLS_TAB}`}
+          className="tab"
+          aria-current={onCalls ? 'page' : undefined}
+        >
+          Новые звонки <span className="key">{callsWaiting}</span>
+        </Link>
         {FUNNELS.map((f) => (
           <Link
             key={f.key}
@@ -249,7 +285,7 @@ export default async function Funnels({
 
       {error ? <p className="error">{error}</p> : null}
 
-      {!error && (current.side === 'demand' ? truncated : total >= BOARD_SIZE) ? (
+      {!error && !onCalls && (current.side === 'demand' ? truncated : total >= BOARD_SIZE) ? (
         <p className="sub">
           {current.side === 'demand'
             ? `В колонке показаны первые ${PER_COLUMN}, полный счёт — в заголовке. Остальные — в разделе `
@@ -258,12 +294,23 @@ export default async function Funnels({
         </p>
       ) : null}
 
-      {current.side === 'demand'
+      {onCalls ? (
+        <>
+          <p className="sub">
+            Звонки с номеров, которых ещё нет ни у одного контакта. Разберите:
+            «Снять» и «Купить» заводят заявку клиента, «Сдать» и «Продать» —
+            собственника и форму объекта. Видят все агенты — берёт тот, кто
+            первый дошёл.
+          </p>
+          <NewCalls rows={calls} />
+        </>
+      ) : current.side === 'demand'
         ? <Board rows={demandRows} isAdmin={isAdmin} deal={current.deal} counts={counts} />
         : <SupplyBoard rows={supplyRows} isAdmin={isAdmin} />}
 
       {/* Завершённые этапы на доске не показываются, но молчать о них
           нельзя: иначе воронка выглядит пустее, чем была работа. */}
+      {onCalls ? null : (
       <p className="sub">
         {DONE[current.side].map(([key, label], i) => (
           <span key={key}>
@@ -272,6 +319,7 @@ export default async function Funnels({
           </span>
         ))}
       </p>
+      )}
     </>
   );
 }

@@ -152,12 +152,15 @@ export function ObjectForm({
   draft,
   mode,
   agentPhone,
+  owner,
 }: {
   action: (fd: FormData) => Promise<FormResult>;
   draft?: ObjectDraft;
   mode: 'create' | 'edit';
   /** Свой номер из профиля: подставляется и сохраняется обратно в профиль. */
   agentPhone: string | null;
+  /** Собственник, уже известный к моменту открытия формы: из разбора звонка. */
+  owner?: { name: string; phone: string | null } | null;
 }) {
   const [state, formAction, pending] = useActionState<FormResult, FormData>(
     async (_prev, fd) => action(fd),
@@ -475,11 +478,13 @@ export function ObjectForm({
           <div className="grid2">
             <div className="field">
               <label className="key" htmlFor="owner_name">Имя</label>
-              <input id="owner_name" name="owner_name" type="text" placeholder="Орозов Нурлан" />
+              <input id="owner_name" name="owner_name" type="text" placeholder="Орозов Нурлан"
+                     defaultValue={owner?.name ?? ''} />
             </div>
             <div className="field">
               <label className="key" htmlFor="owner_phone">Телефон</label>
-              <input id="owner_phone" name="owner_phone" type="tel" placeholder="+996 700 00 00 00" />
+              <input id="owner_phone" name="owner_phone" type="tel" placeholder="+996 700 00 00 00"
+                     defaultValue={owner?.phone ?? ''} />
             </div>
           </div>
 

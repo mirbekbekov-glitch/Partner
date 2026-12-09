@@ -424,3 +424,114 @@ export async function firstLiveCallAt(): Promise<string | null> {
   );
   return row?.at ?? null;
 }
+
+/* ───────────────────── Новые звонки ─────────────────────
+ *
+ * Звонок с номера, который никому не принадлежит, попадал в базу и
+ * пропадал из виду: карточки показывают звонки по совпадению номера с
+ * контактом, а контакта нет. Первый звонок нового клиента был событием,
+ * о котором никто не узнавал.
+ *
+ * Эти звонки собираются в колонку, где агент их разбирает. Собираются
+ * ПО НОМЕРУ, а не по звонку: человек, набравший трижды, — это один
+ * человек и одно дело, а три карточки подряд с одним номером агенты
+ * начали бы разбирать наперегонки.
+ */
+
+export type NewCallRow = {
+  phone: string;
+  phone_normalized: string;
+  /** Сколько раз звонили с этого номера и ещё не разобрали. */
+  times: number;
+  first_at: string;
+  last_at: string;
+  last_direction: CallRow['direction'];
+  /** Говорили ли хоть раз: пропущенный и состоявшийся — разные дела. */
+  answered: number;
+  has_recording: number;
+  /** Чей это номер в телефонии — кому звонили или кто звонил. */
+  agent_name: string | null;
+  /** Последний звонок — по нему слушают запись. */
+  call_id: string;
+};
+
+/**
+ * Неразобранные звонки с чужих номеров.
+ *
+ * `not exists` по contact_phones, а не поле в самом звонке: контакт
+ * заводят позже звонка, и хранимая отметка «чужой» протухала бы в ту же
+ * минуту. Запрос по номеру, который есть в индексе, — цена невелика.
+ *
+ * Видят ВСЕ агенты, и это решение заказчика: звонок в общем пуле берёт
+ * тот, кто первый дошёл. Поэтому здесь нет предиката видимости —
+ * показывать нечего, кроме номера, который ещё никому не принадлежит.
+ */
+export async function newCalls(limit = 100): Promise<NewCallRow[]> {
+  await requireAgent();
+
+  return all<NewCallRow>(
+    `select
+        min(c.client_phone) as phone,
+        c.client_phone_normalized as phone_normalized,
+        count(*) as times,
+        min(c.started_at) as first_at,
+        max(c.started_at) as last_at,
+        max(c.answered) as answered,
+        max(case when c.recording_url is null or c.recording_url = ''
+                 then 0 else 1 end) as has_recording,
+        -- Из нескольких звонков берём сведения ПОСЛЕДНЕГО: он ближе к
+        -- делу, чем первый, и именно его запись хочется послушать.
+        (select c2.direction from calls c2
+          where c2.client_phone_normalized = c.client_phone_normalized
+          order by c2.started_at desc limit 1) as last_direction,
+        (select a.full_name from calls c2 left join agents a on a.id = c2.agent_id
+          where c2.client_phone_normalized = c.client_phone_normalized
+          order by c2.started_at desc limit 1) as agent_name,
+        (select c2.id from calls c2
+          where c2.client_phone_normalized = c.client_phone_normalized
+          order by c2.started_at desc limit 1) as call_id
+       from calls c
+      where c.handled_at is null
+        and c.client_phone_normalized <> ''
+        and not exists (
+              select 1 from contact_phones p
+               where p.phone_normalized = c.client_phone_normalized)
+      group by c.client_phone_normalized
+      order by last_at desc
+      limit ?`,
+    limit,
+  );
+}
+
+/** Сколько номеров ждёт разбора — для подписи вкладки. */
+export async function newCallsCount(): Promise<number> {
+  const row = await one<{ n: number }>(
+    `select count(distinct c.client_phone_normalized) as n
+       from calls c
+      where c.handled_at is null
+        and c.client_phone_normalized <> ''
+        and not exists (
+              select 1 from contact_phones p
+               where p.phone_normalized = c.client_phone_normalized)`,
+  );
+  return row?.n ?? 0;
+}
+
+/**
+ * Отметить все звонки номера разобранными.
+ *
+ * Все, а не один: разбирают номер, а не отдельный разговор. Оставить
+ * соседние звонки того же человека в колонке значило бы предложить
+ * разобрать его ещё раз.
+ */
+export async function markCallsHandled(phone: string, as: string): Promise<number> {
+  const agent = await requireAgent();
+  const key = normalizePhone(phone);
+  if (!key) return 0;
+
+  return run(
+    `update calls set handled_at = ?, handled_by = ?, handled_as = ?
+      where handled_at is null and client_phone_normalized = ?`,
+    now(), agent.id, as, key,
+  );
+}

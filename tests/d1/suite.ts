@@ -195,6 +195,7 @@ import {
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import {
   CALLS_SHOWN, callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt,
+  markCallsHandled, newCalls, newCallsCount,
   saveCalls,
   saveTranscript,
 } from '@/lib/db/calls';
@@ -7681,6 +7682,39 @@ export default {
       CALLS_SHOWN === 300, String(CALLS_SHOWN));
     check('предел всё же есть и слушается',
       (await contactCalls(mzCaller.id, 1)).length === 1);
+
+    // --- НОВЫЕ ЗВОНКИ: колонка разбора ----------------------------------
+    //
+    // Звонок с номера, которого нет ни у одного контакта, попадал в базу
+    // и пропадал из виду. Проверяем ровно три вещи, на которых держится
+    // колонка: чужой номер в неё попадает, свой — нет, и разобранный
+    // уходит насовсем.
+    {
+      const fresh = await newCalls();
+      const mine = fresh.find((r) => r.phone_normalized === '709000011');
+      check('звонок с незнакомого номера ждёт разбора', mine !== undefined);
+      check('в колонке стоит сам номер, а не пустая строка',
+        Boolean(mine?.phone), mine?.phone);
+
+      // Номер контакта в колонке не нужен: его звонки видны на карточке.
+      const known = fresh.some((r) => r.phone_normalized === normalizePhone('0700 11 22 33'));
+      check('номер заведённого контакта в колонку не попадает', known === false);
+
+      // Два звонка с одного номера — одна карточка: разбирают человека,
+      // а не каждый его набор отдельно.
+      await saveCalls([callOf({ db_call_id: 'mz-4', client_number: '0709 00 00 11' })]);
+      const grouped = await newCalls();
+      const same = grouped.filter((r) => r.phone_normalized === '709000011');
+      check('повторный звонок не заводит вторую карточку', same.length === 1);
+      check('сколько раз звонили — видно', (same[0]?.times ?? 0) >= 2, String(same[0]?.times));
+
+      const was = await newCallsCount();
+      await markCallsHandled('0709 00 00 11', 'не по делу');
+      const now2 = await newCallsCount();
+      check('разобранный номер уходит из колонки', now2 === was - 1, `${was} → ${now2}`);
+      check('и не возвращается следующим запросом',
+        (await newCalls()).every((r) => r.phone_normalized !== '709000011'));
+    }
 
     // --- Связь с сотрудником по почте ------------------------------------
     await saveCalls([callOf({ db_call_id: 'mz-4', user_account: 'ANNA@example.kg' })]);

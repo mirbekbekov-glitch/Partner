@@ -1383,3 +1383,22 @@ a.tbl-sub:hover { color: var(--accent); }
  * но щедрый, и карточка стоит посередине: пустота делится поровну и
  * читается как поля, а не как обрыв. */
 .obj-page { max-width: 1760px; margin-inline: auto; }
+
+/* ───────────────── Колонка новых звонков ─────────────────
+ *
+ * Не доска с этапами: у звонка нет этапа, он ещё ничей. Сетка карточек,
+ * которые разбирают сверху вниз, от свежего к старому.
+ */
+.calls-board { display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; }
+.call-new { padding: 14px 16px; }
+.call-new-phone { font-size: 1.15rem; font-weight: 700; margin: 6px 0 2px;
+  font-variant-numeric: tabular-nums; }
+.call-new-form { margin-top: 10px; display: grid; gap: 8px; }
+.call-new-form input[type='text'] { width: 100%; }
+
+/* Четыре воронки и отказ. Отказ отделён: он тоже разбор, но ничего не
+   заводит, и путать его с остальными нельзя. */
+.call-new-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.call-new-pick button { padding: 6px 12px; font-size: .9rem; }
+.call-new-pick button[value='skip'] { margin-left: auto; }
