@@ -74,6 +74,8 @@ app/[lang]/objects/[id]/page.tsx|lib/db/cobroke|lib/db/cobroke.ts|await currentA
 app/[lang]/kp/[token]/page.tsx|lib/db/offers|lib/db/offers.ts|clean.length < 20|КП открывают по ссылке без входа: доступ даёт длинный токен, он же проверяется
 app/offer-actions.ts|lib/db/offers|lib/db/offers.ts|clean.length < 20|отметки клиента в КП приходят с той же страницы и тем же токеном
 app/proofs/[id]/route.ts|lib/db/proofs|app/proofs/[id]/route.ts|status: 403|вложения отдаются только тому, кому можно: маршрут отвечает 403 чужому
+app/[lang]/cena/[token]/page.tsx|lib/db/price-proposals|lib/db/price-proposals.ts|clean.length < 32|предложение цены открывают по ссылке без входа: доступ даёт длинный токен, он же проверяется
+app/price-actions.ts|lib/db/price-proposals|lib/db/price-proposals.ts|clean.length < 32|ответ собственника приходит с той же страницы и тем же токеном
 '
 
 # Разрешено ли этому файлу читать этот модуль — и цел ли страж.
