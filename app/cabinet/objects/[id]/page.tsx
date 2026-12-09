@@ -13,6 +13,8 @@ import {
 } from '@/lib/db/cabinet';
 import { objectViews, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
+import { proposalsOf } from '@/lib/db/price-proposals';
+import { ProposePrice } from '../ProposePrice';
 import { daysSince } from '@/lib/catalog-params';
 import { approvedColleagues } from '@/lib/db/agents';
 import { canEditObject } from '@/lib/db/access';
@@ -140,7 +142,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   const isAdmin = me?.role === 'admin';
 
   const [object, matches, requirements, mandate, canEdit, colleagues, activities, people,
-    views, demand] =
+    views, demand, proposals] =
     await Promise.all([
       objectCard(id),
       objectMatches(id),
@@ -161,6 +163,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       // эти деньги вас ждут трое» собственнику понятнее любого
       // сравнения с рынком.
       demandFor(id),
+      // Предложения цены: отправленное ждёт ответа собственника, и пока
+      // оно открыто, второе отправлять некуда.
+      proposalsOf(id),
     ]);
 
   // Звонки по номерам людей объекта — собственника, совладельца,
@@ -250,6 +255,14 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       }
       : null,
   });
+
+  // Открытое предложение — одно; решённое показываем последнее, и
+  // только свежее: отказ полугодовой давности о сегодняшней цене не
+  // говорит ничего.
+  const pending = proposals.find((p) => p.status === 'pending') ?? null;
+  const decided = proposals.find(
+    (p) => p.status === 'approved' || p.status === 'declined',
+  ) ?? null;
 
   const away = priced?.valuation
     ? awayFromMarket(Math.round(object.price * 100), priced.valuation)
@@ -695,6 +708,29 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             </p>
           ) : advice.verdict === 'hold' ? (
             <p className="ok"><strong>Цена держится</strong></p>
+          ) : null}
+
+          {/* Отправленное предложение — вместо кнопки: двух открытых
+              вопросов об одной цене быть не может, иначе собственник
+              согласится на ту ссылку, которую откроет первой. */}
+          {pending ? (
+            <p className="key">
+              Отправлено собственнику{' '}
+              {pending.opened_at ? '· ссылку открыли' : '· ссылку ещё не открывали'}
+              {' · '}
+              <a href={`/ru/cena/${pending.token}`} target="_blank" rel="noreferrer">
+                посмотреть ссылку
+              </a>
+            </p>
+          ) : decided ? (
+            <p className="key">
+              {decided.status === 'approved'
+                ? `Собственник согласился ${whenOrDash(decided.decided_at ?? '')}`
+                : `Собственник отказался ${whenOrDash(decided.decided_at ?? '')}`}
+            </p>
+          ) : advice.verdict === 'cut' && advice.priceMinor && canEdit ? (
+            <ProposePrice objectId={object.id} priceMinor={advice.priceMinor}
+                          reasons={advice.reasons} />
           ) : null}
 
           {advice.reasons.length > 0 ? (

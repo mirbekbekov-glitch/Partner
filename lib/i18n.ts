@@ -110,6 +110,11 @@ type Dict = {
   // Коммерческое предложение
   kpTitle: string; kpFrom: (agent: string) => string; kpLead: string;
   kpLiked: string; kpRejected: string; kpGone: string; kpCall: string;
+  // Предложение цены собственнику
+  cenaTitle: string; cenaFrom: (agent: string) => string; cenaLead: string;
+  cenaNow: string; cenaNew: string; cenaWhy: string;
+  cenaYes: string; cenaNo: string; cenaWait: string;
+  cenaApproved: string; cenaDeclined: string; cenaGone: string; cenaFail: string;
   // Мелкие подписи и подсказки в полях
   roomsShort: string; sqm: string; floorShort: string; priceHint: string;
   namePlaceholder: string; phonePlaceholder: string;
@@ -192,6 +197,16 @@ const ru: Dict = {
   kpLiked: 'Нравится', kpRejected: 'Не подходит',
   kpGone: 'Подборка не найдена. Возможно, ссылка устарела — попросите агента прислать новую.',
   kpCall: 'Позвонить',
+  cenaTitle: 'Предложение по цене',
+  cenaFrom: (a) => `Предлагает ${a}`,
+  cenaLead: 'Решение за вами. Пока вы не ответили, цена не меняется.',
+  cenaNow: 'Сейчас', cenaNew: 'Предлагаем', cenaWhy: 'Почему',
+  cenaYes: 'Согласен', cenaNo: 'Не согласен',
+  cenaWait: 'Ответ сохраняем…',
+  cenaApproved: 'Спасибо. Новая цена уже в работе — агент свяжется с вами.',
+  cenaDeclined: 'Спасибо, цена осталась прежней. Агент свяжется с вами.',
+  cenaGone: 'Предложение не найдено. Возможно, ссылка устарела — спросите агента.',
+  cenaFail: 'Не получилось сохранить ответ. Попробуйте ещё раз.',
   favLoading: 'Загружаем…',
   favAdd: 'В избранное', favRemove: 'Убрать из избранного', favNav: 'Избранное',
   favTitle: 'Избранное',
@@ -394,6 +409,16 @@ const ky: Dict = {
   kpLiked: 'Жагат', kpRejected: 'Ылайык эмес',
   kpGone: 'Тандоо табылган жок. Шилтеме эскирген болушу мүмкүн — агенттен жаңысын сураңыз.',
   kpCall: 'Чалуу',
+  cenaTitle: 'Баа боюнча сунуш',
+  cenaFrom: (a) => `Сунуштаган: ${a}`,
+  cenaLead: 'Чечим сиздики. Сиз жооп бермейинче баа өзгөрбөйт.',
+  cenaNow: 'Азыр', cenaNew: 'Сунуш', cenaWhy: 'Эмне үчүн',
+  cenaYes: 'Макулмун', cenaNo: 'Макул эмесмин',
+  cenaWait: 'Жооп сакталууда…',
+  cenaApproved: 'Рахмат. Жаңы баа колдонулду — агент сиз менен байланышат.',
+  cenaDeclined: 'Рахмат, баа мурдагыдай калды. Агент сиз менен байланышат.',
+  cenaGone: 'Сунуш табылган жок. Шилтеме эскирген болушу мүмкүн — агенттен сураңыз.',
+  cenaFail: 'Жоопту сактоо болбоду. Дагы бир жолу аракет кылыңыз.',
   favLoading: 'Жүктөлүүдө…',
   favAdd: 'Тандалгандарга', favRemove: 'Тандалгандардан алып салуу', favNav: 'Тандалгандар',
   favTitle: 'Тандалгандар',
@@ -585,6 +610,16 @@ const en: Dict = {
   kpLiked: 'Like it', kpRejected: 'Not for me',
   kpGone: 'This selection was not found. The link may be out of date — ask your agent for a new one.',
   kpCall: 'Call',
+  cenaTitle: 'Price proposal',
+  cenaFrom: (a) => `Proposed by ${a}`,
+  cenaLead: 'The decision is yours. Nothing changes until you answer.',
+  cenaNow: 'Now', cenaNew: 'Proposed', cenaWhy: 'Why',
+  cenaYes: 'I agree', cenaNo: 'I disagree',
+  cenaWait: 'Saving your answer…',
+  cenaApproved: 'Thank you. The new price is in effect — your agent will be in touch.',
+  cenaDeclined: 'Thank you, the price stays as it was. Your agent will be in touch.',
+  cenaGone: 'Proposal not found. The link may be out of date — ask your agent.',
+  cenaFail: 'Could not save your answer. Please try again.',
   favLoading: 'Loading…',
   favAdd: 'Save', favRemove: 'Remove from saved', favNav: 'Saved',
   favTitle: 'Saved listings',
@@ -776,6 +811,16 @@ const zh: Dict = {
   kpLiked: '喜欢', kpRejected: '不合适',
   kpGone: '未找到该收藏。链接可能已过期，请向经纪人索取新链接。',
   kpCall: '致电',
+  cenaTitle: '价格建议',
+  cenaFrom: (a) => `建议人：${a}`,
+  cenaLead: '由您决定。在您答复之前，价格不会改变。',
+  cenaNow: '当前', cenaNew: '建议', cenaWhy: '原因',
+  cenaYes: '同意', cenaNo: '不同意',
+  cenaWait: '正在保存您的答复…',
+  cenaApproved: '谢谢。新价格已生效，经纪人会与您联系。',
+  cenaDeclined: '谢谢，价格保持不变。经纪人会与您联系。',
+  cenaGone: '未找到该建议。链接可能已过期，请联系经纪人。',
+  cenaFail: '未能保存您的答复，请重试。',
   favLoading: '加载中…',
   favAdd: '收藏', favRemove: '取消收藏', favNav: '收藏',
   favTitle: '收藏的房源',
