@@ -184,7 +184,8 @@ import {
   classify, hasAnyCriterion, validateQuery, type Candidate, type QuerySpec,
 } from '@/lib/match/query';
 import {
-  cabinetRate, objectPeople, pickCandidates, pickForRequirement, requirementStageCounts,
+  cabinetRate, demandFor, objectPeople, pickCandidates, pickForRequirement,
+  requirementStageCounts,
 } from '@/lib/db/cabinet';
 import {
   judge, nearNote, objectMatchesRequirement, type Requirement as MatchReq,
@@ -7382,6 +7383,18 @@ export default {
         barePick?.criteria === 0 && barePick.exact.length === 0
           && barePick.close.length === 0,
         JSON.stringify(barePick));
+
+      // Обратная сторона: заявка без условий не должна «подходить»
+      // объекту. Разбор честно отвечает «промахов нет» — промахнуться не
+      // обо что, — и на боевом объекту так подошло 325 заявок из 1343.
+      const demandBare = await demandFor(fitting.id);
+      const demandNeeds = await demandFor(dear.id);
+      check('заявка без условий не считается подходящей',
+        (demandBare?.fits ?? 0) >= 1 && (demandBare?.fits ?? 0) < 50,
+        JSON.stringify(demandBare));
+      check('кому объект дорог — видно по бюджету',
+        demandNeeds !== null,
+        JSON.stringify(demandNeeds));
     }
 
     // -----------------------------------------------------------------
