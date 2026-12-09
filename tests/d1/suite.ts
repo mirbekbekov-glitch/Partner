@@ -13,7 +13,7 @@ import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
-import { saveComments } from '@/lib/db/bitrix-comments';
+import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
 import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login';
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -10100,6 +10100,31 @@ export default {
       check('лёг заметкой на заявку и виден агентству',
         seen?.kind === 'note' && seen?.entity_type === 'requirement' && seen?.is_shared === 1,
         JSON.stringify(seen));
+
+      // БОЛЬШЕ СОТНИ ЗНАЧЕНИЙ В ОДНОМ ЗАПРОСЕ D1 НЕ БЕРЁТ.
+      //
+      // Проверка написана после поломки на боевом: сверка по воронке
+      // предложения спрашивает телефоны тысячами, запрос спрашивал их
+      // по двести разом и отвечал «too many SQL variables». Ошибка
+      // видна только на объёме — набор на трёх строках её не заметил
+      // бы, поэтому здесь ровно столько номеров, сколько нужно, чтобы
+      // предел перешагнуть.
+      {
+        const many: string[] = [];
+        for (let i = 0; i < 120; i++) {
+          const phone = `70012${String(i).padStart(4, '0')}`;
+          many.push(phone);
+          await db.prepare(
+            `insert into contact_phones (id, contact_id, phone, phone_normalized, created_at)
+             values (?, ?, ?, ?, ?)`,
+          ).bind(crypto.randomUUID(), contactId, `+996${phone}`, phone, iso()).run();
+        }
+        const found = await contactsByPhone(many);
+        check('сто двадцать номеров спрашиваются без падения',
+          found.size === 120, String(found.size));
+        check('и находят своего собственника',
+          found.get(many[119])?.[0] === contactId, JSON.stringify(found.get(many[119])));
+      }
 
       // Повторный прогон переписывает перенесённое: хозяин такой записи
       // в Битриксе, и уточнённый разбор должен до заявки доезжать.
