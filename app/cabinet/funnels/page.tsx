@@ -76,6 +76,9 @@ export default async function Funnels({
   const sp = await searchParams;
   const asked = typeof sp.f === 'string' ? sp.f : null;
   const onCalls = asked === CALLS_TAB;
+  /* Воронка по умолчанию — первая, но только когда спрашивают воронку.
+     На вкладке звонков ни одна воронка не выбрана: откат на первую
+     подсвечивал в шапке сразу две вкладки. */
   const current = FUNNELS.find((f) => f.key === asked) ?? FUNNELS[0];
   const q = (typeof sp.q === 'string' ? sp.q : '').trim();
   /* Отбор по полям — те же параметры адреса, что в списках потребностей и
@@ -276,7 +279,7 @@ export default async function Funnels({
             key={f.key}
             href={f.key === FUNNELS[0].key ? BASE : `${BASE}?f=${f.key}`}
             className="tab"
-            aria-current={current.key === f.key ? 'page' : undefined}
+            aria-current={!onCalls && current.key === f.key ? 'page' : undefined}
           >
             {f.label} <span className="key">{tallies[f.key]}</span>
           </Link>
