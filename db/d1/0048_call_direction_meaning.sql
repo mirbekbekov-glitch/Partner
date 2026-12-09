@@ -1,3 +1,6 @@
+-- повторный прогон: безопасен — первый запрос переводит сырое значение в
+--   направление, и после первого раза ничего не меняет; второй ограничен
+--   записями до 9 декабря 2026.
 -- Направление звонка: у МоиЗвонки 0 — входящий, 1 — исходящий.
 --
 -- Разбор исходил из обратного (1 — входящий, 2 — исходящий), и это было
@@ -23,4 +26,11 @@ update calls
    set direction = case direction_raw when '0' then 'in' when '1' then 'out' else direction end
  where direction_raw is not null;
 
-update calls set direction = 'out' where direction_raw is null and direction = 'in';
+-- Граница по дате: файлы схемы применяются при каждой выкладке, а этот
+-- запрос — разовый разбор старых записей без сырого значения. Без
+-- границы он переворачивал бы направление у любой новой записи, которая
+-- вдруг придёт без него.
+update calls set direction = 'out'
+ where direction_raw is null
+   and direction = 'in'
+   and started_at < '2026-12-09T00:00:00Z';
