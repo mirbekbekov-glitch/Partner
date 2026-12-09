@@ -436,6 +436,15 @@ export async function firstLiveCallAt(): Promise<string | null> {
  * ПО НОМЕРУ, а не по звонку: человек, набравший трижды, — это один
  * человек и одно дело, а три карточки подряд с одним номером агенты
  * начали бы разбирать наперегонки.
+ *
+ * ЗВОНОК ВИДИТ ТОТ, КОМУ ЗВОНИЛИ, и администратор. Сперва колонка
+ * задумывалась общим пулом — берёт, кто первый дошёл. Общий пул
+ * работает, пока в нём не начинают растаскивать: клиент достаётся не
+ * тому, кто с ним говорил, а тому, кто быстрее нажал, и разговор
+ * приходится пересказывать заново. Поэтому звонок ждёт своего агента.
+ *
+ * Админ видит все: он разбирает то, что зависло, и перекладывает
+ * коллеге обычным переносом контакта.
  */
 
 export type NewCallRow = {
@@ -467,7 +476,8 @@ export type NewCallRow = {
  * показывать нечего, кроме номера, который ещё никому не принадлежит.
  */
 export async function newCalls(limit = 100): Promise<NewCallRow[]> {
-  await requireAgent();
+  const agent = await requireAgent();
+  const all_ = await isAdmin();
 
   return all<NewCallRow>(
     `select
@@ -496,15 +506,19 @@ export async function newCalls(limit = 100): Promise<NewCallRow[]> {
         and not exists (
               select 1 from contact_phones p
                where p.phone_normalized = c.client_phone_normalized)
+        and (? = 1 or c.agent_id = ?)
       group by c.client_phone_normalized
       order by last_at desc
       limit ?`,
-    limit,
+    all_ ? 1 : 0, agent.id, limit,
   );
 }
 
 /** Сколько номеров ждёт разбора — для подписи вкладки. */
 export async function newCallsCount(): Promise<number> {
+  const agent = await requireAgent();
+  const all_ = await isAdmin();
+
   const row = await one<{ n: number }>(
     `select count(distinct c.client_phone_normalized) as n
        from calls c
@@ -512,9 +526,33 @@ export async function newCallsCount(): Promise<number> {
         and c.client_phone_normalized <> ''
         and not exists (
               select 1 from contact_phones p
-               where p.phone_normalized = c.client_phone_normalized)`,
+               where p.phone_normalized = c.client_phone_normalized)
+        and (? = 1 or c.agent_id = ?)`,
+    all_ ? 1 : 0, agent.id,
   );
   return row?.n ?? 0;
+}
+
+/**
+ * Мой ли это звонок.
+ *
+ * Спрашивается ПЕРЕД тем, как завести заявку или собственника: иначе
+ * агент, подставивший чужой номер в запрос, завёл бы клиента коллеги и
+ * только потом получил отказ на отметке — а контакт уже создан.
+ */
+export async function canHandleCall(phone: string): Promise<boolean> {
+  const agent = await requireAgent();
+  const all_ = await isAdmin();
+  const key = normalizePhone(phone);
+  if (!key) return false;
+
+  const row = await one<{ n: number }>(
+    `select count(*) as n from calls c
+      where c.handled_at is null and c.client_phone_normalized = ?
+        and (? = 1 or c.agent_id = ?)`,
+    key, all_ ? 1 : 0, agent.id,
+  );
+  return (row?.n ?? 0) > 0;
 }
 
 /**
@@ -529,9 +567,13 @@ export async function markCallsHandled(phone: string, as: string): Promise<numbe
   const key = normalizePhone(phone);
   if (!key) return 0;
 
+  // Отметка тоже ограничена своими звонками: пометить чужой номер
+  // разобранным — значит убрать его из колонки коллеги.
+  const all_ = await isAdmin();
   return run(
     `update calls set handled_at = ?, handled_by = ?, handled_as = ?
-      where handled_at is null and client_phone_normalized = ?`,
-    now(), agent.id, as, key,
+      where handled_at is null and client_phone_normalized = ?
+        and (? = 1 or agent_id = ?)`,
+    now(), agent.id, as, key, all_ ? 1 : 0, agent.id,
   );
 }

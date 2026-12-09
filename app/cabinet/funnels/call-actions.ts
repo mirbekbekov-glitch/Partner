@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { markCallsHandled } from '@/lib/db/calls';
+import { canHandleCall, markCallsHandled } from '@/lib/db/calls';
 import { createContact } from '@/lib/db/contacts';
 import { createRequirement } from '@/lib/db/requirements';
 import { canonicalPhone } from '@/lib/db/normalize';
@@ -52,6 +52,12 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
   if (!phone) return { ok: false, text: 'Номер потерялся.' };
 
   try {
+    // Чужой звонок не разбирают. Проверка ПЕРЕД заведением: иначе
+    // контакт коллеги уже создан, а отказ приходит после.
+    if (!await canHandleCall(phone)) {
+      return { ok: false, text: 'Этот звонок разбирает другой агент.' };
+    }
+
     // «Не по делу» — тоже разбор. Без него колонка заполнится
     // ошибочными наборами и рекламой, и в ней перестанут искать.
     if (key === 'skip') {

@@ -195,7 +195,7 @@ import {
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import {
   CALLS_SHOWN, callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt,
-  markCallsHandled, newCalls, newCallsCount,
+  canHandleCall, markCallsHandled, newCalls, newCallsCount,
   saveCalls,
   saveTranscript,
 } from '@/lib/db/calls';
@@ -7714,6 +7714,31 @@ export default {
       check('разобранный номер уходит из колонки', now2 === was - 1, `${was} → ${now2}`);
       check('и не возвращается следующим запросом',
         (await newCalls()).every((r) => r.phone_normalized !== '709000011'));
+
+      // ЗВОНОК ВИДИТ ТОТ, КОМУ ЗВОНИЛИ.
+      //
+      // Общий пул работал бы, пока в нём не начнут растаскивать: клиент
+      // достался бы не тому, кто с ним говорил, а тому, кто быстрее
+      // нажал. Проверка на то, что чужой звонок не виден и не
+      // разбирается — вторая половина важнее первой: спрятать в списке
+      // мало, если действие всё равно сработает по подставленному
+      // номеру.
+      const ownCall = 'mz-own';
+      await saveCalls([callOf({ db_call_id: ownCall, client_number: '0770 55 44 33' })]);
+      await db.prepare(`update calls set agent_id = ? where external_id = ?`)
+        .bind(anna, ownCall).run();
+
+      await loginAs(db, boris);
+      check('чужой звонок в колонку не попадает',
+        (await newCalls()).every((r) => r.phone_normalized !== '770554433'));
+      check('и разобрать его нельзя даже по номеру',
+        (await canHandleCall('0770 55 44 33')) === false);
+      check('отметка по чужому номеру ничего не меняет',
+        (await markCallsHandled('0770 55 44 33', 'не по делу')) === 0);
+
+      await loginAs(db, anna);
+      check('свой звонок на месте',
+        (await newCalls()).some((r) => r.phone_normalized === '770554433'));
     }
 
     // --- Связь с сотрудником по почте ------------------------------------
