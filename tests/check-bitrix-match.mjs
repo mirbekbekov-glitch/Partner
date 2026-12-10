@@ -20,7 +20,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 // кричит не о том.
 const {
   titleOfRequirement, normTitle, dayOfBitrix, pairDeals, matchPerson,
-  pairByPhone, withTitle,
+  pairByPhone, withTitle, resolveAuthor,
 } = await import(join(root, 'lib/bitrix-match.ts'));
 const { plainComment } = await import(join(root, 'lib/bitrix-text.ts'));
 
@@ -85,10 +85,20 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
   ok('отчество у нас не мешает', matchPerson('Жумакадыров Дастан', agents), 'a1');
   ok('порядок слов не важен', matchPerson('Кайрат Ражапов', agents), 'a3');
   ok('другое написание имени само не сводится', matchPerson('Исмаилов Нурзлан', agents), null);
-  ok('но решение человека сильнее правила',
-    matchPerson('Исмаилов Нурзлан', agents, new Map([['исмаилов нурзлан', 'a2']])), 'a2');
-  ok('решение не зависит от порядка слов',
-    matchPerson('Нурзлан Исмаилов', agents, new Map([['исмаилов нурзлан', 'a2']])), 'a2');
+  const same = new Map([['исмаилов нурзлан', { agentId: 'a2', kind: 'same_person' }]]);
+  ok('но решение человека сильнее правила', matchPerson('Исмаилов Нурзлан', agents, same), 'a2');
+  ok('решение не зависит от порядка слов', matchPerson('Нурзлан Исмаилов', agents, same), 'a2');
+
+  // Два разных решения, которые нельзя путать.
+  const moved = new Map([['байтемир осмонов', { agentId: 'a2', kind: 'handover' }]]);
+  ok('тот же человек — подпись не нужна, поле автора верно',
+    resolveAuthor('Исмаилов Нурзлан', agents, same), { agentId: 'a2', signed: false });
+  ok('переданные записи достаются агенту, но подпись остаётся',
+    resolveAuthor('Осмонов Байтемир', agents, moved), { agentId: 'a2', signed: true });
+  ok('свой агент по правилу — без подписи',
+    resolveAuthor('Кайрат Ражапов', agents), { agentId: 'a3', signed: false });
+  ok('никого не нашли — никому, но с подписью',
+    resolveAuthor('Кто-то Чужой', agents), { agentId: null, signed: true });
   ok('одной фамилии мало', matchPerson('Жумакадыров', agents), null);
   ok('однофамильцы — отказ, а не монетка', matchPerson('Ражапов Кайрат', [
     ...agents, { id: 'a4', full_name: 'Ражапов Кайрат Бакытович' },
