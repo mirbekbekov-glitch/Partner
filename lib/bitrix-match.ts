@@ -270,7 +270,12 @@ export function withTitle(title: string | null, body: string): string {
  *   same_person — тот же человек под другим написанием.
  *   handover    — такого человека у нас нет, его записи ведёт агент.
  */
-export type AliasDecision = { agentId: string; kind: 'same_person' | 'handover' };
+export type AliasDecision = {
+  agentId: string;
+  kind: 'same_person' | 'handover';
+  /** Оставлять ли подпись настоящего автора. Решается отдельно от рода. */
+  signed: boolean;
+};
 
 export type Author = {
   /** Кому достаётся запись. null — не нашли никого. */
@@ -297,9 +302,7 @@ export function resolveAuthor(
   aliases?: Map<string, AliasDecision>,
 ): Author {
   const decided = name ? aliases?.get(nameKey(name)) : undefined;
-  if (decided) {
-    return { agentId: decided.agentId, signed: decided.kind === 'handover' };
-  }
+  if (decided) return { agentId: decided.agentId, signed: decided.signed };
 
   const byRule = matchPerson(name, agents, aliases);
   return byRule ? { agentId: byRule, signed: false } : { agentId: null, signed: true };
