@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import { catalogPoints } from '@/lib/db/catalog';
+import { catalogPoints, catalogRate } from '@/lib/db/catalog';
 import { tileSource } from '@/lib/map-tiles';
 import { parseCatalogFilters } from '@/lib/catalog-params';
 import { citiesOf } from '@/lib/geo';
 import { t, LANGS, type Lang } from '@/lib/i18n';
+import type { Money } from '@/lib/fx';
 import { CatalogHeader } from '../../CatalogHeader';
 import { CatalogMap } from '../../CatalogMap';
 
@@ -53,6 +54,22 @@ export default async function MapPage({
   const f = parseCatalogFilters(await searchParams);
   const deal = f.deal ?? null;
 
+  /* Валюта на карте — ОДНА, и по умолчанию доллар.
+   *
+   * В каталоге выбор валюты необязателен: объявления идут списком, и
+   * цена в своей валюте рядом с заголовком читается нормально. На карте
+   * цены стоят булавка к булавке, и «55» рядом с «4 800» про соседние
+   * квартиры выглядят как два разных рынка. Поэтому здесь выбор есть
+   * всегда, и доллар взят по умолчанию: в нём назначено большинство цен
+   * продажи, значит меньше пересчётов и меньше приблизительных чисел.
+   *
+   * Курс берётся через витрину — тем же входом, что и у каталога:
+   * публичной части полагается один источник, и проверка границы это
+   * стережёт. Нет курса — нет и выбора валюты: пересчитывать нечем, и
+   * обещать единую валюту было бы враньём. */
+  const somPerUsd = (await catalogRate().catch(() => null))?.som_per_unit ?? null;
+  const money: Money | null = somPerUsd ? (f.money ?? 'USD') : null;
+
   // Первая выборка — без рамки: границ карты сервер ещё не знает, и
   // придумывать их нельзя. Карта сама подгонит масштаб под пришедшее.
   let found = { points: [], total: 0, shown: 0 } as Awaited<
@@ -100,6 +117,8 @@ export default async function MapPage({
           points={found.points}
           total={found.total}
           shown={found.shown}
+          money={money}
+          somPerUsd={somPerUsd}
           query={query.toString()}
           tiles={tileSource()}
         />

@@ -67,7 +67,7 @@ import { toCsv } from '@/lib/csv';
 import { convert, parseNbkr } from '@/lib/fx';
 import { contactLinks, phoneDigits, phoneText, telHref } from '@/lib/contact-links';
 import { coarseOf, isSpaceType, OBJECT_TYPES, SPACE_TYPES } from '@/lib/space-types';
-import { cluster, middle, shortPrice } from '@/lib/map-cluster';
+import { cluster, mapPrice, middle, shortPrice } from '@/lib/map-cluster';
 import { OSM_TILES, pickTiles } from '@/lib/map-tiles';
 import {
   COMMERCIAL_TYPE, RENTAL_TERM, commercialCode, mhouseCommercial, mhouseTerm,
@@ -4224,6 +4224,32 @@ export default {
     const units = { mln: ' млн', thd: ' тыс.', som: ' с' };
     check('миллионы сокращаются', shortPrice(7_345_800, 'KGS', units) === '7.3 млн с');
     check('тысячи тоже', shortPrice(84_000, 'USD', units) === '$84 тыс.');
+
+    // ЕДИНАЯ ВАЛЮТА НА КАРТЕ.
+    //
+    // Цены стоят рядом, и доллары с сомами вперемешку не сравниваются
+    // даже на глаз. Но пересчёт обязан быть видимым: обязательство —
+    // это цена, названная собственником, а не сегодняшний курс.
+    {
+      const rate = 87.5;
+      const same = mapPrice(84_000, 'USD', 'USD', rate, units);
+      check('своя валюта показывается как есть',
+        same.text === '$84 тыс.' && !same.approx, JSON.stringify(same));
+
+      // Число взято такое, чтобы пересчёт был ровным: иначе проверка
+      // спорила бы с округлением, а не с правилом.
+      const other = mapPrice(80_000, 'USD', 'KGS', rate, units);
+      check('чужая пересчитывается и помечается',
+        other.text === '≈7.0 млн с' && other.approx, JSON.stringify(other));
+
+      const noRate = mapPrice(84_000, 'USD', 'KGS', null, units);
+      check('без курса остаётся исходная цена без пометки',
+        noRate.text === '$84 тыс.' && !noRate.approx, JSON.stringify(noRate));
+
+      const noChoice = mapPrice(84_000, 'USD', null, rate, units);
+      check('без выбора валюты ничего не пересчитывается',
+        noChoice.text === '$84 тыс.' && !noChoice.approx, JSON.stringify(noChoice));
+    }
     check('мелкое остаётся как есть', shortPrice(450, 'USD', units) === '$450');
     // Без знака валюты «84 тыс.» читается как сомы — и это разница в
     // восемьдесят семь раз.

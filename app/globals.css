@@ -1861,6 +1861,15 @@ a.agent-row:hover { background: var(--sunk); }
 .map-live { display: flex; align-items: center; gap: 8px; cursor: pointer;
   font-size: 0.875rem; font-weight: 600; }
 .map-live input { width: 16px; height: 16px; accent-color: var(--accent); }
+/* Выбор валюты: две короткие кнопки-ссылки. Выбранная залита, а не
+   просто жирнее — на шапке с чекбоксом рядом жирность теряется. */
+.map-money { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.map-money a { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 30px; height: 26px; padding: 0 8px; border: 1px solid var(--line);
+  border-radius: 6px; color: var(--muted); text-decoration: none;
+  font-weight: 700; transition: background .15s, color .15s, border-color .15s; }
+.map-money a:hover { border-color: var(--accent); color: var(--ink); }
+.map-money a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Список прокручивается сам, карта остаётся на месте: иначе, листая
    выдачу, человек теряет карту, ради которой сюда пришёл. */
 .map-list { overflow-y: auto; flex: 1; min-height: 0; }
