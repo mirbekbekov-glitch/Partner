@@ -26,6 +26,7 @@ import { activityWhen } from '@/lib/activity-format';
 import { exportState } from '@/lib/db/feed-log';
 import { awayFromMarket } from '@/lib/market/valuation';
 import { missingFields } from '@/lib/mhouse-feed';
+import { addressDoubt } from '@/lib/address-doubt';
 import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
@@ -216,6 +217,13 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
     });
 
   const feedGaps = missingFields(object);
+
+  /* Описание называет не тот адрес, что в карточке. Приезжает с переносом
+     из чужих площадок: там адрес условный, а настоящий — в тексте. Это
+     СОМНЕНИЕ, а не ошибка: описание законно упоминает соседние улицы, и
+     правило нарочно молчит, пока хоть одна названная улица совпадает с
+     адресом. */
+  const doubt = addressDoubt(object.address, object.description);
 
   // Проверка по площадкам. Два разных вопроса, и оба про один объект:
   // не висит ли он уже где-то ещё, и не выбивается ли цена из рынка.
@@ -504,6 +512,15 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             того же missingFields, которым пользуется фид MHouse.
             Повторять их списки здесь значило бы однажды написать «не
             попадает» о том, что уже попадает. */}
+        {doubt.length > 0 ? (
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className="key">Адрес</span>
+            <span className="warn">
+              в описании названы другие улицы: {doubt.join(', ')} — проверьте,
+              тот ли адрес в карточке
+            </span>
+          </div>
+        ) : null}
         <div className="row" style={{ marginTop: 8 }}>
           <span className="key">Выгрузка</span>
           {feedGaps.length === 0 ? (
