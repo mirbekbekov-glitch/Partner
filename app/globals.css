@@ -1863,6 +1863,15 @@ a.agent-row:hover { background: var(--sunk); }
 .map-live input { width: 16px; height: 16px; accent-color: var(--accent); }
 /* Выбор валюты: две короткие кнопки-ссылки. Выбранная залита, а не
    просто жирнее — на шапке с чекбоксом рядом жирность теряется. */
+/* Пульт над картой — своей полосой, а не внутри боковой колонки: там он
+   съел бы список объектов, ради которого колонка и существует.
+   Отрицательный отступ пульта в каталоге наезжает на заставку; здесь
+   заставки нет, и наезжать не на что. */
+.map-console { padding-top: 12px; padding-bottom: 12px; }
+.map-console .console { margin-top: 0; }
+/* Карта занимает остаток экрана, а не весь: над ней теперь пульт. */
+.map-console + .map-page { height: auto; min-height: 60vh;
+  grid-template-rows: minmax(420px, calc(100dvh - var(--header-h) - 220px)); }
 .map-money { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; }
 .map-money a { display: inline-flex; align-items: center; justify-content: center;
   min-width: 30px; height: 26px; padding: 0 8px; border: 1px solid var(--line);

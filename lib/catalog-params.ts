@@ -37,6 +37,17 @@ export type CatalogFilters = {
   city: string | null;
   zone: string | null;
   rooms: number | null;
+  /**
+   * Площадь в квадратных метрах.
+   *
+   * Отдельно от цены, потому что отвечает на другой вопрос. Цена — о
+   * кошельке, площадь — о том, поместится ли семья или склад. Человек с
+   * «трёшкой до ста тысяч» и человек с «не меньше восьмидесяти метров»
+   * ищут разное, и второму комнаты не помогают: студия в сорок метров и
+   * студия в семьдесят — обе «студии».
+   */
+  areaMin: number | null;
+  areaMax: number | null;
   priceMin: number | null;
   priceMax: number | null;
   sort: CatalogSort;
@@ -81,6 +92,8 @@ export function parseCatalogFilters(
     city: one('city')?.trim() || null,
     zone: one('zone')?.trim() || null,
     rooms: num(one('rooms')),
+    areaMin: num(one('area_from')),
+    areaMax: num(one('area_to')),
     priceMin: num(one('from')),
     priceMax: num(one('to')),
     sort: (SORTS.some((s) => s.key === one('sort')) ? one('sort') : 'fresh') as CatalogSort,
@@ -106,6 +119,8 @@ export function catalogHref(lang: string, f: CatalogFilters, page: number) {
   if (f.city) p.set('city', f.city);
   if (f.zone) p.set('zone', f.zone);
   if (f.rooms) p.set('rooms', String(f.rooms));
+  if (f.areaMin != null) p.set('area_from', String(f.areaMin));
+  if (f.areaMax != null) p.set('area_to', String(f.areaMax));
   if (f.priceMin != null) p.set('from', String(f.priceMin));
   if (f.priceMax != null) p.set('to', String(f.priceMax));
   if (f.sort !== 'fresh') p.set('sort', f.sort);
@@ -115,7 +130,9 @@ export function catalogHref(lang: string, f: CatalogFilters, page: number) {
 }
 
 export const hasAnyFilter = (f: CatalogFilters) =>
-  Boolean(f.deal || f.kind || f.region || f.city || f.zone || f.rooms || f.priceMin != null || f.priceMax != null);
+  Boolean(f.deal || f.kind || f.region || f.city || f.zone || f.rooms
+    || f.areaMin != null || f.areaMax != null
+    || f.priceMin != null || f.priceMax != null);
 
 /**
  * Первая фотография объекта. В базе photos — массив объектов {url}, поэтому
