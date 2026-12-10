@@ -37,6 +37,8 @@ const SKIP = new Set([
   'стороны', 'города', 'город', 'бишкек', 'бишкеке',
 ]);
 
+import { sameStreet } from './street-renames';
+
 /** Слова адреса, которые улицей не являются. */
 const PLACE = new Set([
   'бишке', 'город', 'село', 'кварт', 'дом', 'мкр', 'микро', 'посел', 'жилма',
@@ -145,9 +147,14 @@ export function addressDoubt(
   const inAddress = new Set(stems(address ?? '').filter((w) => !PLACE.has(w)));
   if (inAddress.size === 0) return [];
 
-  const strangers = named.filter(
-    (street) => !stems(street).some((p) => inAddress.has(p)),
-  );
+  const strangers = named.filter((street) => {
+    if (stems(street).some((p) => inAddress.has(p))) return false;
+    // Переименование — не расхождение. «Льва Толстого» в описании и
+    // «Шабдан Баатыра» в адресе — одна улица: постановление № 89 от
+    // 31 марта 2026. Без этой сверки правило ругалось на верное
+    // объявление — именно так и вышло на складе 10 декабря.
+    return !(address ?? '').split(/[/,]/).some((part) => sameStreet(part, street));
+  });
 
   // Хоть одна названная улица совпала с адресом — описание говорит о том
   // же месте, а остальные улицы в нём соседние: «между Исанова и
