@@ -7,7 +7,7 @@ import {
 } from '@/lib/bitrix';
 import { bitrixCommentsOf } from '@/lib/bitrix';
 import { toCall } from '@/lib/bitrix-calls';
-import { matchPerson, pairByPhone, pairDeals, withTitle } from '@/lib/bitrix-match';
+import { pairByPhone, pairDeals, resolveAuthor, withTitle } from '@/lib/bitrix-match';
 import { normalizePhone } from '@/lib/db/normalize';
 import { plainComment } from '@/lib/bitrix-text';
 import {
@@ -304,18 +304,18 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
         // настоящий автор подписывается в самом тексте: лента скажет
         // правду даже там, где поле автора сказать её не может.
         const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
-        const byName = matchPerson(authorName ?? null, agents, aliases);
-        if (!byName) {
+        const author = resolveAuthor(authorName ?? null, agents, aliases);
+        if (author.signed) {
           ownerless += 1;
           const who = authorName ?? 'без имени';
           strangers.set(who, (strangers.get(who) ?? 0) + 1);
         }
-        const agentId = byName ?? owners.get(requirementId);
+        const agentId = author.agentId ?? owners.get(requirementId);
         if (!agentId) continue;
 
-        const signed = byName
-          ? body
-          : `${body}\n\n— ${authorName ?? 'автор неизвестен'}, Битрикс24`;
+        const signed = author.signed
+          ? `${body}\n\n— ${authorName ?? 'автор неизвестен'}, Битрикс24`
+          : body;
 
         rows.push({
           externalId: `bx:comment:${c.ID}`,
@@ -338,9 +338,9 @@ export async function importComments(_prev: Said | null, form: FormData): Promis
         `Сцеплено сделок: ${pairs.length}. Прогон взял ${window.length}, с места ${from}.`,
         `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
         `Записано впервые: ${written}. Переписано поверх прежнего переноса: ${rows.length - written}.`,
-        `Автора нет среди наших агентов: ${ownerless} — такие подписаны именем из Битрикса в самом тексте.`,
+        `Подписаны именем из Битрикса: ${ownerless} — автора нет среди агентов либо его записи переданы.`,
         ...(strangers.size > 0 ? [
-          'Чьи это записи (кого стоит свести руками):',
+          'Чьи это записи:',
           ...[...strangers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
             .map(([who, n]) => `  ${who} — ${n}`),
         ] : []),
@@ -447,21 +447,21 @@ export async function importSupply(_prev: Said | null, form: FormData): Promise<
         if (!body) { empty += 1; continue; }
 
         const authorName = c.AUTHOR_ID ? names.get(String(c.AUTHOR_ID)) : undefined;
-        const byName = matchPerson(authorName ?? null, agents, aliases);
-        if (!byName) {
+        const author = resolveAuthor(authorName ?? null, agents, aliases);
+        if (author.signed) {
           ownerless += 1;
           const who = authorName ?? 'без имени';
           strangers.set(who, (strangers.get(who) ?? 0) + 1);
         }
-        const agentId = byName ?? owners.get(pair.contactId);
+        const agentId = author.agentId ?? owners.get(pair.contactId);
         if (!agentId) continue;
 
         // Заголовок сделки в начале: карточка собственника собирает
         // комментарии по всем его объектам, и без него непонятно, о
         // каком идёт речь.
-        const signed = byName
-          ? withTitle(pair.title, body)
-          : withTitle(pair.title, `${body}\n\n— ${authorName ?? 'автор неизвестен'}, Битрикс24`);
+        const signed = withTitle(pair.title, author.signed
+          ? `${body}\n\n— ${authorName ?? 'автор неизвестен'}, Битрикс24`
+          : body);
 
         rows.push({
           externalId: `bx:comment:${c.ID}`,
@@ -484,9 +484,9 @@ export async function importSupply(_prev: Said | null, form: FormData): Promise<
         `Сцеплено сделок: ${p.pairs.length}. Прогон взял ${window.length}, с места ${from}.`,
         `Комментариев найдено: ${rows.length + empty}. Пустых после снятия разметки: ${empty}.`,
         `Записано впервые: ${written}. Переписано поверх прежнего переноса: ${rows.length - written}.`,
-        `Автора нет среди наших агентов: ${ownerless} — такие подписаны именем из Битрикса в самом тексте.`,
+        `Подписаны именем из Битрикса: ${ownerless} — автора нет среди агентов либо его записи переданы.`,
         ...(strangers.size > 0 ? [
-          'Чьи это записи (кого стоит свести руками):',
+          'Чьи это записи:',
           ...[...strangers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
             .map(([who, n]) => `  ${who} — ${n}`),
         ] : []),

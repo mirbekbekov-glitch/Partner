@@ -170,14 +170,13 @@ export type NamedAgent = { id: string; full_name: string };
 export function matchPerson(
   name: string | null,
   agents: NamedAgent[],
-  aliases?: Map<string, string>,
+  aliases?: Map<string, AliasDecision>,
 ): string | null {
   if (!name) return null;
 
-  // Решение человека старше любого правила: если кто-то сказал, что это
-  // один и тот же человек, спорить не о чем.
+  // Решение человека старше любого правила.
   const decided = aliases?.get(nameKey(name));
-  if (decided) return decided;
+  if (decided) return decided.agentId;
 
   const theirs = new Set(nameWords(name));
   if (theirs.size === 0) return null;
@@ -263,4 +262,45 @@ export function pairByPhone(
 export function withTitle(title: string | null, body: string): string {
   const head = (title ?? '').trim();
   return head ? `«${head}»\n\n${body}` : body;
+}
+
+/**
+ * Решение о чужом имени, принятое человеком.
+ *
+ *   same_person — тот же человек под другим написанием.
+ *   handover    — такого человека у нас нет, его записи ведёт агент.
+ */
+export type AliasDecision = { agentId: string; kind: 'same_person' | 'handover' };
+
+export type Author = {
+  /** Кому достаётся запись. null — не нашли никого. */
+  agentId: string | null;
+  /** Оставить ли подпись настоящего автора в тексте. */
+  signed: boolean;
+};
+
+/**
+ * Кому достаётся запись и надо ли подписывать её настоящим автором.
+ *
+ * Подпись — не украшение, а единственное место, где правда об авторстве
+ * переживает перенос. Поле автора отвечает на вопрос «чья это работа
+ * сейчас», и когда записи ушедшего сотрудника передают агенту, эти два
+ * ответа расходятся: вести будет один, написал другой. Тогда подпись
+ * остаётся.
+ *
+ * Совпали человек с человеком — подписывать нечего: поле автора и так
+ * говорит правду.
+ */
+export function resolveAuthor(
+  name: string | null,
+  agents: NamedAgent[],
+  aliases?: Map<string, AliasDecision>,
+): Author {
+  const decided = name ? aliases?.get(nameKey(name)) : undefined;
+  if (decided) {
+    return { agentId: decided.agentId, signed: decided.kind === 'handover' };
+  }
+
+  const byRule = matchPerson(name, agents, aliases);
+  return byRule ? { agentId: byRule, signed: false } : { agentId: null, signed: true };
 }

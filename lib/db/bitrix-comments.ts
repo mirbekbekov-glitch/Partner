@@ -1,7 +1,7 @@
 import 'server-only';
 import { all, batch, newId, now, stmt } from './sql';
 import { requireAdmin } from './session';
-import type { MatchRequirement, NamedAgent } from '../bitrix-match';
+import type { AliasDecision, MatchRequirement, NamedAgent } from '../bitrix-match';
 
 /**
  * Перенос комментариев из ленты Битрикса в ленту заявки.
@@ -57,12 +57,15 @@ export async function agentsForMatch(): Promise<NamedAgent[]> {
  * Правило сцепки имён сводит отчество и порядок слов, но не разное
  * написание. Здесь лежат решения, принятые руками, — они старше правила.
  */
-export async function agentAliases(): Promise<Map<string, string>> {
+export async function agentAliases(): Promise<Map<string, AliasDecision>> {
   await requireAdmin();
-  const rows = await all<{ name_key: string; agent_id: string }>(
-    'select name_key, agent_id from agent_aliases',
+  const rows = await all<{ name_key: string; agent_id: string; kind: string }>(
+    'select name_key, agent_id, kind from agent_aliases',
   );
-  return new Map(rows.map((r) => [r.name_key, r.agent_id]));
+  return new Map(rows.map((r) => [r.name_key, {
+    agentId: r.agent_id,
+    kind: r.kind === 'handover' ? 'handover' as const : 'same_person' as const,
+  }]));
 }
 
 /**
