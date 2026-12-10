@@ -114,6 +114,15 @@ function wordStems(name: string): string[] {
  * слова выброшены тоже — «Чуй» нашлось бы внутри десятка других слов.
  */
 const WORD_GROUP = new Map<string, number>();
+
+/**
+ * Основы, встречающиеся в разных направлениях.
+ *
+ * «Баатыра» носят Шабдан, Байтик и Жайыл — три разные улицы. По такой
+ * основе искать нельзя: запрос «Льва Толстого» находил по ней объект на
+ * Байтик Баатыра. Нашлось на боевом, после выкладки.
+ */
+const AMBIGUOUS = new Set<string>();
 {
   const seen = new Map<string, Set<number>>();
   SAME.forEach((group, i) => {
@@ -128,6 +137,7 @@ const WORD_GROUP = new Map<string, number>();
   });
   for (const [word, groups] of seen) {
     if (groups.size === 1) WORD_GROUP.set(word, [...groups][0]!);
+    else AMBIGUOUS.add(word);
   }
 }
 
@@ -141,8 +151,15 @@ const WORD_GROUP = new Map<string, number>();
 export function streetSearchStems(word: string): string[] {
   const key = word.toLowerCase().replace(/ё/g, 'е');
   const group = WORD_GROUP.get(key.length > 5 ? key.slice(0, 5) : key);
-  if (group === undefined) return [];
-  return [...new Set(SAME[group]!.flatMap(wordStems).filter((w) => w.length >= 5))];
+  return group === undefined ? [] : groupStems(group);
+}
+
+/** Основы, по которым можно искать это направление и только его. */
+function groupStems(group: number): string[] {
+  return [...new Set(
+    SAME[group]!.flatMap(wordStems)
+      .filter((w) => w.length >= 5 && !AMBIGUOUS.has(w)),
+  )];
 }
 
 /**
@@ -180,10 +197,7 @@ export function splitStreets(terms: string[]): {
       // этого поиск «чуй» переставал находить «Чүй» и показывал вместо
       // него Фрунзе — набор это и поймал.
       const own = terms.slice(i, i + width).filter((w) => w.length >= 3);
-      groups.push([...new Set([
-        ...own,
-        ...SAME[group]!.flatMap(wordStems).filter((w) => w.length >= 5),
-      ])]);
+      groups.push([...new Set([...own, ...groupStems(group)])]);
       taken = width;
       break;
     }
