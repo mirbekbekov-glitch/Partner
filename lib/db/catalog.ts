@@ -1,5 +1,6 @@
 import 'server-only';
 import { all, holders, jsonArray, one } from './sql';
+import { splitStreets } from '../street-renames';
 import { searchText } from './normalize';
 import { fromMinor } from './money';
 import { MONTH_DAYS } from '../space-types';
@@ -361,9 +362,21 @@ function conditions(query: CatalogQuery): { clause: string; params: (string | nu
   }
 
   if (query.q) {
-    for (const word of searchTerms(query.q)) {
+    // Улицу могли переименовать. Человек ищет по тому названию, которое
+    // помнит или слышал от собственника, а в карточке стоит другое:
+    // постановление № 89 от 31 марта 2026 переименовало половину центра
+    // Бишкека. Названные улицы ищутся вместе со всеми прежними и
+    // нынешними именами того же направления, остальные слова — как
+    // раньше, каждое обязательно.
+    const { plain, groups } = splitStreets(searchTerms(query.q));
+
+    for (const word of plain) {
       where.push('o.search_text like ?');
       params.push(`%${word}%`);
+    }
+    for (const stems of groups) {
+      where.push(`(${stems.map(() => 'o.search_text like ?').join(' or ')})`);
+      params.push(...stems.map((stem) => `%${stem}%`));
     }
   }
 
