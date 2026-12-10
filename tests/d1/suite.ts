@@ -4452,6 +4452,26 @@ export default {
       check('чужая улица его не находит',
         !stranger.items.some((i) => i.id === renamed.id),
         `нашлось ${stranger.items.length}`);
+
+      // ОБЩЕЕ СЛОВО В НАЗВАНИИ НЕ РОДНИТ УЛИЦЫ.
+      //
+      // «Баатыра» носят Шабдан, Байтик и Жайыл. Пока основа этого слова
+      // участвовала в поиске, запрос «Льва Толстого» находил объект на
+      // Байтик Баатыра — нашлось на боевом, уже после выкладки.
+      const namesake = await createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Байтик Баатыра / Токомбаева',
+        rooms: 2, area: 68, price_minor: 9_200_000, currency: 'USD', zone: 'Центр',
+        owner_name: 'Собственник тёзки', owner_phone: '0555 30 31 32',
+      });
+      await createMandate({ object_id: namesake.id, kind: 'non_exclusive' });
+      await publishObject(namesake.id);
+
+      const byOther = await catalogPage({ q: 'Льва Толстого' });
+      check('однофамильная улица в выдачу не попадает',
+        !byOther.items.some((i) => i.id === namesake.id),
+        byOther.items.map((i) => i.address).join(' | '));
+      check('а своя по-прежнему находится',
+        byOther.items.some((i) => i.id === renamed.id));
     }
 
     check('зоны витрины перечисляются', (await catalogZones()).includes('Центр'));
