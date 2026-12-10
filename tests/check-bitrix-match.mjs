@@ -85,12 +85,12 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
   ok('отчество у нас не мешает', matchPerson('Жумакадыров Дастан', agents), 'a1');
   ok('порядок слов не важен', matchPerson('Кайрат Ражапов', agents), 'a3');
   ok('другое написание имени само не сводится', matchPerson('Исмаилов Нурзлан', agents), null);
-  const same = new Map([['исмаилов нурзлан', { agentId: 'a2', kind: 'same_person' }]]);
+  const same = new Map([['исмаилов нурзлан', { agentId: 'a2', kind: 'same_person', signed: false }]]);
   ok('но решение человека сильнее правила', matchPerson('Исмаилов Нурзлан', agents, same), 'a2');
   ok('решение не зависит от порядка слов', matchPerson('Нурзлан Исмаилов', agents, same), 'a2');
 
   // Два разных решения, которые нельзя путать.
-  const moved = new Map([['байтемир осмонов', { agentId: 'a2', kind: 'handover' }]]);
+  const moved = new Map([['байтемир осмонов', { agentId: 'a2', kind: 'handover', signed: true }]]);
   ok('тот же человек — подпись не нужна, поле автора верно',
     resolveAuthor('Исмаилов Нурзлан', agents, same), { agentId: 'a2', signed: false });
   ok('переданные записи достаются агенту, но подпись остаётся',
@@ -99,6 +99,12 @@ ok('день берётся из даты Битрикса', dayOfBitrix('2024-0
     resolveAuthor('Кайрат Ражапов', agents), { agentId: 'a3', signed: false });
   ok('никого не нашли — никому, но с подписью',
     resolveAuthor('Кто-то Чужой', agents), { agentId: null, signed: true });
+
+  // Подпись — отдельное решение, а не следствие рода: владелец попросил
+  // оставить её на своих же записях, хотя поле автора и так верно.
+  const selfSigned = new Map([['беков мирбек', { agentId: 'a3', kind: 'same_person', signed: true }]]);
+  ok('тот же человек, но подпись оставлена по просьбе',
+    resolveAuthor('Беков Мирбек', agents, selfSigned), { agentId: 'a3', signed: true });
   ok('одной фамилии мало', matchPerson('Жумакадыров', agents), null);
   ok('однофамильцы — отказ, а не монетка', matchPerson('Ражапов Кайрат', [
     ...agents, { id: 'a4', full_name: 'Ражапов Кайрат Бакытович' },

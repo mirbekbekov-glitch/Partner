@@ -59,12 +59,14 @@ export async function agentsForMatch(): Promise<NamedAgent[]> {
  */
 export async function agentAliases(): Promise<Map<string, AliasDecision>> {
   await requireAdmin();
-  const rows = await all<{ name_key: string; agent_id: string; kind: string }>(
-    'select name_key, agent_id, kind from agent_aliases',
+  const rows = await all<{ name_key: string; agent_id: string; kind: string; signed: number | null }>(
+    'select name_key, agent_id, kind, signed from agent_aliases',
   );
   return new Map(rows.map((r) => [r.name_key, {
     agentId: r.agent_id,
     kind: r.kind === 'handover' ? 'handover' as const : 'same_person' as const,
+    // Пустое значение — строка от прежней редакции: род решал за подпись.
+    signed: r.signed === null ? r.kind === 'handover' : r.signed === 1,
   }]));
 }
 
