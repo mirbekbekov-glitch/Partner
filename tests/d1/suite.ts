@@ -4289,6 +4289,44 @@ export default {
       byPrice.items.some((i) => i.id === shown.id),
       `нашлось ${byPrice.items.length}`);
 
+    // ПЛОЩАДЬ — ОТДЕЛЬНЫЙ ВОПРОС, А НЕ ОТТЕНОК ЦЕНЫ.
+    //
+    // Показанный объект — 78 м². Проверяем обе границы и, главное,
+    // объект без указанной площади: он НЕ подходит под рамку. «Подходит,
+    // но неизвестно» здесь было бы обманом — человек просил от
+    // восьмидесяти метров, а не «может быть».
+    {
+      // Площадь показанного объекта берём у него самого: к этому месту
+      // набора её уже правили, и зашитое число проверяло бы историю
+      // правок, а не фильтр.
+      const all = await catalogPage({});
+      const mine = all.items.find((i) => i.id === shown.id);
+      const area = mine?.area ?? 0;
+
+      const big = await catalogPage({ areaMin: Math.floor(area) - 5 });
+      check('нижняя граница площади пропускает подходящее',
+        big.items.some((i) => i.id === shown.id), `площадь ${area}`);
+
+      const small = await catalogPage({ areaMax: Math.floor(area) - 5 });
+      check('верхняя граница площади отсекает большое',
+        !small.items.some((i) => i.id === shown.id), `площадь ${area}`);
+
+      const narrow = await catalogPage({ areaMin: area, areaMax: area });
+      check('рамка включает обе свои границы',
+        narrow.items.some((i) => i.id === shown.id), `площадь ${area}`);
+
+      const noArea = await createObject({
+        kind: 'flat', deal_type: 'sale', address: 'Без площади 1',
+        rooms: 2, price_minor: 5_000_000, currency: 'USD', zone: 'Центр',
+        owner_name: 'Собственник без площади', owner_phone: '0555 10 11 12',
+      });
+      await createMandate({ object_id: noArea.id, kind: 'non_exclusive' });
+      await publishObject(noArea.id);
+      const asked = await catalogPage({ areaMin: 10 });
+      check('объект без площади под рамку не подходит',
+        !asked.items.some((i) => i.id === noArea.id), `нашлось ${asked.items.length}`);
+    }
+
     check('зоны витрины перечисляются', (await catalogZones()).includes('Центр'));
 
     // Правка адреса меняет и то, по чему объект находится. Иначе он

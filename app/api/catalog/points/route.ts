@@ -49,6 +49,11 @@ export async function GET(request: Request) {
       cities: f.region && !f.city ? citiesOf(f.region) : null,
       zone: f.zone,
       rooms: f.rooms,
+      // Площадь тоже: иначе отбор работал бы при первой загрузке и тихо
+      // пропадал при первом же перемещении карты — а это хуже, чем если
+      // бы его не было вовсе.
+      areaMin: f.areaMin,
+      areaMax: f.areaMax,
       priceMin: f.priceMin,
       priceMax: f.priceMax,
     }, bbox);

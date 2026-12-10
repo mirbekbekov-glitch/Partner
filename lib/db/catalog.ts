@@ -225,6 +225,9 @@ export type CatalogQuery = {
   cities?: string[] | null;
   zone?: string | null;
   rooms?: number | null;
+  /** Площадь в квадратных метрах: о том, поместится ли, а не о кошельке. */
+  areaMin?: number | null;
+  areaMax?: number | null;
   priceMin?: number | null;
   priceMax?: number | null;
   q?: string | null;
@@ -324,6 +327,13 @@ function conditions(query: CatalogQuery): { clause: string; params: (string | nu
   }
   if (query.zone) { where.push('o.zone = ?'); params.push(query.zone); }
   if (query.rooms) { where.push('o.rooms = ?'); params.push(query.rooms); }
+
+  // Площадь без пересчётов: метр один во всех валютах. Объект без
+  // указанной площади под рамку не подходит — это не «подходит, но
+  // неизвестно»: человек, попросивший от восьмидесяти метров, не должен
+  // получить объявление, где площади нет вовсе.
+  if (query.areaMin != null) { where.push('o.area >= ?'); params.push(query.areaMin); }
+  if (query.areaMax != null) { where.push('o.area <= ?'); params.push(query.areaMax); }
 
   // Цена приходит в основных единицах — так её вводит человек в фильтре,
   // и В ТОЙ ВАЛЮТЕ, которую он выбрал. Обе стороны сравнения приводятся к

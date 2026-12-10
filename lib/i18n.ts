@@ -178,6 +178,7 @@ type Dict = {
   /* Карта витрины. */
   mapNav: string; mapTitle: string; mapLead: string; mapMove: string;
   mapEmpty: string; mapLoading: string; mapMoney: string;
+  areaFrom: string; areaTo: string;
   mapPartial: (shown: number, total: number) => string;
   mapFix: string;
   /* Сокращения чисел на булавке. */
@@ -388,6 +389,7 @@ const ru: Dict = {
   mapEmpty: 'В этой части карты ничего нет. Отодвиньте или снимите фильтры.',
   mapLoading: 'Ищем…',
   mapMoney: 'Цены в',
+  areaFrom: 'Площадь от, м²', areaTo: 'Площадь до, м²',
   mapPartial: (shown, total) => `Показаны ${shown} из ${total} — приблизьте карту или сузьте поиск.`,
   mapFix: 'Ошибка на карте? Сообщите в OpenStreetMap',
   mln: ' млн', thd: ' тыс.', somShort: ' с',
@@ -590,6 +592,7 @@ const ky: Dict = {
   mapEmpty: 'Картанын бул бөлүгүндө эч нерсе жок. Жылдырыңыз же чыпкаларды алып салыңыз.',
   mapLoading: 'Издеп жатабыз…',
   mapMoney: 'Баалар',
+  areaFrom: 'Аянты, м²-ден', areaTo: 'Аянты, м²-ге чейин',
   mapPartial: (shown, total) => `${total} ичинен ${shown} көрсөтүлдү — картаны жакындатыңыз.`,
   mapFix: 'Картада ката барбы? OpenStreetMap’ке билдириңиз',
   mln: ' млн', thd: ' миң', somShort: ' с',
@@ -792,6 +795,7 @@ const en: Dict = {
   mapEmpty: 'Nothing in this part of the map. Pan out or clear the filters.',
   mapLoading: 'Searching…',
   mapMoney: 'Prices in',
+  areaFrom: 'Area from, m²', areaTo: 'Area to, m²',
   mapPartial: (shown, total) => `Showing ${shown} of ${total} — zoom in or narrow the search.`,
   mapFix: 'Something wrong on the map? Tell OpenStreetMap',
   mln: 'M', thd: 'K', somShort: ' som',
@@ -993,6 +997,7 @@ const zh: Dict = {
   mapEmpty: '这一片没有房源。请移动地图或清除筛选。',
   mapLoading: '搜索中…',
   mapMoney: '价格单位',
+  areaFrom: '面积从，m²', areaTo: '面积至，m²',
   mapPartial: (shown, total) => `已显示 ${total} 套中的 ${shown} 套，请放大或缩小筛选范围。`,
   mapFix: '地图有误？请告知 OpenStreetMap',
   mln: '百万', thd: '千', somShort: '索姆',

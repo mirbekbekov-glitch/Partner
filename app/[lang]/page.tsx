@@ -18,7 +18,8 @@ import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '
 import { CatalogHeader } from '../CatalogHeader';
 import { HeroArt } from '../HeroArt';
 import { FindButton } from '../FindButton';
-import { GeoPick, type GeoData } from '../GeoPick';
+import { SearchConsole } from './SearchConsole';
+import { consoleData } from './console-data';
 import { RequestPitch } from '../RequestPitch';
 import { CatalogFooter } from '../CatalogFooter';
 import { Facade } from '../Facade';
@@ -66,161 +67,6 @@ type Row = {
   photos: unknown;
   actual_at: string;
 };
-
-function Search({ lang, f, deal, geo, currencies, money, sharedCount }: {
-  lang: Lang; f: CatalogFilters; deal: CatalogDeal; geo: GeoData;
-  /** Валюты каталога: одна — подписываем ею поле цены, несколько — нечем. */
-  currencies: string[];
-  /** Выбранная валюта показа, если курс известен. */
-  money: Money | null;
-  /** Сколько комнат с подселением в каталоге: нет ни одной — нет вкладки. */
-  sharedCount: number;
-}) {
-  const d = t(lang);
-  const up = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-  // Три вкладки, а не две. Долго их было две — «человек либо покупает,
-  // либо снимает», — и это неверно: приехавший на неделю не снимает
-  // квартиру в том же смысле, он ищет ночлег, и рядом с квартирами ему
-  // нужны хостелы и рабочие места в коворкинге. Это третий поход, а не
-  // оттенок второго. «Всё сразу» четвёртой вкладкой по-прежнему нет:
-  // это ответ на вопрос, которого никто не задаёт.
-  // Подселение — четвёртый поход, по тем же причинам, что и посуточно.
-  // Комнату в чужой квартире ищут иначе, чем квартиру целиком: там важны
-  // соседи, а не планировка, и человеку, ищущему жильё семье, эти
-  // объявления только мешают.
-  //
-  // Не своё значение сделки, а пара «аренда + комната»: вид жилья для
-  // этого уже есть, и заводить рядом второй признак того же — верный
-  // способ однажды их развести.
-  const shared = f.deal === 'rent' && f.kind === 'room';
-  const active: CatalogDeal = f.deal ?? 'sale';
-
-  // Уход с подселения снимает и вид жилья: иначе «снять» после него
-  // осталось бы показывать одни комнаты, и человек решил бы, что в
-  // аренде больше ничего нет. Свой выбор вида — например, дом — при
-  // переходе между обычными вкладками сохраняется.
-  const leave = (v: CatalogFilters['deal']) =>
-    catalogHref(lang, { ...f, deal: v, kind: shared ? null : f.kind }, 1);
-
-  const tabs: [CatalogFilters['deal'], CatalogDeal, string][] = [
-    [null, 'sale', d.tabBuy], ['rent', 'rent', d.tabRent],
-    ['daily', 'daily', d.tabDaily],
-  ];
-  return (
-    <div className="console">
-      {/* Вкладки вместо выпадающего списка «Сделка»: купить и снять — это
-          два разных похода человека, а не значение поля. Ссылками, а не
-          кнопками: выбранная вкладка должна быть в адресе, чтобы ссылкой
-          на «аренду в Асанбае» можно было поделиться. */}
-      <div className="tabs">
-        {tabs.map(([v, key, label]) => (
-          <Link key={label} href={leave(v)}
-                className="tab"
-                aria-current={!shared && active === key ? 'true' : undefined}>
-            {label}
-          </Link>
-        ))}
-        {/* Вкладка стоит, только когда за ней что-то есть. Пустая обманет
-            человека ровно так же, как район без объектов, — о чём в
-            счётчике районов сказано отдельно. Появится сама, как только
-            заведут первую комнату. */}
-        {sharedCount > 0 ? (
-          <Link href={catalogHref(lang, { ...f, deal: 'rent', kind: 'room' }, 1)}
-                className="tab" aria-current={shared ? 'true' : undefined}>
-            {d.tabShared}
-          </Link>
-        ) : null}
-      </div>
-
-      <form method="get">
-        {/* Сортировка и вкладка живут в ссылках, но при новом поиске их
-            надо сохранить. */}
-        {f.sort !== 'fresh' ? <input type="hidden" name="sort" value={f.sort} /> : null}
-        {f.deal ? <input type="hidden" name="deal" value={f.deal} /> : null}
-        <div className="row">
-          {/* Где искать: регион, город, район — три связанных поля, и
-              все три списками, без строки ввода. Строкой человек пишет
-              «джал», «Джал-23» и «Jal», а в карточке стоит «Джал», и три
-              написания из четырёх не находили ничего. Районов у города
-              четыре десятка, и набрать «ас» быстрее, чем искать
-              «Асанбай» глазами.
-
-              Город показывается, только когда их больше одного: выбор из
-              одного пункта ничего не решает, а место на пульте занимает.
-              При этом спрятать город в складку «ещё» нельзя — когда
-              городов несколько, это первое, что человек выбирает, а не
-              уточнение к поиску. */}
-          <GeoPick value={{ region: f.region, city: f.city, zone: f.zone }}
-                   regions={geo.regions} citiesOf={geo.cities} zonesOf={geo.zones}
-                   counts={geo.counts}
-                   regionLabel={d.regionLabel} cityLabel={d.cityLabel}
-                   zoneLabel={d.zoneLabel} anyLabel={d.anyKind}
-                   searchHint={d.zoneSearch} emptyHint={d.zoneNone} />
-          <div className="cell">
-            <label htmlFor="kind">{d.kind}</label>
-            <select id="kind" name="kind" defaultValue={f.kind ?? ''}>
-              <option value="">{d.anyKind}</option>
-              {Object.entries(d.kinds).map(([k, name]) => (
-                <option key={k} value={k}>{up(name)}</option>
-              ))}
-            </select>
-          </div>
-          <div className="cell">
-            <label htmlFor="rooms">{d.rooms}</label>
-            <select id="rooms" name="rooms" defaultValue={f.rooms ?? ''}>
-              <option value="">{d.anyRooms}</option>
-              {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </div>
-          <div className="cell">
-            {/* Валюта в подписи, а не в подсказке: подсказка исчезает,
-                как только человек начинает набирать, и ровно тогда
-                вопрос «это доллары или сомы» и возникает. */}
-            {/* Валюта поля — выбранная человеком, если выбор возможен;
-                иначе единственная валюта каталога. Поле без валюты
-                оставляет гадать, вводить 800 или 70 000. */}
-            <label htmlFor="to">
-              {d.priceTo}
-              {money ? `, ${moneySign(lang, money)}`
-                : currencies.length === 1 ? `, ${moneySign(lang, currencies[0]!)}` : ''}
-            </label>
-            <input id="to" name="to" type="number" min={0} step={1000} placeholder={d.priceHint}
-                   inputMode="numeric" defaultValue={f.priceMax ?? ''} />
-          </div>
-          <FindButton lang={lang} deal={deal} />
-        </div>
-
-        {/* Нижняя граница цены нужна меньшинству, но нужна всерьёз.
-            Складкой, а не полем на пульте: длинный пульт пугает. */}
-        <details className="more" open={f.priceMin != null}>
-          <summary>{d.moreFilters}</summary>
-          <div className="row sub">
-            <div className="cell">
-              <label htmlFor="from">{d.priceFrom}</label>
-              <input id="from" name="from" type="number" min={0} step={1000}
-                     inputMode="numeric" defaultValue={f.priceMin ?? ''} />
-            </div>
-            {/* Только в «Снять». В покупке срока нет вовсе, а в
-                посуточной галочка «и краткосрочную тоже» означала бы
-                то, что уже выбрано вкладкой. */}
-            {active === 'rent' ? (
-              <div className="cell cell-wide">
-                <label className="consent" htmlFor="term">
-                  <input id="term" name="term" type="checkbox" value="any"
-                         defaultChecked={f.anyTerm} />
-                  <span>
-                    {d.alsoShort}
-                    <small>{d.alsoShortHint}</small>
-                  </span>
-                </label>
-              </div>
-            ) : null}
-          </div>
-        </details>
-      </form>
-    </div>
-  );
-}
 
 /** Галочка подтверждения. */
 const Check = () => (
@@ -343,70 +189,8 @@ async function CatalogBody({
   // она пропадала бы при сужении поиска, и человек решил бы, что раздел
   // убрали. Сбой — ноль: пропавшая вкладка хуже лишней только тогда,
   // когда за ней что-то есть, а при сбое мы этого не знаем.
-  const sharedCount = await catalogCount({ deal: 'rent', kind: 'room' })
-    .catch(() => 0);
-
-  // Валюта для подписи поля «цена до». Одна на весь каталог — подписываем
-  // ею; несколько — подписывать нечем, и выбирать за человека нельзя.
-  const currencies = failed ? [] : await catalogCurrencies();
-
-  const cities = failed ? [] : await catalogCities();
-  const manyCities = cities.length > 1;
-
-
-  const zoneCounts = failed ? []
-    : await catalogZoneCounts(deal, f.city, regionCities,
-        f.anyTerm && deal === 'rent' ? 'any' : null);
-
-  // Словарь для пульта: регионы, города каждого региона, районы каждого
-  // города. К словарным названиям подмешиваются те, что встретились в
-  // самих объявлениях: агент мог написать в карточке посёлок, которого
-  // в словаре нет, и потерять такие объекты нельзя.
-  //
-  // Числа — только у районов: сколько объектов сейчас в районе, видно
-  // из выдачи, и это отвечает на вопрос «стоит ли нажимать». У города
-  // и региона такого числа нет, и выдумывать его незачем.
-  const geoCities: Record<string, string[]> = {};
-  for (const r of GEO) geoCities[r.name] = r.cities.map((c) => c.name);
-  for (const city of cities) {
-    const r = regionOf(city) ?? d.otherPlaces;
-    const list = geoCities[r] ?? (geoCities[r] = []);
-    if (!list.includes(city)) list.push(city);
-  }
-
-  // Районы — для КАЖДОГО города, у которого есть раскладка, а не только
-  // для «показанного». Раньше словарь заполнялся одним городом (тем, что
-  // сервер угадал, когда он в каталоге один), и стоило в каталоге
-  // появиться второму городу, как «показанного» не оставалось — а значит
-  // у Бишкека район пропадал, и поле не появлялось, даже когда Бишкек
-  // выбирали в списке. Раскладка города от выдачи не зависит: её и кладём
-  // заранее, целиком.
-  const geoZones: Record<string, string[]> = {};
-  for (const region of GEO) {
-    for (const c of region.cities) {
-      const layout = zonesOf(c.name);
-      if (layout.length) geoZones[c.name] = [...layout];
-    }
-  }
-
-  // К показанному городу подмешиваем районы из самих объявлений (агент мог
-  // написать посёлок, которого в раскладке нет) и выбранный район, если
-  // его в раскладке не оказалось. Числа объектов по районам тоже про
-  // показанный город — других мы не считали.
-  const shown = f.city ?? (cities.length === 1 ? cities[0] : null);
-  if (shown) {
-    const base = geoZones[shown] ?? [];
-    const extra = zoneCounts.map((z) => z.zone).filter((z) => !base.includes(z));
-    if (f.zone && !base.includes(f.zone) && !extra.includes(f.zone)) extra.push(f.zone);
-    geoZones[shown] = [...base, ...extra.sort((a, b) => a.localeCompare(b, 'ru'))];
-  }
-
-  const geo = {
-    regions: Object.keys(geoCities),
-    cities: geoCities,
-    zones: geoZones,
-    counts: Object.fromEntries(zoneCounts.map((z) => [z.zone, z.n])),
-  };
+  const { sharedCount, currencies, cities, manyCities, zoneCounts, geo } =
+    await consoleData(lang, f, deal, regionCities, failed);
 
   // Строкой над выдачей — самые населённые районы: это быстрый путь,
   // а не полный список, полный живёт в поле «Район» на пульте.
@@ -482,8 +266,10 @@ async function CatalogBody({
       </section>
 
       <div className="wrap">
-        <Search lang={lang} f={f} deal={deal} geo={geo} currencies={currencies}
-                money={money} sharedCount={sharedCount} />
+        <SearchConsole lang={lang} f={f} deal={deal} geo={geo} currencies={currencies}
+                       money={money} sharedCount={sharedCount}
+                       action={`/${lang}`}
+                       hrefFor={(next) => catalogHref(lang, next, 1)} />
 
         {/* Районы строкой: самый частый первый шаг — «покажите, что есть
             в Асанбае». Это ссылки, а не украшение. */}

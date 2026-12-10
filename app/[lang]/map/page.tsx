@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import { catalogPoints, catalogRate } from '@/lib/db/catalog';
 import { tileSource } from '@/lib/map-tiles';
-import { parseCatalogFilters } from '@/lib/catalog-params';
+import { catalogHref, parseCatalogFilters } from '@/lib/catalog-params';
 import { citiesOf } from '@/lib/geo';
 import { t, LANGS, type Lang } from '@/lib/i18n';
 import type { Money } from '@/lib/fx';
 import { CatalogHeader } from '../../CatalogHeader';
 import { CatalogMap } from '../../CatalogMap';
+import { SearchConsole } from '../SearchConsole';
+import { consoleData } from '../console-data';
 
 /**
  * Каталог на карте.
@@ -86,6 +88,8 @@ export default async function MapPage({
       cities: f.region && !f.city ? citiesOf(f.region) : null,
       zone: f.zone,
       rooms: f.rooms,
+      areaMin: f.areaMin,
+      areaMax: f.areaMax,
       priceMin: f.priceMin,
       priceMax: f.priceMax,
     });
@@ -103,12 +107,37 @@ export default async function MapPage({
   if (f.city) query.set('city', f.city);
   if (f.zone) query.set('zone', f.zone);
   if (f.rooms) query.set('rooms', String(f.rooms));
+  if (f.areaMin != null) query.set('area_from', String(f.areaMin));
+  if (f.areaMax != null) query.set('area_to', String(f.areaMax));
   if (f.priceMin != null) query.set('from', String(f.priceMin));
   if (f.priceMax != null) query.set('to', String(f.priceMax));
+
+  /* Тот же пульт, что в каталоге, и те же имена полей: человек,
+     перешедший с карты в список, не должен терять отбор. Карта ищет у
+     себя — поэтому форма и вкладки ведут на карту, а не в каталог. */
+  const { sharedCount, currencies, geo } = await consoleData(
+    lang, f, deal ?? 'sale', f.region && !f.city ? citiesOf(f.region) : null, failed,
+  );
+
+  const mapHref = (next: typeof f) => {
+    const p = new URLSearchParams(catalogHref(lang, next, 1).split('?')[1] ?? '');
+    p.delete('page');
+    p.delete('sort');
+    const q = p.toString();
+    return q ? `/${lang}/map?${q}` : `/${lang}/map`;
+  };
 
   return (
     <>
       <CatalogHeader lang={lang} />
+      {failed ? null : (
+        <div className="wrap map-console">
+          <SearchConsole lang={lang} f={f} deal={deal ?? 'sale'} geo={geo}
+                         currencies={currencies} money={money}
+                         sharedCount={sharedCount}
+                         action={`/${lang}/map`} hrefFor={mapHref} />
+        </div>
+      )}
       {failed ? (
         <div className="wrap"><p className="error">{d.catalogDown}</p></div>
       ) : (
