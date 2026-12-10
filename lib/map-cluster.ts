@@ -9,6 +9,8 @@
  * своя вёрстка булавок, а нужна от него одна вещь — сетка по экрану.
  */
 
+import { convert, type Money } from './fx';
+
 export type Placed = { id: string; x: number; y: number };
 
 export type Cell<T> = {
@@ -74,6 +76,39 @@ export type PriceUnits = { mln: string; thd: string; som: string };
  * это подпись, а не цена, и точная стоит в карточке. Но знак валюты
  * обязателен: «84 тыс.» без него читается как сомы.
  */
+/**
+ * Цена точки в выбранной валюте.
+ *
+ * На карте цены стоят рядом: доллары и сомы вперемешку не сравниваются
+ * даже приблизительно — «55» и «4 800» об одной квартире выглядят как
+ * разные рынки. Поэтому карта приводит всё к одной валюте.
+ *
+ * Пересчитанное помечено. Собственник назвал цену в своей валюте, и
+ * только она — обязательство; сомы по сегодняшнему курсу обязательством
+ * не являются. Та же причина, по которой помечает пересчёт карточка
+ * объявления: покажи пересчёт как окончательную цену — и покупатель
+ * придёт с сомами на долларовую сделку.
+ *
+ * Нет курса или валюта третья — остаётся исходная цена без пометки.
+ * Единая валюта хороша, но не ценой выдуманного числа.
+ */
+export function mapPrice(
+  value: number,
+  currency: string,
+  money: Money | null,
+  somPerUsd: number | null,
+  units: PriceUnits,
+): { text: string; approx: boolean } {
+  if (!money || currency === money) {
+    return { text: shortPrice(value, currency, units), approx: false };
+  }
+
+  const got = convert(value, currency, money, somPerUsd);
+  if (got === null) return { text: shortPrice(value, currency, units), approx: false };
+
+  return { text: `≈${shortPrice(got, money, units)}`, approx: true };
+}
+
 export function shortPrice(
   value: number, currency: string, units: PriceUnits,
 ): string {

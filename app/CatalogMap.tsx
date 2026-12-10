@@ -5,7 +5,8 @@ import Link from 'next/link';
 import 'leaflet/dist/leaflet.css';
 import { t, type Lang } from '@/lib/i18n';
 import type { MapPoint } from '@/lib/db/catalog';
-import { cluster, middle, shortPrice } from '@/lib/map-cluster';
+import { cluster, mapPrice, middle } from '@/lib/map-cluster';
+import type { Money } from '@/lib/fx';
 
 /**
  * Карта витрины: булавки с ценой, сгущения числом, поиск при движении.
@@ -65,9 +66,12 @@ function pin(
 }
 
 export function CatalogMap({
-  lang, points, total, shown, query, tiles,
+  lang, points, total, shown, money, somPerUsd, query, tiles,
 }: {
   lang: Lang;
+  /** Пусто, когда нет курса: пересчитывать нечем, выбор не показываем. */
+  money: Money | null;
+  somPerUsd: number | null;
   points: MapPoint[];
   total: number;
   shown: number;
@@ -81,7 +85,15 @@ export function CatalogMap({
   // функцию через границу сервер → браузер передать нельзя. Страница,
   // которая это делала, падала целиком.
   const d = t(lang);
-  // shortPrice ждёт ровно три подписи, а не весь словарь.
+
+  /* Адрес с другой валютой и теми же фильтрами: остальной разбор
+     параметров уже сделан на сервере и пришёл строкой. */
+  const moneyHref = (m: Money) => {
+    const q = new URLSearchParams(query);
+    q.set('cur', m);
+    return `/${lang}/map?${q.toString()}`;
+  };
+  // mapPrice ждёт ровно три подписи, а не весь словарь.
   const units = { mln: d.mln, thd: d.thd, som: d.somShort };
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<import('leaflet').Map | null>(null);
@@ -201,7 +213,7 @@ export function CatalogMap({
           const on = active === p.id;
           mod.marker([p.latitude, p.longitude], {
             icon: pin(mod, `map-price${on ? ' on' : ''}`,
-              shortPrice(p.price, p.currency, units)),
+              mapPrice(p.price, p.currency, money, somPerUsd, units).text),
           })
             .addTo(group)
             .on('click', () => setActive(p.id));
@@ -224,7 +236,7 @@ export function CatalogMap({
     m.on('zoomend', draw);
     m.on('moveend', draw);
     return () => { m.off('zoomend', draw); m.off('moveend', draw); };
-  }, [state.points, active, d]);
+  }, [state.points, active, d, money, somPerUsd]);
 
   return (
     <div className="map-page">
@@ -232,6 +244,22 @@ export function CatalogMap({
         <div className="map-head">
           <b className="num">{d.objectsCount(state.total)}</b>
           {busy ? <span className="key">{d.mapLoading}</span> : null}
+          {/* Выбор валюты — ссылкой, а не переключателем в памяти:
+              выбранное должно уезжать в адрес, иначе отправленная
+              коллеге карта покажет ему другие числа. */}
+          {money ? (
+          <span className="map-money">
+            <span className="key">{d.mapMoney}</span>
+            {(['USD', 'KGS'] as const).map((m) => (
+              <Link key={m} href={moneyHref(m)} scroll={false}
+                    className={money === m ? 'on' : undefined}
+                    aria-current={money === m ? 'true' : undefined}>
+                {m === 'USD' ? '$' : d.somShort.trim()}
+              </Link>
+            ))}
+          </span>
+          ) : null}
+
           <label className="map-live">
             <input type="checkbox" checked={live}
                    onChange={(e) => setLive(e.target.checked)} />
@@ -257,7 +285,9 @@ export function CatalogMap({
             <Link key={p.id} href={`/${lang}/objects/${p.id}`}
                   className={active === p.id ? 'map-card on' : 'map-card'}
                   onMouseEnter={() => setActive(p.id)}>
-              <span className="price num">{shortPrice(p.price, p.currency, units)}</span>
+              <span className="price num">
+                {mapPrice(p.price, p.currency, money, somPerUsd, units).text}
+              </span>
               <span className="addr">{p.address}</span>
               <span className="key">
                 {[p.rooms ? `${p.rooms} ${d.roomsShort}` : null,
