@@ -2,7 +2,8 @@ import 'server-only';
 import { all, batch, from_now, newId, now, one, stmt } from './sql';
 import { jsonArray } from './sql';
 import {
-  objectMatchesRequirement, type MatchObject, type Requirement,
+  objectMatchesRequirement, requirementNarrows,
+  type MatchObject, type Requirement,
 } from '@/lib/match/requirement';
 
 /**
@@ -79,10 +80,33 @@ export async function trackRequirements(): Promise<TrackReport> {
   for (const r of reqs) {
     const since = r.tracked_checked_at ?? r.created_at;
 
+    const req: Requirement = {
+      deal_type: r.deal_type,
+      budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
+      budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+      budgetCurrency: r.budget_currency,
+      zones: jsonArray<string>(r.zones),
+      rooms: jsonArray<number>(r.rooms),
+      // Новые условия трек тоже обязан учитывать: иначе клиенту,
+      // ищущему дом до 150 м², прилетала бы задача про гараж.
+      kinds: jsonArray<string>(r.kinds),
+      areaMin: r.area_min,
+      areaMax: r.area_max,
+    };
+
+    // Заявка, которая ничего не сужает, отсеивается ДО перебора объектов
+    // и даже до запроса за ними. То же правило стоит в
+    // objectMatchesRequirement, здесь оно только раньше: спрашивать сотню
+    // объектов, чтобы сто раз получить «нет», незачем.
+    //
+    // Отметку просмотра всё равно двигаем — ниже, общим путём: иначе
+    // каждый прогон перебирал бы те же заявки заново.
+    const narrows = requirementNarrows(req);
+
     // Только опубликованные ПОЗЖЕ отметки — то есть новые с прошлого
     // прогона. Объект, который уже был в каталоге, когда включили
     // отслеживание, — это история, а не новость.
-    const objects = await all<{
+    const objects = !narrows ? [] : await all<{
       id: string; deal_type: 'rent' | 'sale'; kind: string; address: string;
       zone: string | null; rooms: number | null; area: number | null;
       price: number; currency: string;
@@ -97,20 +121,6 @@ export async function trackRequirements(): Promise<TrackReport> {
         limit ?`,
       since, r.deal_type, PER_REQUIREMENT,
     );
-
-    const req: Requirement = {
-      deal_type: r.deal_type,
-      budgetMin: r.budget_min_minor === null ? null : r.budget_min_minor / 100,
-      budgetMax: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
-      budgetCurrency: r.budget_currency,
-      zones: jsonArray<string>(r.zones),
-      rooms: jsonArray<number>(r.rooms),
-      // Новые условия трек тоже обязан учитывать: иначе клиенту,
-      // ищущему дом до 150 м², прилетала бы задача про гараж.
-      kinds: jsonArray<string>(r.kinds),
-      areaMin: r.area_min,
-      areaMax: r.area_max,
-    };
 
     const writes = [];
     for (const o of objects) {
