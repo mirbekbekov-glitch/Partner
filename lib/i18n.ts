@@ -179,6 +179,7 @@ type Dict = {
   mapNav: string; mapTitle: string; mapLead: string; mapMove: string;
   mapEmpty: string; mapLoading: string; mapMoney: string;
   areaFrom: string; areaTo: string;
+  searchLabel: string; searchHint: string;
   mapPartial: (shown: number, total: number) => string;
   mapFix: string;
   /* Сокращения чисел на булавке. */
@@ -390,6 +391,7 @@ const ru: Dict = {
   mapLoading: 'Ищем…',
   mapMoney: 'Цены в',
   areaFrom: 'Площадь от, м²', areaTo: 'Площадь до, м²',
+  searchLabel: 'Поиск', searchHint: 'улица, район, ЖК',
   mapPartial: (shown, total) => `Показаны ${shown} из ${total} — приблизьте карту или сузьте поиск.`,
   mapFix: 'Ошибка на карте? Сообщите в OpenStreetMap',
   mln: ' млн', thd: ' тыс.', somShort: ' с',
@@ -593,6 +595,7 @@ const ky: Dict = {
   mapLoading: 'Издеп жатабыз…',
   mapMoney: 'Баалар',
   areaFrom: 'Аянты, м²-ден', areaTo: 'Аянты, м²-ге чейин',
+  searchLabel: 'Издөө', searchHint: 'көчө, район, ТҮК',
   mapPartial: (shown, total) => `${total} ичинен ${shown} көрсөтүлдү — картаны жакындатыңыз.`,
   mapFix: 'Картада ката барбы? OpenStreetMap’ке билдириңиз',
   mln: ' млн', thd: ' миң', somShort: ' с',
@@ -796,6 +799,7 @@ const en: Dict = {
   mapLoading: 'Searching…',
   mapMoney: 'Prices in',
   areaFrom: 'Area from, m²', areaTo: 'Area to, m²',
+  searchLabel: 'Search', searchHint: 'street, district, complex',
   mapPartial: (shown, total) => `Showing ${shown} of ${total} — zoom in or narrow the search.`,
   mapFix: 'Something wrong on the map? Tell OpenStreetMap',
   mln: 'M', thd: 'K', somShort: ' som',
@@ -998,6 +1002,7 @@ const zh: Dict = {
   mapLoading: '搜索中…',
   mapMoney: '价格单位',
   areaFrom: '面积从，m²', areaTo: '面积至，m²',
+  searchLabel: '搜索', searchHint: '街道、区、小区',
   mapPartial: (shown, total) => `已显示 ${total} 套中的 ${shown} 套，请放大或缩小筛选范围。`,
   mapFix: '地图有误？请告知 OpenStreetMap',
   mln: '百万', thd: '千', somShort: '索姆',

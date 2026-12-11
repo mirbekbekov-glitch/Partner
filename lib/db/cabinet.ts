@@ -9,6 +9,7 @@ import {
   addressColumn, addressExact, contactVisible, dealParty, objectEditable,
 } from './visibility';
 import { publicPlace } from '../address';
+import { streetPatterns } from '../street-renames';
 import { normalizePhone, searchText } from './normalize';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
@@ -1141,6 +1142,16 @@ function personSearch(
   const like = mark();
   const params = [`%${searchText(text)}%`];
 
+  /* Улицу могли переименовать. Агент ищет «Льва Толстого», а объект
+     заведён как «Шабдан Баатыра»: постановление № 89 от 31 марта 2026.
+     Расширяем ТОЛЬКО когда весь запрос — это название улицы: в «офис
+     Льва Толстого 20» человек уже сузил поиск сам, и подмешивать ему
+     соседние направления значит возвращать лишнее. */
+  const alsoStreets = streetPatterns(text);
+  const streetSql = alsoStreets
+    .map((stem: string) => { const m = mark(); params.push(`%${stem}%`); return ` or ${textCol} like ${m}`; })
+    .join('');
+
   let byPhone = '';
   if (digits.length >= 3) {
     const found = mark();
@@ -1151,7 +1162,7 @@ function personSearch(
   }
 
   return {
-    sql: `(${textCol} like ${like}
+    sql: `(${textCol} like ${like}${streetSql}
            or exists (select 1 ${contactScope}
                         and ${visibleSql}
                         and (pc.search_text like ${like}${byPhone})))`,

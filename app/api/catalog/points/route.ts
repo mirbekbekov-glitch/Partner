@@ -52,6 +52,7 @@ export async function GET(request: Request) {
       // Площадь тоже: иначе отбор работал бы при первой загрузке и тихо
       // пропадал при первом же перемещении карты — а это хуже, чем если
       // бы его не было вовсе.
+      q: f.q,
       areaMin: f.areaMin,
       areaMax: f.areaMax,
       priceMin: f.priceMin,

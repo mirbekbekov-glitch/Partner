@@ -4472,6 +4472,37 @@ export default {
         byOther.items.map((i) => i.address).join(' | '));
       check('а своя по-прежнему находится',
         byOther.items.some((i) => i.id === renamed.id));
+
+      // ТО ЖЕ В КАБИНЕТЕ.
+      //
+      // Витрина и кабинет ищут разными запросами, и словарь нужен обоим:
+      // агент помнит улицу по-старому ничуть не реже клиента. Сначала
+      // словарь попал только в витрину — а на витрине поиска по тексту
+      // нет вовсе, так что видимой пользы не было никакой.
+      // Витрина теперь тоже принимает слова: на сайте появилась строка
+      // поиска. Раньше параметр не передавался ниоткуда, и словарь
+      // переименований в витрине был мёртвым кодом.
+      const site = await catalogPage({ q: 'Льва Толстого' });
+      check('витрина находит по прежнему названию улицы',
+        site.items.some((i) => i.id === renamed.id), `нашлось ${site.items.length}`);
+      const siteOther = await catalogPage({ q: 'Киевская' });
+      check('и чужую улицу витрина не отдаёт',
+        !siteOther.items.some((i) => i.id === renamed.id), `нашлось ${siteOther.items.length}`);
+
+      const inCabinet = await objectList({ q: 'Льва Толстого', perPage: 200 });
+      check('кабинет находит по прежнему названию улицы',
+        inCabinet.rows.some((r) => r.id === renamed.id),
+        `нашлось ${inCabinet.rows.length}`);
+      check('и однофамильную улицу в кабинет не тащит',
+        !inCabinet.rows.some((r) => r.id === namesake.id),
+        inCabinet.rows.map((r) => r.address).join(' | '));
+
+      // Запрос, где кроме улицы есть что-то ещё, не расширяется: человек
+      // сузил поиск сам.
+      const narrowed = await objectList({ q: 'офис Льва Толстого', perPage: 200 });
+      check('уточнённый запрос соседние улицы не подмешивает',
+        !narrowed.rows.some((r) => r.id === renamed.id),
+        `нашлось ${narrowed.rows.length}`);
     }
 
     check('зоны витрины перечисляются', (await catalogZones()).includes('Центр'));

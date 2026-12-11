@@ -88,6 +88,7 @@ export default async function MapPage({
       cities: f.region && !f.city ? citiesOf(f.region) : null,
       zone: f.zone,
       rooms: f.rooms,
+      q: f.q,
       areaMin: f.areaMin,
       areaMax: f.areaMax,
       priceMin: f.priceMin,
@@ -107,6 +108,7 @@ export default async function MapPage({
   if (f.city) query.set('city', f.city);
   if (f.zone) query.set('zone', f.zone);
   if (f.rooms) query.set('rooms', String(f.rooms));
+  if (f.q) query.set('q', f.q);
   if (f.areaMin != null) query.set('area_from', String(f.areaMin));
   if (f.areaMax != null) query.set('area_to', String(f.areaMax));
   if (f.priceMin != null) query.set('from', String(f.priceMin));

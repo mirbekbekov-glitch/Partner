@@ -132,6 +132,7 @@ async function CatalogBody({
 
   try {
     const page = await catalogPage({
+      q: f.q,
       deal,
       term: f.anyTerm && deal === 'rent' ? 'any' : null,
       kind: f.kind,
@@ -139,6 +140,11 @@ async function CatalogBody({
       cities: regionCities,
       zone: f.zone,
       rooms: f.rooms,
+      // Площадь: поле на пульте есть, и без этой строки оно молча не
+      // работало бы в каталоге, работая на карте. Хуже, чем если бы поля
+      // не было: человек верит, что отобрал, и смотрит не то.
+      areaMin: f.areaMin,
+      areaMax: f.areaMax,
       priceMin: f.priceMin,
       priceMax: f.priceMax,
       money,

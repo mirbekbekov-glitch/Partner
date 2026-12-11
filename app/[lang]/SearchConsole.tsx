@@ -113,6 +113,15 @@ export function SearchConsole({
                    regionLabel={d.regionLabel} cityLabel={d.cityLabel}
                    zoneLabel={d.zoneLabel} anyLabel={d.anyKind}
                    searchHint={d.zoneSearch} emptyHint={d.zoneNone} />
+          {/* Поиск словами — первым полем. Человек, который знает улицу,
+              не должен искать её списками: он пишет «Киевская» и видит
+              Киевскую. Списки отвечают на «какое жильё», поиск — на
+              «где именно». */}
+          <div className="cell wide">
+            <label htmlFor="q">{d.searchLabel}</label>
+            <input id="q" name="q" type="search" defaultValue={f.q ?? ''}
+                   placeholder={d.searchHint} autoComplete="off" />
+          </div>
           <div className="cell">
             <label htmlFor="kind">{d.kind}</label>
             <select id="kind" name="kind" defaultValue={f.kind ?? ''}>
