@@ -191,7 +191,8 @@ import {
   requirementStageCounts,
 } from '@/lib/db/cabinet';
 import {
-  judge, nearNote, objectMatchesRequirement, type Requirement as MatchReq,
+  judge, nearNote, objectMatchesRequirement, requirementNarrows,
+  type Requirement as MatchReq,
 } from '@/lib/match/requirement';
 import { setRequirementTracked } from '@/lib/db/requirements';
 import { trackRequirements } from '@/lib/db/track';
@@ -7739,6 +7740,38 @@ export default {
     // Цена в сомах приводится к долларам: 5 000 000 / 87 ≈ 57 471 < 60 000.
     check('цена в сомах сводится к бюджету в долларах',
       objectMatchesRequirement(needReq, trkObj({ currency: 'KGS', price: 5_000_000 }), 87) === true);
+
+    // --- Заявка обязана сужать круг ---------------------------------------
+    //
+    // 7 декабря два опубликованных объекта завели 375 задач на четверых
+    // агентов: отслеживаемых заявок было 941, и у 178 не стояло ни одного
+    // условия. Пустая заявка проходила разбор без единого промаха —
+    // промахнуться не обо что — и совпадала со всем каталогом.
+    const emptyReq: MatchReq = {
+      deal_type: 'sale', budgetMin: null, budgetMax: null, budgetCurrency: 'USD',
+      zones: [], rooms: [], kinds: [], areaMin: null, areaMax: null,
+    };
+    check('пустая заявка ничего не сужает', requirementNarrows(emptyReq) === false);
+    check('и потому не совпадает ни с чем',
+      objectMatchesRequirement(emptyReq, trkObj(), 87) === false);
+
+    // Тип жилья — не сужение: «квартира в аренду» это раздел каталога, а
+    // не запрос клиента. Под него подходит всё, что в разделе лежит.
+    const kindOnly: MatchReq = { ...emptyReq, kinds: ['flat'] };
+    check('один только тип жилья не сужает', requirementNarrows(kindOnly) === false);
+    check('заявка с одним типом задач не заводит',
+      objectMatchesRequirement(kindOnly, trkObj(), 87) === false);
+
+    // А любой сужающий признак — сужает, даже один.
+    for (const [name, over] of [
+      ['бюджет', { budgetMax: 60000 }],
+      ['район', { zones: ['Асанбай'] }],
+      ['комнаты', { rooms: [2] }],
+      ['площадь', { areaMin: 50 }],
+    ] as [string, Partial<MatchReq>][]) {
+      check(`${name} сужает круг`,
+        requirementNarrows({ ...emptyReq, ...over }) === true);
+    }
     check('без курса сомовая цена против бюджета не проверяется и не совпадает',
       objectMatchesRequirement(needReq, trkObj({ currency: 'KGS', price: 5_000_000 }), null) === false);
 
@@ -7809,6 +7842,29 @@ export default {
     const report2 = await trackRequirements();
     check('повторный прогон не повторяет задачу по тому же объекту',
       report2.tasks === 0, JSON.stringify(report2));
+
+    // Заявка без единого условия не заводит задач, даже когда объект
+    // новый и опубликован. Это тот самый прогон 7 декабря: 178 пустых
+    // заявок совпали со всем каталогом разом.
+    await db.prepare(
+      `update requirements
+          set tracked = 1, tracked_checked_at = ?, zones = '[]', rooms = '[]',
+              kinds = '[]', budget_min_minor = null, budget_max_minor = null,
+              area_min = null, area_max = null
+        where id = ?`,
+    ).bind(new Date(Date.now() - 3600_000).toISOString(), trackedReq.id).run();
+
+    const beforeEmpty = await db.prepare(
+      `select count(*) as n from activities where entity_id = ? and kind = 'task'`,
+    ).bind(trackedReq.id).first<{ n: number }>();
+    await seedPub('trk-empty', 2, 55000_00, 'Асанбай', iso());
+    const reportEmpty = await trackRequirements();
+    const afterEmpty = await db.prepare(
+      `select count(*) as n from activities where entity_id = ? and kind = 'task'`,
+    ).bind(trackedReq.id).first<{ n: number }>();
+    check('заявка без условий задач не заводит',
+      reportEmpty.tasks === 0 && afterEmpty?.n === beforeEmpty?.n,
+      `${JSON.stringify(reportEmpty)}, было ${beforeEmpty?.n}, стало ${afterEmpty?.n}`);
 
     // Выключенное отслеживание трек не трогает.
     await db.prepare(`update requirements set tracked = 0 where id = ?`).bind(trackedReq.id).run();
