@@ -208,3 +208,20 @@ export function splitStreets(terms: string[]): {
 
   return { plain, groups };
 }
+
+/**
+ * Основы для поиска, если ВЕСЬ запрос — это название улицы.
+ *
+ * Осторожно нарочно: расширяем запрос только когда в нём нет ничего,
+ * кроме названия. «Льва Толстого» — да; «офис Льва Толстого 20» —
+ * нет, там человек уже сузил поиск сам, и подмешивать ему соседние
+ * направления значит возвращать лишнее.
+ */
+export function streetPatterns(text: string): string[] {
+  const terms = text.toLowerCase().replace(/ё/g, 'е')
+    .split(/[\s,/]+/).filter(Boolean);
+  if (terms.length === 0) return [];
+
+  const { plain, groups } = splitStreets(terms);
+  return plain.length === 0 && groups.length === 1 ? groups[0]! : [];
+}
