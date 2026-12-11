@@ -1875,6 +1875,10 @@ a.agent-row:hover { background: var(--sunk); }
 /* Карта занимает остаток экрана, а не весь: над ней теперь пульт. */
 .map-console + .map-page { height: auto; min-height: 60vh;
   grid-template-rows: minmax(420px, calc(100dvh - var(--header-h) - 220px)); }
+/* Номер с именем под ним: имя мельче и тише — звонят по номеру, а имя
+   отвечает на вопрос «кому». */
+.callout a.mono { display: flex; flex-direction: column; gap: 1px; }
+.callout a.mono .key { font-size: 0.75rem; font-weight: 600; }
 .map-money { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; }
 .map-money a { display: inline-flex; align-items: center; justify-content: center;
   min-width: 30px; height: 26px; padding: 0 8px; border: 1px solid var(--line);

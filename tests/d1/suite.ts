@@ -207,7 +207,7 @@ import {
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
-import { AGENCY_PHONES, agencyPhonesBesides } from '@/lib/agency';
+import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
 } from '@/lib/db/price-proposals';
@@ -4540,6 +4540,28 @@ export default {
         agencyPhonesBesides('+996 555 11 22 33').length === AGENCY_PHONES.length);
       check('пустой номер ничего не убирает',
         agencyPhonesBesides(null).length === AGENCY_PHONES.length);
+
+      // НОМЕР ПОДПИСАН ТЕМ, КТО НА НЁМ СИДИТ.
+      //
+      // Отдельного номера у площадки нет. Пока подпись гласила «Отдел
+      // продаж», посетитель думал, что звонит в контору, а попадал к
+      // человеку, который может быть на показе. Решение владельца:
+      // называть вещи своими именами. Имя берётся из базы — написанное
+      // рядом со списком устарело бы молча, когда агент уйдёт.
+      const staff = [
+        { id: 'a1', full_name: 'Ражапов Кайрат', phone: AGENCY_PHONES[0]!.href.replace('tel:', '') },
+        { id: 'a2', full_name: 'Посторонний Человек', phone: '+996 555 11 22 33' },
+      ];
+      const named = agencyLines(staff);
+      check('номер подписан именем агента',
+        named[0]?.name === 'Ражапов Кайрат', JSON.stringify(named[0]));
+      check('номер без агента остаётся без имени',
+        named.slice(1).every((p) => p.name === null),
+        JSON.stringify(named.slice(1)));
+      check('чужой агент имени не даёт',
+        !named.some((p) => p.name === 'Посторонний Человек'));
+      check('свой номер и здесь не повторяется',
+        agencyLines(staff, AGENCY_PHONES[0]!.href).length === AGENCY_PHONES.length - 1);
     }
 
     check('зоны витрины перечисляются', (await catalogZones()).includes('Центр'));
