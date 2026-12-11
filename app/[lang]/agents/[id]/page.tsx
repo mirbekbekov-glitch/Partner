@@ -6,7 +6,7 @@ import { catalogAgentById, catalogPage } from '@/lib/db/catalog';
 import { firstPhoto, publicMoney } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
 import { t, spaceName, LANGS, isLang, type Lang } from '@/lib/i18n';
-import { AGENCY_PHONES } from '@/lib/agency';
+import { agencyPhonesBesides } from '@/lib/agency';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
 import { RequestPitch } from '../../../RequestPitch';
@@ -104,7 +104,7 @@ export default async function AgentPage({
             <div className="callout" style={{ marginTop: 16 }}>
               <b>{d.callNow}</b>
               <span className="mini">{d.salesDept}</span>
-              {AGENCY_PHONES.map((p) => (
+              {agencyPhonesBesides(agent.phone).map((p) => (
                 <a key={p.href} href={p.href} className="mono">{p.display}</a>
               ))}
             </div>

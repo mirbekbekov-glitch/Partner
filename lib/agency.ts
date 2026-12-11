@@ -15,6 +15,25 @@ export const AGENCY_PHONES: Phone[] = [
   { display: '+996 505 804 402', href: 'tel:+996505804402' },
 ];
 
+/**
+ * Номера агентства БЕЗ номера этого человека.
+ *
+ * Сегодня в списке выше стоят личные мобильные трёх агентов. На
+ * странице агента это выглядело так: его собственный номер показывался
+ * четыре раза — своим, в кнопке звонка, и ещё раз ниже, подписанный
+ * «Отдел продаж». Человек видит один и тот же номер под двумя разными
+ * обещаниями и перестаёт верить обоим.
+ *
+ * Поэтому запасной путь показывается как запасной: номер, по которому
+ * посетитель уже звонит, в нём не повторяется.
+ */
+export function agencyPhonesBesides(phone: string | null | undefined): Phone[] {
+  const digits = (phone ?? '').replace(/\D/g, '');
+  if (digits.length < 9) return AGENCY_PHONES;
+  const tail = digits.slice(-9);
+  return AGENCY_PHONES.filter((p) => !p.href.replace(/\D/g, '').endsWith(tail));
+}
+
 export const AGENCY_NAME = 'Liberterra';
 
 /**
