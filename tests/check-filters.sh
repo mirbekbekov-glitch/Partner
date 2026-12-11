@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PAGES=("$ROOT/app/[lang]/page.tsx" "$ROOT/app/[lang]/map/page.tsx")
 
 # Поля отбора, которые пульт показывает человеку.
-FIELDS=(kind city zone rooms areaMin areaMax priceMin priceMax)
+FIELDS=(q kind city zone rooms areaMin areaMax priceMin priceMax)
 
 bad=0
 for field in "${FIELDS[@]}"; do

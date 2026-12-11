@@ -36,6 +36,14 @@ export type CatalogFilters = {
   region: string | null;
   city: string | null;
   zone: string | null;
+  /**
+   * Слова поиска: адрес, район, что угодно из текста объявления.
+   *
+   * Фильтры отвечают на вопрос «какое жильё», поиск — на вопрос «где
+   * именно». Человек, который знает улицу, не должен подбирать её
+   * списками: он пишет «Киевская» и видит Киевскую.
+   */
+  q: string | null;
   rooms: number | null;
   /**
    * Площадь в квадратных метрах.
@@ -91,6 +99,7 @@ export function parseCatalogFilters(
     region: one('region')?.trim() || null,
     city: one('city')?.trim() || null,
     zone: one('zone')?.trim() || null,
+    q: one('q')?.trim() || null,
     rooms: num(one('rooms')),
     areaMin: num(one('area_from')),
     areaMax: num(one('area_to')),
@@ -119,6 +128,7 @@ export function catalogHref(lang: string, f: CatalogFilters, page: number) {
   if (f.city) p.set('city', f.city);
   if (f.zone) p.set('zone', f.zone);
   if (f.rooms) p.set('rooms', String(f.rooms));
+  if (f.q) p.set('q', f.q);
   if (f.areaMin != null) p.set('area_from', String(f.areaMin));
   if (f.areaMax != null) p.set('area_to', String(f.areaMax));
   if (f.priceMin != null) p.set('from', String(f.priceMin));
@@ -130,7 +140,7 @@ export function catalogHref(lang: string, f: CatalogFilters, page: number) {
 }
 
 export const hasAnyFilter = (f: CatalogFilters) =>
-  Boolean(f.deal || f.kind || f.region || f.city || f.zone || f.rooms
+  Boolean(f.q || f.deal || f.kind || f.region || f.city || f.zone || f.rooms
     || f.areaMin != null || f.areaMax != null
     || f.priceMin != null || f.priceMax != null);
 

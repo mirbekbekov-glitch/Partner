@@ -132,6 +132,7 @@ async function CatalogBody({
 
   try {
     const page = await catalogPage({
+      q: f.q,
       deal,
       term: f.anyTerm && deal === 'rent' ? 'any' : null,
       kind: f.kind,
