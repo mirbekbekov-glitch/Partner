@@ -7,6 +7,7 @@ import {
   Activity,
   AtSign,
   Building2,
+  ChevronRight,
   Calculator,
   CalendarCheck,
   CheckCircle2,
@@ -119,6 +120,37 @@ const GROUPS = [
   },
 ] as const;
 
+/**
+ * Раздел администратора — такая же группа, как остальные.
+ *
+ * Раньше он рисовался отдельной веткой прямо в разметке: заголовок и
+ * семь ссылок подряд. Пока группы были просто подписями, разницы не
+ * было; теперь группы сворачиваются, и отдельная ветка означала бы, что
+ * самый длинный раздел — единственный, который свернуть нельзя.
+ */
+const ADMIN_GROUP = {
+  title: 'Администратор',
+  items: [
+    { href: '/cabinet/admin/agents', label: 'Агенты', icon: UserCog,
+      hint: 'Кто работает: доступ, роли, показатели' },
+    { href: '/cabinet/admin/photos', label: 'Миниатюры', icon: ImageIcon,
+      hint: 'Пересборка превью фотографий' },
+    { href: '/cabinet/admin/telegram', label: 'Telegram', icon: Send,
+      hint: 'Связь с группой: проверка и сообщение' },
+    { href: '/cabinet/admin/threads', label: 'Threads', icon: AtSign,
+      hint: 'Публикации объектов в Threads' },
+    { href: '/cabinet/admin/calls', label: 'Звонки', icon: PhoneCall,
+      hint: 'Почему разговор появляется не сразу' },
+    { href: '/cabinet/admin/bitrix', label: 'Битрикс24', icon: Database,
+      hint: 'Что осталось в ленте сделок старой CRM' },
+    { href: '/cabinet/admin/health', label: 'Состояние', icon: Activity,
+      hint: 'Здоровье системы: база, хранилище, очереди' },
+  ],
+} as const;
+
+/** Где человек хранит, какие разделы держит открытыми. */
+const OPEN_KEY = 'crm-nav-open';
+
 export function CabinetSidebar({
   fullName,
   isAdmin,
@@ -130,6 +162,39 @@ export function CabinetSidebar({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+
+  const groups = isAdmin ? [...GROUPS, ADMIN_GROUP] : GROUPS;
+
+  /* Какой раздел открыт.
+   *
+   * Разделов шесть, пунктов в них двадцать три — столбик не помещался на
+   * экран и прокручивался отдельно от страницы. Свёрнутые разделы
+   * возвращают меню к обозримому: видно, из чего состоит кабинет, а
+   * подробности раскрываются по нажатию.
+   *
+   * Пусто означает «ещё не решал»: тогда открыт раздел той страницы, на
+   * которой человек стоит. Как только он нажал на заголовок сам, решает
+   * он, и выбор переживает перезагрузку. */
+  const [opened, setOpened] = useState<Record<string, boolean> | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(OPEN_KEY);
+      setOpened(saved ? (JSON.parse(saved) as Record<string, boolean>) : {});
+    } catch {
+      // Хранилище бывает закрыто настройками браузера. Это не повод
+      // ломать меню: тогда разделы просто не запоминаются.
+      setOpened({});
+    }
+  }, []);
+
+  const toggle = (title: string) => {
+    setOpened((was) => {
+      const next = { ...(was ?? {}), [title]: !(was ?? {})[title] };
+      try { window.localStorage.setItem(OPEN_KEY, JSON.stringify(next)); } catch { /* см. выше */ }
+      return next;
+    });
+  };
 
   const burgerRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -220,33 +285,38 @@ export function CabinetSidebar({
         </div>
 
         <nav className="crm-nav" aria-label="Разделы кабинета">
-          {GROUPS.map((g) => (
-            <div key={g.title ?? 'top'} className="crm-nav-group">
-              {g.title ? <span className="crm-nav-sep">{g.title}</span> : null}
-              {g.items.map((i) =>
-                link(i.href, i.label, i.icon, 'exact' in i ? i.exact : false, i.hint),
-              )}
-            </div>
-          ))}
-          {isAdmin ? (
-            <>
-              <span className="crm-nav-sep">Администратор</span>
-              {link('/cabinet/admin/agents', 'Агенты', UserCog, false,
-                'Кто работает: доступ, роли, показатели')}
-              {link('/cabinet/admin/photos', 'Миниатюры', ImageIcon, false,
-                'Пересборка превью фотографий')}
-              {link('/cabinet/admin/telegram', 'Telegram', Send, false,
-                'Связь с группой: проверка и сообщение')}
-              {link('/cabinet/admin/threads', 'Threads', AtSign, false,
-                'Публикации объектов в Threads')}
-              {link('/cabinet/admin/calls', 'Звонки', PhoneCall, false,
-                'Почему разговор появляется не сразу')}
-              {link('/cabinet/admin/bitrix', 'Битрикс24', Database, false,
-                'Что осталось в ленте сделок старой CRM')}
-              {link('/cabinet/admin/health', 'Состояние', Activity, false,
-                'Здоровье системы: база, хранилище, очереди')}
-            </>
-          ) : null}
+          {groups.map((g) => {
+            const items = g.items.map((i) =>
+              link(i.href, i.label, i.icon, 'exact' in i ? i.exact : false, i.hint));
+
+            // Раздел без заголовка («Кабинет») сворачивать не за что.
+            if (!g.title) {
+              return <div key="top" className="crm-nav-group">{items}</div>;
+            }
+
+            /* Раздел страницы, на которой стоим, открыт всегда. Иначе
+               человек, пришедший по ссылке, видел бы свёрнутый столбик и
+               ни одного следа того, где он находится. */
+            const here = g.items.some((i) => isActive(i.href));
+            const shown = here || (opened === null ? here : opened[g.title] === true);
+            const id = `crm-group-${g.title}`;
+
+            return (
+              <div key={g.title} className="crm-nav-group" data-open={shown ? 'true' : 'false'}>
+                <button
+                  type="button"
+                  className="crm-nav-sep"
+                  aria-expanded={shown}
+                  aria-controls={id}
+                  onClick={() => toggle(g.title)}
+                >
+                  <ChevronRight size={14} aria-hidden="true" className="crm-nav-chevron" />
+                  <span>{g.title}</span>
+                </button>
+                <div id={id} className="crm-nav-items" hidden={!shown}>{items}</div>
+              </div>
+            );
+          })}
         </nav>
 
         <div className="crm-side-foot">

@@ -112,6 +112,28 @@ form.stack.card { max-width: 880px; }
   color: var(--muted);
 }
 
+/* Заголовок раздела — кнопка: по ней сворачивают и разворачивают.
+   Выглядеть он должен подписью, а не кнопкой: рамка и фон спорили бы с
+   пунктами меню, ради которых он и стоит. */
+button.crm-nav-sep {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+button.crm-nav-sep:hover { color: var(--ink); }
+/* Галочка поворачивается вниз, когда раздел открыт: по ней видно
+   состояние, не читая содержимого. */
+.crm-nav-chevron { flex: none; transition: transform .15s; }
+.crm-nav-group[data-open='true'] .crm-nav-chevron { transform: rotate(90deg); }
+.crm-nav-items { display: flex; flex-direction: column; gap: 2px; }
+
 .crm-link {
   display: flex;
   align-items: center;
