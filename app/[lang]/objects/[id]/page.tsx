@@ -1,13 +1,13 @@
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import { catalogObject, catalogAgent, catalogRate } from '@/lib/db/catalog';
+import { catalogObject, catalogAgent, catalogAgents, catalogRate } from '@/lib/db/catalog';
 import {
   allPhotos, firstPhoto, daysSince, publicMoney, priceView, parseCatalogFilters,
 } from '@/lib/catalog-params';
 import type { Money } from '@/lib/fx';
 import { t, spaceName, freshWordIn, LOCALE, LANGS, isLang, type Lang } from '@/lib/i18n';
-import { agencyPhonesBesides } from '@/lib/agency';
+import { agencyLines } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
 import { partnerOffers } from '@/lib/db/cobroke';
@@ -154,10 +154,16 @@ export default async function PublicObject({
 
   // Кто ведёт объект. Витрина отдаёт ровно три поля — имя, год начала
   // работы и номер в реестре, и только подтверждённый администратором.
-  // Телефона и почты агента здесь нет: звонок идёт в отдел продаж.
+  // Телефона агента здесь нет: звонить предлагается по номерам ниже.
   // Запрос необязательный: если агента не нашли, страница просто обходится
   // без блока, а не ломается.
   const agent = await catalogAgent(o.id).catch(() => null);
+
+  /* Номера подписаны именами. Отдельного номера у площадки нет, за
+     каждым сидит живой агент — и посетитель должен видеть, кому звонит,
+     а не думать, что попадёт в контору. Имена из базы: список агентов
+     публичный, а написанные рядом со списком устарели бы молча. */
+  const lines = agencyLines(await catalogAgents().catch(() => []));
   const years = agent?.works_since ? new Date().getFullYear() - agent.works_since : null;
 
   const photos = allPhotos(o.photos);
@@ -335,8 +341,11 @@ export default async function PublicObject({
             <div className="callout">
               <b>{d.callNow}</b>
               <span className="mini">{d.salesDept}</span>
-              {agencyPhonesBesides(agent?.phone).map((p) => (
-                <a key={p.href} href={p.href} className="mono">{p.display}</a>
+              {lines.map((p) => (
+                <a key={p.href} href={p.href} className="mono">
+                  {p.display}
+                  {p.name ? <span className="key">{p.name}</span> : null}
+                </a>
               ))}
             </div>
           </div>

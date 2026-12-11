@@ -15,6 +15,47 @@ export const AGENCY_PHONES: Phone[] = [
   { display: '+996 505 804 402', href: 'tel:+996505804402' },
 ];
 
+/** Номер агентства с именем того, кто на нём сидит. */
+export type AgencyLine = Phone & { name: string | null; id: string | null };
+
+/** Девять цифр номера: «0500 804 402» и «+996 500 804 402» — один номер. */
+function tail9(phone: string | null | undefined): string {
+  const digits = (phone ?? '').replace(/\D/g, '');
+  return digits.length >= 9 ? digits.slice(-9) : '';
+}
+
+/**
+ * Номера агентства, подписанные именами.
+ *
+ * Отдельного номера у площадки нет: в списке стоят личные мобильные
+ * агентов. Подпись «Отдел продаж» обещала посетителю то, чего нет —
+ * звонок уходил не в контору, а конкретному человеку, который может
+ * быть на показе. Решение владельца от 11 декабря 2026: называть вещи
+ * своими именами, а не заводить номер конторы.
+ *
+ * Имя берётся из базы по номеру, а не пишется рядом со списком: иначе
+ * ушедший агент остался бы на сайте именем, пока кто-нибудь не заметит.
+ * Номер без агента показывается сам по себе — врать о нём нечего.
+ */
+export function agencyLines(
+  agents: { id: string; full_name: string; phone: string | null }[],
+  besides?: string | null,
+): AgencyLine[] {
+  const skip = tail9(besides);
+  const byPhone = new Map<string, { id: string; full_name: string }>();
+  for (const a of agents) {
+    const key = tail9(a.phone);
+    if (key && !byPhone.has(key)) byPhone.set(key, a);
+  }
+
+  return AGENCY_PHONES
+    .filter((p) => !skip || tail9(p.href) !== skip)
+    .map((p) => {
+      const who = byPhone.get(tail9(p.href));
+      return { ...p, name: who?.full_name ?? null, id: who?.id ?? null };
+    });
+}
+
 /**
  * Номера агентства БЕЗ номера этого человека.
  *

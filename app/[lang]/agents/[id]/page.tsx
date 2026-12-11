@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
-import { catalogAgentById, catalogPage } from '@/lib/db/catalog';
+import { catalogAgentById, catalogAgents, catalogPage } from '@/lib/db/catalog';
 import { firstPhoto, publicMoney } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
 import { t, spaceName, LANGS, isLang, type Lang } from '@/lib/i18n';
-import { agencyPhonesBesides } from '@/lib/agency';
+import { agencyLines } from '@/lib/agency';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
 import { RequestPitch } from '../../../RequestPitch';
@@ -35,7 +35,13 @@ async function load(id: string) {
   const agent = await catalogAgentById(id);
   if (!agent) return null;
   const objects = await catalogPage({ agent: id, pageSize: 60 });
-  return { agent, objects };
+
+  /* Запасной путь подписан именами, а не словами «отдел продаж»:
+     отдельного номера у площадки нет, и за каждым номером сидит
+     конкретный человек. Имена берутся из базы — список агентов и так
+     публичный. */
+  const lines = agencyLines(await catalogAgents().catch(() => []), agent.phone);
+  return { agent, objects, lines };
 }
 
 export async function generateMetadata(
@@ -71,7 +77,7 @@ export default async function AgentPage({
   const found = await load(id);
   if (!found) notFound();
 
-  const { agent, objects } = found;
+  const { agent, objects, lines } = found;
   const years = agent.works_since ? new Date().getFullYear() - agent.works_since : null;
 
   return (
@@ -104,8 +110,11 @@ export default async function AgentPage({
             <div className="callout" style={{ marginTop: 16 }}>
               <b>{d.callNow}</b>
               <span className="mini">{d.salesDept}</span>
-              {agencyPhonesBesides(agent.phone).map((p) => (
-                <a key={p.href} href={p.href} className="mono">{p.display}</a>
+              {lines.map((p) => (
+                <a key={p.href} href={p.href} className="mono">
+                  {p.display}
+                  {p.name ? <span className="key">{p.name}</span> : null}
+                </a>
               ))}
             </div>
           </div>
