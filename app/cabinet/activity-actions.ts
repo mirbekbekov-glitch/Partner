@@ -40,6 +40,10 @@ function touch() {
   revalidatePath('/cabinet/requirements', 'layout');
   revalidatePath('/cabinet/deals', 'layout');
   revalidatePath('/cabinet');
+  // Полоса дел живёт в МАКЕТЕ кабинета, а не на странице: без 'layout'
+  // она осталась бы с закрытой задачей до перезагрузки страницы, потому
+  // что переходы внутри кабинета макет не перерисовывают.
+  revalidatePath('/cabinet', 'layout');
 }
 
 /**
@@ -104,6 +108,14 @@ export async function addActivity(formData: FormData): Promise<ActivityResult> {
   // только что записанное лента показывает из ответа.
   revalidatePath('/cabinet/activities');
   revalidatePath('/cabinet');
+
+  // Задача СО СРОКОМ попадает в полосу дел, а полоса в макете — её
+  // обновляет только 'layout'. Это и есть та самая перерисовка
+  // карточки, которой абзац выше велел избегать, поэтому она здесь не
+  // всегда, а только когда срок назван: заметка без срока в полосу не
+  // идёт, и платить за неё нечем.
+  if (!error && str(formData.get('due_at'))) revalidatePath('/cabinet', 'layout');
+
   return { error, added: error ? undefined : added };
 }
 

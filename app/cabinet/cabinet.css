@@ -1440,3 +1440,130 @@ a.tbl-sub:hover { color: var(--accent); }
   background: none; border-color: transparent;
 }
 .call-new-pick button[value='skip']:hover { color: var(--fg); background: var(--sunk); }
+
+/* ── Полоса дел ───────────────────────────────────────────
+   Едет со всеми экранами кабинета и прилипает к верху: показ в шесть
+   вечера должен попадаться на глаза тому, кто весь день сидит в
+   воронке, а не ждать, пока человек зайдёт на страницу задач.
+
+   Отрицательные поля гасят отступы .crm-content: полоса идёт во всю
+   ширину, как и положено полосе, а не висит в колонке с полями.
+
+   z-index ниже мобильного меню (20): выехавший сайдбар перекрывает
+   её, а не наоборот. */
+.crm-strip {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+
+  margin: -24px calc(var(--crm-gap) * -1) 20px;
+  padding: 10px var(--crm-gap);
+
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.crm-strip-head {
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.crm-strip-head:hover { color: var(--fg); }
+.crm-strip-late { color: var(--accent); }
+
+.crm-strip-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.crm-strip-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 320px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--sunk);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.crm-strip-item:hover { border-color: var(--fg); }
+
+/* Просроченное отличается цветом текста, а не заливкой: заливка
+   превращает полосу в светофор, и глаз перестаёт различать, что из
+   красного важнее. */
+.crm-strip-item.late { border-color: var(--accent); }
+.crm-strip-item.late b { color: var(--accent); }
+
+.crm-strip-item b { font-weight: 600; white-space: nowrap; }
+
+.crm-strip-item span {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crm-strip-rest {
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.crm-strip-rest:hover { color: var(--fg); }
+
+/* На узком экране сверху уже стоит прилипшая кнопка меню. Полоса
+   встаёт под ней, а не поверх: иначе она закрывала бы выход из меню. */
+@media (max-width: 900px) {
+  .crm-strip { position: static; margin-top: -16px; }
+  .crm-strip-item { max-width: 100%; }
+}
+
+/* ── Сводка под фильтром ──────────────────────────────────
+   Отвечает на «что сейчас отобрано и сколько это». Стоит под формой,
+   а не в заголовке: человек только что нажал «Показать» и смотрит
+   сюда.
+
+   Пробелы (без фото, без договора) отличаются цветом, но не кричат:
+   это не ошибка, а работа, которую ещё предстоит сделать. */
+.tally {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.tally b { color: var(--fg); font-weight: 600; }
+
+/* Точка-разделитель рисуется стилем, а не ставится в разметку: пункты
+   появляются и пропадают по данным, и точка в тексте то сдваивалась бы,
+   то висела бы в конце строки. */
+.tally > span { position: relative; padding-left: 14px; }
+
+.tally > span::before {
+  content: '·';
+  position: absolute;
+  left: 4px;
+  color: var(--line);
+}
+
+.tally .gap { color: var(--warn-fg); }

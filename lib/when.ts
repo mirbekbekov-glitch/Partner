@@ -43,3 +43,42 @@ export const whenDateLong = (v: string | null | undefined) =>
 
 /** Пояс наружу: его просят форматирования со своим набором полей. */
 export const TIME_ZONE = ZONE;
+
+/**
+ * Срок коротко — для полосы дел, где места на дату нет.
+ *
+ * «18:00» сегодня, «завтра 18:00», «вчера 18:00», «пт 18:00» внутри
+ * недели, «3 дек.» дальше. День сравнивается ПО БИШКЕКУ, а не по
+ * серверу: иначе вечерний показ после шести падал бы на «завтра», потому
+ * что у воркера уже наступили новые сутки.
+ */
+export const whenShort = (v: string | null | undefined, at: Date = new Date()) => {
+  if (v == null || v === '') return '';
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return '';
+
+  const time = d.toLocaleTimeString('ru-RU', {
+    hour: '2-digit', minute: '2-digit', timeZone: ZONE,
+  });
+
+  const days = Math.round((dayNo(d) - dayNo(at)) / 86_400_000);
+
+  if (days === 0) return time;
+  if (days === 1) return `завтра ${time}`;
+  if (days === -1) return `вчера ${time}`;
+  if (days > 1 && days < 7) {
+    const wd = d.toLocaleDateString('ru-RU', { weekday: 'short', timeZone: ZONE });
+    return `${wd} ${time}`;
+  }
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: ZONE });
+};
+
+/** Полночь бишкекских суток этой даты, числом — чтобы вычитать одно из другого. */
+function dayNo(d: Date): number {
+  const [day, month, year] = d
+    .toLocaleDateString('ru-RU', {
+      day: '2-digit', month: '2-digit', year: 'numeric', timeZone: ZONE,
+    })
+    .split('.');
+  return Date.UTC(Number(year), Number(month) - 1, Number(day));
+}

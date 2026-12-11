@@ -5,6 +5,7 @@ import { applicationGaps } from '@/lib/db/moderation';
 import { SignOutButton } from './SignOutButton';
 import { CabinetSidebar } from './CabinetSidebar';
 import { CabinetOuterLayout } from './CabinetOuterLayout';
+import { TaskStrip } from './TaskStrip';
 import './cabinet.css';
 import { ProfileForm } from './profile/ProfileForm';
 import { AvatarUpload } from './profile/AvatarUpload';
@@ -130,6 +131,7 @@ export default async function CabinetLayout({ children }: { children: React.Reac
           footer={<SignOutButton />}
         />
       }
+      strip={<TaskStrip />}
       content={children}
     />
   );
