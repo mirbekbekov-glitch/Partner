@@ -2082,6 +2082,35 @@ a.agent-row:hover { background: var(--sunk); }
 .advice-why { margin: 6px 0 0; padding-left: 20px; color: var(--muted); }
 .advice-why li { margin: 2px 0; }
 
+/* --- Полоса доверия, чипсы видов, перехват заявки ------------------------- */
+/* Числа идут сразу под первым экраном: обещание «проверенные объекты»
+   должно подтверждаться там же, где прочитано, а не в подвале. */
+.trust { background: var(--ink-2); color: var(--on-ink); }
+.trust-in { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; padding: 18px 0; }
+.trust-in div { display: grid; gap: 2px; }
+.trust-in b { font-size: 1.5rem; font-weight: 800; line-height: 1.1; }
+.trust-in span { font-size: 0.8125rem; color: var(--on-ink-dim); }
+@media (min-width: 720px) { .trust-in { grid-template-columns: repeat(4, 1fr); } }
+
+/* Счётчик в чипсе — тише названия: он подсказка, а не заголовок. */
+.kindrow .zone b { margin-left: 6px; font-weight: 700; color: var(--muted); }
+.kindrow .zone[aria-current] b { color: inherit; opacity: .75; }
+
+/* Перехват заявки: телефон и кнопка в строку, на телефоне — друг под
+   другом. Полей ровно два, потому что это последний шаг, а не анкета. */
+.capture { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.capture-phone {
+  flex: 1 1 14rem; min-width: 0; height: 44px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--panel); font: inherit; font-variant-numeric: tabular-nums;
+}
+.capture-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.zone-flat { pointer-events: none; }
+.capture-sent { margin-top: 12px; font-weight: 600; color: var(--ok-fg); }
+.capture-fail { flex-basis: 100%; color: var(--accent); font-size: 0.875rem; }
+.ask-more { display: inline-block; margin-top: 12px; font-size: 0.875rem; color: var(--muted); }
+.ask-more:hover { color: var(--accent); }
+
 /* --- Предложение цены собственнику ---------------------------------------- */
 /* Две цены рядом, старая зачёркнута: человек должен увидеть разницу
    прежде, чем прочтёт доводы. */

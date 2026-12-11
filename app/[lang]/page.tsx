@@ -2,8 +2,8 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import {
-  catalogCities, catalogCount, catalogCurrencies, catalogPage,
-  catalogRate, catalogZoneCounts, type CatalogDeal,
+  catalogCities, catalogCount, catalogCurrencies, catalogKindCounts, catalogPage,
+  catalogRate, catalogTrust, catalogZoneCounts, type CatalogDeal,
 } from '@/lib/db/catalog';
 import { GEO, citiesOf, regionOf, zonesOf } from '@/lib/geo';
 import {
@@ -16,6 +16,7 @@ import { partnerOffers } from '@/lib/db/cobroke';
 import type { Money } from '@/lib/fx';
 import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '@/lib/i18n';
 import { CatalogHeader } from '../CatalogHeader';
+import { CatalogCapture } from '../CatalogCapture';
 import { HeroArt } from '../HeroArt';
 import { FindButton } from '../FindButton';
 import { SearchConsole } from './SearchConsole';
@@ -206,6 +207,22 @@ async function CatalogBody({
   // а не полный список, полный живёт в поле «Район» на пульте.
   const zones = zoneCounts.slice(0, 8).map((z) => z.zone);
 
+  // Виды со счётчиками и числа доверия. Оба запроса — к той же витрине и
+  // оба необязательные: каталог без них остаётся каталогом, поэтому сбой
+  // гасится нулём, а не страницей ошибки.
+  const [kindCounts, trust] = await Promise.all([
+    catalogKindCounts({ ...picked, deal }).catch(() => []),
+    catalogTrust().catch(() => null),
+  ]);
+
+  // Условия человека словами — те же, что уйдут агентам скрытыми полями.
+  const capture = [
+    f.kind ? spaceName(lang, { kind: f.kind } as Row) : null,
+    f.rooms ? `${f.rooms} ${d.roomsShort}` : null,
+    f.zone ?? f.city ?? null,
+    f.priceMax ? `${d.priceTo} ${f.priceMax.toLocaleString('ru-RU')} ${money ?? 'USD'}` : null,
+  ].filter((x): x is string => Boolean(x));
+
   const sortLabel: Record<string, string> = {
     fresh: d.sortFresh, cheap: d.sortCheap, big: d.sortBig,
   };
@@ -275,11 +292,48 @@ async function CatalogBody({
         </div>
       </section>
 
+      {/* ЧЕМ ЭТА БАЗА ОТЛИЧАЕТСЯ ОТ ДОСКИ ОБЪЯВЛЕНИЙ — числами.
+          «Проверенные объекты» в заголовке не отвечает на вопрос «кем и
+          когда»; четыре пересчитываемых числа отвечают. Они могут и
+          упасть — тогда упадут на виду, и это цена честного числа. */}
+      {trust && trust.total > 0 ? (
+        <section className="trust">
+          <div className="wrap trust-in">
+            <div><b className="mono">{trust.total}</b><span>{d.trustTotal}</span></div>
+            <div>
+              <b className="mono">{Math.round((trust.confirmed / trust.total) * 100)}%</b>
+              <span>{d.trustConfirmed}</span>
+            </div>
+            <div><b className="mono">{trust.agents}</b><span>{d.trustAgents}</span></div>
+            <div><b className="mono">{trust.fresh}</b><span>{d.trustFresh}</span></div>
+          </div>
+        </section>
+      ) : null}
+
       <div className="wrap">
         <SearchConsole lang={lang} f={f} deal={deal} geo={geo} currencies={currencies}
                        money={money} sharedCount={sharedCount}
                        action={`/${lang}`}
                        hrefFor={(next) => catalogHref(lang, next, 1)} />
+
+        {/* Виды со счётчиком: сколько останется после нажатия. Фильтр
+            без числа — обещание, которое проверяется только нажатием, и
+            человек, попавший в пустоту, уходит с мыслью «у них ничего
+            нет». Вид, которого в выдаче нет, не предлагается вовсе. */}
+        {kindCounts.length > 1 ? (
+          <div className="zonerow kindrow">
+            <Link href={catalogHref(lang, { ...f, kind: null }, 1)} className="zone"
+                  aria-current={!f.kind ? 'true' : undefined}>
+              {d.chipAll} <b className="mono">{total}</b>
+            </Link>
+            {kindCounts.slice(0, 6).map((k) => (
+              <Link key={k.kind} href={catalogHref(lang, { ...f, kind: k.kind }, 1)}
+                    className="zone" aria-current={f.kind === k.kind ? 'true' : undefined}>
+                {spaceName(lang, { kind: k.kind } as Row)} <b className="mono">{k.n}</b>
+              </Link>
+            ))}
+          </div>
+        ) : null}
 
         {/* Районы строкой: самый частый первый шаг — «покажите, что есть
             в Асанбае». Это ссылки, а не украшение. */}
@@ -344,10 +398,30 @@ async function CatalogBody({
                   </Link>
                 </p>
               ) : null}
-              <p className="ask">{d.emptyAsk}</p>
-              <Link href={`/${lang}/request`} className="pitch-go">
-                {d.emptyAskGo}
-              </Link>
+              <p className="ask">{d.captureLead}</p>
+              {/* Условия человека — рядом с полем телефона, а не в его
+                  памяти: он должен видеть, что именно уйдёт агентам. */}
+              {capture.length > 0 ? (
+                <div className="capture-sum">
+                  {capture.map((c) => <span key={c} className="zone zone-flat">{c}</span>)}
+                </div>
+              ) : null}
+              <CatalogCapture
+                picked={{
+                  deal,
+                  space_type: f.kind,
+                  rooms: f.rooms,
+                  city: f.city,
+                  district: f.zone,
+                  budget: f.priceMax ? String(f.priceMax) : null,
+                  budget_currency: money ?? 'USD',
+                }}
+                labels={{
+                  phone: d.capturePhone, go: d.captureGo,
+                  sent: d.captureSent, fail: d.captureFail,
+                }}
+              />
+              <Link href={`/${lang}/request`} className="ask-more">{d.emptyAskGo}</Link>
             </div>
           ) : (
             rows.map((o, i) => {

@@ -384,6 +384,65 @@ function conditions(query: CatalogQuery): { clause: string; params: (string | nu
 }
 
 /** Список объектов витрины. */
+/**
+ * Сколько объектов каждого вида в текущей выдаче.
+ *
+ * ЗАЧЕМ ЧИСЛО РЯДОМ С ФИЛЬТРОМ. Фильтр без счётчика — обещание, которое
+ * проверяется только нажатием: человек выбирает «дом», получает пустоту
+ * и уходит, считая, что у нас ничего нет. Со счётчиком видно заранее,
+ * что там ноль, и такой фильтр не предлагается вовсе.
+ *
+ * Вид в подсчёте не участвует как условие — иначе у выбранного вида
+ * всегда было бы его же число, а у остальных нули, и переключиться
+ * стало бы некуда.
+ */
+export async function catalogKindCounts(
+  query: CatalogQuery = {},
+): Promise<{ kind: string; n: number }[]> {
+  const { clause, params } = conditions({ ...query, kind: null });
+  return all<{ kind: string; n: number }>(
+    `select o.kind as kind, count(*) as n
+       from objects o where ${clause}
+      group by o.kind order by n desc`,
+    ...params,
+  );
+}
+
+/**
+ * Чем эта база отличается от доски объявлений — числами, а не словами.
+ *
+ * «Проверенные объекты» в заголовке — обещание, которому нечем ответить
+ * на вопрос «кем и когда». Здесь ответ: сколько объектов, какая доля
+ * подтверждена за неделю, сколько агентов её ведёт, сколько появилось
+ * за семь дней.
+ *
+ * Все четыре — пересчитываемые факты из той же витрины, а не
+ * маркетинговые округления. Доля подтверждённых может упасть, и тогда
+ * она упадёт на виду: это и есть цена честного числа.
+ */
+export async function catalogTrust(): Promise<{
+  total: number; confirmed: number; agents: number; fresh: number;
+}> {
+  const week = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const row = await one<{ total: number; confirmed: number; agents: number; fresh: number }>(
+    `select count(*) as total,
+            sum(case when o.actual_at >= ? then 1 else 0 end) as confirmed,
+            count(distinct (select m.listing_agent_id from mandates m
+                             where m.object_id = o.id and m.status = 'active'
+                             limit 1)) as agents,
+            sum(case when o.published_at >= ? then 1 else 0 end) as fresh
+       from objects o
+      where o.publication_state = 'published'`,
+    week, week,
+  );
+  return {
+    total: row?.total ?? 0,
+    confirmed: row?.confirmed ?? 0,
+    agents: row?.agents ?? 0,
+    fresh: row?.fresh ?? 0,
+  };
+}
+
 export async function catalogPage(query: CatalogQuery = {}): Promise<CatalogPage> {
   const { clause, params } = conditions(query);
   const table = sorts(query.rate ?? null);
