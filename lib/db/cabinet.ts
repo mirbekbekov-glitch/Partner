@@ -411,7 +411,8 @@ export type ObjectView = 'active' | 'closed' | 'all';
 /** Исходы сделки — то, что считается завершённым. */
 const CLOSED_REASONS = ['closed_by_us', 'closed_by_owner', 'closed_by_partner'];
 
-export async function objectList(query: {
+/** Что спрашивает список объектов — вид запроса одного описания. */
+export type ObjectQuery = {
   state?: string | null;
   view?: ObjectView;
   deal?: string | null;
@@ -426,16 +427,24 @@ export async function objectList(query: {
   rooms?: number | null;
   source?: ObjectSource;
   agentId?: string | null;
-  sort?: string | null;
-  dir?: 'asc' | 'desc';
-  page?: number | null;
-  perPage?: number | null;
-} = {}): Promise<Page<ObjectListItem>> {
-  const me = await asker();
-  const editable = objectEditable('o', me.id, me.admin);
-  const visible = contactVisible('oc', me.id, me.admin);
-  const exact = addressExact('o', me.id, me.admin);
+};
 
+/**
+ * Условие отбора объектов — ОДНО на список и на сводку над ним.
+ *
+ * Вынесено не ради опрятности. Сводка отвечает на вопрос «что сейчас
+ * отобрано и сколько это», и единственный способ соврать в ней — отобрать
+ * не то же самое, что в списке. Две копии условия расходятся при первой
+ * же правке фильтра, и расходятся молча: число над таблицей выглядит
+ * настоящим, пока его не пересчитаешь руками.
+ *
+ * Нумерация плейсхолдеров начинается со второго: первым всегда идёт
+ * идентификатор спрашивающего, на него опираются предикаты видимости.
+ */
+export function objectFilter(
+  query: ObjectQuery,
+  me: { id: string; admin: boolean },
+): { sql: string; params: Params; responsible: string } {
   const params: Params = [me.id];
   const where: string[] = ['1 = 1'];
   let n = 1;
@@ -527,7 +536,108 @@ export async function objectList(query: {
                               and a1.organization_id is not null)
                 and ${responsible} <> ?1`);
   }
-  if (query.agentId) { where.push(`${responsible} = ${next()}`); params.push(query.agentId); }
+  return { sql: where.join(' and '), params, responsible };
+}
+
+/**
+ * Сводка над отобранным: сколько, на сколько и чего не хватает.
+ *
+ * Счёт в заголовке отвечал только на «сколько строк». Этого мало: та же
+ * сотня объектов — это либо годовой оборот, либо сто черновиков без
+ * фотографий, и по числу строк одно от другого не отличить.
+ *
+ * Аренда и продажа считаются ПОРОЗНЬ и никогда не складываются. Месячная
+ * плата и цена продажи — разные величины; сумма из них выглядит как
+ * деньги, но не значит ничего.
+ *
+ * Суммы сведены в сомы курсом дня, то есть указательны: это оценка
+ * отобранного, а не чьи-то деньги. Комиссия сюда не идёт намеренно —
+ * она считается по правилу мандата и фиксируется в валюте сделки.
+ *
+ * Условие отбора берётся из objectFilter, тем же вызовом, что и список:
+ * сводка, считающая по своему условию, — это число, которое выглядит
+ * настоящим и не сходится ни с чем на экране.
+ */
+export async function objectTally(query: ObjectQuery = {}): Promise<{
+  total: number;
+  mine: number;
+  rent: { count: number; som: number };
+  sale: { count: number; som: number };
+  noPhoto: number;
+  noContract: number;
+}> {
+  const me = await asker();
+  const { sql: filter, params, responsible } = objectFilter(query, me);
+
+  const som = inSom('o.price_minor', 'o.currency');
+
+  const row = await one<{
+    total: number; mine_n: number; rent_n: number; rent_som: number;
+    sale_n: number; sale_som: number; no_photo: number; no_contract: number;
+  }>(
+    `select count(*) as total,
+            -- Сколько из отобранного ведёт сам спрашивающий. Нужно не
+            -- только человеку: ?1 обязан встретиться в запросе. Условие
+            -- отбора ссылается на него не всегда — без фильтра по
+            -- источнику оно сводится к «1 = 1», — а привязка приходит
+            -- всегда, и D1 отказывает на несовпадении числа подстановок.
+            sum(case when ${responsible} = ?1 then 1 else 0 end) as mine_n,
+            sum(case when o.deal_type = 'rent' then 1 else 0 end) as rent_n,
+            sum(case when o.deal_type = 'rent' then ${som} else 0 end) / 100.0 as rent_som,
+            sum(case when o.deal_type = 'sale' then 1 else 0 end) as sale_n,
+            sum(case when o.deal_type = 'sale' then ${som} else 0 end) / 100.0 as sale_som,
+            -- Снимки лежат строкой JSON. Пустой массив и NULL — одно и
+            -- то же состояние: показывать нечего.
+            sum(case when coalesce(json_array_length(o.photos), 0) = 0
+                     then 1 else 0 end) as no_photo,
+            -- Договор подтверждён — поле активного мандата. Нет мандата,
+            -- нет подтверждения: объявление не уйдёт на площадку, и это
+            -- та самая причина, по которой объекты стоят неопубликованными.
+            sum(case when coalesce(m.contract_confirmed, 0) = 0
+                     then 1 else 0 end) as no_contract
+       from objects o
+       left join mandates m on m.object_id = o.id and m.status = 'active'
+       left join agents ra on ra.id = ${responsible}
+      where ${filter}`,
+    ...params,
+  );
+
+  return {
+    total: row?.total ?? 0,
+    mine: row?.mine_n ?? 0,
+    rent: { count: row?.rent_n ?? 0, som: row?.rent_som ?? 0 },
+    sale: { count: row?.sale_n ?? 0, som: row?.sale_som ?? 0 },
+    noPhoto: row?.no_photo ?? 0,
+    noContract: row?.no_contract ?? 0,
+  };
+}
+
+export async function objectList(query: {
+  state?: string | null;
+  view?: ObjectView;
+  deal?: string | null;
+  zone?: string | null;
+  q?: string | null;
+  kinds?: string[] | null;
+  priceFrom?: number | null;
+  priceTo?: number | null;
+  cur?: 'KGS' | 'USD';
+  areaFrom?: number | null;
+  areaTo?: number | null;
+  rooms?: number | null;
+  source?: ObjectSource;
+  agentId?: string | null;
+  sort?: string | null;
+  dir?: 'asc' | 'desc';
+  page?: number | null;
+  perPage?: number | null;
+} = {}): Promise<Page<ObjectListItem>> {
+  const me = await asker();
+  const editable = objectEditable('o', me.id, me.admin);
+  const visible = contactVisible('oc', me.id, me.admin);
+  const exact = addressExact('o', me.id, me.admin);
+
+  const { sql: filter, params, responsible } = objectFilter(query, me);
 
   const rows = await all<
     Omit<ObjectListItem,
@@ -595,7 +705,7 @@ export async function objectList(query: {
        left join agents la on la.id = m.listing_agent_id
        left join agents ra on ra.id = ${responsible}
        left join organizations org on org.id = ra.organization_id
-      where ${where.join(' and ')}
+      where ${filter}
       ${orderBy({
         address: 'o.search_text',
         deal: 'o.deal_type',
@@ -2233,6 +2343,61 @@ export async function myActivityCounts(): Promise<Record<ActivityScope, number>>
     overdue: row?.overdue ?? 0,
     due: row?.due ?? 0,
     nodate: row?.nodate ?? 0,
+  };
+}
+
+/**
+ * Полоса дел: ближайшее со сроком плюс сколько всего.
+ *
+ * Живёт в макете кабинета и едет со всеми экранами. Смысл в этом и есть:
+ * список дел отдельной страницей видит только тот, кто на неё зашёл, а
+ * показ в шесть вечера должен попадаться на глаза тому, кто весь день
+ * сидит в воронке.
+ *
+ * Берутся ТОЛЬКО записи со сроком. Заметка без срока — не дело, и в
+ * счётчике полосы она превратила бы правду в число: «Дел: 47», из
+ * которых сорок — заметки прошлого года. Страница задач считает иначе,
+ * и это её право: там у «без срока» своя вкладка, и человек видит, что
+ * это за записи.
+ *
+ * Своё, незакрытое, в порядке срока — просроченное первым.
+ */
+export async function taskStrip(limit = 3): Promise<{
+  total: number;
+  overdue: number;
+  rows: ActivityItem[];
+}> {
+  const me = await asker();
+  const at = new Date().toISOString();
+
+  const [rows, tally] = await Promise.all([
+    all<Parameters<typeof toActivity>[0]>(
+      `select a.id, a.kind, a.entity_type, a.entity_id, a.body, a.due_at,
+              a.done, a.done_at, a.is_shared, a.created_at, a.agent_id,
+              ag.full_name as agent_name,
+              1 as mine,
+              (a.due_at < ?2) as overdue,
+              ${ENTITY_TITLE} as entity_title
+         from activities a
+         left join agents ag on ag.id = a.agent_id
+        where a.agent_id = ?1 and a.done = 0 and a.due_at is not null
+        order by a.due_at
+        limit ?3`,
+      me.id, at, limit,
+    ),
+    one<{ total: number; overdue: number }>(
+      `select count(*) as total,
+              sum(case when a.due_at < ?2 then 1 else 0 end) as overdue
+         from activities a
+        where a.agent_id = ?1 and a.done = 0 and a.due_at is not null`,
+      me.id, at,
+    ),
+  ]);
+
+  return {
+    total: tally?.total ?? 0,
+    overdue: tally?.overdue ?? 0,
+    rows: rows.map(toActivity),
   };
 }
 

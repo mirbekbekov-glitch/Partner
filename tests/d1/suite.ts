@@ -120,6 +120,7 @@ import {
   activeMandateOf, activityFeed, cabinetCounters, contactCard, contactDuplicates,
   contactList, contactObjects,
   dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
+  objectTally, taskStrip,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
 import {
@@ -10493,6 +10494,67 @@ export default {
       // в Битриксе, и уточнённый разбор должен до заявки доезжать.
       check('повторный прогон обновляет текст',
         seen?.body === 'Созвон перенесён на понедельник', String(seen?.body));
+    }
+
+    // --- Сводка под фильтром и полоса дел ---------------------------------
+    //
+    // Обе считают по своему запросу, и обе на странице обёрнуты в catch:
+    // упади запрос — сводка просто исчезнет, а полоса не появится, молча.
+    // Поэтому их прогоняют здесь: иначе сломанный SQL выглядел бы как
+    // «нечего показывать».
+    {
+      await loginAs(db, anna);
+
+      const tallyAll = await objectTally({ view: 'all' });
+      const listAll = await objectList({ view: 'all', perPage: 500 });
+      // ГЛАВНОЕ правило сводки: она считает ТО ЖЕ, что показывает список.
+      check('сводка считает столько же, сколько список',
+        tallyAll.total === listAll.total,
+        `сводка ${tallyAll.total}, список ${listAll.total}`);
+      check('аренда и продажа в сумме дают всё отобранное',
+        tallyAll.rent.count + tallyAll.sale.count === tallyAll.total,
+        `${tallyAll.rent.count} + ${tallyAll.sale.count} ≠ ${tallyAll.total}`);
+
+      // Фильтр сужает обе половины одинаково.
+      const tallySale = await objectTally({ view: 'all', deal: 'sale' });
+      const listSale = await objectList({ view: 'all', deal: 'sale', perPage: 500 });
+      check('под фильтром сводка тоже сходится со списком',
+        tallySale.total === listSale.total,
+        `сводка ${tallySale.total}, список ${listSale.total}`);
+      check('в продаже нет аренды', tallySale.rent.count === 0);
+      check('сумма продажи не нулевая, когда продажа есть',
+        tallySale.total === 0 || tallySale.sale.som > 0, String(tallySale.sale.som));
+
+      // Пробелы не могут быть больше отобранного: случайный join,
+      // размноживший строки, виден именно здесь.
+      check('своих не больше, чем всего',
+        tallyAll.mine <= tallyAll.total, `${tallyAll.mine} из ${tallyAll.total}`);
+      check('без фото не больше, чем всего',
+        tallyAll.noPhoto <= tallyAll.total,
+        `${tallyAll.noPhoto} из ${tallyAll.total}`);
+      check('без договора не больше, чем всего',
+        tallyAll.noContract <= tallyAll.total,
+        `${tallyAll.noContract} из ${tallyAll.total}`);
+
+      // Полоса дел. Берёт только записи СО СРОКОМ: заметка без срока —
+      // не дело, и в счётчике полосы она превратила бы правду в число.
+      const strip = await taskStrip();
+      check('полоса показывает не больше, чем насчитала',
+        strip.rows.length <= strip.total,
+        `${strip.rows.length} из ${strip.total}`);
+      check('просроченных не больше, чем всего',
+        strip.overdue <= strip.total, `${strip.overdue} из ${strip.total}`);
+      check('в полосе нет записей без срока',
+        strip.rows.every((a) => a.due_at != null),
+        JSON.stringify(strip.rows.map((a) => a.due_at)));
+      check('в полосе нет закрытых дел',
+        strip.rows.every((a) => !a.done));
+      // Порядок: ближайшее первым. Иначе полоса показывает три случайных
+      // дела из восьми, и смотреть в неё незачем.
+      check('полоса идёт по сроку, ближайшее первым',
+        strip.rows.every((a, i) => i === 0
+          || String(strip.rows[i - 1].due_at) <= String(a.due_at)),
+        JSON.stringify(strip.rows.map((a) => a.due_at)));
     }
 
 

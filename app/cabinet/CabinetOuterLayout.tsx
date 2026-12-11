@@ -11,16 +11,22 @@ import { ToastProvider } from './Toaster';
  */
 export function CabinetOuterLayout({
   sidebar,
+  strip,
   content,
 }: {
   sidebar: React.ReactNode;
+  /** Полоса дел. Собирается на сервере и приходит готовым элементом. */
+  strip?: React.ReactNode;
   content: React.ReactNode;
 }) {
   return (
     <ToastProvider>
       <div className="crm-shell">
         {sidebar}
-        <div className="crm-content">{content}</div>
+        <div className="crm-content">
+          {strip}
+          {content}
+        </div>
       </div>
     </ToastProvider>
   );

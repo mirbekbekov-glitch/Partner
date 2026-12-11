@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { RowLink } from '../RowLink';
-import { objectList, type ObjectListItem } from '@/lib/db/cabinet';
+import {
+  objectList, objectTally, type ObjectListItem, type ObjectSource,
+} from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
@@ -12,6 +14,7 @@ import { SortTh } from '../SortTh';
 import { stateLabel } from '@/lib/object-state';
 import { ZoneFilter } from '../ZoneFilter';
 import { Thumb } from '../Thumb';
+import { somShort } from '@/lib/money-short';
 import { FlashToast } from '../FlashToast';
 import { firstPhoto } from '@/lib/catalog-params';
 import { thumbOf } from '@/lib/photo-url';
@@ -38,7 +41,7 @@ export default async function ObjectsList({
 
   // Источник. «Другие» — это не «все, кроме меня»: объект коллеги по моему
   // же агентству остаётся своим.
-  const source = f.src === 'me' ? 'mine'
+  const source: ObjectSource = f.src === 'me' ? 'mine'
     : f.src === 'org' ? 'org'
     : f.src === 'other' ? 'others'
     : 'all';
@@ -51,22 +54,37 @@ export default async function ObjectsList({
   let rows: ObjectListItem[] = [];
   let total = 0;
   let error: string | null = null;
+  let tally: Awaited<ReturnType<typeof objectTally>> | null = null;
   // Пересчёт должен быть виден: человек вправе знать, по какому курсу
   // и на какое число сведён порядок.
   const rate = await usdRate().catch(() => null);
 
+  // ОДИН набор условий на список и на сводку под фильтром. Разойдись
+  // они — число над таблицей считало бы не то, что в таблице лежит, и
+  // заметить это можно было бы только пересчитав руками.
+  const picked = {
+    state: f.state, deal: f.deal, zone: f.zone, q: f.q,
+    kinds: kindsOf(f.kind),
+    priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
+    areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
+    // Архив из рабочего списка убран: его становится больше живых
+    // объектов, и список превращается в кладбище. Но выбранное руками
+    // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
+    view: (f.state ? 'all' : 'active') as 'all' | 'active',
+    source, agentId,
+  };
+
   try {
-    ({ rows, total } = await objectList({
-      state: f.state, deal: f.deal, zone: f.zone, q: f.q,
-      kinds: kindsOf(f.kind),
-      priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
-      areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
-      // Архив из рабочего списка убран: его становится больше живых
-      // объектов, и список превращается в кладбище. Но выбранное руками
-      // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
-      view: f.state ? 'all' : 'active',
-      source, agentId, sort: f.sort, dir: f.dir, page: f.page,
-    }));
+    // Сводка идёт рядом со списком, а не после него: это два запроса,
+    // и последовательно они дали бы два круга до первой отрисовки.
+    const [listed, counted] = await Promise.all([
+      objectList({ ...picked, sort: f.sort, dir: f.dir, page: f.page }),
+      // Упавшая сводка не должна уносить список: она вторым слоем.
+      objectTally(picked).catch(() => null),
+    ]);
+    rows = listed.rows;
+    total = listed.total;
+    tally = counted;
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить объекты.';
   }
@@ -88,8 +106,7 @@ export default async function ObjectsList({
       {/* Счёт описывает то, что на экране. «Всего», пока архив скрыт,
           расходилось бы с числом объектов в базе. */}
       <p className="sub">
-        {f.state ? `Найдено ${count ?? 0}.` : `В работе ${count ?? 0}.`}
-        {' '}Собственник виден тем, кому он положен.
+        Собственник виден тем, кому он положен.
         {!f.state ? (
           <> Завершённые сделки — <Link href={CLOSED}>в отдельном разделе</Link>.</>
         ) : null}
@@ -227,6 +244,39 @@ export default async function ObjectsList({
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
       </form>
+
+      {/* Сводка ПОД фильтром, а не в заголовке: она описывает то, что
+          отобрано этой формой, и стоять должна там, где человек только
+          что нажал «Показать». Аренда и продажа порознь — складывать
+          месячную плату с ценой продажи нельзя. Пробелы рядом с суммой
+          намеренно: сотня объектов без фотографий — это не сотня
+          объектов. */}
+      {tally && tally.total > 0 ? (
+        <p className="tally">
+          <b>Найдено: {tally.total}</b>
+          {tally.rent.count > 0 ? (
+            <span>
+              аренда {tally.rent.count} · ≈{somShort(tally.rent.som)}/мес
+            </span>
+          ) : null}
+          {tally.sale.count > 0 ? (
+            <span>
+              продажа {tally.sale.count} · ≈{somShort(tally.sale.som)}
+            </span>
+          ) : null}
+          {/* «Из них моих» — только когда смотрят всё: под фильтром
+              «мои объекты» эта строка повторяла бы предыдущую. */}
+          {!f.src && tally.mine > 0 && tally.mine < tally.total ? (
+            <span>моих: {tally.mine}</span>
+          ) : null}
+          {tally.noPhoto > 0 ? (
+            <span className="gap">без фото: {tally.noPhoto}</span>
+          ) : null}
+          {tally.noContract > 0 ? (
+            <span className="gap">без договора: {tally.noContract}</span>
+          ) : null}
+        </p>
+      ) : null}
 
       {f.sort === 'price' ? (
         <p className="tbl-note">
