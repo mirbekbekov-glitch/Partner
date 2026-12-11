@@ -4485,6 +4485,19 @@ export default {
       const site = await catalogPage({ q: 'Льва Толстого' });
       check('витрина находит по прежнему названию улицы',
         site.items.some((i) => i.id === renamed.id), `нашлось ${site.items.length}`);
+      // ПОДСКАЗКА «А В ДРУГОЙ ВКЛАДКЕ» СЧИТАЕТ ТОТ ЖЕ ОТБОР.
+      //
+      // Склад сдаётся, а вкладка по умолчанию — «Купить». Человек ищет
+      // «Льва Толстого», видит пусто и строку «а в аренде сейчас N».
+      // Если N посчитано без поиска, строка обещает объекты, которых по
+      // его запросу там нет, и ведёт в пустоту.
+      const promised = await catalogCount({ q: 'Льва Толстого', deal: 'rent' });
+      check('счёт соседней вкладки учитывает поиск',
+        promised === 1, `обещано ${promised}`);
+      const promisedNothing = await catalogCount({ q: 'такой улицы нет', deal: 'rent' });
+      check('и не обещает ничего, когда искать нечего',
+        promisedNothing === 0, `обещано ${promisedNothing}`);
+
       const siteOther = await catalogPage({ q: 'Киевская' });
       check('и чужую улицу витрина не отдаёт',
         !siteOther.items.some((i) => i.id === renamed.id), `нашлось ${siteOther.items.length}`);

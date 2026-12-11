@@ -130,25 +130,31 @@ async function CatalogBody({
   const rate = fx?.som_per_unit ?? null;
   const money: Money | null = rate ? (f.money ?? 'USD') : null;
 
+  /* Отбор одним объектом — и для выдачи, и для счёта в соседней
+     вкладке. Два списка полей рядом расходятся молча: площадь уже
+     уехала в запрос карты и не уехала в запрос каталога, а счёт соседней
+     вкладки не знал ни площади, ни поиска и обещал объекты, которых по
+     этому запросу там нет. Разойтись теперь нечему. */
+  const picked = {
+    q: f.q,
+    kind: f.kind,
+    city: f.city,
+    cities: regionCities,
+    zone: f.zone,
+    rooms: f.rooms,
+    areaMin: f.areaMin,
+    areaMax: f.areaMax,
+    priceMin: f.priceMin,
+    priceMax: f.priceMax,
+    money,
+    rate,
+  };
+
   try {
     const page = await catalogPage({
-      q: f.q,
+      ...picked,
       deal,
       term: f.anyTerm && deal === 'rent' ? 'any' : null,
-      kind: f.kind,
-      city: f.city,
-      cities: regionCities,
-      zone: f.zone,
-      rooms: f.rooms,
-      // Площадь: поле на пульте есть, и без этой строки оно молча не
-      // работало бы в каталоге, работая на карте. Хуже, чем если бы поля
-      // не было: человек верит, что отобрал, и смотрит не то.
-      areaMin: f.areaMin,
-      areaMax: f.areaMax,
-      priceMin: f.priceMin,
-      priceMax: f.priceMax,
-      money,
-      rate,
       sort: f.sort,
       page: f.page,
       pageSize: CATALOG_PAGE_SIZE,
@@ -184,10 +190,8 @@ async function CatalogBody({
   // полка, а не противоположная.
   const other: CatalogDeal = deal === 'sale' ? 'rent'
     : deal === 'daily' ? 'rent' : 'sale';
-  const otherCount = failed || rows.length > 0 ? 0 : await catalogCount({
-    deal: other, kind: f.kind, city: f.city, zone: f.zone, rooms: f.rooms,
-    priceMin: f.priceMin, priceMax: f.priceMax, money, rate,
-  }).catch(() => 0);
+  const otherCount = failed || rows.length > 0 ? 0
+    : await catalogCount({ ...picked, deal: other }).catch(() => 0);
 
   // Есть ли вообще подселение — от этого зависит, показывать ли вкладку.
   // Считается БЕЗ прочих фильтров: вкладка говорит, есть ли такая полка в
