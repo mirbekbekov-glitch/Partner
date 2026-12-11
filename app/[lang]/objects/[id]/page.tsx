@@ -7,7 +7,7 @@ import {
 } from '@/lib/catalog-params';
 import type { Money } from '@/lib/fx';
 import { t, spaceName, freshWordIn, LOCALE, LANGS, isLang, type Lang } from '@/lib/i18n';
-import { AGENCY_PHONES } from '@/lib/agency';
+import { agencyPhonesBesides } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
 import { partnerOffers } from '@/lib/db/cobroke';
@@ -335,7 +335,7 @@ export default async function PublicObject({
             <div className="callout">
               <b>{d.callNow}</b>
               <span className="mini">{d.salesDept}</span>
-              {AGENCY_PHONES.map((p) => (
+              {agencyPhonesBesides(agent?.phone).map((p) => (
                 <a key={p.href} href={p.href} className="mono">{p.display}</a>
               ))}
             </div>

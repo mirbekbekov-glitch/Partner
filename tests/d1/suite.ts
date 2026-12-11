@@ -207,6 +207,7 @@ import {
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
+import { AGENCY_PHONES, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
 } from '@/lib/db/price-proposals';
@@ -4516,6 +4517,29 @@ export default {
       check('уточнённый запрос соседние улицы не подмешивает',
         !narrowed.rows.some((r) => r.id === renamed.id),
         `нашлось ${narrowed.rows.length}`);
+    }
+
+    // ЗАПАСНОЙ НОМЕР НЕ ПОВТОРЯЕТ ТОТ, ПО КОТОРОМУ УЖЕ ЗВОНЯТ.
+    //
+    // Телефоны «агентства» — это личные мобильные трёх агентов. На
+    // странице Нурлана его номер стоял четырежды: своим, в кнопке
+    // звонка и ещё раз ниже, подписанный «Отдел продаж». Один номер под
+    // двумя разными обещаниями — и человек перестаёт верить обоим.
+    {
+      const own = AGENCY_PHONES[0]!.href.replace(/\D/g, '');
+      const besides = agencyPhonesBesides(own);
+      check('свой номер из запасных убран',
+        !besides.some((p) => p.href.replace(/\D/g, '') === own),
+        besides.map((p) => p.display).join(', '));
+      check('остальные остались',
+        besides.length === AGENCY_PHONES.length - 1, String(besides.length));
+
+      check('номер в другой записи — тот же номер',
+        agencyPhonesBesides('0500 804 402').length === AGENCY_PHONES.length - 1);
+      check('чужой номер ничего не убирает',
+        agencyPhonesBesides('+996 555 11 22 33').length === AGENCY_PHONES.length);
+      check('пустой номер ничего не убирает',
+        agencyPhonesBesides(null).length === AGENCY_PHONES.length);
     }
 
     check('зоны витрины перечисляются', (await catalogZones()).includes('Центр'));
