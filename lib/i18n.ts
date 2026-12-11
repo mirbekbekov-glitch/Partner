@@ -110,6 +110,11 @@ type Dict = {
   // Коммерческое предложение
   kpTitle: string; kpFrom: (agent: string) => string; kpLead: string;
   kpLiked: string; kpRejected: string; kpGone: string; kpCall: string;
+  // Каталог: полоса доверия, чипсы видов, перехват заявки
+  trustTotal: string; trustConfirmed: string; trustAgents: string; trustFresh: string;
+  chipAll: string;
+  capturePhone: string; captureGo: string; captureSent: string; captureFail: string;
+  captureLead: string;
   // Предложение цены собственнику
   cenaTitle: string; cenaFrom: (agent: string) => string; cenaLead: string;
   cenaNow: string; cenaNew: string; cenaWhy: string;
@@ -199,6 +204,13 @@ const ru: Dict = {
   kpLiked: 'Нравится', kpRejected: 'Не подходит',
   kpGone: 'Подборка не найдена. Возможно, ссылка устарела — попросите агента прислать новую.',
   kpCall: 'Позвонить',
+  trustTotal: 'объектов в базе', trustConfirmed: 'подтверждены за неделю',
+  trustAgents: 'агентов ведут базу', trustFresh: 'появились за неделю',
+  chipAll: 'Все',
+  capturePhone: '+996 ___ ______', captureGo: 'Найдите мне',
+  captureSent: 'Заявка принята — агент свяжется с вами.',
+  captureFail: 'Не получилось отправить. Проверьте номер.',
+  captureLead: 'Оставьте номер — искать будут агенты, по этим же условиям.',
   cenaTitle: 'Предложение по цене',
   cenaFrom: (a) => `Предлагает ${a}`,
   cenaLead: 'Решение за вами. Пока вы не ответили, цена не меняется.',
@@ -414,6 +426,13 @@ const ky: Dict = {
   kpLiked: 'Жагат', kpRejected: 'Ылайык эмес',
   kpGone: 'Тандоо табылган жок. Шилтеме эскирген болушу мүмкүн — агенттен жаңысын сураңыз.',
   kpCall: 'Чалуу',
+  trustTotal: 'объект базада', trustConfirmed: 'жума ичинде ырасталган',
+  trustAgents: 'агент базаны жүргүзөт', trustFresh: 'жума ичинде кошулду',
+  chipAll: 'Баары',
+  capturePhone: '+996 ___ ______', captureGo: 'Таап бериңиз',
+  captureSent: 'Арыз кабыл алынды — агент байланышат.',
+  captureFail: 'Жөнөтүү болбоду. Номерди текшериңиз.',
+  captureLead: 'Номериңизди калтырыңыз — ушул шарттар боюнча агенттер издешет.',
   cenaTitle: 'Баа боюнча сунуш',
   cenaFrom: (a) => `Сунуштаган: ${a}`,
   cenaLead: 'Чечим сиздики. Сиз жооп бермейинче баа өзгөрбөйт.',
@@ -618,6 +637,13 @@ const en: Dict = {
   kpLiked: 'Like it', kpRejected: 'Not for me',
   kpGone: 'This selection was not found. The link may be out of date — ask your agent for a new one.',
   kpCall: 'Call',
+  trustTotal: 'listings in the base', trustConfirmed: 'confirmed this week',
+  trustAgents: 'agents keep it current', trustFresh: 'added this week',
+  chipAll: 'All',
+  capturePhone: '+996 ___ ______', captureGo: 'Find it for me',
+  captureSent: 'Request received — an agent will be in touch.',
+  captureFail: 'Could not send. Please check the number.',
+  captureLead: 'Leave a number — agents will search on exactly these terms.',
   cenaTitle: 'Price proposal',
   cenaFrom: (a) => `Proposed by ${a}`,
   cenaLead: 'The decision is yours. Nothing changes until you answer.',
@@ -822,6 +848,13 @@ const zh: Dict = {
   kpLiked: '喜欢', kpRejected: '不合适',
   kpGone: '未找到该收藏。链接可能已过期，请向经纪人索取新链接。',
   kpCall: '致电',
+  trustTotal: '套房源在库', trustConfirmed: '本周已确认',
+  trustAgents: '位经纪人维护', trustFresh: '本周新增',
+  chipAll: '全部',
+  capturePhone: '+996 ___ ______', captureGo: '帮我找',
+  captureSent: '已收到，经纪人会与您联系。',
+  captureFail: '发送失败，请检查号码。',
+  captureLead: '留下号码——经纪人会按同样的条件为您寻找。',
   cenaTitle: '价格建议',
   cenaFrom: (a) => `建议人：${a}`,
   cenaLead: '由您决定。在您答复之前，价格不会改变。',

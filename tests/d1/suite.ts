@@ -207,6 +207,7 @@ import {
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
+import { catalogKindCounts, catalogTrust } from '@/lib/db/catalog';
 import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
@@ -8155,6 +8156,31 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Каталог: счётчики видов и числа доверия ---------------------------
+    //
+    // Счётчик в фильтре — обещание. Если он считает с учётом выбранного
+    // вида, у выбранного всегда его же число, а у остальных нули, и
+    // переключиться становится некуда.
+    {
+      const kcAll = await catalogKindCounts({ deal: 'rent' });
+      const kcOne = await catalogKindCounts({ deal: 'rent', kind: 'flat' });
+      check('счётчик видов не зависит от выбранного вида',
+        JSON.stringify(kcAll) === JSON.stringify(kcOne),
+        JSON.stringify({ kcAll, kcOne }));
+
+      // А прочие условия он обязан учитывать: иначе обещает объекты,
+      // которых по этому запросу нет.
+      const kcCheap = await catalogKindCounts({ deal: 'rent', priceMax: 1 });
+      check('прочие условия счётчик учитывает',
+        kcCheap.reduce((s, k) => s + k.n, 0) <= kcAll.reduce((s, k) => s + k.n, 0),
+        JSON.stringify(kcCheap));
+
+      const tr = await catalogTrust();
+      check('числа доверия не больше опубликованного',
+        tr.confirmed <= tr.total && tr.fresh <= tr.total && tr.agents <= tr.total,
+        JSON.stringify(tr));
+    }
 
     // --- Предложение цены собственнику ------------------------------------
     //
