@@ -34,11 +34,14 @@ type Photo = { url: string; key?: string };
 export function PhotoUpload({
   objectId,
   initial,
+  initialCaptions,
 }: {
   objectId: string | null;
   initial: string[];
+  initialCaptions?: Record<string, string>;
 }) {
   const [photos, setPhotos] = useState<Photo[]>(initial.map((url) => ({ url })));
+  const [captions, setCaptions] = useState<Record<string, string>>(initialCaptions ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<string | null>(null);
@@ -106,6 +109,27 @@ export function PhotoUpload({
     }
   }
 
+  /**
+   * Сделать обложкой — одним нажатием, а не десятью «вверх».
+   *
+   * Обложка выбирается чаще перестановки: агент загрузил двадцать
+   * снимков подряд с телефона и хочет вынести вперёд тот, где видно
+   * комнату. Десять нажатий «вверх» ради этого он не сделает — оставит
+   * как есть, и в каталоге будет подъезд.
+   */
+  function makeCover(index: number) {
+    if (index === 0) return;
+    setPhotos((prev) => {
+      const next = [...prev];
+      const [picked] = next.splice(index, 1);
+      return picked ? [picked, ...next] : prev;
+    });
+  }
+
+  function caption(url: string, text: string) {
+    setCaptions((prev) => ({ ...prev, [url]: text }));
+  }
+
   function moveUp(index: number) {
     if (index === 0) return;
     setPhotos((prev) => {
@@ -120,6 +144,10 @@ export function PhotoUpload({
       {/* Значение уходит в форму скрытым полем: сервер принимает тот же
           список строк, что и раньше, и ничего про загрузку не знает. */}
       <input type="hidden" name="photos" value={photos.map((p) => p.url).join('\n')} />
+      {/* Подписи — картой «адрес снимка → текст», одним полем. По
+          номеру их привязывать нельзя: порядок здесь же и меняют, и
+          подпись оказалась бы под чужой фотографией. */}
+      <input type="hidden" name="photo_captions" value={JSON.stringify(captions)} />
 
       <label className="key">Фотографии</label>
 
@@ -133,6 +161,18 @@ export function PhotoUpload({
                   отрисовывается размером с ноготь. */}
               <img src={thumbOf(p.url)} alt="" loading="lazy" />
               <span className="key">{i === 0 ? 'обложка' : `${i + 1}`}</span>
+              {/* Подпись — то, что агент говорит голосом на показе:
+                  «окна во двор», «та самая кладовая». Посетитель листает
+                  восемь одинаковых комнат и не понимает, что смотрит. */}
+              <input
+                type="text" className="photo-caption" maxLength={200}
+                placeholder="подпись: что здесь видно"
+                value={captions[p.url] ?? ''}
+                onChange={(e) => caption(p.url, e.target.value)}
+              />
+              <button type="button" onClick={() => makeCover(i)} disabled={i === 0}>
+                обложка
+              </button>
               <button type="button" onClick={() => moveUp(i)} disabled={i === 0}>
                 вверх
               </button>

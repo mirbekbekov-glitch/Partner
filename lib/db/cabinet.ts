@@ -11,6 +11,7 @@ import {
 import { publicPlace } from '../address';
 import { streetPatterns } from '../street-renames';
 import { normalizePhone, searchText } from './normalize';
+import { captionsFrom } from '../photo-captions';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
@@ -935,7 +936,8 @@ export async function objectCard(id: string) {
     deal_type: 'rent' | 'sale'; address: string;
     city: string; zone: string | null; rooms: number | null; area: number | null;
     floor: number | null; floors_total: number | null; price: number;
-    currency: string; photos: string; description: string | null;
+    currency: string; photos: string; photo_captions: string | null;
+    description: string | null;
     publication_state: string; withdrawn_reason: string | null;
     published_at: string | null; actual_at: string;
     created_by_agent_id: string;
@@ -958,7 +960,8 @@ export async function objectCard(id: string) {
             o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
             o.rooms, o.area,
             o.floor, o.floors_total, o.price_minor / 100.0 as price, o.currency,
-            o.photos, o.description, o.publication_state, o.withdrawn_reason,
+            o.photos, o.photo_captions, o.description, o.publication_state,
+            o.withdrawn_reason,
             o.published_at, o.actual_at, o.created_by_agent_id,
             o.latitude, o.longitude, o.region, o.district, o.micro_district,
             o.house_number, o.building_type, o.serie, o.land_area,
@@ -1009,6 +1012,7 @@ export async function objectCard(id: string) {
   return row && {
     ...row,
     photos: jsonArray<string>(row.photos),
+    photo_captions: captionsFrom(row.photo_captions),
     panoramas: panoramasFrom(row.panoramas),
     edits: editsFrom(row.photo_edits),
   };

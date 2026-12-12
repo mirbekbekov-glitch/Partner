@@ -34,6 +34,8 @@ export type ObjectDraft = {
   currency: string;
   description: string | null;
   photos: (string | { url?: string })[] | null;
+  /** Подписи к снимкам: адрес снимка → текст. */
+  photo_captions?: Record<string, string> | null;
   /** Панорамы для виртуального тура. */
   panoramas?: Panorama[];
   /* Поля для выгрузки на площадки. Пусто — объект в фид не уйдёт. */
@@ -462,7 +464,8 @@ export function ObjectForm({
         {draftError ? <p className="error">{draftError}</p> : null}
       </div>
 
-      <PhotoUpload objectId={draft?.id ?? null} initial={photoList} />
+      <PhotoUpload objectId={draft?.id ?? null} initial={photoList}
+                   initialCaptions={draft?.photo_captions ?? undefined} />
 
       {/* Панорамы отдельным блоком от снимков: это разные вещи. Снимок
           смотрят целиком, панораму крутят, и показывать её в ленте

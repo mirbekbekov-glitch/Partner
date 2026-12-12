@@ -8222,6 +8222,45 @@ export default {
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
 
+    // --- Подписи к снимкам -------------------------------------------------
+    //
+    // Подпись привязана к АДРЕСУ снимка, а не к его номеру: порядок
+    // снимков меняют прямо на странице, и подпись по номеру оказалась бы
+    // под чужой фотографией — соврала бы молча.
+    {
+      const pcA = 'https://cdn.example/a.jpg';
+      const pcB = 'https://cdn.example/b.jpg';
+      const pcObject = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Подписная 1',
+        price_minor: 20_000_00, currency: 'KGS',
+        photos: [pcA, pcB],
+        photo_captions: { [pcA]: 'вид из окна на парк', [pcB]: '  ' },
+      } as Parameters<typeof createObject>[0]);
+
+      const pcCard = await objectCard(pcObject.id);
+      check('подпись сохраняется под своим снимком',
+        pcCard?.photo_captions[pcA] === 'вид из окна на парк',
+        JSON.stringify(pcCard?.photo_captions));
+      check('пустая подпись не хранится',
+        pcCard !== null && !(pcB in pcCard.photo_captions),
+        JSON.stringify(pcCard?.photo_captions));
+
+      // Переставили снимки — подписи остались на своих фотографиях.
+      await updateObject(pcObject.id, { photos: [pcB, pcA] });
+      const pcMoved = await objectCard(pcObject.id);
+      check('после перестановки подпись не съезжает',
+        pcMoved?.photo_captions[pcA] === 'вид из окна на парк');
+
+      // Удалили снимок — ушла и подпись: она больше ничего не подписывает.
+      await updateObject(pcObject.id, {
+        photos: [pcB], photo_captions: { [pcA]: 'вид из окна на парк' },
+      });
+      const pcGone = await objectCard(pcObject.id);
+      check('подпись удалённого снимка не остаётся',
+        pcGone !== null && !(pcA in pcGone.photo_captions),
+        JSON.stringify(pcGone?.photo_captions));
+    }
+
     // --- Состояние объекта одной фразой -----------------------------------
     //
     // Порядок частей не украшение: беда идёт первой. Снятый объект не
