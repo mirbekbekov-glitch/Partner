@@ -5,7 +5,7 @@ import {
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
 import { NewCalls } from './NewCalls';
-import { newCalls, newCallsCount, type NewCallRow } from '@/lib/db/calls';
+import { newCallAgents, newCalls, newCallsCount, type NewCallRow } from '@/lib/db/calls';
 import { SupplyBoard } from './SupplyBoard';
 import { DEMAND_LOCKED, DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { parseFilters } from '@/lib/list-params';
@@ -87,6 +87,19 @@ export default async function Funnels({
      предложения — одни и те же поля: и то и другое «сколько денег». */
   const f = parseFilters(sp);
   const agentId = typeof sp.agent === 'string' && sp.agent ? sp.agent : null;
+  // Отбор звонков живёт в адресе, как и всё остальное: вкладку с
+  // «исходящими Кайрата» пересылают коллеге и открывают из закладки.
+  const callDir = sp.cdir === 'in' || sp.cdir === 'out' ? sp.cdir : null;
+  const callAgent = typeof sp.cagent === 'string' && sp.cagent ? sp.cagent : null;
+  const callsHref = (next: { dir?: 'in' | 'out' | null; agent?: string | null }) => {
+    const p = new URLSearchParams({ f: CALLS_TAB });
+    const dir = next.dir === undefined ? callDir : next.dir;
+    const who = next.agent === undefined ? callAgent : next.agent;
+    if (dir) p.set('cdir', dir);
+    if (who) p.set('cagent', who);
+    return `${BASE}?${p.toString()}`;
+  };
+
   const kinds = kindsOf(f.kind);
   const filtered = Boolean(q || f.kind || f.budgetFrom != null || f.budgetTo != null
     || f.areaFrom != null || f.areaTo != null || f.rooms != null || agentId);
@@ -107,13 +120,21 @@ export default async function Funnels({
   let error: string | null = null;
   let calls: NewCallRow[] = [];
   let callsWaiting = 0;
+  let callAgents: { id: string; name: string; n: number }[] = [];
 
   // Счётчик новых звонков считается всегда, как и подписи воронок:
   // вкладка, в которую не заходили, обязана сказать, сколько в ней
   // работы. Сбой не роняет доску — воронки важнее колонки разбора.
   try {
     callsWaiting = await newCallsCount();
-    if (onCalls) calls = await newCalls();
+    if (onCalls) {
+      [calls, callAgents] = await Promise.all([
+        newCalls(100, { agentId: callAgent, direction: callDir }),
+        // Список агентов — БЕЗ учёта выбранного агента, иначе выбранный
+        // остался бы в фильтре один и переключиться было бы некуда.
+        newCallAgents(),
+      ]);
+    }
   } catch {
     callsWaiting = 0;
   }
@@ -305,6 +326,39 @@ export default async function Funnels({
             собственника и форму объекта. Чужие звонки сюда не попадают:
             клиент остаётся у того, кто с ним говорил.
           </p>
+          {/* ФИЛЬТРЫ — ссылками, со счётчиками. Направление и «чей
+              звонок» — два вопроса, которые задают каждый раз: «кто мне
+              звонил, пока меня не было» и «кому я не дозвонился».
+              Выбор, ведущий в пустоту, не предлагается: агента без
+              неразобранных звонков в списке нет вовсе. */}
+          <div className="callfilters">
+            <span className="views">
+              <Link className={callDir ? 'view' : 'view on'} href={callsHref({ dir: null })}>
+                Все
+              </Link>
+              <Link className={callDir === 'in' ? 'view on' : 'view'}
+                    href={callsHref({ dir: 'in' })}>Входящие</Link>
+              <Link className={callDir === 'out' ? 'view on' : 'view'}
+                    href={callsHref({ dir: 'out' })}>Исходящие</Link>
+            </span>
+
+            {callAgents.length > 1 ? (
+              <span className="zonerow">
+                <Link className="zone" aria-current={!callAgent ? 'true' : undefined}
+                      href={callsHref({ agent: null })}>
+                  Все агенты <b className="mono">{callsWaiting}</b>
+                </Link>
+                {callAgents.map((a) => (
+                  <Link key={a.id ?? 'none'} className="zone"
+                        aria-current={callAgent === a.id ? 'true' : undefined}
+                        href={callsHref({ agent: a.id })}>
+                    {a.name} <b className="mono">{a.n}</b>
+                  </Link>
+                ))}
+              </span>
+            ) : null}
+          </div>
+
           <NewCalls rows={calls} />
         </>
       ) : current.side === 'demand'

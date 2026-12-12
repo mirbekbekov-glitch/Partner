@@ -460,6 +460,7 @@ export type NewCallRow = {
   has_recording: number;
   /** Чей это номер в телефонии — кому звонили или кто звонил. */
   agent_name: string | null;
+  agent_id: string | null;
   /** Последний звонок — по нему слушают запись. */
   call_id: string;
 };
@@ -475,12 +476,27 @@ export type NewCallRow = {
  * тот, кто первый дошёл. Поэтому здесь нет предиката видимости —
  * показывать нечего, кроме номера, который ещё никому не принадлежит.
  */
-export async function newCalls(limit = 100): Promise<NewCallRow[]> {
+export type NewCallFilter = {
+  /** Чей звонок: id агента, на чей номер звонили или кто звонил. */
+  agentId?: string | null;
+  direction?: 'in' | 'out' | null;
+};
+
+export async function newCalls(
+  limit = 100,
+  filter: NewCallFilter = {},
+): Promise<NewCallRow[]> {
   const agent = await requireAgent();
   const all_ = await isAdmin();
 
+  // Направление фильтруется СНАРУЖИ группировки, по последнему звонку:
+  // внутри группы один номер мог и звонить, и принимать, а человек,
+  // выбравший «входящие», ищет тех, кто позвонил сам. Последний звонок
+  // и есть то, чем кончился разговор с этим номером.
+  const byDirection = filter.direction ? 'where q.last_direction = ?' : '';
+
   return all<NewCallRow>(
-    `select
+    `select * from (select
         min(c.client_phone) as phone,
         c.client_phone_normalized as phone_normalized,
         count(*) as times,
@@ -497,6 +513,9 @@ export async function newCalls(limit = 100): Promise<NewCallRow[]> {
         (select a.full_name from calls c2 left join agents a on a.id = c2.agent_id
           where c2.client_phone_normalized = c.client_phone_normalized
           order by c2.started_at desc limit 1) as agent_name,
+        (select c2.agent_id from calls c2
+          where c2.client_phone_normalized = c.client_phone_normalized
+          order by c2.started_at desc limit 1) as agent_id,
         (select c2.id from calls c2
           where c2.client_phone_normalized = c.client_phone_normalized
           order by c2.started_at desc limit 1) as call_id
@@ -507,10 +526,43 @@ export async function newCalls(limit = 100): Promise<NewCallRow[]> {
               select 1 from contact_phones p
                where p.phone_normalized = c.client_phone_normalized)
         and (? = 1 or c.agent_id = ?)
-      group by c.client_phone_normalized
-      order by last_at desc
+        and (? is null or c.agent_id = ?)
+      group by c.client_phone_normalized) q
+      ${byDirection}
+      order by q.last_at desc
       limit ?`,
-    all_ ? 1 : 0, agent.id, limit,
+    all_ ? 1 : 0, agent.id,
+    filter.agentId ?? null, filter.agentId ?? null,
+    ...(filter.direction ? [filter.direction] : []),
+    limit,
+  );
+}
+
+/**
+ * Кто есть в очереди и сколько у кого — для фильтра «чей звонок».
+ *
+ * Со счётчиком, как в фильтрах каталога: выбор, ведущий в пустоту, не
+ * предлагается вовсе. Агенты без неразобранных звонков в список не
+ * попадают — их имена в этом фильтре значат «ноль».
+ */
+export async function newCallAgents(): Promise<{ id: string; name: string; n: number }[]> {
+  const agent = await requireAgent();
+  const all_ = await isAdmin();
+
+  return all<{ id: string; name: string; n: number }>(
+    `select c.agent_id as id, coalesce(a.full_name, 'без агента') as name,
+            count(distinct c.client_phone_normalized) as n
+       from calls c
+       left join agents a on a.id = c.agent_id
+      where c.handled_at is null
+        and c.client_phone_normalized <> ''
+        and not exists (
+              select 1 from contact_phones p
+               where p.phone_normalized = c.client_phone_normalized)
+        and (? = 1 or c.agent_id = ?)
+      group by c.agent_id
+      order by n desc`,
+    all_ ? 1 : 0, agent.id,
   );
 }
 

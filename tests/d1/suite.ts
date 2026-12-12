@@ -202,7 +202,7 @@ import {
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import {
   CALLS_SHOWN, callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt,
-  canHandleCall, markCallsHandled, newCalls, newCallsCount,
+  canHandleCall, markCallsHandled, newCallAgents, newCalls, newCallsCount,
   saveCalls,
   saveTranscript,
 } from '@/lib/db/calls';
@@ -8245,6 +8245,36 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Отбор новых звонков ----------------------------------------------
+    //
+    // Два вопроса, которые агент задаёт каждый день: «кто мне звонил,
+    // пока меня не было» и «кому я не дозвонился». Без отбора на них
+    // отвечают глазами по двадцати карточкам.
+    {
+      const ncAll = await newCalls(100);
+      const ncIn = await newCalls(100, { direction: 'in' });
+      const ncOut = await newCalls(100, { direction: 'out' });
+      check('отбор по направлению делит очередь, не теряя её',
+        ncIn.length + ncOut.length <= ncAll.length
+        && ncIn.every((r) => r.last_direction === 'in')
+        && ncOut.every((r) => r.last_direction === 'out'),
+        JSON.stringify({ all: ncAll.length, in: ncIn.length, out: ncOut.length }));
+
+      // Агенты со счётчиками: выбор, ведущий в пустоту, в списке не
+      // предлагается вовсе.
+      const ncAgents = await newCallAgents();
+      check('у каждого агента в фильтре есть звонки',
+        ncAgents.every((a) => a.n > 0),
+        JSON.stringify(ncAgents));
+
+      if (ncAgents[0]) {
+        const mine = await newCalls(100, { agentId: ncAgents[0].id });
+        check('отбор по агенту оставляет только его звонки',
+          mine.length > 0 && mine.every((r) => r.agent_id === ncAgents[0]!.id),
+          JSON.stringify(mine.map((r) => r.agent_id)));
+      }
+    }
 
     // --- Подписи к снимкам -------------------------------------------------
     //
