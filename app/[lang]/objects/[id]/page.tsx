@@ -173,6 +173,10 @@ export default async function PublicObject({
   const slots = [0, 1, 2].map((i) => ({
     photo: photos[i] ?? null,
     facade: <Facade o={o} variant={i} alt={d.drawingAlt} />,
+    // Подпись ищется по адресу снимка, а не по его номеру: порядок
+    // снимков агент меняет, и подпись по номеру съехала бы под чужую
+    // фотографию молча.
+    caption: photos[i] ? o.photo_captions[photos[i]!] ?? null : null,
   }));
 
   const specs: [string, string][] = [

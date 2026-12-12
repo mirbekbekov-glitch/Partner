@@ -1,4 +1,5 @@
 import 'server-only';
+import { captionsFrom } from '../photo-captions';
 import { all, holders, jsonArray, one } from './sql';
 import { splitStreets } from '../street-renames';
 import { searchText } from './normalize';
@@ -36,7 +37,7 @@ const COLUMNS = [
   // только из того, что витрина и так показывает, — см. lib/slug.ts.
   'slug',
   'rooms', 'area', 'floor', 'floors_total',
-  'price_minor', 'currency', 'photos', 'description',
+  'price_minor', 'currency', 'photos', 'photo_captions', 'description',
   'published_at', 'actual_at',
   // Поля для выгрузки на площадки. Они публичны по смыслу: координаты,
   // серия дома и срок аренды — это то, что площадка показывает в самом
@@ -91,6 +92,7 @@ export type CatalogRow = {
   price_minor: number;
   currency: string;
   photos: string;
+  photo_captions: string | null;
   panoramas: string | null;
   photo_edits: string | null;
   description: string | null;
@@ -120,8 +122,10 @@ export type CatalogRow = {
  * размножить одно и то же деление по всем страницам.
  */
 export type CatalogItem = Omit<CatalogRow,
-  'photos' | 'panoramas' | 'photo_edits' | 'exact_address' | 'exact_house'> & {
+  'photos' | 'photo_captions' | 'panoramas' | 'photo_edits'
+  | 'exact_address' | 'exact_house'> & {
   photos: string[];
+  photo_captions: Record<string, string>;
   panoramas: Panorama[];
   /** Стирали ли с каких-то снимков предметы. Подпись в объявлении — за это. */
   retouched: boolean;
@@ -157,6 +161,7 @@ function view(row: CatalogRow): CatalogItem {
       ...row, address: exact_address, house_number: exact_house,
     }),
     photos: jsonArray<string>(row.photos),
+    photo_captions: captionsFrom(row.photo_captions),
     panoramas: panoramasFrom(row.panoramas),
     retouched: anyErased(editsFrom(row.photo_edits)),
     price: fromMinor(row.price_minor) ?? 0,

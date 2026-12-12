@@ -194,6 +194,8 @@ export type NewObject = {
   currency?: string | null;
   description?: string | null;
   photos?: string[];
+  /** Подписи к снимкам: адрес снимка → текст. См. 0058_photo_captions.sql. */
+  photo_captions?: Record<string, string>;
   source?: string | null;
   /* Поля выгрузки на площадки. Пусто — объект просто не уйдёт в фид. */
   latitude?: number | null;
@@ -249,20 +251,21 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
 
   const id = newId();
   const photos = toJson(input.photos ?? []);
+  const captions = captionsJson(input.photo_captions, input.photos ?? []);
   const writes = [];
 
   writes.push(stmt(
     `insert into objects (
        id, kind, subkind, deal_type, term_days_min, term_days_max,
        address, city, zone, rooms, area, floor, floors_total,
-       price_minor, currency, photos, description, source, search_text,
+       price_minor, currency, photos, photo_captions, description, source, search_text,
        latitude, longitude, region, district, micro_district, landmark,
        house_number,
        building_type, serie, land_area, rental_term, commercial_type,
        room_location, parking_type, build_year,
        publication_state, published_at, actual_at,
        created_by_agent_id, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
              'draft', null, ?, ?, ?, ?)`,
     id, input.kind, agreeingSubkind(input.kind, input.subkind),
@@ -273,7 +276,7 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
     blank(input.zone), input.rooms ?? null, input.area ?? null,
     input.floor ?? null, input.floors_total ?? null,
     input.price_minor, (input.currency || 'USD').trim().toUpperCase(),
-    photos, blank(input.description), blank(input.source),
+    photos, captions, blank(input.description), blank(input.source),
     searchText(address, city, input.zone),
     input.latitude ?? null, input.longitude ?? null,
     blank(input.region), blank(input.district), blank(input.micro_district),
@@ -355,10 +358,39 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
 // Правка
 // ---------------------------------------------------------------------------
 
+/**
+ * Подписи к снимкам — в хранимый вид.
+ *
+ * Подписи БЕЗ СНИМКА отбрасываются: удалили фотографию — подпись к ней
+ * больше ничего не подписывает, а оставшись, однажды всплыла бы под
+ * другой. Если снимки в этой правке не меняются (photos не прислали),
+ * отбрасывать нечем, и подписи сохраняются как есть.
+ *
+ * Пустая подпись — не подпись: она не хранится вовсе, иначе карта
+ * копила бы пустые строки под каждым снимком, который однажды
+ * подписали и передумали.
+ */
+function captionsJson(
+  captions: Record<string, string> | undefined,
+  photos: string[] | null,
+): string | null {
+  if (!captions) return null;
+  const keep = photos === null ? null : new Set(photos);
+  const out: Record<string, string> = {};
+  for (const [url, text] of Object.entries(captions)) {
+    const clean = String(text ?? '').trim().slice(0, 200);
+    if (!clean) continue;
+    if (keep && !keep.has(url)) continue;
+    out[url] = clean;
+  }
+  return Object.keys(out).length > 0 ? JSON.stringify(out) : null;
+}
+
 export type ObjectPatch = Partial<Pick<NewObject,
   'kind' | 'subkind' | 'deal_type' | 'term_days_min' | 'term_days_max'
   | 'address' | 'city' | 'price_minor' | 'zone' | 'rooms'
   | 'area' | 'floor' | 'floors_total' | 'currency' | 'description' | 'photos'
+  | 'photo_captions'
   | 'latitude' | 'longitude' | 'region' | 'district' | 'micro_district'
   | 'landmark'
   | 'house_number' | 'building_type' | 'serie' | 'land_area' | 'rental_term'
@@ -368,7 +400,7 @@ export type ObjectPatch = Partial<Pick<NewObject,
 const EDITABLE = [
   'kind', 'subkind', 'deal_type', 'term_days_min', 'term_days_max',
   'address', 'city', 'price_minor', 'zone', 'rooms', 'area',
-  'floor', 'floors_total', 'currency', 'description', 'photos',
+  'floor', 'floors_total', 'currency', 'description', 'photos', 'photo_captions',
   'latitude', 'longitude', 'region', 'district', 'micro_district',
   'landmark',
   'house_number', 'building_type', 'serie', 'land_area', 'rental_term',
@@ -393,7 +425,9 @@ export async function updateObject(id: string, patch: ObjectPatch): Promise<Obje
     if (patch[key] === undefined) continue;
     next[key] = key === 'photos'
       ? toJson(patch.photos ?? [])
-      : (patch[key] as string | number | null);
+      : key === 'photo_captions'
+        ? captionsJson(patch.photo_captions, patch.photos ?? null)
+        : (patch[key] as string | number | null);
   }
   if (typeof next.address === 'string') {
     next.address = next.address.trim();

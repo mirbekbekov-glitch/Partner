@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Photo } from '../../../Photo';
 
-type Slot = { photo: string | null; facade: React.ReactNode };
+type Slot = { photo: string | null; facade: React.ReactNode; caption?: string | null };
 
 /**
  * Интерактивная галерея объекта.
@@ -27,6 +27,10 @@ export function Gallery({ slots }: { slots: Slot[] }) {
         {main.photo
           ? <Photo key={active} src={main.photo} fallback={main.facade} />
           : main.facade}
+        {/* Подпись агента под снимком: то, что он сказал бы голосом на
+            показе. Листать восемь одинаковых комнат и гадать, что
+            именно показывают, посетителю не обязательно. */}
+        {main.caption ? <figcaption className="pic-cap">{main.caption}</figcaption> : null}
       </div>
       <div className="side">
         {sides.map(({ slot, idx }) => (

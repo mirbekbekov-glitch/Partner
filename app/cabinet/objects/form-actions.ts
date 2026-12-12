@@ -61,6 +61,29 @@ const money = (v: FormDataEntryValue | null) => toMinor(String(v ?? ''));
  * Разбор здесь, а не в слое доступа: это форма ввода, а не правило
  * предметной области.
  */
+/**
+ * Подписи приходят картой «адрес снимка → текст» в одном поле JSON.
+ *
+ * Одним полем, а не парой полей на снимок: снимков бывает двадцать, и
+ * двадцать пар имён в форме пришлось бы держать в согласии с порядком,
+ * который человек меняет прямо на странице.
+ */
+const captions = (v: FormDataEntryValue | null): Record<string, string> => {
+  try {
+    const raw: unknown = JSON.parse(String(v ?? '{}'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, text] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof text === 'string') out[k] = text;
+    }
+    return out;
+  } catch {
+    // Испорченное поле — не повод терять правку объекта: подписи
+    // необязательны, адрес и цена важнее.
+    return {};
+  }
+};
+
 const photos = (v: FormDataEntryValue | null) =>
   String(v ?? '')
     .split(/[\n,]+/)
@@ -215,6 +238,7 @@ export async function createObject(formData: FormData): Promise<FormResult> {
       description: str(formData.get('description')),
       ...platformFields(formData),
       photos: photos(formData.get('photos')),
+      photo_captions: captions(formData.get('photo_captions')),
       owner_name: str(formData.get('owner_name')),
       owner_phone: str(formData.get('owner_phone')),
       // Мандат создаётся, только если вид выбран: иначе объект заводится
@@ -264,6 +288,7 @@ export async function updateObject(formData: FormData): Promise<FormResult> {
     currency: str(formData.get('currency')) ?? 'USD',
     description: str(formData.get('description')),
     photos: photos(formData.get('photos')),
+    photo_captions: captions(formData.get('photo_captions')),
     ...platformFields(formData),
   }));
 

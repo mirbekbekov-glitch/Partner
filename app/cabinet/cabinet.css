@@ -1582,3 +1582,11 @@ a.tbl-sub:hover { color: var(--accent); }
    предлагать», а подробности ниже — для тех, кто пришёл править. */
 .statusline { margin: 0 0 10px; line-height: 1.5; }
 .statusline .warn { font-weight: 600; }
+
+/* Поле подписи в списке снимков: узкое, в одну строку — это заметка на
+   полях, а не описание объекта. */
+.photo-caption {
+  flex: 1 1 12rem; min-width: 0; height: 32px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--panel); font: inherit; font-size: 0.875rem;
+}
