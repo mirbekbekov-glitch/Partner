@@ -420,6 +420,29 @@ export async function catalogKindCounts(
  * маркетинговые округления. Доля подтверждённых может упасть, и тогда
  * она упадёт на виду: это и есть цена честного числа.
  */
+/**
+ * Когда полосу доверия показывать, а когда молчать.
+ *
+ * Числа честные в обе стороны, и в этом их цена: на шести объектах, из
+ * которых за неделю подтвердили один, полоса доказывает не то, что база
+ * живая, а ровно обратное — «из шести пять никто не трогал». Посетитель
+ * прочитает это быстрее любого заголовка.
+ *
+ * Поэтому порог. Не рисовать хорошее число вместо плохого — рисованному
+ * числу грош цена, — а не хвастаться, пока хвастаться нечем. Полоса
+ * появится сама, когда база дорастёт, и исчезнет, если перестанут
+ * подтверждать: она честна и тем, что умеет пропадать.
+ */
+export const TRUST_MIN_OBJECTS = 20;
+export const TRUST_MIN_CONFIRMED = 0.6;
+
+export function trustWorthShowing(
+  trust: { total: number; confirmed: number } | null,
+): boolean {
+  if (!trust || trust.total < TRUST_MIN_OBJECTS) return false;
+  return trust.confirmed / trust.total >= TRUST_MIN_CONFIRMED;
+}
+
 export async function catalogTrust(): Promise<{
   total: number; confirmed: number; agents: number; fresh: number;
 }> {

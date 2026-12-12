@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import {
   catalogCities, catalogCount, catalogCurrencies, catalogKindCounts, catalogPage,
-  catalogRate, catalogTrust, catalogZoneCounts, type CatalogDeal,
+  catalogRate, catalogTrust, catalogZoneCounts, trustWorthShowing, type CatalogDeal,
 } from '@/lib/db/catalog';
 import { GEO, citiesOf, regionOf, zonesOf } from '@/lib/geo';
 import {
@@ -215,9 +215,13 @@ async function CatalogBody({
     catalogTrust().catch(() => null),
   ]);
 
+  // Вид с прописной: в словаре он часть фразы («сдаётся квартира»), а в
+  // чипсе стоит сам по себе, и строчная буква читается как обрывок.
+  const bigFirst = (s: string) => s.charAt(0).toLocaleUpperCase(lang) + s.slice(1);
+
   // Условия человека словами — те же, что уйдут агентам скрытыми полями.
   const capture = [
-    f.kind ? spaceName(lang, { kind: f.kind } as Row) : null,
+    f.kind ? bigFirst(spaceName(lang, { kind: f.kind } as Row)) : null,
     f.rooms ? `${f.rooms} ${d.roomsShort}` : null,
     f.zone ?? f.city ?? null,
     f.priceMax ? `${d.priceTo} ${f.priceMax.toLocaleString('ru-RU')} ${money ?? 'USD'}` : null,
@@ -296,7 +300,7 @@ async function CatalogBody({
           «Проверенные объекты» в заголовке не отвечает на вопрос «кем и
           когда»; четыре пересчитываемых числа отвечают. Они могут и
           упасть — тогда упадут на виду, и это цена честного числа. */}
-      {trust && trust.total > 0 ? (
+      {trustWorthShowing(trust) && trust ? (
         <section className="trust">
           <div className="wrap trust-in">
             <div><b className="mono">{trust.total}</b><span>{d.trustTotal}</span></div>
@@ -329,7 +333,7 @@ async function CatalogBody({
             {kindCounts.slice(0, 6).map((k) => (
               <Link key={k.kind} href={catalogHref(lang, { ...f, kind: k.kind }, 1)}
                     className="zone" aria-current={f.kind === k.kind ? 'true' : undefined}>
-                {spaceName(lang, { kind: k.kind } as Row)} <b className="mono">{k.n}</b>
+                {bigFirst(spaceName(lang, { kind: k.kind } as Row))} <b className="mono">{k.n}</b>
               </Link>
             ))}
           </div>

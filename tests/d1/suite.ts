@@ -209,7 +209,7 @@ import {
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
-import { catalogKindCounts, catalogTrust } from '@/lib/db/catalog';
+import { catalogKindCounts, catalogTrust, trustWorthShowing } from '@/lib/db/catalog';
 import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
@@ -8232,6 +8232,18 @@ export default {
       check('прочие условия счётчик учитывает',
         kcCheap.reduce((s, k) => s + k.n, 0) <= kcAll.reduce((s, k) => s + k.n, 0),
         JSON.stringify(kcCheap));
+
+      // Полоса доверия молчит, пока хвастаться нечем. Шесть объектов,
+      // из которых подтверждён один, доказывают не живость базы, а
+      // обратное — и читается это быстрее любого заголовка.
+      check('полоса молчит на малой базе',
+        !trustWorthShowing({ total: 6, confirmed: 1 })
+        && !trustWorthShowing({ total: 6, confirmed: 6 }));
+      check('полоса молчит, когда подтверждают редко',
+        !trustWorthShowing({ total: 40, confirmed: 20 }));
+      check('полоса говорит, когда база живая',
+        trustWorthShowing({ total: 40, confirmed: 28 }));
+      check('без чисел полосы нет', !trustWorthShowing(null));
 
       const tr = await catalogTrust();
       check('числа доверия не больше опубликованного',
