@@ -210,6 +210,7 @@ import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
 import { catalogKindCounts, catalogTrust, trustWorthShowing } from '@/lib/db/catalog';
+import { viewHref } from '@/lib/catalog-params';
 import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
@@ -8213,6 +8214,28 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Переключение список ↔ карта --------------------------------------
+    //
+    // Человек отбирает двушки до 60 тысяч в Асанбае и хочет увидеть, где
+    // они стоят. Ссылка «Карта» в шапке ведёт на чистую карту и стирает
+    // отбор — после неё поиск начинается заново.
+    {
+      const vf = parseCatalogFilters({
+        deal: 'rent', kind: 'flat', rooms: '2', zone: 'Асанбай',
+        to: '60000', sort: 'cheap', page: '3',
+      });
+      const toMap = viewHref('ru', vf, 'map');
+      const back = viewHref('ru', vf, 'list');
+      check('на карту уходит тот же отбор',
+        toMap.startsWith('/ru/map?') && toMap.includes('kind=flat')
+        && toMap.includes('rooms=2') && toMap.includes('to=60000'), toMap);
+      check('страница и сортировка на карту не едут',
+        !toMap.includes('page=') && !toMap.includes('sort='), toMap);
+      check('обратно в список — тот же отбор, с начала',
+        back.startsWith('/ru?') && back.includes('zone=')
+        && !back.includes('page='), back);
+    }
 
     // --- Каталог: счётчики видов и числа доверия ---------------------------
     //

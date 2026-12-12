@@ -112,7 +112,7 @@ type Dict = {
   kpLiked: string; kpRejected: string; kpGone: string; kpCall: string;
   // Каталог: полоса доверия, чипсы видов, перехват заявки
   trustTotal: string; trustConfirmed: string; trustAgents: string; trustFresh: string;
-  chipAll: string;
+  chipAll: string; viewList: string; viewMap: string;
   capturePhone: string; captureGo: string; captureSent: string; captureFail: string;
   captureLead: string;
   // Предложение цены собственнику
@@ -206,7 +206,7 @@ const ru: Dict = {
   kpCall: 'Позвонить',
   trustTotal: 'объектов в базе', trustConfirmed: 'подтверждены за неделю',
   trustAgents: 'агентов ведут базу', trustFresh: 'появились за неделю',
-  chipAll: 'Все',
+  chipAll: 'Все', viewList: 'Списком', viewMap: 'На карте',
   capturePhone: '+996 ___ ______', captureGo: 'Найдите мне',
   captureSent: 'Заявка принята — агент свяжется с вами.',
   captureFail: 'Не получилось отправить. Проверьте номер.',
@@ -428,7 +428,7 @@ const ky: Dict = {
   kpCall: 'Чалуу',
   trustTotal: 'объект базада', trustConfirmed: 'жума ичинде ырасталган',
   trustAgents: 'агент базаны жүргүзөт', trustFresh: 'жума ичинде кошулду',
-  chipAll: 'Баары',
+  chipAll: 'Баары', viewList: 'Тизме', viewMap: 'Картада',
   capturePhone: '+996 ___ ______', captureGo: 'Таап бериңиз',
   captureSent: 'Арыз кабыл алынды — агент байланышат.',
   captureFail: 'Жөнөтүү болбоду. Номерди текшериңиз.',
@@ -639,7 +639,7 @@ const en: Dict = {
   kpCall: 'Call',
   trustTotal: 'listings in the base', trustConfirmed: 'confirmed this week',
   trustAgents: 'agents keep it current', trustFresh: 'added this week',
-  chipAll: 'All',
+  chipAll: 'All', viewList: 'List', viewMap: 'Map',
   capturePhone: '+996 ___ ______', captureGo: 'Find it for me',
   captureSent: 'Request received — an agent will be in touch.',
   captureFail: 'Could not send. Please check the number.',
@@ -850,7 +850,7 @@ const zh: Dict = {
   kpCall: '致电',
   trustTotal: '套房源在库', trustConfirmed: '本周已确认',
   trustAgents: '位经纪人维护', trustFresh: '本周新增',
-  chipAll: '全部',
+  chipAll: '全部', viewList: '列表', viewMap: '地图',
   capturePhone: '+996 ___ ______', captureGo: '帮我找',
   captureSent: '已收到，经纪人会与您联系。',
   captureFail: '发送失败，请检查号码。',

@@ -111,6 +111,31 @@ export function parseCatalogFilters(
 }
 
 /** Та же подборка с другой сортировкой. */
+/**
+ * Тот же отбор, но на карте — и обратно.
+ *
+ * ЗАЧЕМ ОТДЕЛЬНАЯ ФУНКЦИЯ. Карта и список — два взгляда на одну выдачу,
+ * и человек переключается между ними посреди поиска: отобрал двушки до
+ * 60 тысяч в Асанбае и хочет увидеть, где они стоят. Ссылка «Карта» в
+ * шапке ведёт на чистую карту, то есть стирает отбор, — и человек,
+ * нажав её, начинает заново.
+ *
+ * Страница и сортировка не переносятся: на карте нет ни того, ни
+ * другого, а вернувшись в список, человек ждёт начала выдачи, а не
+ * седьмой страницы прошлого поиска.
+ */
+export function viewHref(
+  lang: string, f: CatalogFilters, view: 'list' | 'map',
+): string {
+  const query = catalogHref(lang, f, 1).split('?')[1] ?? '';
+  const params = new URLSearchParams(query);
+  params.delete('page');
+  if (view === 'map') params.delete('sort');
+  const rest = params.toString();
+  const path = view === 'map' ? `/${lang}/map` : `/${lang}`;
+  return rest ? `${path}?${rest}` : path;
+}
+
 export function sortHref(lang: string, f: CatalogFilters, sort: CatalogSort) {
   return catalogHref(lang, { ...f, sort }, 1);
 }
