@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { catalogPoints, catalogRate } from '@/lib/db/catalog';
 import { tileSource } from '@/lib/map-tiles';
-import { catalogHref, parseCatalogFilters } from '@/lib/catalog-params';
+import { catalogHref, parseCatalogFilters, viewHref } from '@/lib/catalog-params';
 import { citiesOf } from '@/lib/geo';
 import { t, LANGS, type Lang } from '@/lib/i18n';
 import type { Money } from '@/lib/fx';
@@ -134,6 +135,10 @@ export default async function MapPage({
       <CatalogHeader lang={lang} />
       {failed ? null : (
         <div className="wrap map-console">
+          <div className="views">
+            <Link className="view" href={viewHref(lang, f, 'list')}>{d.viewList}</Link>
+            <span className="view on" aria-current="true">{d.viewMap}</span>
+          </div>
           <SearchConsole lang={lang} f={f} deal={deal ?? 'sale'} geo={geo}
                          currencies={currencies} money={money}
                          sharedCount={sharedCount}

@@ -7,7 +7,7 @@ import {
 } from '@/lib/db/catalog';
 import { GEO, citiesOf, regionOf, zonesOf } from '@/lib/geo';
 import {
-  CATALOG_PAGE_SIZE, parseCatalogFilters, catalogHref, sortHref, hasAnyFilter,
+  CATALOG_PAGE_SIZE, parseCatalogFilters, catalogHref, sortHref, hasAnyFilter, viewHref,
   firstPhoto, daysSince, moneySign, priceView,
   SORTS, publicMoney, type CatalogFilters,
 } from '@/lib/catalog-params';
@@ -368,6 +368,14 @@ async function CatalogBody({
               : deal === 'rent' ? d.forRent : d.forSale}
           </h2>
           <span className="found">{failed ? d.catalogDown : d.objectsCount(total)}</span>
+          {/* Список и карта — два взгляда на одну выдачу, и переключать
+              их надо здесь, посреди поиска, а не ссылкой в шапке, где
+              отбор теряется. Ссылки, а не кнопка: вид уезжает в адрес,
+              и отправленная коллеге страница откроется той же. */}
+          <div className="views">
+            <span className="view on" aria-current="true">{d.viewList}</span>
+            <Link className="view" href={viewHref(lang, f, 'map')}>{d.viewMap}</Link>
+          </div>
           <div className="sorts">
             {SORTS.map((s) => (
               <Link key={s.key} className="sort" href={sortHref(lang, f, s.key)}
