@@ -8221,6 +8221,49 @@ export default {
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
 
+    // --- Давно не подтверждали --------------------------------------------
+    //
+    // Подтверждение актуальности — обещание покупателю. Объявление, к
+    // которому неделю не притрагивались, обещает то, чего, может быть,
+    // уже нет; найти такие должен сам список.
+    {
+      const stObject = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Старый Эдик 7',
+        price_minor: 30_000_00, currency: 'KGS',
+      } as Parameters<typeof createObject>[0]);
+      await db.prepare(
+        `update objects set publication_state = 'published',
+                            published_at = datetime('now','-40 days'),
+                            actual_at = datetime('now','-30 days')
+          where id = ?`,
+      ).bind(stObject.id).run();
+
+      const stale = await objectList({ view: 'active', stale: true, perPage: 50 });
+      const all = await objectList({ view: 'active', perPage: 50 });
+      check('несвежее объявление попадает в срез',
+        stale.rows.some((r) => r.id === stObject.id),
+        JSON.stringify(stale.rows.map((r) => r.address)));
+      check('срез уже полного списка', stale.total <= all.total);
+
+      // Подтвердили — ушло из среза. Иначе напоминание не кончается, и
+      // его перестают замечать.
+      await db.prepare("update objects set actual_at = datetime('now') where id = ?")
+        .bind(stObject.id).run();
+      const after = await objectList({ view: 'active', stale: true, perPage: 50 });
+      check('подтверждённое уходит из среза',
+        !after.rows.some((r) => r.id === stObject.id));
+
+      // Снятое объявление никому ничего не обещает — и в напоминание не
+      // идёт, сколько бы его ни не трогали.
+      await db.prepare(
+        `update objects set publication_state = 'withdrawn',
+                            actual_at = datetime('now','-90 days') where id = ?`,
+      ).bind(stObject.id).run();
+      const hidden = await objectList({ view: 'all', stale: true, perPage: 50 });
+      check('снятое в напоминание не идёт',
+        !hidden.rows.some((r) => r.id === stObject.id));
+    }
+
     // --- Переключение список ↔ карта --------------------------------------
     //
     // Человек отбирает двушки до 60 тысяч в Асанбае и хочет увидеть, где

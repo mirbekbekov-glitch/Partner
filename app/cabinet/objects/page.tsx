@@ -4,7 +4,7 @@ import { usdRate } from '@/lib/db/fx';
 import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { RowLink } from '../RowLink';
 import {
-  objectList, objectTally, type ObjectListItem, type ObjectSource,
+  objectList, objectTally, STALE_DAYS, type ObjectListItem, type ObjectSource,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
@@ -25,6 +25,23 @@ export const metadata = { title: 'Объекты' };
 const BASE = '/cabinet/objects';
 const CLOSED = '/cabinet/closed';
 
+
+/**
+ * Сколько дней объявление держится на доверии — словами, если это уже
+ * много. Пустая строка значит «подтверждали недавно, писать не о чем».
+ *
+ * Пишем срок, а не только дату: «04.12» читается как «недавно», пока не
+ * посчитаешь дни, а «12 дней» считать не надо.
+ */
+function staleAge(actual: string): string {
+  const days = Math.floor((Date.now() - Date.parse(actual)) / 86_400_000);
+  if (!Number.isFinite(days) || days < STALE_DAYS) return '';
+  const ten = days % 100;
+  const one = days % 10;
+  const word = ten >= 11 && ten <= 14 ? 'дней'
+    : one === 1 ? 'день' : one >= 2 && one <= 4 ? 'дня' : 'дней';
+  return `${days} ${word}`;
+}
 
 export default async function ObjectsList({
   searchParams,
@@ -55,6 +72,7 @@ export default async function ObjectsList({
   let total = 0;
   let error: string | null = null;
   let tally: Awaited<ReturnType<typeof objectTally>> | null = null;
+  let staleCount = 0;
   // Пересчёт должен быть виден: человек вправе знать, по какому курсу
   // и на какое число сведён порядок.
   const rate = await usdRate().catch(() => null);
@@ -72,24 +90,33 @@ export default async function ObjectsList({
     // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
     view: (f.state ? 'all' : 'active') as 'all' | 'active',
     source, agentId,
+    stale: f.stale,
   };
 
   try {
     // Сводка идёт рядом со списком, а не после него: это два запроса,
     // и последовательно они дали бы два круга до первой отрисовки.
-    const [listed, counted] = await Promise.all([
+    const [listed, counted, stale] = await Promise.all([
       objectList({ ...picked, sort: f.sort, dir: f.dir, page: f.page }),
       // Упавшая сводка не должна уносить список: она вторым слоем.
       objectTally(picked).catch(() => null),
+      // Сколько объявлений держится на доверии. Считается ВНЕ текущего
+      // отбора: это напоминание, а не часть выдачи, и пропадать при
+      // сужении поиска оно не должно.
+      objectList({ view: 'active', stale: true, perPage: 1 })
+        .then((p) => p.total).catch(() => 0),
     ]);
     rows = listed.rows;
     total = listed.total;
     tally = counted;
+    staleCount = stale;
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить объекты.';
   }
 
   const count = total;
+
+  const staleHref = f.stale ? BASE : `${BASE}?stale=1`;
 
   return (
     <>
@@ -105,6 +132,22 @@ export default async function ObjectsList({
       </div>
       {/* Счёт описывает то, что на экране. «Всего», пока архив скрыт,
           расходилось бы с числом объектов в базе. */}
+      {/* НАПОМИНАНИЕ, А НЕ УКОР. Подтверждение актуальности — обещание
+          покупателю: объявление, которого неделю никто не трогал,
+          обещает то, чего, может быть, уже нет. Проверить это может
+          только агент, а для этого он должен видеть, что проверять.
+          Поэтому строка появляется, лишь когда есть что подтверждать, и
+          ведёт сразу в список таких объектов. */}
+      {staleCount > 0 ? (
+        <p className={f.stale ? 'stale-note on' : 'stale-note'}>
+          <Link href={staleHref}>
+            {f.stale ? 'Показаны объекты без подтверждения' : 'Давно не подтверждали'}
+            {' — '}<b className="mono">{staleCount}</b>
+          </Link>
+          {f.stale ? <> · <Link href={BASE}>показать все</Link></> : null}
+        </p>
+      ) : null}
+
       <p className="sub">
         Собственник виден тем, кому он положен.
         {!f.state ? (
@@ -418,7 +461,15 @@ export default async function ObjectsList({
                       {o.responsible_org_name ?? 'частный агент'}
                     </span>
                   </td>
-                  <td className="nowrap" data-l="Актуально">{day(o.actual_at)}</td>
+                  {/* Срок с пометкой: дата сама по себе ничего не
+                      говорит — «04.12» читается как «недавно», пока не
+                      посчитаешь дни. */}
+                  <td className="nowrap" data-l="Актуально">
+                    {day(o.actual_at)}
+                    {o.publication_state === 'published' && staleAge(o.actual_at) ? (
+                      <span className="tbl-sub warn">{staleAge(o.actual_at)}</span>
+                    ) : null}
+                  </td>
                 </RowLink>
               ))}
             </tbody>

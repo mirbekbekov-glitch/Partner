@@ -1567,3 +1567,12 @@ a.tbl-sub:hover { color: var(--accent); }
 }
 
 .tally .gap { color: var(--warn-fg); }
+
+/* --- Давно не подтверждали ------------------------------------------------ */
+/* Строка-напоминание над списком. Появляется, только когда есть что
+   подтверждать: постоянная плашка перестаёт читаться на второй день. */
+.stale-note { margin: 0 0 10px; font-size: 0.9375rem; }
+.stale-note a { color: var(--warn-fg, #8A6400); font-weight: 600; }
+.stale-note.on a { color: var(--fg); }
+.stale-note b { margin-left: 2px; }
+.tbl-sub.warn { color: var(--warn-fg, #8A6400); }
