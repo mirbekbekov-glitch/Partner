@@ -1671,6 +1671,18 @@ export async function demandFor(objectId: string): Promise<{
    * должен видеть, какой доли этой сотни касается разговор о цене.
    */
   fitsWithBudget: number;
+  /**
+   * Кому именно подходит — первые восемь, чтобы было кому звонить.
+   *
+   * Без списка число «подходит 7 заявок» остаётся похвальбой: агент
+   * прочитал его, кивнул и ничего не сделал, потому что непонятно,
+   * кому звонить. Имя клиента — за тем же предикатом видимости, что и
+   * везде: инвариант 4 не делает исключения для этого блока.
+   */
+  top: {
+    id: string; client_name: string | null; deal_type: string;
+    budget_max: number | null; budget_currency: string; zones: string;
+  }[];
   tooDear: { count: number; topBudgetMinor: number } | null;
 } | null> {
   await asker();
@@ -1686,16 +1698,21 @@ export async function demandFor(objectId: string): Promise<{
   );
   if (!o) return null;
 
+  const me = await asker();
+  const visible = contactVisible('c', me.id, me.admin);
+
   const rows = await all<{
-    budget_min_minor: number | null; budget_max_minor: number | null;
+    id: string; budget_min_minor: number | null; budget_max_minor: number | null;
     budget_currency: string; zones: string; rooms: string; kinds: string;
-    area_min: number | null; area_max: number | null;
+    area_min: number | null; area_max: number | null; client_name: string | null;
   }>(
-    `select budget_min_minor, budget_max_minor, budget_currency,
-            zones, rooms, kinds, area_min, area_max
-       from requirements
-      where deal_type = ? and status not in ('closed', 'lost')`,
-    o.deal_type,
+    `select r.id, r.budget_min_minor, r.budget_max_minor, r.budget_currency,
+            r.zones, r.rooms, r.kinds, r.area_min, r.area_max,
+            (select case when ${visible.sql} then c.name end
+               from contacts c where c.id = r.contact_id) as client_name
+       from requirements r
+      where r.deal_type = ? and r.status not in ('closed', 'lost')`,
+    ...visible.params, o.deal_type,
   );
 
   const rate = (await usdRate())?.som_per_unit ?? null;
@@ -1706,6 +1723,7 @@ export async function demandFor(objectId: string): Promise<{
 
   let fits = 0;
   let fitsWithBudget = 0;
+  const top: NonNullable<Awaited<ReturnType<typeof demandFor>>>['top'] = [];
   const dear: number[] = [];
 
   for (const r of rows) {
@@ -1739,6 +1757,16 @@ export async function demandFor(objectId: string): Promise<{
     if (v.misses.length === 0 && v.unknown.length === 0) {
       fits++;
       if (req.budgetMin !== null || req.budgetMax !== null) fitsWithBudget++;
+      // Сначала те, кто назвал бюджет: с ними разговор предметнее, а
+      // восемь строк — всё, что помещается в блок, не превращая его в
+      // ещё один список заявок.
+      if (top.length < 8) {
+        top.push({
+          id: r.id, client_name: r.client_name, deal_type: o.deal_type,
+          budget_max: r.budget_max_minor === null ? null : r.budget_max_minor / 100,
+          budget_currency: r.budget_currency, zones: r.zones,
+        });
+      }
       continue;
     }
 
@@ -1753,9 +1781,12 @@ export async function demandFor(objectId: string): Promise<{
     }
   }
 
+  top.sort((a, b) => (b.budget_max ?? -1) - (a.budget_max ?? -1));
+
   return {
     fits,
     fitsWithBudget,
+    top,
     tooDear: dear.length === 0 ? null
       : { count: dear.length, topBudgetMinor: Math.max(...dear) },
   };

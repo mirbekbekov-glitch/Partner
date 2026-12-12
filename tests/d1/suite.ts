@@ -7704,6 +7704,12 @@ export default {
       check('заявка без условий не считается подходящей',
         (demandBare?.fits ?? 0) >= 1 && (demandBare?.fits ?? 0) < 50,
         JSON.stringify(demandBare));
+      // Список «кому подходит» — чтобы число не осталось похвальбой.
+      check('видно, кому именно подходит, а не только сколько',
+        (demandBare?.top.length ?? 0) > 0
+        && (demandBare?.top.length ?? 0) <= 8
+        && (demandBare?.top.length ?? 0) <= (demandBare?.fits ?? 0),
+        JSON.stringify(demandBare?.top.map((r) => r.id)));
       check('кому объект дорог — видно по бюджету',
         demandNeeds !== null,
         JSON.stringify(demandNeeds));
@@ -8314,6 +8320,20 @@ export default {
         (await proposalByToken('a'.repeat(40))) === null);
 
       const approved = await decideProposal(second.token, 'approved');
+
+      // СОГЛАСИЕ НЕ ЗАКАНЧИВАЕТСЯ ЦЕНОЙ. Цена поменялась сама, без
+      // участия агента: в карточке должен остаться след, откуда она
+      // такая, и задача — позвонить тем, кому объект теперь по карману.
+      const ppActs = await db.prepare(
+        `select kind, body, due_at from activities
+          where entity_type = 'object' and entity_id = ? order by kind`,
+      ).bind(ppObject.id).all<{ kind: string; body: string; due_at: string | null }>();
+      check('после согласия в карточке остаётся след',
+        ppActs.results.some((a) => a.kind === 'note' && a.body.includes('47')),
+        JSON.stringify(ppActs.results));
+      check('и задача обзвонить тех, кому объект стал по карману',
+        ppActs.results.some((a) => a.kind === 'task' && a.due_at !== null),
+        JSON.stringify(ppActs.results.map((a) => a.kind)));
       const after = await db.prepare('select price_minor from objects where id = ?')
         .bind(ppObject.id).first<{ price_minor: number }>();
       check('согласие меняет цену в тот же миг',

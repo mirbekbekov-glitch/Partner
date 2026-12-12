@@ -54,6 +54,23 @@ function parse(row: Row): Proposal {
   return { ...row, reasons };
 }
 
+/** Сумма словами для записи в карточке: минорные единицы читать нельзя. */
+function major(minor: number): string {
+  return (minor / 100).toLocaleString('ru-RU');
+}
+
+/**
+ * Срок задачи — следующее утро.
+ *
+ * Собственник отвечает когда угодно, в том числе ночью, и задача «на
+ * сейчас» в три часа ночи выглядит просроченной к завтраку.
+ */
+function tomorrow(at: string): string {
+  const d = new Date(at);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString();
+}
+
 /** Токен ссылки: 160 случайных бит, как у КП — ссылку пересылают. */
 function newToken(): string {
   return (newId() + newId()).replace(/-/g, '');
@@ -215,6 +232,32 @@ export async function decideProposal(
     writes.push(stmt(
       'update objects set price_minor = ?, updated_at = ? where id = ?',
       current.price_minor, at, current.object_id,
+    ));
+
+    // СЛЕД В КАРТОЧКЕ. Цена поменялась сама, без участия агента, и через
+    // месяц «почему тут другая сумма» будет вопросом без ответа. Запись
+    // отвечает: согласие собственника, такого-то числа, с какой на какую.
+    writes.push(stmt(
+      `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                               due_at, done, is_shared, created_at, updated_at)
+       values (?, 'note', 'object', ?, ?, ?, null, 0, 1, ?, ?)`,
+      newId(), current.object_id, current.created_by_agent_id,
+      `Собственник подтвердил цену: ${major(current.was_price_minor)}`
+        + ` → ${major(current.price_minor)} ${current.currency}.`,
+      at, at,
+    ));
+
+    // ЗАДАЧА, А НЕ ТОЛЬКО ЗАПИСЬ. Снижение цены само по себе ничего не
+    // продаёт: под новую сумму попадают люди, которым объект был дорог
+    // вчера, и позвонить им должен человек. Задача на завтра, потому
+    // что согласие приходит когда угодно — в том числе ночью.
+    writes.push(stmt(
+      `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                               due_at, done, is_shared, created_at, updated_at)
+       values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
+      newId(), current.object_id, current.created_by_agent_id,
+      'Цена снижена — обзвонить заявки, которым объект подходит по новой цене',
+      tomorrow(at), at, at,
     ));
     writes.push(auditStmt('objects', current.object_id, 'update',
       current.created_by_agent_id, {
