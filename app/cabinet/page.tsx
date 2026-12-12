@@ -1,4 +1,5 @@
 import { when } from '@/lib/when';
+import { plural } from '@/lib/plural';
 import Link from 'next/link';
 import {
   cabinetCounters, myActivities, myActivityCounts, leadFeed, recentActivity,
@@ -33,13 +34,19 @@ export default async function CabinetHome() {
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
   // отрисовки.
-  const [n, overdueTasks, dueTasks, taskCounts, leads, recent] = await Promise.all([
+  const [n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent] = await Promise.all([
     cabinetCounters(),
     // В выжимку идут сначала просроченные, потом ближайшие по сроку:
     // список дел разложен по вкладкам, а на главной важна срочность, а не
     // вкладка. Пять строк — больше в выжимку и не помещается.
     myActivities('overdue', 1, 5),
     myActivities('due', 1, 5),
+    // Дела без срока — на случай, когда дел со сроком нет вовсе. Без них
+    // выжимка печатала один хвост «и ещё 54» и ни одной строки: счётчик
+    // берётся из базы и считает ВСЕ незакрытые, а список — только те, у
+    // которых назначен срок. Блок обещал пятьдесят четыре дела и не
+    // показывал ни одного.
+    myActivities('nodate', 1, 5),
     myActivityCounts(),
     // Со страницей: leadFeed теперь отдаёт срез со счётчиком, а не массив.
     leadFeed('new', 1),
@@ -51,7 +58,11 @@ export default async function CabinetHome() {
   // на его собственной главной.
   const stats: AgentMonths | null = await agentMonths(6).catch(() => null);
 
-  const tasks = [...overdueTasks.rows, ...dueTasks.rows].slice(0, 5);
+  // Сначала просроченное, потом ближайшее по сроку, и только если ни того
+  // ни другого нет — записи без срока. Порядок — по срочности, а не по
+  // вкладке, из которой запись взята.
+  const tasks = [...overdueTasks.rows, ...dueTasks.rows, ...nodateTasks.rows]
+    .slice(0, 5);
   // Всего незакрытых — из базы, а не длина выжимки: «и ещё N» должно
   // считать все задачи, включая те, что без срока.
   const tasksTotal = taskCounts.overdue + taskCounts.due + taskCounts.nodate;
@@ -79,6 +90,60 @@ export default async function CabinetHome() {
       </div>
       <p className="sub">Объекты, потребности и подборы между ними.</p>
 
+      {/* ЧТО ТРЕБУЕТ РЕШЕНИЯ — ВЫШЕ ЧИСЕЛ.
+          Раньше эти строки стояли под плитками, и получалось, что экран
+          начинался с «сколько у нас всего», а единственное, что звало к
+          действию, набиралось мельче всех и ниже. «Объектов без договора:
+          77» — это работа на неделю; «контактов 2796» — не работа вовсе.
+          Порядок на экране должен совпадать с порядком важности.
+
+          Заголовка у блока нет намеренно: строки говорят сами, а «Важное»
+          над «Кабинетом» было бы вторым заголовком ни о чём. */}
+      {overdue || needMandate || leads.total ? (
+        <ul className="todo">
+          {overdue ? (
+            <li>
+              <b>{overdue}</b>
+              <span>
+                {plural(overdue, 'дело просрочено', 'дела просрочено',
+                  'дел просрочено')} — срок прошёл, а запись не закрыта
+              </span>
+              <Link href="/cabinet/activities">перейти к делам →</Link>
+            </li>
+          ) : null}
+
+          {leads.total ? (
+            <li>
+              <b>{leads.total}</b>
+              <span>
+                {plural(leads.total, 'заявка ждёт ответа', 'заявки ждут ответа',
+                  'заявок ждут ответа')} — норматив обещает ответ в течение часа
+              </span>
+              <Link href="/cabinet/leads">перейти к заявкам →</Link>
+            </li>
+          ) : null}
+
+          {needMandate ? (
+            <li>
+              <b>{needMandate}</b>
+              <span>
+                {plural(needMandate, 'объект без договора', 'объекта без договора',
+                  'объектов без договора')} — опубликовать {needMandate === 1
+                  ? 'его' : 'их'} нельзя, пока договор с собственником не заключён
+              </span>
+              <Link href="/cabinet/objects?state=draft">перейти к черновикам →</Link>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+
+      {/* Плитки — в порядке рабочего дня: что сдаём, кому, за сколько и с
+          кем. «Контакты» последние: число красивое, но делать с ним нечего.
+
+          Подборы отдельной плиткой были мёртвым местом — страницы за ними
+          нет, щёлкнуть некуда, а соседние четыре открываются. Число не
+          пропало: оно ушло в строку потребностей, рядом с тем, к чему
+          относится. */}
       <div className="tiles">
         <Link className="tile" href="/cabinet/objects">
           <span className="tile-n"><Counter value={objects} /></span>
@@ -86,70 +151,24 @@ export default async function CabinetHome() {
           <span className="key">{published} опубликовано</span>
         </Link>
 
-        <Link className="tile" href="/cabinet/contacts">
-          <span className="tile-n"><Counter value={contacts} /></span>
-          <span className="tile-t">контактов</span>
-          <span className="key">один человек — одна запись</span>
-        </Link>
-
         <Link className="tile" href="/cabinet/requirements">
           <span className="tile-n"><Counter value={requirements} /></span>
           <span className="tile-t">потребностей</span>
-          <span className="key">{openReq} в работе</span>
+          <span className="key">{openReq} в работе · подборов {matches}</span>
         </Link>
-
-        <div className="tile">
-          <span className="tile-n"><Counter value={matches} /></span>
-          <span className="tile-t">подборов</span>
-          <span className="key">связей объект ↔ клиент</span>
-        </div>
 
         <Link className="tile" href="/cabinet/deals">
           <span className="tile-n"><Counter value={openDeals} /></span>
           <span className="tile-t">сделок в работе</span>
           <span className="key">комиссия до закрытия индикативна</span>
         </Link>
+
+        <Link className="tile" href="/cabinet/contacts">
+          <span className="tile-n"><Counter value={contacts} /></span>
+          <span className="tile-t">контактов</span>
+          <span className="key">один человек — одна запись</span>
+        </Link>
       </div>
-
-      {overdue ? (
-        <div className="card">
-          <div className="row">
-            <span className="warn">просрочено</span>
-            <span>
-              Задач с прошедшим сроком: <strong>{overdue}</strong>.
-            </span>
-            <Link href="/cabinet/activities">посмотреть →</Link>
-          </div>
-        </div>
-      ) : null}
-
-      {needMandate ? (
-        <div className="card">
-          <div className="row">
-            <span className="warn">требует внимания</span>
-            <span>
-              Объектов без договора: <strong>{needMandate}</strong>. Опубликовать
-              их нельзя, пока договор с собственником не заключён.
-            </span>
-          </div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <Link href="/cabinet/objects?state=draft">посмотреть черновики →</Link>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Сравнение агентов — только админу, и это не оформление, а правило
-          доступа: сделку видят её стороны или админ (isDealParty), и сводка
-          по заработку всех разом обошла бы его стороной. Проверку делает
-          слой данных; здесь блок просто не запрашивается. */}
-      {stats ? (
-        <AgentChart
-          months={stats.months}
-          agents={stats.agents}
-          rate={stats.rate}
-          skipped={stats.skipped}
-        />
-      ) : null}
 
       {/* Ниже плиток страница была пуста, и агент начинал день с экрана,
           с которого нечего делать. Здесь три списка, за которыми он сюда и
@@ -233,6 +252,23 @@ export default async function CabinetHome() {
           ) : null}
         </section>
       </div>
+
+      {/* Сравнение агентов — только админу, и это не оформление, а правило
+          доступа: сделку видят её стороны или админ (isDealParty), и сводка
+          по заработку всех разом обошла бы его стороной. Проверку делает
+          слой данных; здесь блок просто не запрашивается.
+
+          Стоит НИЖЕ выжимок. Полгода по месяцам — это разбор итогов, к
+          нему садятся раз в месяц; занимая половину первого экрана, он
+          отодвигал вниз то, зачем на главную заходят каждый день. */}
+      {stats ? (
+        <AgentChart
+          months={stats.months}
+          agents={stats.agents}
+          rate={stats.rate}
+          skipped={stats.skipped}
+        />
+      ) : null}
 
       <section className="card cab-digest">
         {/* Ссылки «все задачи» здесь нет намеренно: она уже стоит в списке

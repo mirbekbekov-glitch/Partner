@@ -9,6 +9,7 @@
  * агент своими словами, и машинного перевода тут не будет: цена ошибки в
  * описании недвижимости выше, чем польза от приблизительного текста.
  */
+import { plural } from './plural';
 import { commercialCode } from './mhouse';
 
 export const LANGS = ['ky', 'ru', 'en', 'zh'] as const;
@@ -191,12 +192,6 @@ type Dict = {
   mln: string; thd: string; somShort: string;
 };
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const d = n % 10, h = n % 100;
-  if (d === 1 && h !== 11) return one;
-  if (d >= 2 && d <= 4 && (h < 10 || h >= 20)) return few;
-  return many;
-};
 
 const ru: Dict = {
   kpTitle: 'Подборка для вас', kpFrom: (a) => `Подобрал ${a}`,

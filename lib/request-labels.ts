@@ -1,3 +1,4 @@
+import { plural } from './plural';
 /**
  * Подписи видов недвижимости для кабинета.
  *
@@ -91,7 +92,8 @@ export function termLabel(min: number | null, max: number | null): string | null
   const word = (days: number): string => {
     if (days % 365 === 0) {
       const years = days / 365;
-      return `${years} ${years === 1 ? 'год' : years < 5 ? 'года' : 'лет'}`;
+      // Своё правило здесь врало за двадцаткой: «21 лет» вместо «21 год».
+      return `${years} ${plural(years, 'год', 'года', 'лет')}`;
     }
     if (days % 30 === 0) {
       const months = days / 30;
