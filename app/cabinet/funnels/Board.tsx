@@ -46,7 +46,9 @@ function columnSum(cards: RequirementListItem[]): string {
     if (r.budget_max == null) continue;
     by.set(r.budget_currency, (by.get(r.budget_currency) ?? 0) + r.budget_max);
   }
-  if (by.size === 0) return '—';
+  // Ни у одной карточки бюджета нет. Прочерк на этом месте читается как
+  // сбой — будто сумма должна быть и не посчиталась. Пишем словами.
+  if (by.size === 0) return 'бюджет не назван';
   return [...by].map(([cur, sum]) => money(sum, cur)).join(' · ');
 }
 
@@ -231,48 +233,56 @@ export function Board(
       {hasBudget(r) ? <p className="board-money">{budget(r)}</p> : null}
 
       {r.client_phone ? (
-        <p className="board-line">
+        <p className="board-line board-phone">
           <a href={telHref(r.client_phone)} draggable={false}>{phoneText(r.client_phone) ?? r.client_phone}</a>
         </p>
       ) : null}
 
-      {/* Подборы и показы — то, по чему видно, ведут потребность или она
-          просто лежит. Этап этого не говорит: «показы» без единого
-          состоявшегося показа выглядят как работа, а её не было. */}
-      <p className="key board-line">
-        подборов {r.matches_count} · показов {r.showings_count}
-        {r.deals_count ? ` · сделок ${r.deals_count}` : null}
-      </p>
+      {/* ПОДВАЛ — всё служебное одной группой, за чертой.
+          До него карточка была ровной стеной из семи строк одного веса:
+          имя, запрос, тип, бюджет, телефон, счётчики, кто ведёт, этап. На
+          доске в шестьдесят карточек глазу не за что зацепиться, и
+          приходится читать каждую целиком. Теперь сверху — то, по чему
+          карточку узнают и выбирают, снизу — то, что смотрят, уже выбрав. */}
+      <div className="board-foot">
+        {/* Подборы и показы — то, по чему видно, ведут потребность или она
+            просто лежит. Этап этого не говорит: «показы» без единого
+            состоявшегося показа выглядят как работа, а её не было. */}
+        <p className="key board-line">
+          подборов {r.matches_count} · показов {r.showings_count}
+          {r.deals_count ? ` · сделок ${r.deals_count}` : null}
+        </p>
 
-      {/* Кто ведёт и с какого дня заявка висит: давность видна сразу,
-          без захода в карточку. */}
-      <p className="key board-line">
-        ведёт {r.agent_name ?? '—'} · с {whenDate(r.origin_at ?? r.created_at)}
-      </p>
+        {/* Кто ведёт и с какого дня заявка висит: давность видна сразу,
+            без захода в карточку. */}
+        <p className="key board-line">
+          ведёт {r.agent_name ?? '—'} · с {whenDate(r.origin_at ?? r.created_at)}
+        </p>
 
-      {/* ЭТАП — одним списком, а не рядом кнопок. Пока этапов было три,
-          на карточке стояли две кнопки; с этапами из Битрикса их стало
-          пять-шесть, и они забивали карточку, которую только что
-          расчистили. Перетаскивание никуда не делось, список — для тех,
-          кому удобнее выбрать, и для телефона. */}
-      {movable && mayMove(r) ? (
-        <label className="board-stage">
-          <span className="key">этап</span>
-          <select
-            value={r.stage}
-            disabled={pending}
-            onChange={(e) => move(r.id, e.target.value)}
-          >
-            {STAGES.map((s) => (
-              <option key={s.key} value={s.key}>{s.title}</option>
-            ))}
-          </select>
-        </label>
-      ) : movable ? (
-        <p className="key board-line">потребность коллеги</p>
-      ) : (
-        <p className="key board-line">этап ставит сделка</p>
-      )}
+        {/* ЭТАП — одним списком, а не рядом кнопок. Пока этапов было три,
+            на карточке стояли две кнопки; с этапами из Битрикса их стало
+            пять-шесть, и они забивали карточку, которую только что
+            расчистили. Перетаскивание никуда не делось, список — для тех,
+            кому удобнее выбрать, и для телефона. */}
+        {movable && mayMove(r) ? (
+          <label className="board-stage">
+            <span className="key">этап</span>
+            <select
+              value={r.stage}
+              disabled={pending}
+              onChange={(e) => move(r.id, e.target.value)}
+            >
+              {STAGES.map((s) => (
+                <option key={s.key} value={s.key}>{s.title}</option>
+              ))}
+            </select>
+          </label>
+        ) : movable ? (
+          <p className="key board-line">потребность коллеги</p>
+        ) : (
+          <p className="key board-line">этап ставит сделка</p>
+        )}
+      </div>
     </article>
   );
 
