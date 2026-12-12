@@ -427,7 +427,19 @@ export type ObjectQuery = {
   rooms?: number | null;
   source?: ObjectSource;
   agentId?: string | null;
+  /**
+   * Только те, которым давно не подтверждали актуальность.
+   *
+   * Подтверждение — обещание покупателю: объявление, которое неделю
+   * никто не трогал, обещает то, чего, может быть, уже нет. Проверить
+   * это может только агент, а чтобы он проверил, он должен увидеть, что
+   * проверять. Отсюда и срез.
+   */
+  stale?: boolean;
 };
+
+/** Сколько дней объявление живёт на доверии, прежде чем его перепроверить. */
+export const STALE_DAYS = 7;
 
 /**
  * Условие отбора объектов — ОДНО на список и на сводку над ним.
@@ -451,6 +463,13 @@ export function objectFilter(
   const next = () => `?${++n}`;
 
   if (query.state) { where.push(`o.publication_state = ${next()}`); params.push(query.state); }
+
+  // Несвежие — только среди опубликованных: у снятого объявления
+  // актуальность никому ничего не обещает.
+  if (query.stale) {
+    where.push(`o.publication_state = 'published'
+                and o.actual_at < datetime('now', '-${STALE_DAYS} days')`);
+  }
 
   // Срез идёт ПОСЛЕ состояния и не спорит с ним: страница, выбравшая
   // состояние руками, присылает view 'all'.
@@ -627,6 +646,7 @@ export async function objectList(query: {
   rooms?: number | null;
   source?: ObjectSource;
   agentId?: string | null;
+  stale?: boolean;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;

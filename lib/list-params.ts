@@ -30,6 +30,8 @@ export type Filters = {
   /** Вкладка списка заявок. Проверяется страницей, здесь только переносится. */
   tab: string | null;
   src: Source;
+  /** Срез «давно не подтверждали актуальность». */
+  stale: boolean;
   zone: string | null;
   state: string | null;
   status: string | null;
@@ -100,6 +102,9 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     areaTo: num(one('amax')),
     rooms: num(one('rooms')),
     src: one('src')?.trim() || null,
+    // Срез «давно не подтверждали» живёт в адресе, как и всё остальное:
+    // список с ним пересылают коллеге и открывают из закладки.
+    stale: one('stale') === '1',
     page: Number.isFinite(page) && page > 0 ? page : 1,
   };
 }
@@ -108,6 +113,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
 export function pageHref(base: string, f: Filters, page: number) {
   const p = new URLSearchParams();
   if (f.deal) p.set('deal', f.deal);
+  if (f.stale) p.set('stale', '1');
   if (f.zone) p.set('zone', f.zone);
   if (f.state) p.set('state', f.state);
   if (f.status) p.set('status', f.status);
