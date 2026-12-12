@@ -224,6 +224,9 @@ export function Board({ rows }: { rows: DealListItem[] }) {
                       {d.is_indicative ? <span className="key"> индикативно</span> : null}
                     </p>
 
+                    {/* Подвал — за чертой: сверху то, по чему сделку
+                        узнают, снизу то, что смотрят, уже выбрав её. */}
+                    <div className="board-foot">
                     <p className="key board-line">
                       {d.deal_type === 'sale' ? 'продажа' : 'аренда'}
                       {' · '}
@@ -251,6 +254,7 @@ export function Board({ rows }: { rows: DealListItem[] }) {
                     ) : (
                       <p className="key board-line">вы не участник</p>
                     )}
+                    </div>
                   </article>
                 ))
               )}
