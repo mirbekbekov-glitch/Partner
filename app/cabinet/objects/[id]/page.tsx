@@ -750,6 +750,29 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                           reasons={advice.reasons} />
           ) : null}
 
+          {/* КОМУ ЗВОНИТЬ. Число «подходит 7 заявок» без имён остаётся
+              похвальбой: агент кивнул и ничего не сделал, потому что
+              непонятно, кому. Имена — за общим предикатом видимости;
+              где имя скрыто, остаётся сама заявка со своими условиями. */}
+          {demand && demand.top.length > 0 ? (
+            <details className="fits">
+              <summary>Кому подходит сейчас — {demand.fits}</summary>
+              <ul className="fits-list">
+                {demand.top.map((r) => (
+                  <li key={r.id}>
+                    <Link href={`/cabinet/requirements/${r.id}`}>
+                      {r.client_name ?? 'заявка'}
+                    </Link>
+                    {r.budget_max ? (
+                      <span className="mono"> · до {r.budget_max.toLocaleString('ru-RU')}
+                        {' '}{r.budget_currency}</span>
+                    ) : <span className="hint"> · бюджет не назван</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+
           {advice.reasons.length > 0 ? (
             <ul className="advice-why">
               {advice.reasons.map((r) => <li key={r}>{r}</li>)}
