@@ -1576,3 +1576,9 @@ a.tbl-sub:hover { color: var(--accent); }
 .stale-note.on a { color: var(--fg); }
 .stale-note b { margin-left: 2px; }
 .tbl-sub.warn { color: var(--warn-fg, #8A6400); }
+
+/* --- Состояние объекта одной фразой --------------------------------------- */
+/* Над подробностями, покрупнее их: это ответ на вопрос «можно ли
+   предлагать», а подробности ниже — для тех, кто пришёл править. */
+.statusline { margin: 0 0 10px; line-height: 1.5; }
+.statusline .warn { font-weight: 600; }

@@ -211,6 +211,7 @@ import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
 import { catalogKindCounts, catalogTrust, trustWorthShowing } from '@/lib/db/catalog';
 import { viewHref } from '@/lib/catalog-params';
+import { statusParts } from '@/lib/object-status';
 import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
@@ -8220,6 +8221,36 @@ export default {
       () => callRecording(mzNoRec!.id), NotFound);
     await throws('несуществующий звонок — не найден',
       () => callRecording(crypto.randomUUID()), NotFound);
+
+    // --- Состояние объекта одной фразой -----------------------------------
+    //
+    // Порядок частей не украшение: беда идёт первой. Снятый объект не
+    // предлагают, каким бы ни был договор, а дочитывать до конца строки
+    // ради «договора нет» никто не обязан.
+    const slBase = {
+      published: true, stateLabel: 'опубликован',
+      publishedAt: '2026-12-01T00:00:00.000Z', actualAt: '2026-12-10T00:00:00.000Z',
+      feedGaps: [] as string[], views: 0,
+      mandate: { kind: 'exclusive' as const, confirmed: true, partner: '15% · 950 USD' },
+    };
+    const slNow = Date.parse('2026-12-12T00:00:00.000Z');
+
+    check('без договора это сказано первым',
+      statusParts({ ...slBase, mandate: null }, slNow)[0]?.text.includes('договора нет'));
+    check('свежее подтверждение — сроком, а не датой',
+      statusParts(slBase, slNow).some((p) => p.text === 'подтверждён 2 дня назад'));
+    check('просроченное подтверждение помечено',
+      statusParts({ ...slBase, actualAt: '2026-11-28T00:00:00.000Z' }, slNow)
+        .some((p) => p.tone === 'warn' && p.text.includes('не подтверждали 14')));
+    check('доля партнёра в строке есть',
+      statusParts(slBase, slNow).some((p) => p.text === 'партнёру 15% · 950 USD'));
+    // Об исправном молчим: «уйдёт на площадки» — обычный порядок вещей,
+    // и строка состояния не отчёт, а ответ на вопрос «что не так».
+    check('исправная выгрузка в строку не попадает',
+      !statusParts(slBase, slNow).some((p) => p.text.includes('площадк')));
+    check('а сломанная попадает',
+      statusParts({ ...slBase, feedGaps: ['площадь', 'фото'] }, slNow)
+        .some((p) => p.tone === 'warn' && p.text.includes('не хватает площадь, фото')));
 
     // --- Давно не подтверждали --------------------------------------------
     //

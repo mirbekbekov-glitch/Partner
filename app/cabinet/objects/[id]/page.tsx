@@ -13,6 +13,7 @@ import {
 } from '@/lib/db/cabinet';
 import { objectViews, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
+import { statusParts } from '@/lib/object-status';
 import { proposalsOf } from '@/lib/db/price-proposals';
 import { ProposePrice } from '../ProposePrice';
 import { daysSince } from '@/lib/catalog-params';
@@ -490,6 +491,36 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
       <h2>Публикация и договор</h2>
       <div className="card">
+        {/* СОСТОЯНИЕ ОДНОЙ ФРАЗОЙ. Ниже те же факты по отдельности —
+            они нужны, когда что-то правят. Но открывают карточку чаще
+            не чтобы править, а чтобы решить: можно ли предлагать этот
+            объект прямо сейчас. Складывать ответ из восьми полей в
+            голове агент был вынужден каждый раз заново. */}
+        <p className="statusline">
+          {statusParts({
+            published: object.publication_state === 'published',
+            stateLabel: stateLabel(object.publication_state, object.withdrawn_reason,
+              object.deal_type as 'rent' | 'sale'),
+            publishedAt: object.published_at,
+            actualAt: object.actual_at,
+            feedGaps,
+            mandate: mandate ? {
+              kind: mandate.kind === 'exclusive' ? 'exclusive' : 'non_exclusive',
+              confirmed: Boolean(mandate.contract_confirmed),
+              partner: mandate.partner_rate !== null
+                ? `${String(mandate.partner_rate).replace('.', ',')}%`
+                  + (mandate.partner_amount !== null
+                    ? ` · ${money(mandate.partner_amount, object.currency)}` : '')
+                : 'половина комиссии',
+            } : null,
+            views: viewsTotal(views),
+          }).map((part, i) => (
+            <span key={part.text} className={part.tone === 'plain' ? undefined : part.tone}>
+              {i > 0 ? ' · ' : ''}{part.text}
+            </span>
+          ))}
+        </p>
+
         <div className="row">
           <span className="key">Публикация</span>
           <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
