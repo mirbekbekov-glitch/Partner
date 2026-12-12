@@ -15,9 +15,9 @@ import { stateLabel } from '@/lib/object-state';
 import { ZoneFilter } from '../ZoneFilter';
 import { Thumb } from '../Thumb';
 import { somShort } from '@/lib/money-short';
+import { plural } from '@/lib/plural';
 import { FlashToast } from '../FlashToast';
 import { firstPhoto } from '@/lib/catalog-params';
-import { thumbOf } from '@/lib/photo-url';
 import { telHref, phoneText } from '@/lib/contact-links';
 
 export const metadata = { title: 'Объекты' };
@@ -116,6 +116,18 @@ export default async function ObjectsList({
 
   const count = total;
 
+  // Сколько условий задано — для подписи на свёрнутом фильтре и для
+  // решения, раскрывать ли его сразу.
+  //
+  // Валюта сюда НЕ идёт: сама по себе она ничего не отбирает, у неё
+  // всегда есть значение, и, посчитай мы её, фильтр оказывался бы
+  // «включён» на чистой странице.
+  const picks = [
+    f.q, f.state, f.deal, f.zone, f.kind, f.src,
+    f.budgetFrom, f.budgetTo, f.areaFrom, f.areaTo, f.rooms,
+    f.stale ? '1' : null,
+  ].filter((v) => v !== null && v !== undefined && v !== '').length;
+
   const staleHref = f.stale ? BASE : `${BASE}?stale=1`;
 
   return (
@@ -161,6 +173,27 @@ export default async function ObjectsList({
           фильтров превращается в набор слов без признака, по какому
           полю каждое. Поэтому и в списках первый пункт теперь просто
           «любая»: что именно любое, сказано подписью. */}
+      {/* ФИЛЬТР СВЁРНУТ, ПОКА ИМ НЕ ПОЛЬЗУЮТСЯ.
+          Девять полей в четыре ряда стояли раскрытыми всегда, и таблица
+          начиналась на середине первого экрана. Но приходят сюда смотреть
+          объекты, а не настраивать отбор: раскрытая форма отнимала место
+          у того, ради чего страницу открыли.
+
+          Раскрыт, когда хоть одно условие задано, — иначе человек видел
+          бы урезанный список и не видел причины. Сводка под формой
+          показывает, что отобрано, в обоих положениях.
+
+          <details> вместо своего раскрывателя: работает без скриптов,
+          открывается с клавиатуры и читается голосом как положено. */}
+      <details className="filters-fold" open={picks > 0}>
+        <summary>
+          Фильтр
+          {picks > 0 ? (
+            <span className="filters-on">
+              {picks} {plural(picks, 'условие', 'условия', 'условий')}
+            </span>
+          ) : null}
+        </summary>
       <form className="filters" method="get">
         {/* Адрес и собственник одним полем: объект ищут и по улице, и по
             имени хозяина, и по его номеру. */}
@@ -287,6 +320,7 @@ export default async function ObjectsList({
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
       </form>
+      </details>
 
       {/* Сводка ПОД фильтром, а не в заголовке: она описывает то, что
           отобрано этой формой, и стоять должна там, где человек только
@@ -375,7 +409,7 @@ export default async function ObjectsList({
                     {firstPhoto(o.photos) ? (
                       <Link href={`/cabinet/objects/${o.id}`} className="tbl-thumb"
                             aria-hidden="true" tabIndex={-1}>
-                        <Thumb src={thumbOf(firstPhoto(o.photos) as string)} />
+                        <Thumb src={firstPhoto(o.photos) as string} />
                       </Link>
                     ) : (
                       <span className="tbl-thumb"><Thumb src={null} /></span>
@@ -430,13 +464,27 @@ export default async function ObjectsList({
                     {/* Доля партнёра — то, ради чего в этот список
                         заглядывает агент из другого агентства: она
                         решает, звонить ему по объекту или нет. */}
-                    <span className="tbl-sub">
-                      {o.partner_rate !== null
-                        ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
-                        : 'партнёру половина'}
-                      {o.partner_amount !== null
-                        ? ` · ${money(o.partner_amount, o.currency)}`
-                        : ''}
+                    {/* Доля партнёра — ДВЕ строки, и это задумано, а не
+                        случайный перенос. Одной строкой «партнёру половина ·
+                        282 510 сом» колонке не хватало ширины, и она рвалась
+                        где попало: «половина ·» в одной строке, «282 510 сом»
+                        в другой, а в худшем случае пополам рвалось само
+                        число. Разорванное число читатель собирает вручную и
+                        чаще собирает неверно.
+
+                        Поэтому условие и сумма разведены нарочно, и каждое
+                        не переносится. */}
+                    <span className="tbl-sub tbl-partner">
+                      <span className="nowrap">
+                        {o.partner_rate !== null
+                          ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
+                          : 'партнёру половина'}
+                      </span>
+                      {o.partner_amount !== null ? (
+                        <span className="nowrap">
+                          {money(o.partner_amount, o.currency)}
+                        </span>
+                      ) : null}
                     </span>
                   </td>
                   <td className="num" data-l="Подборов">{o.matches_count}</td>

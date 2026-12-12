@@ -6,7 +6,6 @@ import { reasonLabel } from '@/lib/object-state';
 import { Pager } from '../Pager';
 import { Thumb } from '../Thumb';
 import { firstPhoto } from '@/lib/catalog-params';
-import { thumbOf } from '@/lib/photo-url';
 
 export const metadata = { title: 'Завершённые' };
 
@@ -111,7 +110,7 @@ export default async function ClosedObjects({
                     {firstPhoto(o.photos) ? (
                       <Link href={`/cabinet/objects/${o.id}`} className="tbl-thumb"
                             aria-hidden="true" tabIndex={-1}>
-                        <Thumb src={thumbOf(firstPhoto(o.photos) as string)} />
+                        <Thumb src={firstPhoto(o.photos) as string} />
                       </Link>
                     ) : (
                       <span className="tbl-thumb"><Thumb src={null} /></span>

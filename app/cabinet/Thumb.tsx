@@ -1,9 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { thumbOf } from '@/lib/photo-url';
 
 /**
  * Миниатюра в списке — с запасным видом.
+ *
+ * Принимает ИСХОДНЫЙ адрес снимка, а не уже уменьшённый: мелкий вариант
+ * и откат на полный — две половины одного решения, и жить им надо в
+ * одном месте. Передай сюда готовую миниатюру — и откатываться будет
+ * некуда.
  *
  * Снимок может не открыться, и это не редкость: часть объявлений пришла
  * с чужими ссылками — с Google Drive, из переписки, — а чужой хостинг
@@ -14,6 +20,12 @@ import { useEffect, useRef, useState } from 'react';
  * Поэтому не открывшийся снимок показывается так же, как его отсутствие:
  * «нет фото». Это правда — снимка в списке действительно нет.
  *
+ * Грузится МЕЛКИЙ вариант (thumbOf): миниатюре 64×48 не нужен кадр
+ * 1200×900 на четыреста килобайт. Если мелкого варианта у хранилища не
+ * оказалось, пробуется исходный адрес и только потом «нет фото» —
+ * спрятать существующий снимок ради экономии было бы хуже, чем лишний
+ * раз сходить за ним.
+ *
  * Одного onError мало, и это проверено: страница приходит с сервера
  * готовой, браузер начинает грузить снимок сразу и успевает получить
  * отказ ДО того, как React подключит обработчики. Такое событие не
@@ -23,39 +35,54 @@ import { useEffect, useRef, useState } from 'react';
  */
 
 export function Thumb({ src }: { src: string | null }) {
-  const [failed, setFailed] = useState(false);
+  // Три состояния по порядку: мелкий вариант → исходный → «нет фото».
+  const [step, setStep] = useState<'small' | 'full' | 'gone'>('small');
   const img = useRef<HTMLImageElement>(null);
+
+  // Новый снимок — отсчёт сначала: иначе карточка, пролистанная на
+  // следующий объект, уносила бы с собой чужой отказ.
+  useEffect(() => { setStep('small'); }, [src]);
+
+  const small = src ? thumbOf(src) : null;
+  const url = step === 'small' ? small : src;
 
   useEffect(() => {
     const el = img.current;
     if (!el) return undefined;
 
+    // Шаг вниз: мелкого нет — пробуем исходный; нет и его — «нет фото».
+    // Если мелкий вариант и есть сам исходный адрес, промежуточного
+    // шага нет: повторять тот же запрос ради того же отказа незачем.
+    const down = () => setStep((s) => (s === 'small' && small !== src ? 'full' : 'gone'));
+
     // Уже отказано до подключения — React об этом не узнает, проверяем
     // сами: загружен и нулевой ширины значит «не открылся».
     if (el.complete) {
-      if (el.naturalWidth === 0) setFailed(true);
+      if (el.naturalWidth === 0) down();
       return undefined;
     }
 
     // Ещё грузится: слушаем сам элемент, а не полагаемся на React.
     // Событие error не всплывает, и к моменту подключения оно могло уже
     // пройти мимо — прямой слушатель ловит и то, что случится дальше.
-    const bad = () => setFailed(true);
-    const settled = () => { if (el.naturalWidth === 0) setFailed(true); };
-    el.addEventListener('error', bad);
+    const settled = () => { if (el.naturalWidth === 0) down(); };
+    el.addEventListener('error', down);
     el.addEventListener('load', settled);
     return () => {
-      el.removeEventListener('error', bad);
+      el.removeEventListener('error', down);
       el.removeEventListener('load', settled);
     };
-  }, [src]);
+  }, [url, small, src]);
 
-  if (!src || failed) {
+  if (!url || step === 'gone') {
     return <span className="tbl-nopic">нет фото</span>;
   }
 
   return (
+    // key по адресу: при откате на исходный браузер должен начать
+    // загрузку заново, а не оставить отказавший элемент с новым src.
     // eslint-disable-next-line @next/next/no-img-element
-    <img ref={img} src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    <img key={url} ref={img} src={url} alt="" width={240} height={180}
+         loading="lazy" decoding="async" />
   );
 }
