@@ -2557,3 +2557,79 @@ a.tbl-sub:hover { color: var(--accent); }
 .crm-content .tag[data-stage='closed']     { background: var(--c-green-bg);  color: var(--c-green); }
 .crm-content .tag[data-stage='failed']     { background: var(--c-steel-bg);  color: var(--c-steel); }
 .crm-content .tag[data-stage] { border-color: transparent; font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДОСКА ВО ВЕСЬ ЭКРАН
+
+   Было так: шапка раздела — заголовок, пояснение, форма фильтров и
+   вкладки — занимала больше половины экрана, а доска под ней
+   прокручивалась внутри себя. Колесо над доской двигало карточки в
+   колонке, а не страницу, поэтому шапка не уезжала никогда: в колонке
+   было видно две-три карточки из шестидесяти.
+
+   Теперь страница с доской — ровно в экран, без прокрутки самой
+   страницы, а доска занимает всё, что осталось после шапки. Прокрутка
+   остаётся одна, внутри колонок, и она же — единственная, которой
+   человек пользуется на доске.
+
+   Только на широком экране. На телефоне доска листается как обычная
+   страница, и отнимать у неё высоту ради того, чтобы прибить шапку,
+   там нечем.
+   ═══════════════════════════════════════════════════════════════════ */
+@media (min-width: 860px) {
+  .crm-content:has(.crm-page .board) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    /* auto, а не hidden: если шапка раздела окажется выше экрана — узкое
+       окно, крупный шрифт, — доска не схлопнется в ноль, а страница
+       прокрутится, как раньше. Прятать то, до чего нельзя добраться,
+       хуже, чем вернуть вторую прокрутку в редком случае. */
+    overflow: auto;
+    padding-bottom: 12px;
+  }
+  /* min-height: 0 — иначе потомок flex не даёт родителю стать ниже
+     содержимого, и доска вылезает за экран вместо прокрутки. */
+  .crm-content:has(.crm-page .board) .crm-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .crm-content:has(.crm-page .board) .board-scroller {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+  }
+  .crm-content:has(.crm-page .board) .board {
+    flex: 1 1 auto;
+    min-height: 280px;
+    max-height: none;
+  }
+  /* Шапка раздела ужимается: на доске она подпись к работе, а не сама
+     работа. Пояснение остаётся — его читают один раз и больше не
+     вспоминают, но первый раз без него не обойтись. */
+  .crm-content:has(.crm-page .board) .crm-page > h1 { margin-bottom: 4px; }
+  .crm-content:has(.crm-page .board) .crm-page > .sub { margin: 0 0 8px; }
+  .crm-content:has(.crm-page .board) .tabs { margin-bottom: 8px; }
+}
+
+/* Фильтры доски под щелчком. Закрытые — одна строка вместо четверти
+   экрана; открытые ведут себя как прежняя форма. */
+.boardfilters { margin: 0 0 10px; }
+.boardfilters > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--panel);
+  font-size: 0.875rem;
+  font-weight: 600;
+  user-select: none;
+}
+.boardfilters > summary:hover { border-color: var(--accent); color: var(--accent); }
+.boardfilters[open] > summary { margin-bottom: 10px; }
+.boardfilters > summary .key { font-weight: 400; }
