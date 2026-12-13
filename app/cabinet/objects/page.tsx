@@ -16,6 +16,7 @@ import { ZoneFilter } from '../ZoneFilter';
 import { Thumb } from '../Thumb';
 import { somShort } from '@/lib/money-short';
 import { plural } from '@/lib/plural';
+import { nameShort } from '@/lib/person-name';
 import { FlashToast } from '../FlashToast';
 import { firstPhoto } from '@/lib/catalog-params';
 import { telHref, phoneText } from '@/lib/contact-links';
@@ -503,8 +504,13 @@ export default async function ObjectsList({
                   {/* nowrap: в 96 px «Айбек Мурзаев» переносился по слогам,
                       а «частный агент» под ним — ещё раз, и строка таблицы
                       раздувалась до четырёх строк текста из-за двух слов. */}
+                  {/* Имя БЕЗ отчества: колонка держала «Жумакадыров Дастан
+                      Русланович» в одну строку и занимала 343 пикселя —
+                      больше, чем адрес, — из-за чего таблица уезжала вбок
+                      и собственника приходилось доставать прокруткой.
+                      Отчество в списке не читают: нужно понять, кто ведёт. */}
                   <td className="nowrap" data-l="Ведёт">
-                    {o.responsible_name ?? '—'}
+                    {o.responsible_name ? nameShort(o.responsible_name) : '—'}
                     <span className="tbl-sub">
                       {o.responsible_org_name ?? 'частный агент'}
                     </span>
