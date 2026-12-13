@@ -2633,3 +2633,25 @@ a.tbl-sub:hover { color: var(--accent); }
 .boardfilters > summary:hover { border-color: var(--accent); color: var(--accent); }
 .boardfilters[open] > summary { margin-bottom: 10px; }
 .boardfilters > summary .key { font-weight: 400; }
+
+/* ── Строка заголовка доски ───────────────────────────────
+   Заголовок раздела и кнопка фильтров стоят рядом: по отдельности это
+   две строки, а на доске каждая строка шапки — это ряд карточек,
+   которого не видно. */
+.boardtop { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.boardtop > h1 { margin: 0; }
+.boardtop .boardfilters { margin: 0; }
+/* Раскрытые фильтры занимают свою строку целиком: форма в семь полей
+   рядом с заголовком не помещается. */
+.boardtop .boardfilters[open] { flex: 1 0 100%; }
+
+@media (min-width: 860px) {
+  /* На доске шапка ужимается ещё: подпись и вкладки — меньше кегль и
+     отступы. Это не экономия ради экономии — высвобожденные сто с
+     лишним пикселей это три-четыре карточки в каждой колонке. */
+  .crm-content:has(.crm-page .board) .boardtop > h1 { font-size: 1.5rem; }
+  .crm-content:has(.crm-page .board) .boardtop { margin-bottom: 6px; }
+  .crm-content:has(.crm-page .board) .crm-page > .sub { font-size: 0.8125rem; margin: 0 0 6px; }
+  .crm-content:has(.crm-page .board) .tabs { margin: 0 0 6px; }
+  .crm-content:has(.crm-page .board) .tab { padding-top: 8px; padding-bottom: 8px; }
+}
