@@ -429,8 +429,24 @@ export async function dashboard(
     norm, ...partyParams,
   );
   if (late?.n) {
+    // «Заявка» в кабинете — два разных потока: с сайта на подбор (requests,
+    // страница «Заявки клиентов») и с карточки объекта (leads, страница
+    // «Заявки по объектам»). Без уточнения строка внимания и дайджест ниже
+    // читаются как противоречие: «9 ждут ответа» и «неразобранных нет».
     attention.push({ tone: 'bad', href: '/cabinet/requests',
-      text: `${late.n} ${plural(late.n, 'заявка ждёт', 'заявки ждут', 'заявок ждут')} ответа дольше часа` });
+      text: `${late.n} ${plural(late.n, 'заявка клиента ждёт', 'заявки клиентов ждут', 'заявок клиентов ждут')} ответа дольше часа` });
+  }
+  const lateLeads = await one<{ n: number }>(
+    `select count(*) as n from leads l join objects o on o.id = l.object_id
+      where l.status = 'new' and l.created_at < ?1
+        ${team ? '' : `and ?2 = coalesce((select mn.listing_agent_id from mandates mn
+                         where mn.object_id = l.object_id and mn.status = 'active' limit 1),
+                       o.created_by_agent_id)`}`,
+    norm, ...partyParams,
+  );
+  if (lateLeads?.n) {
+    attention.push({ tone: 'bad', href: '/cabinet/leads',
+      text: `${lateLeads.n} ${plural(lateLeads.n, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа дольше часа` });
   }
   const overdue = await one<{ n: number }>(
     `select count(*) as n from activities
