@@ -3,6 +3,9 @@ import { leadFeed, type LeadFeedItem } from '@/lib/db/cabinet';
 import { day, parseFilters } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { LeadActions } from './LeadActions';
+import { BulkLeads } from './BulkLeads';
+import { BULK_LEADS_FORM as LEADS_FORM } from '@/lib/bulk-forms';
+import { SlaTimer } from '../SlaTimer';
 import { telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Заявки' };
@@ -74,10 +77,13 @@ export default async function Leads({
           {status ? 'С таким статусом заявок нет.' : 'Заявок пока нет.'}
         </p>
       ) : (
+        <>
+        <BulkLeads />
         <div className="tbl-wrap">
           <table className="tbl">
             <thead>
               <tr>
+                <th className="tbl-check" aria-label="Отметка" />
                 <th>Заявитель</th>
                 <th>Объект</th>
                 <th>Сообщение</th>
@@ -89,6 +95,10 @@ export default async function Leads({
             <tbody>
               {rows.map((l) => (
                 <tr key={l.id}>
+                  <td className="tbl-check">
+                    <input type="checkbox" name="ids" value={l.id} form={LEADS_FORM}
+                           aria-label={`Отметить заявку ${l.name}`} />
+                  </td>
                   <td>
                     <span className="tbl-main">{l.name}</span>
                     {/* Телефон — то, ради чего заявка существует: показываем
@@ -112,6 +122,8 @@ export default async function Leads({
                   </td>
                   <td data-l="Статус">
                     <span className="tag">{STATUS_RU[l.status]}</span>
+                    {/* Новая заявка ждёт ответа: норма та же, час. */}
+                    {l.status === 'new' ? <SlaTimer since={l.created_at} /> : null}
                   </td>
                   <td className="nowrap" data-l="Когда">{day(l.created_at)}</td>
                   <td data-l="Действия">
@@ -122,6 +134,7 @@ export default async function Leads({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* Статус заявки подставляется в ссылки страниц отдельно: разбор

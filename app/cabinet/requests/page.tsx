@@ -4,6 +4,11 @@ import { parseFilters } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { KIND_LABEL, SPACE_LABEL, termLabel, floorLabel } from '@/lib/request-labels';
 import { RequestActions } from './RequestActions';
+import { BulkAssign } from './BulkAssign';
+import { BULK_REQUESTS_FORM as BULK_FORM } from '@/lib/bulk-forms';
+import { SlaTimer } from '../SlaTimer';
+import { isAdmin } from '@/lib/db/session';
+import { approvedColleagues } from '@/lib/db/agents';
 import { telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Заявки клиентов' };
@@ -85,8 +90,11 @@ export default async function Requests({
   let free = 0;
   let offers = 0;
   let error: string | null = null;
+  let admin = false;
+  let colleagues: Array<{ id: string; full_name: string }> = [];
 
   try {
+    [admin, colleagues] = await Promise.all([isAdmin(), approvedColleagues()]);
     // Счётчики — главные числа этой страницы, и считает их база: страница
     // показывает двадцать строк, а норматив нарушают все.
     const [listed, counts] = await Promise.all([
@@ -138,10 +146,15 @@ export default async function Requests({
             : 'Здесь пока пусто.'}
         </p>
       ) : (
+        <>
+        {rows.some((r) => r.mine_state === 'available' && r.status === 'new') ? (
+          <BulkAssign admin={admin} colleagues={colleagues} />
+        ) : null}
         <div className="tbl-wrap">
           <table className="tbl">
             <thead>
               <tr>
+                <th className="tbl-check" aria-label="Отметка" />
                 <th>Что нужно</th>
                 <th>Условия</th>
                 <th>Контакт</th>
@@ -154,6 +167,12 @@ export default async function Requests({
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
+                  <td className="tbl-check">
+                    {r.mine_state === 'available' && r.status === 'new' ? (
+                      <input type="checkbox" name="ids" value={r.id} form={BULK_FORM}
+                             aria-label="Отметить заявку" />
+                    ) : null}
+                  </td>
                   <td>
                     <span className="tbl-main">
                       {r.offer_deal
@@ -242,13 +261,21 @@ export default async function Requests({
                     {r.agent_name ? <span className="tbl-sub">{r.agent_name}</span> : null}
                   </td>
                   <td className="nowrap" data-l="Ответ">
-                    {ago(r.response_minutes)}
-                    <span className="tbl-sub">
-                      {r.first_response_at ? 'до ответа' : 'без ответа'}
-                    </span>
-                    {r.overdue ? (
-                      <span className="tbl-note"><span className="warn">просрочена</span></span>
-                    ) : null}
+                    {/* Открытая заявка без ответа — живой таймер нормы в час:
+                        «осталось 12 минут» видно раньше, чем «просрочена». */}
+                    {!r.first_response_at && (r.status === 'new' || r.status === 'in_work') ? (
+                      <SlaTimer since={r.created_at} />
+                    ) : (
+                      <>
+                        {ago(r.response_minutes)}
+                        <span className="tbl-sub">
+                          {r.first_response_at ? 'до ответа' : 'без ответа'}
+                        </span>
+                        {r.overdue ? (
+                          <span className="tbl-note"><span className="warn">просрочена</span></span>
+                        ) : null}
+                      </>
+                    )}
                   </td>
                   <td data-l="Действия">
                     {r.status === 'new' || r.status === 'in_work' ? (
@@ -265,6 +292,7 @@ export default async function Requests({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* Вкладка подставляется в ссылки страниц: разбор фильтров её только

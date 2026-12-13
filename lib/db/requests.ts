@@ -434,6 +434,40 @@ export async function takeRequest(requestId: string): Promise<RequestRow> {
   return row;
 }
 
+/**
+ * Назначить свободную заявку агенту — только администратор.
+ *
+ * Тот же один запрос с условием «ещё не взята», что и у взятия: пока
+ * админ выбирал, заявку мог взять сам агент, и перезаписывать его нельзя.
+ * Назначается только одобренный агент — неодобренный заявку не увидит.
+ */
+export async function assignRequest(requestId: string, agentId: string): Promise<void> {
+  const me = await requireAgent();
+  if (!(await isAdmin())) throw new Forbidden('Назначать заявки может только администратор');
+
+  const target = await one<{ id: string; status: string }>(
+    'select id, status from agents where id = ?', agentId,
+  );
+  if (!target) throw new NotFound('Такого агента нет');
+  if (target.status !== 'approved') throw new Invalid('Агент не одобрен и заявку не увидит');
+
+  const at = now();
+  const changed = await run(
+    `update requests set status = 'in_work', agent_id = ?, taken_at = ?, updated_at = ?
+      where id = ? and status = 'new' and agent_id is null`,
+    agentId, at, at, requestId,
+  );
+  if (changed === 0) {
+    const existing = await one<RequestRow>('select * from requests where id = ?', requestId);
+    if (!existing) throw new NotFound('Заявка не найдена');
+    throw new Conflict('Заявку уже взяли');
+  }
+
+  await batch([auditStmt('requests', requestId, 'update', me.id, {
+    status: { from: 'new', to: 'in_work' }, agent_id: { from: null, to: agentId },
+  })]);
+}
+
 /** Вернуть заявку в ленту: не дозвонился, не мой профиль. */
 export async function releaseRequest(requestId: string): Promise<RequestRow> {
   const agent = await requireAgent();

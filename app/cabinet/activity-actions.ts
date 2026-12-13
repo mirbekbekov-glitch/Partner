@@ -8,6 +8,9 @@ import {
 import { currentAgent } from '@/lib/db/session';
 import { putProof } from '@/lib/db/proofs';
 import { attempt } from '@/lib/db/report';
+import { Invalid, NotFound } from '@/lib/db/errors';
+import { activityFeed, dealCard } from '@/lib/db/cabinet';
+import { STAGE_TASKS } from '@/lib/deal-stages';
 
 export type ActivityResult = {
   error: string | null;
@@ -157,6 +160,89 @@ export async function reassign(formData: FormData): Promise<ActivityResult> {
     String(formData.get('to_agent_id') ?? ''),
   ));
 
+  touch();
+  return { error };
+}
+
+/**
+ * ИТОГ ЗВОНКА В ОДИН КЛИК.
+ *
+ * Агент положил трубку — и раньше должен был выбрать тип «Звонок»,
+ * написать «не дозвонился», потом отдельно завести задачу «перезвонить»
+ * и поставить ей срок. Четыре движения ради одной строки, и обычно их
+ * не делали вовсе: в ленте сделки звонков не было, хотя звонили.
+ *
+ * Теперь итог — одна кнопка. «Не дозвонился» и «Перезвонить» сразу ставят
+ * задачу на завтра, на 10:00 по Бишкеку: забытый перезвон и есть та
+ * сделка, которая тихо уходит к другому агентству.
+ */
+const CALL_OUTCOME = {
+  reached: { body: 'Звонок: дозвонился, поговорили', callback: false },
+  missed: { body: 'Звонок: не дозвонился', callback: true },
+  callback: { body: 'Звонок: просили перезвонить', callback: true },
+} as const;
+
+export type CallOutcome = keyof typeof CALL_OUTCOME;
+
+/** Завтра в 10:00 по Бишкеку (UTC+6, без перехода на летнее время). */
+function tomorrowMorning(at = new Date()): string {
+  const bishkek = new Date(at.getTime() + 6 * 3600_000);
+  const day = Date.UTC(bishkek.getUTCFullYear(), bishkek.getUTCMonth(), bishkek.getUTCDate() + 1);
+  return new Date(day + 4 * 3600_000).toISOString();
+}
+
+export async function logCall(
+  entityType: 'deal' | 'object' | 'requirement' | 'contact',
+  entityId: string,
+  outcome: CallOutcome,
+  note?: string,
+): Promise<{ error: string | null }> {
+  const plan = CALL_OUTCOME[outcome];
+  const error = await attempt(async () => {
+    if (!plan) throw new Invalid('Неизвестный итог звонка');
+    const extra = (note ?? '').trim().slice(0, 500);
+    await createActivity({
+      kind: 'call', entity_type: entityType, entity_id: entityId,
+      body: extra ? `${plan.body}. ${extra}` : plan.body,
+    });
+    if (plan.callback) {
+      await createActivity({
+        kind: 'task', entity_type: entityType, entity_id: entityId,
+        body: 'Перезвонить', due_at: tomorrowMorning(),
+      });
+    }
+  });
+  touch();
+  return { error };
+}
+
+/**
+ * ЗАДАЧИ ЭТАПА — одной кнопкой.
+ *
+ * У каждого этапа сделки есть дела, без которых он не закрывается.
+ * Держать их в голове — значит забывать на третьей сделке подряд.
+ * Кнопка ставит их задачами с разнесёнными сроками; дальше они живут как
+ * обычные задачи: отмечаются, переносятся, передаются коллеге.
+ */
+export async function addStageTasks(dealId: string): Promise<{ error: string | null }> {
+  const error = await attempt(async () => {
+    // Сделку читаем через dealCard: она отдаётся только стороне сделки,
+    // и этап берётся из базы, а не из браузера.
+    const deal = await dealCard(dealId);
+    if (!deal) throw new NotFound('Сделка не найдена');
+    const list = STAGE_TASKS[deal.status as keyof typeof STAGE_TASKS];
+    if (!list) throw new Invalid('У закрытой сделки задач этапа нет');
+    // Уже поставленные не дублируем: кнопку могут нажать второй раз.
+    const have = new Set((await activityFeed('deal', dealId))
+      .filter((a) => a.kind === 'task').map((a) => a.body));
+    for (const [i, body] of list.filter((t) => !have.has(t)).entries()) {
+      const due = new Date(tomorrowMorning());
+      due.setUTCDate(due.getUTCDate() + i);
+      await createActivity({
+        kind: 'task', entity_type: 'deal', entity_id: dealId, body, due_at: due.toISOString(),
+      });
+    }
+  });
   touch();
   return { error };
 }

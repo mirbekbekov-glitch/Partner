@@ -7,6 +7,7 @@ import { MINOR } from './money';
 import { commissionShares, commissionTotal, parseRule } from './commission';
 import { Invalid, NotFound } from './errors';
 import { plural } from '../plural';
+import { contactVisible } from './visibility';
 import { OPEN_STAGE_RU } from '../deal-stages';
 
 /**
@@ -205,6 +206,7 @@ export async function dashboard(
     return (la === me ? ls ?? 0 : 0) + (ca === me ? cs ?? 0 : 0);
   };
 
+  const visible = contactVisible('c', me, isAdmin);
   const party = team ? '' : 'and (d.listing_agent_id = ?2 or d.closing_agent_id = ?2)';
   const partyParams = team ? [] : [me];
 
@@ -223,7 +225,9 @@ export async function dashboard(
         `select d.id, d.status, d.listing_agent_id as la, d.closing_agent_id as ca,
                 d.created_at, o.deal_type, o.price_minor, o.currency as cur,
                 m.commission_rule, m.partner_rate, d.final_price_minor, o.address,
-                c.name as client,
+                -- Имя клиента — по тому же правилу видимости, что в списке
+                -- сделок (инвариант 4): участник сделки ещё не владелец контакта.
+                case when ${visible.sql} then c.name end as client,
                 (select max(a.at) from audit_log a
                   where a.entity_type = 'deals' and a.entity_id = d.id
                     and json_extract(a.diff, '$.status') is not null) as moved_at
@@ -234,7 +238,7 @@ export async function dashboard(
            left join contacts c on c.id = r.contact_id
           where d.status in ('deposit', 'documents', 'signing', 'settlement')
             ${team ? '' : 'and (d.listing_agent_id = ?1 or d.closing_agent_id = ?1)'}`,
-        ...partyParams,
+        me,
       ),
       all<{ month: string; fee_minor: number }>(
         team

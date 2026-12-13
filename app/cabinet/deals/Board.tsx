@@ -5,6 +5,19 @@ import Link from 'next/link';
 import { advanceDeal } from './actions';
 import type { DealListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
+import { plural } from '@/lib/plural';
+
+/** Неделя на одном этапе — уже повод вмешаться. */
+const STUCK_DAYS = 7;
+
+function StageAge({ since }: { since: string }) {
+  const days = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 86_400_000));
+  return (
+    <p className={`board-age${days >= STUCK_DAYS ? ' stuck' : ''}`} suppressHydrationWarning>
+      {days === 0 ? 'на этапе с сегодня' : `${days} ${plural(days, 'день', 'дня', 'дней')} на этапе`}
+    </p>
+  );
+}
 
 /**
  * Доска сделок по этапам.
@@ -223,6 +236,11 @@ export function Board({ rows }: { rows: DealListItem[] }) {
                       {money(d.commission_total, d.currency)}
                       {d.is_indicative ? <span className="key"> индикативно</span> : null}
                     </p>
+
+                    {/* Сколько сделка стоит на этапе. Неделя без движения —
+                        повод позвонить, и видно это должно быть на доске,
+                        а не в карточке, до которой ещё надо дойти. */}
+                    <StageAge since={d.stage_since} />
 
                     {/* Подвал — за чертой: сверху то, по чему сделку
                         узнают, снизу то, что смотрят, уже выбрав её. */}
