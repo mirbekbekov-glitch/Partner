@@ -2655,3 +2655,26 @@ a.tbl-sub:hover { color: var(--accent); }
   .crm-content:has(.crm-page .board) .tabs { margin: 0 0 6px; }
   .crm-content:has(.crm-page .board) .tab { padding-top: 8px; padding-bottom: 8px; }
 }
+
+/* ── Контур карточки ──────────────────────────────────────
+   Карточки были обведены той же бледной линией, что и разделители
+   таблиц, и на сером поле доски их края пропадали: десяток карточек
+   читался как одно сплошное полотно, и глазу не за что было зацепиться,
+   где кончается одна и начинается другая.
+
+   Контур берётся от цвета текста, а не задаётся чёрным: в тёмной теме
+   та же формула даёт светлую линию, тогда как чёрный там слился бы с
+   фоном. Полпрозрачности хватает, чтобы край читался как чёрный на
+   белом, и при этом карточка не превращалась в таблицу с жирной
+   сеткой. */
+.crm-shell { --line-ink: color-mix(in srgb, var(--fg) 55%, transparent); }
+
+.crm-content .card,
+.crm-content .board-card { border-color: var(--line-ink); }
+/* У карточки на доске слева цвет этапа — он остаётся, контур обводит
+   остальные три стороны. */
+.crm-content .board-card {
+  border-top-color: var(--line-ink);
+  border-right-color: var(--line-ink);
+  border-bottom-color: var(--line-ink);
+}
