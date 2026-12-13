@@ -24,6 +24,7 @@ import {
   KanbanSquare,
   LayoutDashboard,
   Menu,
+  MoreHorizontal,
   MessageCircleQuestion,
   PhoneCall,
   Search,
@@ -277,6 +278,29 @@ export function CabinetSidebar({
       </div>
 
       {open ? <div className="crm-backdrop" onClick={() => setOpen(false)} /> : null}
+
+      {/* НИЖНИЕ ВКЛАДКИ на телефоне: четыре раздела, ради которых кабинет
+          открывают с улицы, и «Ещё» — то же меню целиком. До пальца
+          большого пальца, а не до бургера в верхнем углу. */}
+      <nav className="crm-tabs" aria-label="Быстрые разделы">
+        {[
+          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true },
+          { href: '/cabinet/deals', label: 'Сделки', icon: Handshake },
+          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
+          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
+        ].map((t) => (
+          <Link key={t.href} href={t.href} className="crm-tab"
+                aria-current={isActive(t.href, t.exact) ? 'page' : undefined}>
+            <t.icon size={20} aria-hidden="true" />
+            <span>{t.label}</span>
+          </Link>
+        ))}
+        <button type="button" className="crm-tab" aria-expanded={open}
+                aria-controls="crm-sidebar" onClick={() => setOpen(true)}>
+          <MoreHorizontal size={20} aria-hidden="true" />
+          <span>Ещё</span>
+        </button>
+      </nav>
 
       <aside id="crm-sidebar" className="crm-sidebar" data-open={open ? 'true' : 'false'}>
         <div className="crm-side-head">
