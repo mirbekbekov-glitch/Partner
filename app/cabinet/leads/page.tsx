@@ -121,7 +121,7 @@ export default async function Leads({
                     {l.message ? <span className="tbl-text">{l.message}</span> : '—'}
                   </td>
                   <td data-l="Статус">
-                    <span className="tag">{STATUS_RU[l.status]}</span>
+                    <span className="tag" data-lead={l.status}>{STATUS_RU[l.status]}</span>
                     {/* Новая заявка ждёт ответа: норма та же, час. */}
                     {l.status === 'new' ? <SlaTimer since={l.created_at} /> : null}
                   </td>

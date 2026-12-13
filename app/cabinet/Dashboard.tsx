@@ -306,7 +306,7 @@ export function Dashboard({ d, extra }: {
                       <strong>{x.client ?? 'Клиент не указан'}</strong>
                       <span className="key">{x.address}</span>
                     </span>
-                    <span className="tag">{STAGE_RU[x.stage]}</span>
+                    <span className="tag" data-stage={x.stage}>{STAGE_RU[x.stage]}</span>
                     <span className="dash-deal-fee">{x.share === null ? '—' : `≈ ${usd(x.share)}`}</span>
                     <span className={`key${x.days >= 7 ? ' warn' : ''}`}>
                       {x.days} {plural(x.days, 'день', 'дня', 'дней')} на этапе

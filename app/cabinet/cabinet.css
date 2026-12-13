@@ -2546,3 +2546,14 @@ a.tbl-sub:hover { color: var(--accent); }
   .sk::after { animation: none; }
   .crm-bar { transition: none; }
 }
+
+/* Метка этапа сделки — тем же цветом, что колонка этого этапа на доске.
+   Одна сделка показывается в трёх местах (доска, список, дашборд), и
+   этап должен узнаваться во всех одинаково. */
+.crm-content .tag[data-stage='deposit']    { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-stage='documents']  { background: var(--c-violet-bg); color: var(--c-violet); }
+.crm-content .tag[data-stage='signing']    { background: var(--c-amber-bg);  color: var(--c-amber); }
+.crm-content .tag[data-stage='settlement'] { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-stage='closed']     { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-stage='failed']     { background: var(--c-steel-bg);  color: var(--c-steel); }
+.crm-content .tag[data-stage] { border-color: transparent; font-weight: 600; }
