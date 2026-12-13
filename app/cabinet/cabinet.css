@@ -2194,3 +2194,355 @@ a.tbl-sub:hover { color: var(--accent); }
   /* Уведомления встают над нижними вкладками, а не под ними. */
   .toast-tray { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ЦВЕТ В КАБИНЕТЕ
+
+   Кабинет был выдержан в одном сером тоне с красным на действиях.
+   Читаемо, но за восемь часов работы глазу не за что зацепиться: все
+   этапы, все метки и все плитки выглядят одинаково, и каждую надо
+   прочитать, чтобы понять, что это. Цвет здесь — не украшение, а
+   второй, более быстрый канал: этап сделки, род записи и состояние
+   объекта узнаются до чтения подписи.
+
+   Правило дозировки сохраняется: фон страницы и карточек остаётся
+   белым и светло-серым, цвет живёт в метках, полосах и заголовках
+   колонок — то есть на считаных процентах площади. Фирменный красный
+   не раздаётся этапам: он остаётся за главным действием и опасным,
+   иначе «Подписание» и «Удалить» становятся одного цвета.
+
+   Оттенки объявлены парами «текст / подложка» и трижды, как и вся
+   палитра: светлая тема, системная тёмная и выбранная тёмная.
+   Подложки тёмной темы — не осветление, а свой тёмный тон: осветлённый
+   цвет на тёмном фоне светится и слепит.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-shell {
+  --c-steel: #5B6676;  --c-steel-bg: #EFF2F6;
+  --c-blue: #1D5FB4;   --c-blue-bg: #E8F1FC;
+  --c-cyan: #0E6E85;   --c-cyan-bg: #E0F2F7;
+  --c-violet: #6340C0; --c-violet-bg: #EFEAFC;
+  --c-amber: #8A5300;  --c-amber-bg: #FFF4E2;
+  --c-green: #15796A;  --c-green-bg: #E2F4F0;
+  --c-rose: #B3263A;   --c-rose-bg: #FDEAEE;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell {
+    --c-steel: #93A0B2;  --c-steel-bg: #1A2333;
+    --c-blue: #8DB8F0;   --c-blue-bg: #16263C;
+    --c-cyan: #6AC7DC;   --c-cyan-bg: #0E2C36;
+    --c-violet: #B4A2F2; --c-violet-bg: #221D3A;
+    --c-amber: #F0C070;  --c-amber-bg: #2F250F;
+    --c-green: #4FBA9B;  --c-green-bg: #16302A;
+    --c-rose: #F09AA6;   --c-rose-bg: #381A21;
+  }
+}
+:root[data-theme='dark'] .crm-shell {
+  --c-steel: #93A0B2;  --c-steel-bg: #1A2333;
+  --c-blue: #8DB8F0;   --c-blue-bg: #16263C;
+  --c-cyan: #6AC7DC;   --c-cyan-bg: #0E2C36;
+  --c-violet: #B4A2F2; --c-violet-bg: #221D3A;
+  --c-amber: #F0C070;  --c-amber-bg: #2F250F;
+  --c-green: #4FBA9B;  --c-green-bg: #16302A;
+  --c-rose: #F09AA6;   --c-rose-bg: #381A21;
+}
+
+/* ── Этапы досок ──────────────────────────────────────────
+   Один порядок оттенков на все три доски: холодное в начале пути,
+   тёплое там, где нужен толчок, зелёное на завершении. Агент ведёт
+   сразу спрос, предложение и сделки — пусть «ещё не начато» и «уже
+   получилось» выглядят везде одинаково, даже когда подписи разные. */
+.board-col[data-stage]                { --stage: var(--c-steel); --stage-bg: var(--c-steel-bg); }
+/* Сделки */
+.board-col[data-stage='deposit']      { --stage: var(--c-blue);   --stage-bg: var(--c-blue-bg); }
+.board-col[data-stage='documents']    { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
+.board-col[data-stage='signing']      { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='settlement']   { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
+/* Потребности */
+.board-col[data-stage='qualified']    { --stage: var(--c-blue);   --stage-bg: var(--c-blue-bg); }
+.board-col[data-stage='kp_sent']      { --stage: var(--c-cyan);   --stage-bg: var(--c-cyan-bg); }
+.board-col[data-stage='showings']     { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
+.board-col[data-stage='deciding']     { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='royal']        { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
+.board-col[data-stage='in_deal']      { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='closed']       { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
+/* Предложение */
+.board-col[data-stage='calling']      { --stage: var(--c-blue);   --stage-bg: var(--c-blue-bg); }
+.board-col[data-stage='inspection']   { --stage: var(--c-cyan);   --stage-bg: var(--c-cyan-bg); }
+.board-col[data-stage='no_contract']  { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='contract']     { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
+
+/* Колонка без data-stage (запертые этапы доски предложения ставятся не
+   щелчком, и перетаскивать в них нечего) цвет всё равно получает: по
+   ней ищут глазами так же, как по остальным. */
+.board-col[data-locked='no_contract'] { --stage: var(--c-amber); --stage-bg: var(--c-amber-bg); }
+.board-col[data-locked='contract']    { --stage: var(--c-green); --stage-bg: var(--c-green-bg); }
+
+/* Сама колонка: тонкая полоса этапа сверху и его оттенок в подложке.
+   Полоса — 3 пикселя, подложка — четверть тона: колонка должна
+   читаться как своя, но оставаться фоном для карточек, а не спорить
+   с ними за внимание. */
+.board-col {
+  border-top: 3px solid var(--stage, var(--c-steel));
+  border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  background: color-mix(in srgb, var(--stage-bg, var(--sunk)) 55%, var(--sunk));
+}
+.board-head {
+  background: color-mix(in srgb, var(--stage-bg, var(--sunk)) 85%, var(--panel));
+  font-weight: 700;
+}
+/* Итог колонки тоже в цвете этапа, но приглушённо: это число читают
+   следом за подписью, и второй раз кричать ему незачем. */
+.board-sum { color: color-mix(in srgb, var(--stage) 75%, var(--fg)); }
+/* Карточка в колонке держит цвет этапа слева: вытащенная из колонки —
+   при перетаскивании или в узком экране — она не теряет принадлежности. */
+.board-card { border-left: 3px solid color-mix(in srgb, var(--stage, var(--c-steel)) 70%, transparent); }
+
+/* ── Метки: род записи и направление звонка ───────────────
+   Лента дел — длинная, и в ней подряд идут звонки, показы, задачи и
+   заметки. Пока метки были одного цвета, каждую приходилось читать.
+   Цвет даёт отличить род записи боковым зрением; подпись остаётся на
+   месте, поэтому различие не держится на одном цвете. */
+.crm-content .tag[data-kind='call']    { background: var(--c-cyan-bg);   color: var(--c-cyan); }
+.crm-content .tag[data-kind='showing'] { background: var(--c-violet-bg); color: var(--c-violet); }
+.crm-content .tag[data-kind='task']    { background: var(--c-amber-bg);  color: var(--c-amber); }
+.crm-content .tag[data-kind='note']    { background: var(--c-steel-bg);  color: var(--c-steel); }
+.crm-content .tag[data-kind='message'] { background: var(--c-blue-bg);   color: var(--c-blue); }
+/* Входящий и исходящий: разный цвет видно в списке на двести строк
+   раньше, чем прочитаешь слово. */
+.crm-content .tag[data-dir='in']       { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-dir='out']      { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-dir='unknown']  { background: var(--c-steel-bg);  color: var(--c-steel); }
+/* Заявка по объекту: новая требует ответа, взятая в работу — нет. */
+.crm-content .tag[data-lead='new']     { background: var(--c-amber-bg);  color: var(--c-amber); }
+.crm-content .tag[data-lead='in_work'] { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-lead='done']    { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-lead='spam']    { background: var(--c-steel-bg);  color: var(--c-steel); }
+/* Цветная метка не нуждается во второй рамке: своя подложка её уже
+   очерчивает, а рамка поверх цвета делает метку грязной. */
+.crm-content .tag[data-kind],
+.crm-content .tag[data-dir],
+.crm-content .tag[data-lead],
+.crm-content .tag[data-tone] { border-color: transparent; font-weight: 600; }
+
+/* ── Плитки дня ───────────────────────────────────────────
+   Цвет берёт на себя только число: подпись и пояснение остаются
+   читаемыми обычным текстом, а полоса слева повторяет оттенок, чтобы
+   плитка узнавалась и без числа — например, когда счётчик ноль. */
+.crm-content .tile[data-hue] { border-left: 3px solid var(--tile-c); }
+.crm-content .tile[data-hue] .tile-n { color: var(--tile-c); }
+.crm-content .tile[data-hue='blue']   { --tile-c: var(--c-blue); }
+.crm-content .tile[data-hue='violet'] { --tile-c: var(--c-violet); }
+.crm-content .tile[data-hue='amber']  { --tile-c: var(--c-amber); }
+.crm-content .tile[data-hue='cyan']   { --tile-c: var(--c-cyan); }
+.crm-content a.tile[data-hue]:hover { border-color: var(--tile-c); }
+
+/* ── Воронка потребностей ─────────────────────────────────
+   Те же оттенки и в том же порядке, что на досках: сверху вниз от
+   холодного к зелёному. Последняя ступень — закрытые — зелёная, и это
+   единственное место воронки, где цвет означает «получилось». */
+.dash-funnel li[data-step='0'] .dash-funnel-track span { background: var(--c-steel); opacity: 1; }
+.dash-funnel li[data-step='1'] .dash-funnel-track span { background: var(--c-blue); opacity: 1; }
+.dash-funnel li[data-step='2'] .dash-funnel-track span { background: var(--c-violet); opacity: 1; }
+.dash-funnel li[data-step='3'] .dash-funnel-track span { background: var(--c-amber); opacity: 1; }
+.dash-funnel li[data-step='4'] .dash-funnel-track span { background: var(--c-green); opacity: 1; }
+/* Прежнее правило красило последнюю строку фирменным красным. Красный
+   остаётся за действием, а не за этапом, иначе «Закрыты» выглядит как
+   ошибка. */
+.dash-funnel li:last-child .dash-funnel-track span { background: var(--c-green); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ПЕРЕХОДЫ
+
+   Раньше кабинет менял состояния мгновенно: наведение, выбор фильтра,
+   раскрытие — всё скачком. Скачок глаз замечает как рывок и каждый раз
+   перепроверяет, что произошло. Переход в полторы десятых секунды
+   показывает то же самое как движение, и перепроверять не нужно.
+
+   Две длительности на весь кабинет: быстрая для наведения и нажатия,
+   средняя для появления и раскрытия. Разнобой длительностей заметнее
+   их отсутствия.
+
+   Переходят только дешёвые для браузера свойства — цвет, тень,
+   прозрачность и сдвиг. Ширину и высоту не анимируем: на таблице в
+   тысячу строк это видно как подтормаживание.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-shell {
+  --t-1: 120ms;
+  --t-2: 220ms;
+  --t-ease: cubic-bezier(.2, .6, .3, 1);
+}
+
+.crm-shell .card,
+.crm-shell .tile,
+.crm-shell .chip,
+.crm-shell .tag,
+.crm-shell .btn,
+.crm-shell button,
+.crm-shell summary,
+.crm-shell .seg a,
+.crm-shell .crm-link,
+.crm-shell .board-col,
+.crm-shell .board-card,
+.crm-shell input,
+.crm-shell select,
+.crm-shell textarea {
+  transition:
+    background-color var(--t-1) var(--t-ease),
+    border-color var(--t-1) var(--t-ease),
+    color var(--t-1) var(--t-ease),
+    box-shadow var(--t-1) var(--t-ease),
+    transform var(--t-1) var(--t-ease),
+    opacity var(--t-1) var(--t-ease);
+}
+
+/* Поднятие под курсором — на один пиксель и с тенью. Карточку, на
+   которую можно нажать, видно до нажатия; та, что не нажимается, не
+   шевелится. */
+.crm-content a.tile:hover,
+.crm-content .board-card[data-grab='true']:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--sh-md);
+}
+.crm-content .chip:hover { transform: translateY(-1px); }
+/* Нажатие возвращает на место: короткая отдача подтверждает щелчок
+   даже раньше, чем придёт ответ сервера. */
+.crm-content a.tile:active,
+.crm-content .chip:active,
+.crm-shell .btn:active,
+.crm-shell button:active { transform: translateY(0); }
+
+/* Колонка под перетаскиваемой карточкой: подсветка въезжает, а не
+   вспыхивает, и глаз успевает понять, какая колонка приняла. */
+.board-col[data-over='true'] {
+  transform: translateY(-2px);
+  box-shadow: var(--sh-md);
+}
+
+/* Появление страницы. Содержимое кабинета въезжает на четыре пикселя
+   за одну пятую секунды — ровно столько, чтобы переход между
+   разделами читался как движение, а не как подмена экрана. */
+@keyframes crm-rise {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+.crm-page { animation: crm-rise var(--t-2) var(--t-ease) both; }
+
+/* Кому движение мешает — не получает его. Это не настройка «для
+   галочки»: при вестибулярных расстройствах анимация интерфейса
+   вызывает тошноту, и системный флаг — единственный способ об этом
+   сказать. */
+@media (prefers-reduced-motion: reduce) {
+  .crm-shell *,
+  .crm-shell *::before,
+  .crm-shell *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .crm-content a.tile:hover,
+  .crm-content .chip:hover,
+  .crm-content .board-card[data-grab='true']:hover,
+  .board-col[data-over='true'] { transform: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ЗАГРУЗКА
+
+   До сих пор о загрузке можно было догадаться только по тому, что
+   ничего не происходит: щелчок по разделу, секунда-две пустоты и
+   готовая страница. Человек в этот момент не знает, нажалось ли, и
+   нажимает ещё раз.
+
+   Три разных знака на три разных ожидания, потому что ждут здесь
+   разного:
+   — скелетон, когда известно, какой формы будет страница;
+   — полоса наверху, когда ждём ответа на переход или отправку;
+   — занятая кнопка, когда ждёт одно конкретное действие.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Скелетон: серая плашка с бегущим бликом. Блик — не украшение: без
+   движения плашка выглядит как сломанная вёрстка, а не как ожидание. */
+.sk {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--sunk);
+}
+.sk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg,
+    transparent,
+    color-mix(in srgb, var(--panel) 70%, transparent),
+    transparent);
+  animation: sk-shine 1.4s infinite;
+}
+@keyframes sk-shine { to { transform: translateX(100%); } }
+
+.sk-line { height: 12px; margin: 8px 0; }
+.sk-line.w90 { width: 90%; } .sk-line.w70 { width: 70%; }
+.sk-line.w50 { width: 50%; } .sk-line.w30 { width: 30%; }
+.sk-title { height: 26px; width: 40%; margin: 0 0 18px; border-radius: var(--r-md); }
+.sk-card { height: 86px; margin-bottom: 10px; border-radius: var(--r-md); }
+.sk-row { height: 44px; margin-bottom: 6px; border-radius: var(--r-sm); }
+.sk-tile { height: 92px; border-radius: var(--r-lg); }
+/* Скелетон доски повторяет её сетку, включая цвет этапов: пока данные
+   идут, уже видно, сколько колонок будет и какие. Иначе доска
+   «прыгает» из одного столбца в четыре. */
+.sk-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 12px; }
+.sk-board > div { border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg); padding: 10px;
+  background: var(--sunk); border: 1px solid var(--line); border-top: 3px solid var(--c-steel); }
+.sk-board > div:nth-child(2) { border-top-color: var(--c-blue); }
+.sk-board > div:nth-child(3) { border-top-color: var(--c-violet); }
+.sk-board > div:nth-child(4) { border-top-color: var(--c-amber); }
+.sk-board > div:nth-child(5) { border-top-color: var(--c-green); }
+
+/* Невидящему экран скелетон не говорит ничего, поэтому у него есть
+   подпись для чтения вслух — и она же страхует, если анимация
+   отключена системно. */
+.sk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Полоса перехода. Идёт поверх всего, тонкая, фирменного цвета: здесь
+   красный к месту — это и есть единственное, что сейчас происходит.
+   Ползёт до девяноста процентов и ждёт: врать, что загрузка кончилась,
+   полоса не должна, а конец ей ставит пришедшая страница. */
+.crm-bar {
+  position: fixed; inset: 0 auto auto 0; z-index: 60;
+  height: 3px; width: 0;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 45%, var(--c-amber)));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent);
+  transition: width 400ms var(--t-ease), opacity 250ms linear;
+  pointer-events: none;
+}
+.crm-bar[data-on='true'] { width: 90%; opacity: 1; }
+.crm-bar[data-on='done'] { width: 100%; opacity: 0; transition: width 140ms linear, opacity 300ms linear 120ms; }
+
+/* Занятая кнопка. Кружок крутится в самой кнопке, подпись остаётся на
+   месте: подменять её на «Подождите» значит отнимать у человека то,
+   что он только что нажал, — а он ещё смотрит на эти слова. */
+.crm-shell button[aria-busy='true'],
+.crm-shell [data-busy='true'] > button {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.crm-shell button[aria-busy='true']::after {
+  content: '';
+  position: absolute; inset: 50% auto auto 50%;
+  width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  border-top-color: transparent;
+  color: var(--accent-fg);
+  animation: sk-spin 700ms linear infinite;
+}
+.crm-shell .btn.ghostlink[aria-busy='true']::after,
+.crm-shell button.ghost[aria-busy='true']::after { color: var(--accent); }
+@keyframes sk-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sk::after { animation: none; }
+  .crm-bar { transition: none; }
+}
