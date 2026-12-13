@@ -8,6 +8,8 @@ import { money, day } from '@/lib/list-params';
 import { KIND_LABEL, type Tone } from '@/lib/request-labels';
 import { DealActions } from '../DealActions';
 import { DealProgress } from '../DealProgress';
+import { CallOutcomeBar, StageChecklist, type StageItem } from '../DealQuick';
+import { OPEN_STAGE_RU, STAGE_TASKS } from '@/lib/deal-stages';
 import { DEAL_STATUS_RU } from '../page';
 import { telHref, phoneText } from '@/lib/contact-links';
 
@@ -52,6 +54,18 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
   const d = deal;
   const people = await objectPeople(d.object_id);
   const photo = firstPhoto(d.photos);
+
+  // Чек-лист этапа: обязательные дела сверяются с задачами сделки по
+  // тексту — поставленная задача «в задачах», отмеченная — «сделано».
+  const stageKey = d.status as keyof typeof STAGE_TASKS;
+  const tasks = ((activities ?? []) as ActivityRow[]).filter((a) => a.kind === 'task');
+  const stageItems: StageItem[] = (STAGE_TASKS[stageKey] ?? []).map((body) => {
+    const hit = tasks.filter((a) => a.body === body);
+    return {
+      body,
+      state: hit.some((a) => a.done) ? 'done' : hit.length ? 'open' : 'none',
+    };
+  });
 
   // Только заполненное: прочерк на месте площади выглядел бы как данные.
   const facts = [
@@ -191,6 +205,10 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
               listing-агенту, closing-агенту и администратору.
             </p>
           )}
+          {d.can_act && stageItems.length > 0 ? (
+            <StageChecklist dealId={d.id} stage={OPEN_STAGE_RU[stageKey as keyof typeof OPEN_STAGE_RU]} items={stageItems} />
+          ) : null}
+          {d.can_act ? <CallOutcomeBar dealId={d.id} /> : null}
           <Activities
             entityType="deal"
             entityId={d.id}

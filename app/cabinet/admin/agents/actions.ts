@@ -8,6 +8,7 @@ import {
   confirmAgentCertificate, confirmAgentOrganization, setAgentRole as setRole,
 } from '@/lib/db/agents';
 import { attempt } from '@/lib/db/report';
+import { setTarget } from '@/lib/db/dashboard';
 
 type Result = { error: string | null };
 
@@ -127,4 +128,28 @@ export async function inviteAgentLink(
   } catch (e) {
     return { ...empty, error: e instanceof Error ? e.message : 'Не вышло выдать ссылку.' };
   }
+}
+
+/**
+ * План по комиссии на месяц, всем агентам разом.
+ *
+ * Поле на каждого агента: пустое — плана нет, число — план в долларах.
+ * Сохраняется построчно через setTarget, где и живёт проверка «только
+ * админ»; первая ошибка останавливает сохранение и показывается в форме.
+ */
+export async function savePlans(_prev: Result | null, formData: FormData): Promise<Result & { saved?: boolean }> {
+  const month = String(formData.get('month') ?? '');
+  for (const [name, value] of formData.entries()) {
+    if (!name.startsWith('fee_')) continue;
+    const raw = String(value).replace(/[\s $]/g, '').replace(',', '.');
+    const usd = raw === '' ? null : Number(raw);
+    if (usd !== null && !Number.isFinite(usd)) {
+      return { error: 'План — число в долларах, например 1500' };
+    }
+    const error = await attempt(() => setTarget(name.slice(4), month, usd));
+    if (error) return { error };
+  }
+  revalidatePath('/cabinet/admin/agents');
+  revalidatePath('/cabinet');
+  return { error: null, saved: true };
 }

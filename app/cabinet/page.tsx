@@ -9,8 +9,10 @@ import { agentMonths, type AgentMonths } from '@/lib/db/stats';
 import { Counter } from './Counter';
 import { AgentChart } from './AgentChart';
 import { telHref } from '@/lib/contact-links';
+import { dashboard, type DashMode, type DashPeriod } from '@/lib/db/dashboard';
+import { Dashboard } from './Dashboard';
 
-export const metadata = { title: 'Кабинет' };
+export const metadata = { title: 'Дашборд' };
 
 /* Куда ведёт запись. Тот же набор, что на странице задач: контакт, подбор
    и мандат ссылкой не открываются и там. */
@@ -30,11 +32,24 @@ const LEAD_STATUS_RU: Record<string, string> = {
  * Нужна не только для удобства: вход после ссылки из письма ведёт сюда, и
  * без этой страницы он упирался бы в 404.
  */
-export default async function CabinetHome() {
+export default async function CabinetHome({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const mode: DashMode = sp.mode === 'team' ? 'team' : 'mine';
+  const period: DashPeriod = sp.period === 'week' || sp.period === 'quarter' ? sp.period : 'month';
+
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
   // отрисовки.
-  const [n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent] = await Promise.all([
+  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent] = await Promise.all([
+    // Дашборд сверху: сколько заработано, что будет и что горит. Режим
+    // «Команда» он проверяет сам и молча отдаёт «Мои» не-админу.
+    // Сбой дашборда не должен отнимать у агента главную: списки ниже
+    // работают и без него. Ошибка уходит в журнал Worker.
+    dashboard(mode, period).catch((e) => { console.error('dashboard', e); return null; }),
     cabinetCounters(),
     // В выжимку идут сначала просроченные, потом ближайшие по сроку:
     // список дел разложен по вкладкам, а на главной важна срочность, а не
@@ -75,12 +90,34 @@ export default async function CabinetHome() {
   const openReq = n?.open_requirements ?? 0;
   const matches = n?.matches ?? 0;
   const openDeals = n?.open_deals ?? 0;
-  const overdue = n?.tasks_overdue ?? 0;
 
   return (
     <>
-      <div className="head">
-        <h1>Кабинет</h1>
+      {/* Строки, которые раньше стояли отдельным списком над плитками,
+          теперь в блоке «Требует внимания» дашборда: два списка срочного
+          на одном экране спорили бы друг с другом. Просроченные задачи и
+          заявки без ответа дашборд считает сам. */}
+      {dash ? <Dashboard
+        d={dash}
+        extra={[
+          ...(leads.total ? [{
+            tone: 'bad' as const, href: '/cabinet/leads',
+            text: `${leads.total} ${plural(leads.total, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа`,
+          }] : []),
+          ...(needMandate ? [{
+            tone: 'warn' as const, href: '/cabinet/objects?state=draft',
+            text: `${needMandate} ${plural(needMandate, 'объект без договора', 'объекта без договора', 'объектов без договора')}: опубликовать нельзя`,
+          }] : []),
+        ]}
+      /> : (
+        <>
+          <h1>Дашборд</h1>
+          <p className="error">Сводку сейчас посчитать не удалось. Списки ниже работают.</p>
+        </>
+      )}
+
+      <div className="head dash-sub-head">
+        <h2>Работа</h2>
         <span className="actions">
           <Link className="btn" href="/cabinet/objects/new">Новый объект</Link>
           <Link className="btn ghostlink" href="/cabinet/requirements/new">
@@ -88,54 +125,6 @@ export default async function CabinetHome() {
           </Link>
         </span>
       </div>
-      <p className="sub">Объекты, потребности и подборы между ними.</p>
-
-      {/* ЧТО ТРЕБУЕТ РЕШЕНИЯ — ВЫШЕ ЧИСЕЛ.
-          Раньше эти строки стояли под плитками, и получалось, что экран
-          начинался с «сколько у нас всего», а единственное, что звало к
-          действию, набиралось мельче всех и ниже. «Объектов без договора:
-          77» — это работа на неделю; «контактов 2796» — не работа вовсе.
-          Порядок на экране должен совпадать с порядком важности.
-
-          Заголовка у блока нет намеренно: строки говорят сами, а «Важное»
-          над «Кабинетом» было бы вторым заголовком ни о чём. */}
-      {overdue || needMandate || leads.total ? (
-        <ul className="todo">
-          {overdue ? (
-            <li>
-              <b>{overdue}</b>
-              <span>
-                {plural(overdue, 'дело просрочено', 'дела просрочено',
-                  'дел просрочено')} — срок прошёл, а запись не закрыта
-              </span>
-              <Link href="/cabinet/activities">перейти к делам →</Link>
-            </li>
-          ) : null}
-
-          {leads.total ? (
-            <li>
-              <b>{leads.total}</b>
-              <span>
-                {plural(leads.total, 'заявка ждёт ответа', 'заявки ждут ответа',
-                  'заявок ждут ответа')} — норматив обещает ответ в течение часа
-              </span>
-              <Link href="/cabinet/leads">перейти к заявкам →</Link>
-            </li>
-          ) : null}
-
-          {needMandate ? (
-            <li>
-              <b>{needMandate}</b>
-              <span>
-                {plural(needMandate, 'объект без договора', 'объекта без договора',
-                  'объектов без договора')} — опубликовать {needMandate === 1
-                  ? 'его' : 'их'} нельзя, пока договор с собственником не заключён
-              </span>
-              <Link href="/cabinet/objects?state=draft">перейти к черновикам →</Link>
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
 
       {/* Плитки — в порядке рабочего дня: что сдаём, кому, за сколько и с
           кем. «Контакты» последние: число красивое, но делать с ним нечего.

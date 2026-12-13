@@ -1964,6 +1964,9 @@ export type DealListItem = {
   closing_agent_name: string | null;
   created_at: string;
   closed_at: string | null;
+  /** С какого момента сделка стоит на нынешнем этапе: последняя смена
+   *  этапа в журнале, а без неё — создание сделки. */
+  stage_since: string;
 };
 
 /** Какие сделки показывать: идущие или завершённые. */
@@ -2044,9 +2047,12 @@ export async function dealList(
     commission_rule: string | null; partner_rate: number | null;
     listing_agent_name: string | null; closing_agent_name: string | null;
     client_name: string | null; can_act: number;
-    created_at: string; closed_at: string | null;
+    created_at: string; closed_at: string | null; moved_at: string | null;
   }>(
     `select d.id, d.status, o.address, o.deal_type,
+            (select max(a.at) from audit_log a
+              where a.entity_type = 'deals' and a.entity_id = d.id
+                and json_extract(a.diff, '$.status') is not null) as moved_at,
             d.final_price_minor, o.price_minor, o.currency, m.commission_rule, m.partner_rate,
             d.failure_reason,
             d.commission_total_minor, d.listing_share_minor, d.closing_share_minor,
@@ -2107,6 +2113,7 @@ export async function dealList(
       closing_agent_name: r.closing_agent_name,
       created_at: r.created_at,
       closed_at: r.closed_at,
+      stage_since: r.moved_at ?? r.created_at,
     };
   });
 

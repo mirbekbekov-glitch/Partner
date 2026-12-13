@@ -1,0 +1,320 @@
+import Link from 'next/link';
+import { AlertTriangle, CheckCircle2, Clock, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import type { Dashboard as Data, DashMode, DashPeriod, Kpi } from '@/lib/db/dashboard';
+import { OPEN_STAGE_RU as STAGE_RU } from '@/lib/deal-stages';
+import { plural } from '@/lib/plural';
+
+const usd = (n: number) => '$' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+const PERIODS: Array<{ id: DashPeriod; label: string }> = [
+  { id: 'week', label: 'Неделя' },
+  { id: 'month', label: 'Месяц' },
+  { id: 'quarter', label: 'Квартал' },
+];
+
+const PREV: Record<DashPeriod, string> = {
+  week: 'к прошлой неделе', month: 'к прошлому месяцу', quarter: 'к прошлому кварталу',
+};
+
+/** Ссылка-переключатель: режим и период живут в адресе, а не в состоянии
+ *  страницы, поэтому вид можно переслать и обновить, а JS не нужен. */
+function href(mode: DashMode, period: DashPeriod) {
+  const q = new URLSearchParams();
+  if (mode !== 'mine') q.set('mode', mode);
+  if (period !== 'month') q.set('period', period);
+  const s = q.toString();
+  return s ? `/cabinet?${s}` : '/cabinet';
+}
+
+function Sparkline({ series, label }: { series: Array<number | null>; label: string }) {
+  const w = 96; const h = 28; const pad = 3;
+  const vals = series.filter((v): v is number => v !== null);
+  if (vals.length < 2) return <span className="dash-spark-empty" aria-hidden />;
+  const max = Math.max(...vals); const min = Math.min(...vals);
+  const span = max - min || 1;
+  const x = (i: number) => pad + (i * (w - pad * 2)) / (series.length - 1);
+  const y = (v: number) => h - pad - ((v - min) / span) * (h - pad * 2);
+  // Пропуск в данных — разрыв линии, а не провал в ноль: «не было заявок»
+  // и «некому было считать» — разные вещи.
+  const parts: string[][] = [[]];
+  series.forEach((v, i) => {
+    if (v === null) { if (parts[parts.length - 1].length) parts.push([]); return; }
+    parts[parts.length - 1].push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  });
+  const last = series.length - 1;
+  return (
+    <svg className="dash-spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img"
+      aria-label={`${label}: последние ${series.length} периодов`}>
+      {parts.filter((p) => p.length > 1).map((p, i) => (
+        <polyline key={i} points={p.join(' ')} fill="none" />
+      ))}
+      {series[last] !== null ? (
+        <circle cx={x(last)} cy={y(series[last] as number)} r={2.5} />
+      ) : null}
+    </svg>
+  );
+}
+
+function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
+  const good = k.delta === null || k.delta === 0 ? null
+    : (k.delta > 0) !== k.lowerIsBetter;
+  return (
+    <div className="dash-kpi card">
+      <span className="dash-kpi-label">{k.label}</span>
+      <div className="dash-kpi-row">
+        <span className="dash-kpi-value">
+          {k.value === null ? '—' : k.value}
+          {k.value !== null && k.unit ? <small>{k.unit === '%' ? '%' : ' мин'}</small> : null}
+        </span>
+        <Sparkline series={k.series} label={k.label} />
+      </div>
+      <span className={`dash-delta ${good === null ? '' : good ? 'up' : 'down'}`}>
+        {k.delta === null || k.delta === 0 ? (
+          k.value === null ? 'пока нет данных' : `без изменений ${PREV[period]}`
+        ) : (
+          <>
+            {k.delta > 0 ? <ArrowUpRight size={14} aria-hidden /> : <ArrowDownRight size={14} aria-hidden />}
+            {k.delta > 0 ? '+' : '−'}{Math.abs(k.delta)}{k.unit === '%' ? ' п.п.' : k.unit ? ' мин' : ''} {PREV[period]}
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+export function Dashboard({ d, extra }: {
+  d: Data;
+  /** Строки «требует внимания», которые считает сама главная. */
+  extra: Data['attention'];
+}) {
+  const attention = [...d.attention.filter((a) => a.tone === 'bad'), ...extra,
+    ...d.attention.filter((a) => a.tone !== 'bad')];
+  const { fact, forecast, plan } = d.fee;
+  const scale = Math.max(plan ?? 0, forecast, fact, 1);
+  const pct = (n: number) => `${Math.min(100, (n / scale) * 100).toFixed(1)}%`;
+  const done = plan ? Math.round((fact / plan) * 100) : null;
+
+  const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
+  const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
+  const first = d.funnel[0]?.n ?? 0;
+
+  return (
+    <div className="dash">
+      <div className="dash-head">
+        <div>
+          <h1>Дашборд</h1>
+          <p className="sub">
+            {d.mode === 'team' ? 'Вся команда' : 'Ваши сделки и заявки'}, {d.periodLabel}
+          </p>
+        </div>
+        <div className="dash-switches">
+          {d.isAdmin ? (
+            <nav className="seg" aria-label="Чьи цифры">
+              <Link href={href('mine', d.period)} aria-current={d.mode === 'mine' ? 'page' : undefined}>Мои</Link>
+              <Link href={href('team', d.period)} aria-current={d.mode === 'team' ? 'page' : undefined}>Команда</Link>
+            </nav>
+          ) : null}
+          <nav className="seg" aria-label="Период">
+            {PERIODS.map((p) => (
+              <Link key={p.id} href={href(d.mode, p.id)}
+                aria-current={d.period === p.id ? 'page' : undefined}>{p.label}</Link>
+            ))}
+          </nav>
+        </div>
+      </div>
+
+      <div className="dash-top">
+        <section className="card dash-fee">
+          <span className="dash-kpi-label">
+            {d.mode === 'team' ? 'Комиссия команды' : 'Ваша комиссия'}, {d.periodLabel}
+          </span>
+          <div className="dash-fee-row">
+            <span className="dash-fee-fact">{usd(fact)}</span>
+            {plan !== null ? (
+              <span className="dash-fee-plan">из плана {usd(plan)} · {done}%</span>
+            ) : (
+              <span className="dash-fee-plan">
+                план не задан
+                {d.isAdmin ? <> · <Link href="/cabinet/admin/agents#plans">задать план</Link></> : null}
+              </span>
+            )}
+          </div>
+          <div className="dash-meter" role="img"
+            aria-label={`Факт ${usd(fact)}, прогноз ${usd(forecast)}${plan !== null ? `, план ${usd(plan)}` : ''}`}>
+            <span className="dash-meter-forecast" style={{ width: pct(forecast) }} />
+            <span className="dash-meter-fact" style={{ width: pct(fact) }} />
+            {plan !== null ? <span className="dash-meter-plan" style={{ left: pct(plan) }} /> : null}
+          </div>
+          <div className="dash-legend">
+            <span><i className="sw fact" />Закрыто {usd(fact)}</span>
+            <span><i className="sw forecast" />Прогноз ≈ {usd(forecast)}</span>
+            {plan !== null ? <span><i className="sw plan" />План {usd(plan)}</span> : null}
+          </div>
+          <p className="key">
+            Прогноз — закрытое плюс открытые сделки с поправкой на этап. До закрытия комиссия
+            индикативна.
+            {d.fee.skipped ? ` ${d.fee.skipped} ${plural(d.fee.skipped, 'сделка в сомах не учтена', 'сделки в сомах не учтены', 'сделок в сомах не учтено')}: курс неизвестен.` : ''}
+          </p>
+        </section>
+
+        <section className="card dash-attn">
+          <div className="head"><h2>Требует внимания</h2></div>
+          {attention.length === 0 ? (
+            <p className="dash-calm"><CheckCircle2 size={18} aria-hidden /> Всё под контролем</p>
+          ) : (
+            <ul>
+              {attention.map((a, i) => (
+                <li key={i} className={a.tone}>
+                  {a.tone === 'bad' ? <AlertTriangle size={16} aria-hidden /> : <Clock size={16} aria-hidden />}
+                  <Link href={a.href}>{a.text}</Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <div className="dash-kpis">
+        {d.kpis.map((k) => <KpiCard key={k.id} k={k} period={d.period} />)}
+      </div>
+
+      <div className="dash-grid">
+        <section className="card">
+          <div className="head">
+            <h2>Комиссия по месяцам</h2>
+            <span className="dash-legend">
+              <span><i className="sw fact" />Факт</span>
+              <span><i className="sw forecast" />Прогноз</span>
+              <span><i className="sw plan" />План</span>
+            </span>
+          </div>
+          {anyMonths ? (
+            <div className="dash-bars" role="table" aria-label="Комиссия по месяцам">
+              {d.months.map((m) => (
+                <div key={m.label} className={`dash-bar${m.current ? ' current' : ''}`} role="row"
+                  title={`${m.label}: факт ${usd(m.fact)}${m.forecast ? `, прогноз ≈ ${usd(m.forecast)}` : ''}${m.plan !== null ? `, план ${usd(m.plan)}` : ''}`}>
+                  <div className="dash-bar-col" role="cell">
+                    {m.current && (m.fact || m.forecast) ? (
+                      <span className="dash-bar-val">{usd(m.fact + m.forecast)}</span>
+                    ) : null}
+                    {m.fact + m.forecast > 0 ? (
+                      <span className="dash-bar-stack"
+                        style={{ height: `${((m.fact + m.forecast) / top) * 100}%` }}>
+                        {m.forecast ? <span className="dash-bar-forecast" style={{ flex: `${m.forecast} 1 0` }} /> : null}
+                        {m.fact ? <span className="dash-bar-fact" style={{ flex: `${m.fact} 1 0` }} /> : null}
+                      </span>
+                    ) : null}
+                    {m.plan !== null ? (
+                      <span className="dash-bar-plan" style={{ bottom: `${(m.plan / top) * 100}%` }} />
+                    ) : null}
+                  </div>
+                  <span className="dash-bar-label" role="rowheader">{m.label}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="key dash-empty">
+              Закрытых сделок за полгода пока нет. Когда сделка дойдёт до расчёта и закроется,
+              её комиссия появится здесь.
+            </p>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="head"><h2>Воронка потребностей</h2></div>
+          {first === 0 ? (
+            <p className="key dash-empty">За этот период новых потребностей нет.</p>
+          ) : (
+            <ul className="dash-funnel">
+              {d.funnel.map((f) => (
+                <li key={f.label}>
+                  <span className="dash-funnel-label">{f.label}</span>
+                  <span className="dash-funnel-track">
+                    <span style={{ width: `${Math.max(1, (f.n / first) * 100)}%` }} />
+                  </span>
+                  <span className="dash-funnel-n">
+                    {f.n}<small>{Math.round((f.n / first) * 100)}%</small>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="head dash-sub-head"><h3>Откуда приходят</h3></div>
+          <table className="dash-table">
+            <tbody>
+              {d.sources.map((s) => (
+                <tr key={s.label}>
+                  <th scope="row">{s.label}</th>
+                  <td>{s.n}</td>
+                  <td className="key">
+                    {s.deals === null ? '' : `${s.deals} ${plural(s.deals, 'дошла', 'дошли', 'дошли')} до сделки`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      {d.mode === 'team' ? (
+        <section className="card">
+          <div className="head"><h2>Агенты, {d.periodLabel}</h2></div>
+          {d.agents.length === 0 ? (
+            <p className="key dash-empty">Одобренных агентов пока нет.</p>
+          ) : (
+            <div className="dash-table-wrap">
+              <table className="dash-table">
+                <thead>
+                  <tr><th>Агент</th><th>Комиссия</th><th>Закрыто</th><th>Ответ на заявку</th></tr>
+                </thead>
+                <tbody>
+                  {d.agents.map((a) => (
+                    <tr key={a.id}>
+                      <th scope="row">{a.name}</th>
+                      <td>{usd(a.fee)}</td>
+                      <td>{a.closed}</td>
+                      <td className={a.response !== null && a.response > 60 ? 'warn' : ''}>
+                        {a.response === null ? '—' : `${a.response} мин`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="card">
+          <div className="head">
+            <h2>Ближе всего к закрытию</h2>
+            <Link className="key" href="/cabinet/deals">все сделки →</Link>
+          </div>
+          {d.nearest.length === 0 ? (
+            <p className="key dash-empty">
+              Открытых сделок нет. Сделка начинается из подбора: потребность плюс объект.
+            </p>
+          ) : (
+            <ul className="dash-deals">
+              {d.nearest.map((x) => (
+                <li key={x.id}>
+                  <Link href={`/cabinet/deals/${x.id}`}>
+                    <span className="dash-deal-main">
+                      <strong>{x.client ?? 'Клиент не указан'}</strong>
+                      <span className="key">{x.address}</span>
+                    </span>
+                    <span className="tag">{STAGE_RU[x.stage]}</span>
+                    <span className="dash-deal-fee">{x.share === null ? '—' : `≈ ${usd(x.share)}`}</span>
+                    <span className={`key${x.days >= 7 ? ' warn' : ''}`}>
+                      {x.days} {plural(x.days, 'день', 'дня', 'дней')} на этапе
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

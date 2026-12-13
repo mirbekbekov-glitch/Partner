@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import {
   answerRequest as reportAnswer, closeRequest as close,
   convertRequest as convert, releaseRequest as release, takeRequest as take,
+  assignRequest as assign,
 } from '@/lib/db/requests';
 import { attempt } from '@/lib/db/report';
 
@@ -56,4 +57,22 @@ export async function convertRequest(formData: FormData): Promise<RequestActionR
   revalidatePath('/cabinet/contacts');
   revalidatePath('/cabinet/requirements');
   return { error };
+}
+
+/**
+ * Массовое назначение свободных заявок: «себе» — любой агент (это то же
+ * взятие), другому агенту — только администратор, это проверяет слой
+ * доступа. Заявки идут по одной: уже взятая другим не отменяет остальные.
+ */
+export async function assignRequests(
+  ids: string[], agentId: string | null,
+): Promise<{ done: number; failed: string[] }> {
+  let done = 0;
+  const failed: string[] = [];
+  for (const id of ids.slice(0, 50)) {
+    const error = await attempt(() => (agentId ? assign(String(id), agentId) : take(String(id))));
+    if (error) failed.push(error); else done += 1;
+  }
+  touch();
+  return { done, failed: [...new Set(failed)] };
 }
