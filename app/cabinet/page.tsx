@@ -133,26 +133,29 @@ export default async function CabinetHome({
           нет, щёлкнуть некуда, а соседние четыре открываются. Число не
           пропало: оно ушло в строку потребностей, рядом с тем, к чему
           относится. */}
+      {/* data-hue: у каждой плитки свой оттенок числа. Четыре одинаковых
+          серых числа подряд приходится читать; четыре цветных — узнаёшь,
+          и взгляд идёт сразу к нужному. */}
       <div className="tiles">
-        <Link className="tile" href="/cabinet/objects">
+        <Link className="tile" href="/cabinet/objects" data-hue="blue">
           <span className="tile-n"><Counter value={objects} /></span>
           <span className="tile-t">объектов</span>
           <span className="key">{published} опубликовано</span>
         </Link>
 
-        <Link className="tile" href="/cabinet/requirements">
+        <Link className="tile" href="/cabinet/requirements" data-hue="violet">
           <span className="tile-n"><Counter value={requirements} /></span>
           <span className="tile-t">потребностей</span>
           <span className="key">{openReq} в работе · подборов {matches}</span>
         </Link>
 
-        <Link className="tile" href="/cabinet/deals">
+        <Link className="tile" href="/cabinet/deals" data-hue="amber">
           <span className="tile-n"><Counter value={openDeals} /></span>
           <span className="tile-t">сделок в работе</span>
           <span className="key">комиссия до закрытия индикативна</span>
         </Link>
 
-        <Link className="tile" href="/cabinet/contacts">
+        <Link className="tile" href="/cabinet/contacts" data-hue="cyan">
           <span className="tile-n"><Counter value={contacts} /></span>
           <span className="tile-t">контактов</span>
           <span className="key">один человек — одна запись</span>
@@ -179,7 +182,7 @@ export default async function CabinetHome({
               {tasks.map((a) => (
                 <li key={a.id}>
                   <div className="row">
-                    <span className="tag">{KIND_RU[a.kind] ?? a.kind}</span>
+                    <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
                     {a.overdue ? <span className="warn">просрочено</span> : null}
                     {a.due_at ? <span className="key">срок {when(a.due_at)}</span> : null}
                   </div>
@@ -221,7 +224,7 @@ export default async function CabinetHome({
               {leads.rows.slice(0, 5).map((l) => (
                 <li key={l.id}>
                   <div className="row">
-                    <span className="tag">{LEAD_STATUS_RU[l.status] ?? l.status}</span>
+                    <span className="tag" data-lead={l.status}>{LEAD_STATUS_RU[l.status] ?? l.status}</span>
                     <span className="key">{when(l.created_at)}</span>
                   </div>
                   <div className="digest-main">
@@ -279,7 +282,7 @@ export default async function CabinetHome({
             {recent.map((a) => (
               <li key={a.id}>
                 <div className="row">
-                  <span className="tag">{KIND_RU[a.kind] ?? a.kind}</span>
+                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
                   {a.done ? (
                     <span className="key">выполнено {when(a.done_at)}</span>
                   ) : (

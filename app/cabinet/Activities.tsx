@@ -140,7 +140,7 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
           это особенно заметно — событие без времени выпадает из
           порядка, ради которого ленту и читают. */}
       <div className="act-head">
-        <span className="tag">{KIND_RU[a.kind] ?? a.kind}</span>
+        <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
         <span className="act-when">{when(a.created_at)}</span>
         <span className="act-who">{a.agent_name ?? (a.mine ? 'вы' : '—')}</span>
         <ActivityMeta a={a} />

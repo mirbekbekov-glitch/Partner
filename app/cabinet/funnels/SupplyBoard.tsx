@@ -241,10 +241,13 @@ export function SupplyBoard(
     movable: boolean,
     note?: string,
   ) => (
+    // data-locked: запертый этап не принимает перенос, поэтому data-stage у
+    // него нет — а цвет колонке всё равно нужен, глазами её ищут так же.
     <section
       key={key}
       className="board-col"
       data-stage={movable ? key : undefined}
+      data-locked={movable ? undefined : key}
       data-over={over === key ? 'true' : undefined}
     >
       <h3 className="board-head">

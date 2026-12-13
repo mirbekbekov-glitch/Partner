@@ -43,7 +43,7 @@ export function CallItem({ r }: { r: CallRow }) {
   return (
     <>
       <div className="call-head">
-        <span className="tag">{DIRECTION_RU[r.direction]}</span>
+        <span className="tag" data-dir={r.direction}>{DIRECTION_RU[r.direction]}</span>
         <span className="nowrap">{activityWhen(r.started_at)}</span>
         <span className="nowrap">{r.client_phone}</span>
         {r.answered === 1 ? (

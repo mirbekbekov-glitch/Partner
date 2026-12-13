@@ -226,8 +226,11 @@ export function Dashboard({ d, extra }: {
             <p className="key dash-empty">За этот период новых потребностей нет.</p>
           ) : (
             <ul className="dash-funnel">
-              {d.funnel.map((f) => (
-                <li key={f.label}>
+              {/* data-step — не порядковый номер ради номера: цвет полосы
+                  идёт по тем же оттенкам, что этапы на досках, и воронка
+                  читается тем же взглядом, что канбан. */}
+              {d.funnel.map((f, i) => (
+                <li key={f.label} data-step={i}>
                   <span className="dash-funnel-label">{f.label}</span>
                   <span className="dash-funnel-track">
                     <span style={{ width: `${Math.max(1, (f.n / first) * 100)}%` }} />
