@@ -2082,8 +2082,6 @@ a.tbl-sub:hover { color: var(--accent); }
 .dash-funnel li:last-child .dash-funnel-track span { background: var(--accent); opacity: 1; }
 .dash-funnel-n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dash-funnel-n small { margin-left: 6px; color: var(--muted); font-weight: 500; }
-.dash-sub-head { margin-top: 16px; }
-.dash-sub-head h3 { margin: 0 0 6px; font-size: 0.9375rem; }
 
 .dash-table-wrap { overflow-x: auto; }
 .dash-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
@@ -2678,3 +2676,55 @@ a.tbl-sub:hover { color: var(--accent); }
   border-right-color: var(--line-ink);
   border-bottom-color: var(--line-ink);
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: ПОРЯДОК И КОНТУРЫ
+
+   Карточки стояли в сетке и тянулись до высоты самой высокой в ряду.
+   Пока в «Комиссии по месяцам» нет данных, её текст в две строки
+   растягивался на всю высоту соседней карточки — четверть экрана
+   пустоты, которая читается как «тут что-то не загрузилось».
+
+   Границы внутри карточек были той же бледной линии, что и всё
+   остальное: строки «Требует внимания», строки таблиц и переключатели
+   сливались со своей подложкой. Контур здесь не украшение — он
+   отвечает на вопрос «где кончается одно и начинается другое», и без
+   него дашборд читается как сплошное полотно цифр.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Карточка занимает свою высоту, а не высоту соседа. */
+.dash-top, .dash-grid { align-items: start; }
+/* Правая колонка — две карточки стопкой: воронка и источники. */
+.dash-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* Строка «Требует внимания» — своей рамкой. Это список дел, каждое из
+   которых ведёт в свой раздел, и его границы должны быть видны. */
+.dash-attn li {
+  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
+  background: var(--panel);
+}
+.dash-attn li:hover { border-color: var(--line-ink); background: var(--sunk); }
+/* Беда и срок различаются не только значком: у тревожной строки своя
+   подложка. Цвет берётся от уже объявленных оттенков, новых нет. */
+.dash-attn li.bad { background: var(--c-rose-bg); border-color: color-mix(in srgb, var(--c-rose) 35%, transparent); }
+.dash-attn li.warn { background: var(--c-amber-bg); border-color: color-mix(in srgb, var(--c-amber) 35%, transparent); }
+.dash-attn li.bad:hover, .dash-attn li.warn:hover { border-color: var(--line-ink); }
+
+/* Таблицы дашборда: заголовок отбит плотной линией, строки — своей. */
+.dash-table th, .dash-table td {
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.dash-table thead th { border-bottom: 2px solid var(--line-ink); }
+.dash-table tbody tr:hover > * { background: var(--sunk); }
+
+/* Переключатели «Мои / Команда» и период — такой же контур, как у
+   карточек: это органы управления, а не подпись. */
+.dash-switches .seg { border-color: var(--line-ink); }
+.seg a[aria-current='page'] { border: 1px solid var(--line-ink); padding: 5px 11px; }
+
+/* Основание столбцов — линия, а не намёк на линию. */
+.dash-bar-col { border-bottom-color: var(--line-ink); }
+
+/* Строка сделки «Ближе всего к закрытию» — разделитель виднее. */
+.dash-deals li + li { border-top-color: color-mix(in srgb, var(--fg) 18%, transparent); }
+
