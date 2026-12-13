@@ -210,7 +210,15 @@ export default async function Funnels({
 
           Форма несёт воронку скрытым полем: иначе поиск с вкладки
           «Продажа» выбрасывал бы на первую вкладку. */}
+      {/* Фильтры убраны под щелчок. Развёрнутая форма занимала четверть
+          экрана на доске, где смотрят карточки, а не фильтруют: из-за неё
+          в колонке помещалось две-три карточки. Когда фильтр применён,
+          форма открыта — иначе было бы непонятно, почему на доске пусто. */}
       {onCalls ? null : (
+      <details className="boardfilters" open={filtered}>
+      <summary>
+        Поиск и фильтры{filtered ? <span className="key"> · применены</span> : null}
+      </summary>
       <form className="filters" method="get">
         <input type="hidden" name="f" value={current.key} />
         <label className="fld">
@@ -278,6 +286,7 @@ export default async function Funnels({
           </a>
         ) : null}
       </form>
+      </details>
       )}
 
       {!onCalls && filtered ? (
