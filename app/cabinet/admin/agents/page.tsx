@@ -4,6 +4,8 @@ import { listAgents } from '@/lib/db/agents';
 type Row = Awaited<ReturnType<typeof listAgents>>[number];
 import { AgentActions } from './AgentActions';
 import { InviteForm } from './InviteForm';
+import { PlansForm } from './PlansForm';
+import { monthTargets } from '@/lib/db/dashboard';
 
 export const metadata = { title: 'Агенты' };
 
@@ -17,7 +19,19 @@ const when = (v: string | null) =>
   whenDateLong(v) || '—';
 
 
-export default async function AgentsAdminPage() {
+/** Текущий месяц по Бишкеку, 'YYYY-MM'. */
+function thisMonth(): string {
+  const l = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  return `${l.getUTCFullYear()}-${String(l.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export default async function AgentsAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const month = typeof sp.plan === 'string' && /^\d{4}-\d{2}$/.test(sp.plan) ? sp.plan : thisMonth();
   // Проверка «только админ» — первая строка listAgents(). Раньше её делало
   // представление с «where app.is_admin()» внутри, и не админу оно просто
   // ничего не отдавало; теперь такой подстраховки нет, и отказ приходит
@@ -67,6 +81,8 @@ export default async function AgentsAdminPage() {
       </p>
 
       <InviteForm />
+
+      <PlansForm month={month} rows={await monthTargets(month)} />
 
       <h2>Ждут одобрения ({pending.length})</h2>
       {pending.length === 0 ? (

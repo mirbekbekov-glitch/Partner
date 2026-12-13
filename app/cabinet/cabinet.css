@@ -19,6 +19,57 @@
   display: grid;
   grid-template-columns: var(--crm-side-w) minmax(0, 1fr);
   min-height: 100vh;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* ── Палитра CRM ──────────────────────────────────────────
+   Кабинет получает свою, более холодную и рабочую палитру: белые карточки
+   на светло-сером, текст и линии в сине-серых тонах, красный — только на
+   главном действии. Задаётся переопределением тех же токенов на
+   .crm-shell, а не правкой globals.css: публичный каталог остаётся как
+   был, а все существующие правила кабинета подхватывают новые цвета сами.
+
+   Тёмная тема объявлена дважды, как и в globals.css: по системной
+   настройке и по явному выбору. Фирменный цвет в тёмной теме не трогаем:
+   его светлый вариант уже подобран по контрасту. */
+.crm-shell {
+  --bg: #F7F8FA;
+  --panel: #FFFFFF;
+  --sunk: #F1F5F9;
+  --line: #E6E8EC;
+  --fg: #0F172A;
+  --muted: #64748B;
+  --accent: #D7212B;
+  --accent-hover: #B91C24;
+  --accent-fg: #FFFFFF;
+  --crm-link-active-fg: var(--fg);
+  --crm-link-active-bg: var(--sunk);
+  --dash-forecast: color-mix(in srgb, var(--accent) 28%, var(--panel));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell {
+    --bg: #0B1220;
+    --panel: #111827;
+    --sunk: #1A2333;
+    --line: #1F2937;
+    --fg: #E5E7EB;
+    --muted: #94A3B8;
+    --accent: #E8716C;
+    --accent-hover: #F79C97;
+    --accent-fg: #14161a;
+  }
+}
+:root[data-theme='dark'] .crm-shell {
+  --bg: #0B1220;
+  --panel: #111827;
+  --sunk: #1A2333;
+  --line: #1F2937;
+  --fg: #E5E7EB;
+  --muted: #94A3B8;
+  --accent: #E8716C;
+  --accent-hover: #F79C97;
+  --accent-fg: #14161a;
 }
 
 /* Корневой <main> ограничивает ширину в 900px и даёт отступы. Для кабинета
@@ -94,6 +145,10 @@ form.stack.card { max-width: 880px; }
   padding: 18px 16px 12px;
 }
 .crm-side-title { font-weight: 800; letter-spacing: .01em; font-size: 1.0625rem; }
+/* Логотип в сайдбаре — те же файлы, что в шапке сайта, без изменений.
+   Светлый и тёмный варианты переключает правило .brand из globals.css. */
+.crm-side-head .brand { display: inline-flex; align-items: center; padding: 0; }
+.crm-side-head .brand img { height: 30px; width: auto; }
 
 .crm-nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; }
 /* Группа меню: сама колонка, иначе внутренние пункты легли бы в строку
@@ -183,7 +238,12 @@ button.crm-nav-sep:hover { color: var(--accent); }
 .crm-link[aria-current='page'] {
   background: var(--crm-link-active-bg);
   color: var(--crm-link-active-fg);
+  /* Активный пункт отмечен красной чертой слева, а не красным текстом:
+     красный в кабинете — цвет главного действия, и пункт меню им быть не
+     должен. Тень, а не рамка: рамка сдвинула бы подпись на 3 px. */
+  box-shadow: inset 3px 0 0 var(--accent);
 }
+.crm-link[aria-current='page'] svg { color: var(--accent); }
 .crm-link svg { flex: none; }
 /* Имя переносится, а не обрезается: «Айбек Мурза…» в сайдбаре на 240 px
    не сообщает ничего, чего не сообщало бы полное имя в две строки. */
@@ -1861,3 +1921,190 @@ a.tbl-sub:hover { color: var(--accent); }
    строки: ряд кнопок обычного размера снова делал подвал тяжелее верха. */
 .board-foot .board-move { margin-top: 6px; }
 .board-foot .board-move button { font-size: 0.6875rem; padding: 2px 7px; }
+
+/* ── Верхняя полоса: дата и «Создать» ──────────────────────── */
+.crm-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.crm-topbar-date { color: var(--muted); font-size: 0.875rem; }
+.crm-topbar-date::first-letter { text-transform: uppercase; }
+.crm-create { position: relative; }
+.crm-create-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: var(--r-md);
+  background: var(--accent); color: var(--accent-fg);
+  font-weight: 600; font-size: 0.9375rem;
+}
+.crm-create-btn:hover { background: var(--accent-hover); }
+.crm-create-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
+  min-width: 240px; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--r-lg); box-shadow: var(--sh-lg);
+  display: flex; flex-direction: column;
+}
+.crm-create-menu a {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 10px; border-radius: var(--r-md);
+  color: var(--fg); text-decoration: none; font-size: 0.9375rem;
+}
+.crm-create-menu a:hover, .crm-create-menu a:focus-visible { background: var(--sunk); }
+.crm-create-menu svg { color: var(--muted); flex: none; }
+.crm-create-menu kbd {
+  margin-left: auto; font: 600 0.75rem/1 var(--font);
+  color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px;
+}
+
+/* ── Дашборд ───────────────────────────────────────────────── */
+.dash { display: flex; flex-direction: column; gap: 16px; margin-bottom: 32px; }
+.dash .card { margin-bottom: 0; border-radius: var(--r-lg); padding: 18px 20px; box-shadow: var(--sh-sm); }
+.dash .head h2 { margin: 0 0 12px; font-size: 1.0625rem; }
+.dash-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.dash-head h1 { margin: 0; }
+.dash-head .sub { margin: 4px 0 0; }
+.dash-switches { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Переключатель-сегмент: ссылки, а не кнопки, — вид живёт в адресе. */
+.seg {
+  display: inline-flex; padding: 3px; gap: 2px;
+  background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.seg a {
+  padding: 6px 12px; border-radius: 6px; font-size: 0.875rem; font-weight: 600;
+  color: var(--muted); text-decoration: none;
+}
+.seg a:hover { color: var(--fg); }
+.seg a[aria-current='page'] { background: var(--panel); color: var(--fg); box-shadow: var(--sh-sm); }
+
+.dash-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; }
+.dash-kpi-label { color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.dash-fee-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin: 6px 0 14px; }
+.dash-fee-fact { font-size: 2.25rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.dash-fee-plan { color: var(--muted); }
+
+/* Шкала плана: факт поверх прогноза, черта — план. Концы скруглены
+   только у самой шкалы: факт и прогноз — части одной полосы. */
+.dash-meter {
+  position: relative; height: 12px; border-radius: 999px;
+  background: var(--sunk); overflow: visible; margin-bottom: 10px;
+}
+.dash-meter-forecast, .dash-meter-fact {
+  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
+}
+.dash-meter-forecast { background: var(--dash-forecast); }
+.dash-meter-fact { background: var(--accent); }
+.dash-meter-plan {
+  position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
+  background: var(--fg); border-radius: 1px;
+}
+.dash-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8125rem; color: var(--muted); }
+.dash-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.sw.fact { background: var(--accent); }
+.sw.forecast { background: var(--dash-forecast); }
+.sw.plan { width: 2px; height: 12px; border-radius: 1px; background: var(--fg); }
+.dash-fee .key { margin: 12px 0 0; }
+
+.dash-attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dash-attn li {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 9px 10px; border-radius: var(--r-md); background: var(--sunk);
+}
+.dash-attn li svg { flex: none; margin-top: 2px; }
+.dash-attn li.bad svg { color: var(--error-fg); }
+.dash-attn li.warn { color: inherit; background: var(--sunk); padding: 9px 10px; border-radius: var(--r-md); font-size: inherit; }
+.dash-attn li.warn svg { color: var(--warn-fg); }
+.dash-attn a { color: var(--fg); text-decoration: none; }
+.dash-attn a:hover { text-decoration: underline; }
+.dash-calm { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok-fg); font-weight: 600; }
+
+.dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.dash-kpi { display: flex; flex-direction: column; gap: 6px; }
+.dash-kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.dash-kpi-value { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.dash-kpi-value small { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+.dash-spark polyline { stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dash-spark circle { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
+.dash-spark-empty { width: 96px; height: 28px; }
+.dash-delta { display: inline-flex; align-items: center; gap: 2px; font-size: 0.8125rem; color: var(--muted); }
+.dash-delta.up { color: var(--ok-fg); }
+.dash-delta.down { color: var(--error-fg); }
+
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+.dash-empty { margin: 0; }
+.dash .head .dash-legend { margin-bottom: 12px; }
+
+/* Столбцы по месяцам — HTML, а не SVG: подписи не тянутся вместе с
+   графиком, и ширина подстраивается под карточку сама. */
+.dash-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; height: 220px; padding-top: 22px; }
+.dash-bar { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.dash-bar-col {
+  position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center;
+  border-bottom: 1px solid var(--line);
+}
+/* Факт снизу, прогноз над ним; скругляется только верх всей стопки. */
+.dash-bar-stack {
+  display: flex; flex-direction: column; width: 100%; max-width: 44px; min-height: 2px;
+  border-radius: 4px 4px 0 0; overflow: hidden; gap: 2px;
+}
+.dash-bar-fact { background: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
+.dash-bar.current .dash-bar-fact { background: var(--accent); }
+.dash-bar-forecast { background: var(--dash-forecast); }
+.dash-bar-plan {
+  position: absolute; left: 10%; right: 10%; height: 0;
+  border-top: 2px dashed var(--fg); opacity: .55;
+}
+.dash-bar-val {
+  position: absolute; bottom: calc(100% + 4px); left: 0; right: 0;
+  text-align: center; font-size: 0.8125rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.dash-bar-label { text-align: center; font-size: 0.8125rem; color: var(--muted); }
+.dash-bar.current .dash-bar-label { color: var(--fg); font-weight: 700; }
+
+.dash-funnel { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dash-funnel li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 5.5em; align-items: center; gap: 10px; font-size: 0.875rem; }
+.dash-funnel-track { height: 10px; background: var(--sunk); border-radius: 999px; overflow: hidden; }
+.dash-funnel-track span { display: block; height: 100%; background: var(--fg); opacity: .75; border-radius: 999px; }
+.dash-funnel li:last-child .dash-funnel-track span { background: var(--accent); opacity: 1; }
+.dash-funnel-n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dash-funnel-n small { margin-left: 6px; color: var(--muted); font-weight: 500; }
+.dash-sub-head { margin-top: 16px; }
+.dash-sub-head h3 { margin: 0 0 6px; font-size: 0.9375rem; }
+
+.dash-table-wrap { overflow-x: auto; }
+.dash-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.dash-table th, .dash-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; font-variant-numeric: tabular-nums; }
+.dash-table thead th { color: var(--muted); font-weight: 600; font-size: 0.8125rem; }
+.dash-table tbody th { font-weight: 600; }
+.dash-table tr:last-child > * { border-bottom: 0; }
+.dash-table td.warn { background: none; padding: 8px 6px; color: var(--warn-fg); font-weight: 600; }
+
+.dash-deals { list-style: none; margin: 0; padding: 0; }
+.dash-deals li + li { border-top: 1px solid var(--line); }
+.dash-deals a {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center;
+  gap: 8px 16px; padding: 10px 4px; color: var(--fg); text-decoration: none;
+}
+.dash-deals a:hover { background: var(--sunk); }
+.dash-deal-main { display: flex; flex-direction: column; min-width: 0; }
+.dash-deal-main .key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-deal-fee { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) {
+  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-top, .dash-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .dash-kpis { gap: 10px; }
+  .dash .card { padding: 14px; }
+  .dash-fee-fact { font-size: 1.875rem; }
+  .dash-kpi-value { font-size: 1.375rem; }
+  .dash-spark, .dash-spark-empty { display: none; }
+  .dash-funnel li { grid-template-columns: 7.5em minmax(0, 1fr) 4.5em; }
+  .dash-deals a { grid-template-columns: minmax(0, 1fr) auto; }
+  .crm-topbar-date { font-size: 0.8125rem; }
+}

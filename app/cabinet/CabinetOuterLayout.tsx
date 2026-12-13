@@ -1,6 +1,7 @@
 'use client';
 
 import { ToastProvider } from './Toaster';
+import { Topbar } from './Topbar';
 
 /**
  * Оборачивает CRM-оболочку в ToastProvider.
@@ -24,6 +25,7 @@ export function CabinetOuterLayout({
       <div className="crm-shell">
         {sidebar}
         <div className="crm-content">
+          <Topbar />
           {strip}
           {content}
         </div>

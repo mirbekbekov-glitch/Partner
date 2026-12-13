@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import Image from 'next/image';
+import logo from '../../public/liberterra.png';
+import logoDark from '../../public/liberterra-dark.png';
 import {
   Activity,
   AtSign,
@@ -66,8 +69,8 @@ const GROUPS = [
   {
     title: null,
     items: [
-      { href: '/cabinet', label: 'Кабинет', icon: LayoutDashboard, exact: true,
-        hint: 'Сводка дня: что просрочено, что пришло, что сделано' },
+      { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true,
+        hint: 'Комиссия, план, заявки и то, что требует внимания' },
     ],
   },
   {
@@ -277,7 +280,13 @@ export function CabinetSidebar({
 
       <aside id="crm-sidebar" className="crm-sidebar" data-open={open ? 'true' : 'false'}>
         <div className="crm-side-head">
-          <span className="crm-side-title">Liberterra CRM</span>
+          {/* Логотип тот же, что в шапке сайта: файлы и пропорции не
+              меняются, только высота под сайдбар. Подпись — для чтения с
+              экрана, CRM это или сайт. */}
+          <Link className="brand" href="/cabinet" aria-label="Liberterra CRM, дашборд">
+            <Image src={logo} alt="" className="on-light" priority />
+            <Image src={logoDark} alt="" className="on-dark" priority />
+          </Link>
           <button
             ref={closeRef}
             type="button"
