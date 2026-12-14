@@ -2933,3 +2933,91 @@ a.tbl-sub:hover { color: var(--accent); }
    Фильтр — второстепенное действие: он не создаёт ничего, а только
    перечитывает тот же список. */
 .crm-content form.filters button[type='submit'].ghost { font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   БЛОК «ПУБЛИКАЦИЯ И ДОГОВОР»
+
+   Был набором строк, в которых подписи и значения шли вперемешку в
+   одну линию: подпись, значение, подпись, значение. Прочитать можно,
+   но каждый раз приходится разбирать, где кончается одна пара и
+   начинается следующая, — а в этот блок смотрят, чтобы за секунду
+   решить, можно ли предлагать объект.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Полоса фактов: подпись сверху мелким, значение снизу. Колонки
+   выравниваются сами и переносятся на узком экране. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px 24px;
+  margin: 0 0 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.facts > div { min-width: 0; }
+.facts dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.facts dd {
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Строка «подпись — длинное значение»: подпись в своей колонке, и все
+   три подписи блока стоят по одной линии. Раньше каждая начиналась
+   там, где кончилась предыдущая строка. */
+.factrow {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  margin-top: 10px;
+}
+@media (max-width: 560px) {
+  .factrow { grid-template-columns: 1fr; }
+}
+/* Значения строки идут одним потоком во второй колонке: их бывает
+   несколько — метка, дата, пояснение. */
+.factrow > :not(.key):first-of-type ~ * { grid-column: 2; }
+.factrow > :not(.key) { grid-column: 2; }
+.factrow > .key { grid-column: 1; }
+
+/* Сводка одной фразой: части — одинаковыми метками, а не вперемешку
+   голым текстом и плашками. Цвет по смыслу и только в контуре. */
+.statusline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 14px;
+}
+.statusline > span {
+  display: inline-block;
+  padding: 3px 10px;
+  border: 1px solid var(--line-ink);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.statusline .warn { border-color: var(--c-amber); color: var(--c-amber); background: var(--panel); }
+.statusline .ok { border-color: var(--c-green); color: var(--c-green); background: var(--panel); }
+
+/* Главное действие страницы, когда фирменный красный уже занят кнопкой
+   «Создать» в шапке. Заливка тёмным даёт тот же вес, не вводя на экран
+   второй красный прямоугольник. */
+.crm-content .btn.ink {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: var(--panel);
+}
+.crm-content .btn.ink:hover { background: color-mix(in srgb, var(--fg) 85%, var(--panel)); }
+
+/* Раскрывающийся блок условий договора: это кнопка-переключатель, а не
+   ссылка на действие, — поэтому без фирменного красного. */
+.crm-content details.terms > summary { color: var(--fg); }
+.crm-content details.terms > summary:hover { color: var(--accent); }
