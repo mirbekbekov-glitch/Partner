@@ -229,6 +229,31 @@ export function ObjectForm({
         </div>
       </div>
 
+      {/* ВИД КОММЕРЦИИ СТОИТ СРАЗУ ПОД ТИПОМ, а не в блоке «Для
+          площадок» двумя экранами ниже, где он лежал раньше. Это не
+          характеристика объекта вроде серии дома — это ответ на тот же
+          вопрос, что и «Тип», только точнее: выбрали «коммерческая» —
+          скажите, какая именно. Внизу его искали по десять минут, потому
+          что карточка пишет «не хватает вид коммерции», а поле пряталось
+          за картой. */}
+      {kind === 'commercial' ? (
+        <div className="grid2">
+          <div className="field">
+            <label className="key" htmlFor="subkind">Вид коммерции</label>
+            <select id="subkind" name="subkind" defaultValue={draft?.subkind ?? ''}>
+              <option value="">не указано</option>
+              {SUBKINDS.map(([v, title]) => (
+                <option key={v} value={v}>{title}</option>
+              ))}
+            </select>
+            <p className="key">
+              Этим словом объект подписан в каталоге. Без него площадка
+              объявление не опубликует.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid2">
         <div className="field s4">
           <label className="key" htmlFor="address">Адрес</label>
@@ -393,26 +418,6 @@ export function ObjectForm({
             <input id="land_area" name="land_area" type="text" inputMode="decimal"
                    defaultValue={draft?.land_area ?? ''} />
             <p className="key">Без него дом и участок не опубликуют.</p>
-          </div>
-        ) : null}
-
-        {kind === 'commercial' ? (
-          <div className="field">
-            {/* «Вид коммерции», а не «Что именно»: ровно этими словами
-                карточка объекта говорит, чего не хватает для выгрузки.
-                Пока подписи расходились, агент читал «не хватает вид
-                коммерции» и искал на форме поле с таким названием. */}
-            <label className="key" htmlFor="subkind">Вид коммерции</label>
-            <select id="subkind" name="subkind" defaultValue={draft?.subkind ?? ''}>
-              <option value="">не указано</option>
-              {SUBKINDS.map(([v, title]) => (
-                <option key={v} value={v}>{title}</option>
-              ))}
-            </select>
-            <p className="key">
-              Этим словом объект подписан в каталоге. Без него площадка
-              объявление не опубликует.
-            </p>
           </div>
         ) : null}
 
