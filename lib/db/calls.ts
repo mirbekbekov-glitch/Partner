@@ -340,15 +340,18 @@ export async function saveTranscript(
   );
 }
 
-export async function callRecording(callId: string): Promise<string> {
+export async function callRecording(
+  callId: string,
+): Promise<{ url: string; key: string | null }> {
   const agent = await requireAgent();
 
   const call = await one<{
     recording_url: string | null;
+    recording_key: string | null;
     agent_id: string | null;
     phone: string;
   }>(
-    `select recording_url, agent_id, client_phone_normalized as phone
+    `select recording_url, recording_key, agent_id, client_phone_normalized as phone
        from calls where id = ?`,
     callId,
   );
@@ -372,7 +375,9 @@ export async function callRecording(callId: string): Promise<string> {
 
   if (!allowed) throw new Forbidden('Запись этого разговора вам не открыта');
 
-  return call.recording_url;
+  // Ключ нашей копии — рядом с адресом провайдера, а не вместо него:
+  // копия может не прочитаться, и тогда маршрут идёт к провайдеру.
+  return { url: call.recording_url, key: call.recording_key };
 }
 
 /**
@@ -633,20 +638,3 @@ export async function markCallsHandled(phone: string, as: string): Promise<numbe
   );
 }
 
-/**
- * Сколько записей ещё ждут расшифровки.
- *
- * Нужно прогону для отчёта: разбор истории идёт неделями, и по одному
- * числу в журнале видно, движется он или встал. Без этого признаком
- * «встал» было бы только отсутствие новых расшифровок, а оно же
- * означает «всё разобрано».
- */
-export async function transcribeLeft(): Promise<number> {
-  const row = await one<{ n: number }>(
-    `select count(*) as n from calls
-      where recording_url is not null and recording_url <> ''
-        and transcript is null and transcript_error is null
-        and answered = 1 and coalesce(duration, 0) > 0`,
-  );
-  return row?.n ?? 0;
-}

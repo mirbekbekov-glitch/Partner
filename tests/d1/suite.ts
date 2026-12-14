@@ -8248,7 +8248,7 @@ export default {
 
     await loginAs(db, anna);
     check('кому открыт контакт — тому открыта и запись',
-      await callRecording(mzWithRec!.id) === 'https://liberterra.moizvonki.ru/rec/1.mp3');
+      (await callRecording(mzWithRec!.id)).url === 'https://liberterra.moizvonki.ru/rec/1.mp3');
 
     await throws('у звонка без записи записи нет, а не отказ в правах',
       () => callRecording(mzNoRec!.id), NotFound);
@@ -8661,7 +8661,7 @@ export default {
     ).first<{ id: string }>();
 
     check('свой звонок без контакта переслушать можно',
-      await callRecording(mzOrphan!.id) === 'https://liberterra.moizvonki.ru/rec/6.mp3');
+      (await callRecording(mzOrphan!.id)).url === 'https://liberterra.moizvonki.ru/rec/6.mp3');
 
     await loginAs(db, boris);
     await throws('чужой звонок без контакта — отказ',

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { callRecording } from '@/lib/db/calls';
+import { archivedRecording } from '@/lib/db/call-archive';
 import { Forbidden, NotFound } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
 
@@ -38,7 +39,37 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const url = await callRecording(id);
+    const { url, key } = await callRecording(id);
+    const range = request.headers.get('range');
+
+    // СНАЧАЛА НАША КОПИЯ. Она не зависит от того, жив ли провайдер и
+    // платим ли мы ему: записи SunPBX перестали открываться ровно так —
+    // в один день, молча, все сразу.
+    //
+    // Копия не прочиталась — идём к провайдеру, как раньше. Падать здесь
+    // нельзя: у звонка есть рабочая ссылка, и отказать, имея её, значит
+    // поломать то, что работало до переноса.
+    if (key) {
+      const archived = await archivedRecording(key, range).catch(() => null);
+      if (archived) {
+        const headers: Record<string, string> = {
+          'content-type': archived.httpMetadata?.contentType ?? 'audio/mpeg',
+          'cache-control': 'private, no-store',
+          'content-disposition': `inline; filename="call-${id}.mp3"`,
+          'accept-ranges': 'bytes',
+          'content-length': String(archived.size),
+        };
+        if (archived.range && 'offset' in archived.range) {
+          const from = archived.range.offset ?? 0;
+          const length = archived.range.length ?? (archived.size - from);
+          headers['content-range'] = `bytes ${from}-${from + length - 1}/${archived.size}`;
+        }
+        return new Response(archived.body, {
+          status: archived.range ? 206 : 200,
+          headers,
+        });
+      }
+    }
 
     // Запрос к провайдеру идёт БЕЗ наших ключей: ссылка на запись
     // самодостаточна, а ключ API здесь не нужен и не должен уезжать
@@ -48,7 +79,6 @@ export async function GET(
     // возвращается со своим кодом и заголовками. Без этого проигрыватель
     // на карточке играет только с начала: перемотка — это и есть запрос
     // куска, и отвечать на него целым файлом значит её отключить.
-    const range = request.headers.get('range');
     const upstream = await fetch(url, {
       headers: range ? { range } : undefined,
       signal: AbortSignal.timeout(30_000),
