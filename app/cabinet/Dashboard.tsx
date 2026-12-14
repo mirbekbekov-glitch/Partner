@@ -96,6 +96,7 @@ export function Dashboard({ d, extra }: {
 
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
+  const hasFee = fact > 0 || forecast > 0 || plan !== null;
   const first = d.funnel[0]?.n ?? 0;
 
   return (
@@ -139,17 +140,26 @@ export function Dashboard({ d, extra }: {
               </span>
             )}
           </div>
-          <div className="dash-meter" role="img"
-            aria-label={`Факт ${usd(fact)}, прогноз ${usd(forecast)}${plan !== null ? `, план ${usd(plan)}` : ''}`}>
-            <span className="dash-meter-forecast" style={{ width: pct(forecast) }} />
-            <span className="dash-meter-fact" style={{ width: pct(fact) }} />
-            {plan !== null ? <span className="dash-meter-plan" style={{ left: pct(plan) }} /> : null}
-          </div>
-          <div className="dash-legend">
-            <span><i className="sw fact" />Закрыто {usd(fact)}</span>
-            <span><i className="sw forecast" />Прогноз ≈ {usd(forecast)}</span>
-            {plan !== null ? <span><i className="sw plan" />План {usd(plan)}</span> : null}
-          </div>
+          {/* Пустая шкала и легенда с тремя нулями — не информация, а
+              помеха: серая полоса без заливки неотличима от скелетона
+              загрузки, и человек ждёт, что она вот-вот заполнится.
+              Пока нечего показывать, остаётся само число и объяснение
+              под ним. */}
+          {hasFee ? (
+            <>
+              <div className="dash-meter" role="img"
+                aria-label={`Факт ${usd(fact)}, прогноз ${usd(forecast)}${plan !== null ? `, план ${usd(plan)}` : ''}`}>
+                <span className="dash-meter-forecast" style={{ width: pct(forecast) }} />
+                <span className="dash-meter-fact" style={{ width: pct(fact) }} />
+                {plan !== null ? <span className="dash-meter-plan" style={{ left: pct(plan) }} /> : null}
+              </div>
+              <div className="dash-legend">
+                <span><i className="sw fact" />Закрыто {usd(fact)}</span>
+                <span><i className="sw forecast" />Прогноз ≈ {usd(forecast)}</span>
+                {plan !== null ? <span><i className="sw plan" />План {usd(plan)}</span> : null}
+              </div>
+            </>
+          ) : null}
           <p className="key">
             Прогноз — закрытое плюс открытые сделки с поправкой на этап. До закрытия комиссия
             индикативна.
@@ -220,6 +230,7 @@ export function Dashboard({ d, extra }: {
           )}
         </section>
 
+        <div className="dash-col">
         <section className="card">
           <div className="head"><h2>Воронка потребностей</h2></div>
           {first === 0 ? (
@@ -243,7 +254,15 @@ export function Dashboard({ d, extra }: {
             </ul>
           )}
 
-          <div className="head dash-sub-head"><h3>Откуда приходят</h3></div>
+        </section>
+
+        {/* «Откуда приходят» отделено от воронки. Это разные вопросы:
+            воронка говорит, где застревают потребности, источники — откуда
+            они берутся. В одной карточке второй заголовок читался как
+            часть воронки, а в пустой период висел под строкой «новых
+            потребностей нет» и выглядел её продолжением. */}
+        <section className="card">
+          <div className="head"><h2>Откуда приходят</h2></div>
           <table className="dash-table">
             <tbody>
               {d.sources.map((s) => (
@@ -258,6 +277,7 @@ export function Dashboard({ d, extra }: {
             </tbody>
           </table>
         </section>
+        </div>
       </div>
 
       {d.mode === 'team' ? (
