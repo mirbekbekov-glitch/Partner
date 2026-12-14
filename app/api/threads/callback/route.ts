@@ -3,6 +3,7 @@ import { connectThreads } from '@/lib/db/threads';
 import { exchangeCode, exchangeToken } from '@/lib/threads/api';
 import { siteUrl } from '@/lib/site';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie } from '@/lib/threads/oauth';
+import { reviewCallback } from './review';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,11 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const back = (message: string) =>
     Response.redirect(siteUrl(`/cabinet/admin/threads?threads=${encodeURIComponent(message)}`), 303);
+
+  // Подключение со страницы проверяющих Meta идёт своим путём и пишет
+  // в свою таблицу: см. ./review.ts. Боевой аккаунт оно не трогает.
+  const review = await reviewCallback(url);
+  if (review) return review;
 
   const jar = await cookies();
   const saved = readOauthCookie(jar.get(OAUTH_COOKIE)?.value ?? null);
