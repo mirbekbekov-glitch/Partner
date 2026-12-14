@@ -11,7 +11,10 @@
 -- ошибке копирования было куда вернуться.
 alter table calls add column recording_key text;
 
--- Прогон копирования берёт звонки с записью, но без ключа.
+-- Прогон копирования берёт звонки с записью, но без ключа. Условие
+-- индекса шире, чем отбор прогона (тот берёт только МоиЗвонки): частичный
+-- индекс с like внутри SQLite не примет, а по этому он всё равно сузит
+-- перебор с шестидесяти тысяч строк до тех, у которых копии ещё нет.
 create index if not exists calls_recording_to_copy
   on calls (started_at desc)
   where recording_url is not null and recording_key is null;

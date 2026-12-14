@@ -50,12 +50,18 @@ export async function recordingsToCopy(limit: number): Promise<
   { id: string; url: string; started_at: string }[]
 > {
   return all(
+    // ТОЛЬКО НАША ТЕЛЕФОНИЯ. В базе три поставщика записей: МоиЗвонки
+    // (наши), Билайн (звонки прежнего агентства) и SunPBX, который уже
+    // не отвечает. Переносим свои: чужие записи хранить у себя незачем,
+    // а мёртвые — нечего. Ссылки на те и другие остаются, и маршрут
+    // по-прежнему пробует их у провайдера.
+    //
     // Свежие вперёд: их слушают, и провайдер их хранит меньше всего
     // времени — у записи месячной давности шансов дожить до переноса
     // меньше, чем у вчерашней.
     `select id, recording_url as url, started_at
        from calls
-      where recording_url is not null and recording_url <> ''
+      where recording_url like '%moizvonki%'
         and recording_key is null
       order by started_at desc
       limit ?`,
@@ -67,7 +73,7 @@ export async function recordingsToCopy(limit: number): Promise<
 export async function copyLeft(): Promise<number> {
   const row = await one<{ n: number }>(
     `select count(*) as n from calls
-      where recording_url is not null and recording_url <> '' and recording_key is null`,
+      where recording_url like '%moizvonki%' and recording_key is null`,
   );
   return row?.n ?? 0;
 }
