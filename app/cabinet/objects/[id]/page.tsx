@@ -641,7 +641,10 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </span>
             </>
           ) : (
-            <span className="warn">договора нет</span>
+            {/* «не заключён», а не «договора нет»: подпись строки уже
+                сказала слово «Договор», и вместе они читались как
+                «Договор договора нет». */}
+            <span className="warn">не заключён</span>
           )}
         </div>
         {/* Договор — формой прямо здесь, под строкой о нём: заключение,
