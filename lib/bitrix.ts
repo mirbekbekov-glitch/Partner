@@ -298,6 +298,27 @@ export function bitrixDealsFull(categoryId: number): Promise<(BitrixDeal & {
   });
 }
 
+/** Названия стадий воронки: без них STAGE_ID — это «C7:UC_8KZSQ6». */
+export async function bitrixStages(categoryId: number): Promise<
+  { STATUS_ID: string; NAME: string; SEMANTICS: string | null }[]
+> {
+  // Стадии сделок лежат в справочнике DEAL_STAGE, а у непервой воронки —
+  // в DEAL_STAGE_<id>. Первая воронка (0) — без суффикса, это исключение
+  // самого Битрикса, а не наша прихоть.
+  const entityId = categoryId === 0 ? 'DEAL_STAGE' : `DEAL_STAGE_${categoryId}`;
+  const rows = await list<{ STATUS_ID: string; NAME: string; SEMANTICS?: string | null }>(
+    'crm.status.list',
+    { filter: { ENTITY_ID: entityId }, order: { SORT: 'ASC' } },
+  );
+  return rows.map((r) => ({
+    STATUS_ID: String(r.STATUS_ID),
+    NAME: String(r.NAME),
+    // S — в работе, S:SUCCESS — выиграна, S:FAILURE/APOLOGY — провалена.
+    // Битрикс знает исход сам; угадывать его по названию стадии не нужно.
+    SEMANTICS: r.SEMANTICS == null ? null : String(r.SEMANTICS),
+  }));
+}
+
 /* ──────────────────── История звонков ────────────────────
  *
  * Битрикс хранит журнал телефонии отдельно от ленты: в нём есть номер,
