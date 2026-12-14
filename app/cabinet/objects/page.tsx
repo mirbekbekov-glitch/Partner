@@ -139,8 +139,10 @@ export default async function ObjectsList({
         <span className="actions">
           {/* Обычная ссылка, а не Link: ответ — файл, и клиентская
               навигация ему только мешает. */}
+          {/* «Новый объект» убран: то же самое делает «Создать» в шапке.
+              Ссылка осталась в пустом списке, где заводить объект —
+              единственный разумный следующий шаг. */}
           <a className="btn ghostlink" href={exportHref(BASE, f)}>CSV</a>
-          <Link className="btn" href="/cabinet/objects/new">Новый объект</Link>
         </span>
       </div>
       {/* Счёт описывает то, что на экране. «Всего», пока архив скрыт,
@@ -370,7 +372,7 @@ export default async function ObjectsList({
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
             && !f.kind
-            ? 'Объектов пока нет.'
+            ? <>Объектов пока нет. <Link href="/cabinet/objects/new">Завести первый</Link>.</>
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>
       ) : (
