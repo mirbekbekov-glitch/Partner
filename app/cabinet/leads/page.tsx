@@ -64,7 +64,7 @@ export default async function Leads({
             ))}
           </select>
         </label>
-        <button type="submit">Фильтр</button>
+        <button type="submit" className="ghost">Фильтр</button>
         {status ? (
           <Link href="/cabinet/leads" className="key reset">сбросить</Link>
         ) : null}

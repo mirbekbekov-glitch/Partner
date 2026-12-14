@@ -314,7 +314,7 @@ export default async function ObjectsList({
             <option value="asc">по возрастанию: сначала старые</option>
           </select>
         </label>
-        <button type="submit">Фильтр</button>
+        <button type="submit" className="ghost">Фильтр</button>
         {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
           || f.rooms != null || f.kind ? (
