@@ -54,8 +54,12 @@ export default async function RequirementsList({
       <div className="head">
         <h1>Потребности</h1>
         <span className="actions">
+          {/* «Новая потребность» убрана: то же самое делает «Создать» в
+              шапке, одинаково на каждой странице и с горячей клавишей.
+              Две красные кнопки в одном углу спорили, какая главная, а
+              правило 1 макета разрешает одну. Ссылка осталась там, где
+              она единственный разумный шаг, — в пустом списке. */}
           <a className="btn ghostlink" href={exportHref(BASE, f)}>CSV</a>
-          <Link className="btn" href="/cabinet/requirements/new">Новая потребность</Link>
         </span>
       </div>
       <p className="sub">Всего {count ?? 0}. Клиент виден тем, кому он положен.</p>
@@ -190,7 +194,7 @@ export default async function RequirementsList({
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
             && !f.kind
-            ? 'Потребностей пока нет.'
+            ? <>Потребностей пока нет. <Link href="/cabinet/requirements/new">Завести первую</Link>.</>
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>
       ) : (

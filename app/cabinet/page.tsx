@@ -129,12 +129,10 @@ export default async function CabinetHome({
 
       <div className="head dash-sub-head">
         <h2>Работа</h2>
-        <span className="actions">
-          <Link className="btn" href="/cabinet/objects/new">Новый объект</Link>
-          <Link className="btn ghostlink" href="/cabinet/requirements/new">
-            Новая потребность
-          </Link>
-        </span>
+        {/* Кнопки «Новый объект» и «Новая потребность» убраны: то же
+            самое делает «Создать» в шапке, которое стоит на каждой
+            странице кабинета и открывается с клавиатуры. Красный на
+            экране остаётся один. */}
       </div>
 
       {/* Плитки — в порядке рабочего дня: что сдаём, кому, за сколько и с
