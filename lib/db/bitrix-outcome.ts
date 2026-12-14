@@ -278,17 +278,23 @@ export async function createFromDeals(rows: NewRequirement[]): Promise<Created> 
 
 /** Сколько чего лежит у нас после прогона: отчёт сверяется с этим, а не с памятью. */
 export async function outcomeTally(): Promise<{
-  total: number; linked: number; won: number; lost: number; refused: number;
+  total: number; linked: number; won: number; lost: number;
+  self_found: number; refused: number;
 }> {
   await requireAdmin();
-  const row = await all<{ total: number; linked: number; won: number; lost: number; refused: number }>(
+  const row = await all<{
+    total: number; linked: number; won: number; lost: number;
+    self_found: number; refused: number;
+  }>(
     `select count(*) as total,
             sum(case when bitrix_deal_id is not null then 1 else 0 end) as linked,
             sum(case when status = 'closed' then 1 else 0 end) as won,
-            sum(case when status = 'lost' and coalesce(stage, '') <> 'refused'
+            sum(case when status = 'lost'
+                      and coalesce(stage, '') not in ('refused', 'self_found')
                      then 1 else 0 end) as lost,
+            sum(case when stage = 'self_found' then 1 else 0 end) as self_found,
             sum(case when stage = 'refused' then 1 else 0 end) as refused
        from requirements`,
   );
-  return row[0] ?? { total: 0, linked: 0, won: 0, lost: 0, refused: 0 };
+  return row[0] ?? { total: 0, linked: 0, won: 0, lost: 0, self_found: 0, refused: 0 };
 }

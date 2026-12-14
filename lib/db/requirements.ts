@@ -4,7 +4,7 @@ import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Forbidden, Invalid, NotFound } from './errors';
-import { DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
+import { DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
 
 /**
  * Потребности — что ищет клиент.
@@ -373,17 +373,41 @@ export async function setRequirementTracked(
  * завести два источника правды о том, где заявка.
  *
  * Набор этапов у аренды и покупки разный: «Royalololo» у аренды —
- * чужое значение, и оно отклоняется, а не сохраняется молча. «В сделке»
- * и «Закрыта» здесь не ставятся вовсе — их ставит сделка (инвариант 2).
+ * чужое значение, и оно отклоняется, а не сохраняется молча.
+ *
+ * ИСХОД ТОЖЕ СТАВИТСЯ ЩЕЛЧКОМ. Раньше здесь стоял отказ на всё, что
+ * завершает заявку: завершение требует причины, а щелчком её не
+ * спросишь. Теперь спрашивать нечего — причина и есть название этапа:
+ * «Закрыто нами», «Нашли сами», «Отказ от сотрудничества». Без этого
+ * исход отмечали через «Редактировать», по заявке за раз, и при пяти
+ * тысячах заявок не отмечали вовсе.
+ *
+ * «В сделке» по-прежнему не ставится руками: его ставит создание сделки
+ * из подбора, и щелчок по нему оставил бы заявку в сделке без сделки
+ * (инвариант 2).
+ *
+ * А вот заявку, за которой стоит НАСТОЯЩАЯ сделка, щелчок не двигает ни
+ * в какую сторону: иначе «Нашли сами» отменяло бы закрытую сделку с
+ * посчитанной комиссией, не тронув ни саму сделку, ни доли агентов.
+ * Проверка идёт по таблице сделок, а не по статусу: статус «закрыта» у
+ * перенесённой из Битрикса заявки стоит без всякой сделки, и запрет по
+ * статусу запер бы ровно ту историю, которую агенты и правят.
  */
 export async function setRequirementStage(id: string, stage: string): Promise<RequirementView> {
   const agent = await requireAgent();
   const before = await requireOwnRequirement(id);
 
-  if (before.status === 'in_deal' || before.status === 'closed') {
+  const sealed = await one<{ n: number }>(
+    'select count(*) as n from deals where requirement_id = ?', id,
+  );
+  if ((sealed?.n ?? 0) > 0) {
+    throw new Invalid('За заявкой стоит сделка: этап ставит сделка, а не доска');
+  }
+  if (before.status === 'in_deal') {
     throw new Invalid('Заявка в сделке: этап ставит сделка, а не доска');
   }
-  const found = DEMAND_STAGES[before.deal_type].find((s) => s.key === stage);
+  const found = DEMAND_STAGES[before.deal_type].find((s) => s.key === stage)
+    ?? DEMAND_FINAL.find((s) => s.key === stage);
   if (!found) {
     throw new Invalid(
       before.deal_type === 'rent'
@@ -392,11 +416,17 @@ export async function setRequirementStage(id: string, stage: string): Promise<Re
     );
   }
 
+  // Причина живёт ровно столько, сколько исход. Вернули заявку в работу —
+  // причина обязана уйти вместе с ним, иначе карточка будет объяснять
+  // провал, которого больше нет.
+  const reason = 'reason' in found ? found.reason : null;
+
   const at = now();
   await batch([
     stmt(
-      'update requirements set stage = ?, status = ?, updated_at = ? where id = ?',
-      found.key, found.status, at, id,
+      `update requirements set stage = ?, status = ?, closed_reason = ?,
+                               updated_at = ? where id = ?`,
+      found.key, found.status, reason, at, id,
     ),
     auditStmt('requirements', id, 'update', agent.id, {
       stage: { from: before.stage, to: found.key },

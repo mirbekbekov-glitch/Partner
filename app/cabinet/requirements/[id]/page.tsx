@@ -22,7 +22,7 @@ import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
-  DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
+  DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
 import { StageBar } from '../../StageBar';
@@ -142,17 +142,27 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
       <StageBar
         stages={[
-          ...DEMAND_STAGES[requirement.deal_type].map((s) => ({ key: s.key, title: s.title, movable: true })),
-          ...DEMAND_LOCKED.map((s) => ({ key: s.key, title: s.title, movable: false })),
+          ...DEMAND_STAGES[requirement.deal_type].map((s) => ({
+            key: s.key, title: s.title, movable: true,
+          })),
+          // «В сделке» ставит создание сделки из подбора (инвариант 2):
+          // щелчок по нему оставил бы заявку в сделке без сделки.
+          { key: 'in_deal', title: 'В сделке', movable: false,
+            hint: 'Этот этап ставит сделка, созданная из подбора' },
+          // А исходы ставятся щелчком: причина у каждого своя и зашита в
+          // название, спрашивать нечего. Подтверждения нет намеренно —
+          // щелчок отменяется таким же щелчком обратно, а лишнее окно на
+          // каждой из пяти тысяч заявок стоит дороже редкой промашки.
+          ...DEMAND_FINAL.map((s) => ({ key: s.key, title: s.title, movable: true })),
         ]}
         current={requirement.stage}
-        offLabel={requirement.stage === 'refused'
-          // Отказ от сотрудничества — не отвал, и подписать его отвалом
-          // значит сказать агенту «забудь», когда надо «перезвони».
-          ? 'Отказ от сотрудничества. Не провал: с такими связываются повторно'
-          : requirement.status === 'lost'
-            ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
-            : null}
+        // Подпись нужна только там, где состояние НЕ видно на полосе:
+        // отвал из Битрикса со своей причиной. У названных исходов
+        // подписывать нечего — этап горит на полосе и говорит сам.
+        offLabel={requirement.status === 'lost'
+          && requirement.stage !== 'refused' && requirement.stage !== 'self_found'
+          ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
+          : null}
         id={requirement.id}
         field="stage"
         action={moveRequirement}
