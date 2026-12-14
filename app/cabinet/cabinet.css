@@ -2819,8 +2819,10 @@ a.tbl-sub:hover { color: var(--accent); }
   border-left: 3px solid var(--c-steel);
   background: var(--panel);
 }
-.dash-attn li.bad { border-left-color: var(--c-rose); border-color: var(--line); }
-.dash-attn li.warn { border-left-color: var(--c-amber); border-color: var(--line); }
+/* Порядок важен: border-color — сокращение, и после border-left-color
+   оно затирает полосу. Сначала все четыре стороны, потом левая. */
+.dash-attn li.bad { border-color: var(--line); background: var(--panel); border-left-color: var(--c-rose); }
+.dash-attn li.warn { border-color: var(--line); background: var(--panel); border-left-color: var(--c-amber); }
 .dash-attn li:hover { background: var(--sunk); border-color: var(--line-ink); }
 
 /* ── 3. Размеры показателей ──────────────────────────────── */
