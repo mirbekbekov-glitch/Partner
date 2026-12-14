@@ -633,20 +633,3 @@ export async function markCallsHandled(phone: string, as: string): Promise<numbe
   );
 }
 
-/**
- * Сколько записей ещё ждут расшифровки.
- *
- * Нужно прогону для отчёта: разбор истории идёт неделями, и по одному
- * числу в журнале видно, движется он или встал. Без этого признаком
- * «встал» было бы только отсутствие новых расшифровок, а оно же
- * означает «всё разобрано».
- */
-export async function transcribeLeft(): Promise<number> {
-  const row = await one<{ n: number }>(
-    `select count(*) as n from calls
-      where recording_url is not null and recording_url <> ''
-        and transcript is null and transcript_error is null
-        and answered = 1 and coalesce(duration, 0) > 0`,
-  );
-  return row?.n ?? 0;
-}
