@@ -2704,11 +2704,17 @@ a.tbl-sub:hover { color: var(--accent); }
   background: var(--panel);
 }
 .dash-attn li:hover { border-color: var(--line-ink); background: var(--sunk); }
-/* Беда и срок различаются не только значком: у тревожной строки своя
-   подложка. Цвет берётся от уже объявленных оттенков, новых нет. */
-.dash-attn li.bad { background: var(--c-rose-bg); border-color: color-mix(in srgb, var(--c-rose) 35%, transparent); }
-.dash-attn li.warn { background: var(--c-amber-bg); border-color: color-mix(in srgb, var(--c-amber) 35%, transparent); }
-.dash-attn li.bad:hover, .dash-attn li.warn:hover { border-color: var(--line-ink); }
+/* Беда и срок различаются рамкой, а не заливкой. Залитые строки
+   забирали внимание всем прямоугольником — а на дашборде взгляд должен
+   ловить, где цвет, и читать, что написано. Цветной контур показывает
+   род строки так же ясно и не спорит с текстом.
+
+   Заливка остаётся только под курсором: тогда понятно, какая строка
+   сейчас под рукой. */
+.dash-attn li.bad { border-color: color-mix(in srgb, var(--c-rose) 70%, transparent); }
+.dash-attn li.warn { border-color: color-mix(in srgb, var(--c-amber) 75%, transparent); }
+.dash-attn li.bad:hover { background: var(--c-rose-bg); border-color: var(--c-rose); }
+.dash-attn li.warn:hover { background: var(--c-amber-bg); border-color: var(--c-amber); }
 
 /* Таблицы дашборда: заголовок отбит плотной линией, строки — своей. */
 .dash-table th, .dash-table td {
