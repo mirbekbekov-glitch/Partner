@@ -641,7 +641,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </span>
             </>
           ) : (
-            <span className="warn">договора нет — объект нельзя опубликовать</span>
+            <span className="warn">договора нет</span>
           )}
         </div>
         {/* Договор — формой прямо здесь, под строкой о нём: заключение,
@@ -687,6 +687,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         publicationState={object.publication_state}
         activeMandateId={mandate?.id ?? null}
         canEdit={canEdit === true}
+        feedGaps={feedGaps}
       />
 
       {/* Удаление — отдельной строкой под остальными действиями и только
