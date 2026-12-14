@@ -31,8 +31,11 @@ export default async function ThreadsPage({ searchParams }: {
   // Возврат из окна авторизации приходит сюда строкой в адресе: сам
   // обработчик возврата страницы не рисует, он только записывает и ведёт
   // обратно.
-  const said = (await searchParams).threads;
+  const params = await searchParams;
+  const said = params.threads;
   const notice = typeof said === 'string' ? said : null;
+  // Фильтр очереди по виду сделки: агенту по аренде не нужны покупатели.
+  const dealParam = typeof params.deal === 'string' && params.deal in DEALS ? params.deal : null;
   let status;
   let counts;
   let queue;
@@ -41,7 +44,7 @@ export default async function ThreadsPage({ searchParams }: {
   try {
     status = await threadsStatus();
     counts = await threadsCounts();
-    queue = await threadsQueue();
+    queue = await threadsQueue(100);
     history = await threadsHistory(20);
   } catch (e) {
     return (
@@ -207,13 +210,26 @@ export default async function ThreadsPage({ searchParams }: {
       </div>
 
       <h2>Очередь ({counts.queued})</h2>
+      {queue.length > 0 ? (
+        <p className="row" style={{ gap: '.75rem', flexWrap: 'wrap' }}>
+          {dealParam ? <a href="?">Все ({queue.length})</a> : <strong>Все ({queue.length})</strong>}
+          {Object.entries(DEALS).map(([key, label]) => {
+            const n = queue.filter((p) => p.deal === key).length;
+            return dealParam === key
+              ? <strong key={key}>{label} ({n})</strong>
+              : <a key={key} href={`?deal=${key}`}>{label} ({n})</a>;
+          })}
+        </p>
+      ) : null}
       {queue.length === 0 ? (
         <p className="key">
           Очередь пуста. Либо постов ещё не искали, либо все найденные уже
           разобраны: мимо — {counts.skipped}, отвечено — {counts.replied}.
         </p>
       ) : (
-        queue.map((p) => <PostRow key={p.id} post={p} />)
+        queue
+          .filter((p) => !dealParam || p.deal === dealParam)
+          .map((p) => <PostRow key={p.id} post={p} />)
       )}
 
       <h2>Отправленное ({counts.replied}{counts.failed ? `, сорвалось ${counts.failed}` : ''})</h2>
@@ -223,3 +239,11 @@ export default async function ThreadsPage({ searchParams }: {
     </>
   );
 }
+
+/**
+ * Виды сделки словами агента. «Аренда» — тот, кто ищет снять, «сдача» —
+ * тот, кто сдаёт: так их называют в работе, и так их просили разделить.
+ */
+const DEALS: Record<string, string> = {
+  sale: 'Продажа', buy: 'Покупка', rent_out: 'Сдача', rent_want: 'Аренда (ищут)',
+};
