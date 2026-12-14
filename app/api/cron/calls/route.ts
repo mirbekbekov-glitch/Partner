@@ -1,6 +1,7 @@
 import { denyCron } from '@/lib/cron-auth';
 import {
   callsToTranscribe, firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls, saveTranscript,
+  transcribeLeft,
 } from '@/lib/db/calls';
 import { transcribeRecording } from '@/lib/ai/transcribe';
 import { configShape, fetchCalls, moizvonkiConfig, type MoizvonkiConfig } from '@/lib/moizvonki';
@@ -58,29 +59,34 @@ const COLD_START_DAYS = 7;
 const HISTORY_DAYS = 180;
 
 /**
- * Сколько записей расшифровывать за прогон.
+ * Сколько времени прогон тратит на расшифровку и сколько записей берёт.
  *
- * Пять, а не все: расшифровка идёт в модель и занимает секунды на
- * разговор, а у расписания есть предел. Пять каждые четверть часа —
- * это около пятисот в сутки, больше, чем агентство наговаривает.
- * Накопившаяся история разойдётся за день-два сама.
+ * РАНЬШЕ БЫЛО «пять за прогон» и только записи с 8 декабря. Теперь
+ * расшифровывается вся история — тридцать три тысячи записей, тысяча
+ * часов разговоров. По пять за четверть часа это заняло бы два месяца.
+ *
+ * Поэтому не счёт, а БЮДЖЕТ ВРЕМЕНИ. Сколько записей успеется, зависит
+ * от их длины: минутный разговор модель разбирает за секунды, получасовой
+ * — дольше. Фиксированное число пришлось бы ставить по самой длинной
+ * записи, то есть почти всегда простаивать.
+ *
+ * Двадцать секунд — с запасом под предел Worker'а: у прогона есть и
+ * другие дела, и упереться в предел на расшифровке значит не доделать
+ * их. Потолок в сорок записей — страховка от обратного случая: если
+ * записи окажутся совсем короткими, прогон не превратится в сотню
+ * обращений к модели за один раз.
  */
-const TRANSCRIBE_PER_RUN = 5;
+const TRANSCRIBE_BUDGET_MS = 20_000;
+const TRANSCRIBE_MAX_PER_RUN = 40;
 
 /**
- * С какого момента расшифровывать.
+ * Сколько записей разбирать разом.
  *
- * Только новые разговоры. Старые уже отслушаны — кто хотел узнать, о чём
- * они, узнал это тогда же; расшифровывать их значит платить за ответ на
- * вопрос, которого никто не задаёт. А история у нас набирается назад до
- * полугода, и без этой границы прогон потратил бы недели на записи,
- * которые никто не откроет.
- *
- * Дата, а не «с момента выкладки»: выкладка бывает каждый день, и
- * вчерашний разговор от этого не становится старым. Сдвинуть границу
- * назад — правка одной строки, и тогда прогон сам доберёт, что за ней.
+ * Расшифровка — это ожидание: скачать запись, дождаться модель. Пока
+ * ждём одну, можно ждать ещё две. Больше трёх не берём: каждая держит
+ * в памяти свою запись целиком, а предел памяти Worker'а общий.
  */
-const TRANSCRIBE_SINCE = '2026-12-08T00:00:00.000Z';
+const TRANSCRIBE_AT_ONCE = 3;
 const HISTORY_STEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -148,20 +154,34 @@ async function backfill(config: MoizvonkiConfig) {
  * ложится в строку звонка, и больше эту запись не берут.
  */
 async function transcribe() {
-  const pending = await callsToTranscribe(TRANSCRIBE_PER_RUN, TRANSCRIBE_SINCE);
+  const pending = await callsToTranscribe(TRANSCRIBE_MAX_PER_RUN);
   if (pending.length === 0) return null;
 
+  const начало = Date.now();
   let сделано = 0;
   let отказов = 0;
 
-  for (const call of pending) {
-    const result = await transcribeRecording(call.url);
-    await saveTranscript(call.id, result);
-    if ('text' in result) сделано++;
-    else отказов++;
+  // Порциями по три, и после каждой проверяем время. Проверка между
+  // порциями, а не внутри: начатую запись доводим до конца, иначе она
+  // останется без текста и без причины и попадётся снова следующему
+  // прогону — заплатим дважды за одно и то же.
+  for (let i = 0; i < pending.length; i += TRANSCRIBE_AT_ONCE) {
+    if (Date.now() - начало > TRANSCRIBE_BUDGET_MS) break;
+
+    const порция = pending.slice(i, i + TRANSCRIBE_AT_ONCE);
+    const итоги = await Promise.all(порция.map(async (call) => {
+      const result = await transcribeRecording(call.url);
+      await saveTranscript(call.id, result);
+      return result;
+    }));
+
+    for (const result of итоги) {
+      if ('text' in result) сделано++;
+      else отказов++;
+    }
   }
 
-  return { сделано, отказов };
+  return { сделано, отказов, осталось: await transcribeLeft() };
 }
 
 export async function GET(request: Request) {
