@@ -168,7 +168,10 @@ export function Dashboard({ d, extra }: {
         </section>
 
         <section className="card dash-attn">
-          <div className="head"><h2>Требует внимания</h2></div>
+          <div className="head">
+            <h2>Требует внимания</h2>
+            <p className="key">Просроченное и то, что держит работу</p>
+          </div>
           {attention.length === 0 ? (
             <p className="dash-calm"><CheckCircle2 size={18} aria-hidden /> Всё под контролем</p>
           ) : (
@@ -237,7 +240,10 @@ export function Dashboard({ d, extra }: {
 
         <div className="dash-col">
         <section className="card">
-          <div className="head"><h2>Воронка потребностей</h2></div>
+          <div className="head">
+            <h2>Воронка потребностей</h2>
+            <p className="key">Сколько доходит до каждого этапа</p>
+          </div>
           {first === 0 ? (
             <p className="key dash-empty">За этот период новых потребностей нет.</p>
           ) : (
@@ -267,7 +273,10 @@ export function Dashboard({ d, extra }: {
             часть воронки, а в пустой период висел под строкой «новых
             потребностей нет» и выглядел её продолжением. */}
         <section className="card">
-          <div className="head"><h2>Откуда приходят</h2></div>
+          <div className="head">
+            <h2>Откуда приходят</h2>
+            <p className="key">Источник потребности и доля дошедших до сделки</p>
+          </div>
           <table className="dash-table">
             <tbody>
               {d.sources.map((s) => (
@@ -287,7 +296,10 @@ export function Dashboard({ d, extra }: {
 
       {d.mode === 'team' ? (
         <section className="card">
-          <div className="head"><h2>Агенты, {d.periodLabel}</h2></div>
+          <div className="head">
+            <h2>Агенты, {d.periodLabel}</h2>
+            <p className="key">Комиссия, закрытые сделки и скорость ответа</p>
+          </div>
           {d.agents.length === 0 ? (
             <p className="key dash-empty">Одобренных агентов пока нет.</p>
           ) : (
