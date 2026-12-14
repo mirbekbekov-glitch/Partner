@@ -192,11 +192,16 @@ export function Dashboard({ d, extra }: {
         <section className="card">
           <div className="head">
             <h2>Комиссия по месяцам</h2>
-            <span className="dash-legend">
-              <span><i className="sw fact" />Факт</span>
-              <span><i className="sw forecast" />Прогноз</span>
-              <span><i className="sw plan" />План</span>
-            </span>
+            {/* Легенда объясняет цвета столбцов. Нет столбцов — нечего
+                объяснять, и три образца цвета над пустой карточкой
+                только обещают график, которого не будет. */}
+            {anyMonths ? (
+              <span className="dash-legend">
+                <span><i className="sw fact" />Факт</span>
+                <span><i className="sw forecast" />Прогноз</span>
+                <span><i className="sw plan" />План</span>
+              </span>
+            ) : null}
           </div>
           {anyMonths ? (
             <div className="dash-bars" role="table" aria-label="Комиссия по месяцам">
