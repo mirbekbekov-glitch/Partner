@@ -84,15 +84,23 @@ export async function stages(_prev: Said | null, form: FormData): Promise<Said> 
       count.set(key, (count.get(key) ?? 0) + 1);
     }
 
+    // ИСХОД У БИТРИКСА ОДНОЙ БУКВОЙ, а не строкой «S:SUCCESS», как я
+    // предположил в первой версии. Из-за этого «УСПЕШНАЯ СДЕЛКА»
+    // подписывалась «в работе», а все провальные — «исход не указан».
+    // Числа спасло только то, что рядом печаталась сама буква: по ней и
+    // стало видно, что подпись врёт.
+    //   S — выиграна, F — провалена, P или пусто — ещё в работе.
     const RU: Record<string, string> = {
-      S: 'в работе', 'S:SUCCESS': 'выиграна', 'S:FAILURE': 'провалена',
-      'S:APOLOGY': 'провалена', P: 'в работе',
+      S: 'ВЫИГРАНА', F: 'провалена', P: 'в работе',
     };
 
     const lines = [`Воронка ${category}: сделок ${deals.length}, стадий ${list.length}.`, ''];
     for (const st of list) {
       const n = count.get(st.STATUS_ID) ?? 0;
-      const outcome = RU[st.SEMANTICS ?? ''] ?? `исход не указан (${st.SEMANTICS ?? '—'})`;
+      // Пустой исход — это «в работе»: у открытых стадий Битрикс поля не
+      // заполняет вовсе. Писать «исход не указан» значило бы пугать там,
+      // где всё в порядке.
+      const outcome = RU[st.SEMANTICS ?? ''] ?? (st.SEMANTICS ? `неизвестно (${st.SEMANTICS})` : 'в работе');
       lines.push(`${String(n).padStart(5)}  ${st.NAME} — ${outcome}  [${st.STATUS_ID}]`);
     }
 
