@@ -398,7 +398,11 @@ export function ObjectForm({
 
         {kind === 'commercial' ? (
           <div className="field">
-            <label className="key" htmlFor="subkind">Что именно</label>
+            {/* «Вид коммерции», а не «Что именно»: ровно этими словами
+                карточка объекта говорит, чего не хватает для выгрузки.
+                Пока подписи расходились, агент читал «не хватает вид
+                коммерции» и искал на форме поле с таким названием. */}
+            <label className="key" htmlFor="subkind">Вид коммерции</label>
             <select id="subkind" name="subkind" defaultValue={draft?.subkind ?? ''}>
               <option value="">не указано</option>
               {SUBKINDS.map(([v, title]) => (
