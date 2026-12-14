@@ -35,7 +35,7 @@ export async function transcribeCall(formData: FormData): Promise<TranscribeResu
     // Адрес записи берётся у провайдера здесь же, а не кладётся в
     // разметку: ссылка МоиЗвонки открывается без авторизации, то есть
     // работает как пароль.
-    const url = await callRecording(id);
+    const { url } = await callRecording(id);
     const result = await transcribeRecording(url);
     await saveTranscript(id, result);
   });
