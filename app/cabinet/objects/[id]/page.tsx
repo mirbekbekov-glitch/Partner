@@ -66,15 +66,15 @@ function objectStages(hasMandate: boolean): Stage[] {
     { key: 'inspection', title: 'Осмотр и оценка', movable: !hasMandate, hint: early },
     {
       key: 'no_contract',
-      title: 'Договор не подтверждён',
+      title: 'Устная договорённость',
       movable: hasMandate,
       hint: 'Этот этап ставит договор: сначала заключите его',
-      confirm: 'Снять подтверждение договора? Объект останется на витрине, '
-        + 'но в карточке снова будет написано, что договор требует подтверждения.',
+      confirm: 'Вернуть объект к устной договорённости? Объект останется на '
+        + 'витрине, но будет считаться работающим без бумаги.',
     },
     {
       key: 'contract',
-      title: 'Договор подтверждён',
+      title: 'Договор подписан',
       movable: hasMandate,
       hint: 'Этот этап ставит договор: сначала заключите его',
       confirm: 'Подтвердить договор? Это значит, что подписанный договор '
@@ -617,7 +617,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             <>
               <span className="tag">{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}</span>
               {!mandate.contract_confirmed ? (
-                <span className="warn">требует подтверждения</span>
+                <span className="warn">устно, без бумаги</span>
               ) : null}
               {mandate.valid_to ? (
                 <>

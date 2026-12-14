@@ -27,8 +27,12 @@ const STAGES: { key: MovableIntake; title: string }[] = [
 ];
 
 const LOCKED: { key: string; title: string; note: string }[] = [
-  { key: 'no_contract', title: 'Договор не подтверждён', note: 'ставит договор' },
-  { key: 'contract', title: 'Договор подтверждён', note: 'ставит договор' },
+  // «Устная договорённость», а не «Договор не подтверждён». Собственник,
+  // который согласен работать, но не подписывает, — обычное дело, и это
+  // рабочее состояние, а не недоделка. Пока колонка называлась отрицанием,
+  // агенты читали её как «тут ещё ничего не готово» и объект не брали.
+  { key: 'no_contract', title: 'Устная договорённость', note: 'ставит договор' },
+  { key: 'contract', title: 'Договор подписан', note: 'ставит договор' },
 ];
 
 const isMovable = (s: string): s is MovableIntake =>
@@ -71,7 +75,10 @@ export function SupplyBoard(
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
 
-  const move = (id: string, stage: MovableIntake) => {
+  // 'verbal' — не этап, а заключение устного договора: доска шлёт его тем
+  // же путём, что и перенос, потому что для агента это один щелчок по
+  // такой же кнопке. Разбирает их действие на сервере.
+  const move = (id: string, stage: MovableIntake | 'verbal') => {
     setError(null);
     setMoving(id);
     const fd = new FormData();
@@ -222,6 +229,19 @@ export function SupplyBoard(
               {s.title}
             </button>
           ))}
+          {/* Выход из ранних этапов одним щелчком. Собственник согласился
+              работать — объект уходит в «Устную договорённость» и перестаёт
+              выглядеть недоделанным. Переносом это сделать было нельзя: ту
+              колонку ставит договор, а его ещё нет. */}
+          <button
+            type="button"
+            className="ghost"
+            disabled={pending}
+            onClick={() => move(o.id, 'verbal')}
+            title="Записать устную договорённость: неэксклюзив по базовому правилу, без бумаги"
+          >
+            Договорились устно
+          </button>
         </div>
       ) : movable ? (
         <p className="key board-line">

@@ -85,6 +85,7 @@ export default async function CabinetHome({
   const objects = n?.objects ?? 0;
   const published = n?.published ?? 0;
   const needMandate = n?.need_mandate ?? 0;
+  const verbalOld = n?.verbal_old ?? 0;
   const contacts = n?.contacts ?? 0;
   const requirements = n?.requirements ?? 0;
   const openReq = n?.open_requirements ?? 0;
@@ -110,6 +111,13 @@ export default async function CabinetHome({
             // объект без договора остаётся риском: условия с собственником
             // не записаны, и спорить о комиссии будет нечем.
             text: `${needMandate} ${plural(needMandate, 'объект без договора', 'объекта без договора', 'объектов без договора')}: условия не записаны`,
+          }] : []),
+          ...(verbalOld ? [{
+            tone: 'warn' as const, href: '/cabinet/objects',
+            // Работать по устной договорённости — нормально, и объект за это
+            // ничего не теряет. Но через месяц это уже не «пока не дошли
+            // руки»: либо бумага, либо решение работать без неё сознательно.
+            text: `${verbalOld} ${plural(verbalOld, 'договор держится', 'договора держатся', 'договоров держатся')} на устной договорённости дольше месяца`,
           }] : []),
         ]}
       /> : (

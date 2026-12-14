@@ -308,7 +308,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
               <span className="key">listing-агент</span>
               <span>{m.listing_agent_name ?? '—'}</span>
               {m.contract_confirmed === false ? (
-                <span className="warn">договор требует подтверждения</span>
+                <span className="warn">договор устный, без бумаги</span>
               ) : null}
             </div>
             <div className="row" style={{ marginTop: 6 }}>

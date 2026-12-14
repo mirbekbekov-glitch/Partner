@@ -443,7 +443,7 @@ export default async function ObjectsList({
                       </span>
                     ) : o.contract_confirmed === false ? (
                       <span className="tbl-note">
-                        <span className="warn">договор не подтверждён</span>
+                        <span className="warn">устно, без бумаги</span>
                       </span>
                     ) : null}
                     {/* Не уйдёт на house.kg. Только у опубликованного:
