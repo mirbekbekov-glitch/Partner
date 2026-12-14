@@ -42,7 +42,9 @@ import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
   createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
 } from '@/lib/db/offers';
-import { createRequirement, setRequirementStage, updateRequirement } from '@/lib/db/requirements';
+import {
+  createRequirement, getRequirement, setRequirementStage, updateRequirement,
+} from '@/lib/db/requirements';
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
@@ -684,6 +686,47 @@ export default {
     await updateRequirement(searchNeed.id, { requirements_text: 'ХОЛОДНАЯ лоджия' });
     check('после правки находится по новому тексту',
       (await requirementList({ q: 'холодная' })).rows.some((r) => r.id === searchNeed.id));
+
+    // -----------------------------------------------------------------
+    // ПОД ЧТО ИЩУТ ПОМЕЩЕНИЕ: вид деятельности и требования
+    // -----------------------------------------------------------------
+    // Ради этого поля всё и заводилось: через месяц появляется
+    // помещение, и агент ищет «цветочный», а не код retail.
+    const flower = await createRequirement({
+      client_name: 'Цветочница', deal_type: 'rent', kinds: ['commercial'],
+      activity: 'Цветочный магазин', subkinds: ['retail'],
+      needs: ['first_floor', 'window', 'water'],
+    });
+    check('потребность находится по виду деятельности',
+      (await requirementList({ q: 'цветочный' })).rows.some((r) => r.id === flower.id));
+
+    // Подпись отмеченного вида тоже ищется: в базе лежит retail, а
+    // спрашивают «магазин».
+    check('и по подписи отмеченного вида помещения',
+      (await requirementList({ q: 'магазин' })).rows.some((r) => r.id === flower.id));
+
+    check('и по требованию к помещению',
+      (await requirementList({ q: 'витрина' })).rows.some((r) => r.id === flower.id));
+
+    // Правка одного поля не должна стирать из поиска остальные: строка
+    // пересчитывается от слитых значений, а не от пришедших.
+    await updateRequirement(flower.id, { activity: 'Кофейня навынос' });
+    check('правка вида деятельности не теряет требования из поиска',
+      (await requirementList({ q: 'витрина' })).rows.some((r) => r.id === flower.id));
+    check('и находится по новому виду деятельности',
+      (await requirementList({ q: 'кофейня' })).rows.some((r) => r.id === flower.id));
+
+    // Чужой код не ложится в базу молча — иначе подбор по нему не нашёл
+    // бы ничего и не сказал почему.
+    const strange = await createRequirement({
+      client_name: 'Странный Код', deal_type: 'rent',
+      subkinds: ['retail', 'нетакого'], needs: ['нетакого'],
+    });
+    check('неизвестный код вида помещения отброшен',
+      (await getRequirement(strange.id))?.subkinds.join() === 'retail',
+      String((await getRequirement(strange.id))?.subkinds));
+    check('и неизвестное требование тоже',
+      (await getRequirement(strange.id))?.needs.length === 0);
 
     // -----------------------------------------------------------------
     // Поиск лида по человеку: имя, номер — и граница инварианта 4
@@ -7609,6 +7652,34 @@ export default {
         zone: 'Асанбай', rooms: 3, area: 100, price: 95000, currency: 'USD',
         ...over,
       });
+
+      // ВИД ПОМЕЩЕНИЯ: тип «коммерческая» сходился у склада и у салона
+      // красоты одинаково, и цветочному приносило ангары за городом.
+      {
+        const shop: MatchReq = {
+          deal_type: 'rent', budgetMin: null, budgetMax: null, budgetCurrency: 'USD',
+          zones: [], rooms: [], kinds: ['commercial'], subkinds: ['retail'],
+          areaMin: null, areaMax: null,
+        };
+        const space = (subkind: string | null) => ({
+          deal_type: 'rent' as const, kind: 'commercial', subkind,
+          address: 'Чүй 120', zone: null, rooms: null, area: null,
+          price: 900, currency: 'USD',
+        });
+
+        check('магазин сходится магазину',
+          judge(shop, space('retail'), 87).fits.includes('space'));
+        check('а склад — промах, а не совпадение',
+          judge(shop, space('warehouse'), 87).misses.includes('space'));
+        // Половина коммерческих карточек пришла из Битрикса без вида:
+        // промахом они исчезли бы из подбора целиком.
+        check('объект без вида — «не знаем», не промах',
+          judge(shop, space(null), 87).unknown.includes('space'));
+        // Не назвал вид — не сравниваем: иначе у всех жилых заявок
+        // появился бы шестой промах из ниоткуда.
+        check('вид не назван — условие не сравнивается',
+          judge({ ...shop, subkinds: [] }, space('warehouse'), 87).misses.length === 0);
+      }
 
       const all5 = judge(req, obj(), 87);
       check('сошлись все пять условий, промахов нет',

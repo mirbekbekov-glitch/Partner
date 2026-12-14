@@ -4,7 +4,10 @@ import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Forbidden, Invalid, NotFound } from './errors';
-import { DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
+import {
+  cleanCodes, COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL,
+  NEED_LABEL, PURPOSE_LABEL,
+} from '@/lib/request-labels';
 
 /**
  * Потребности — что ищет клиент.
@@ -30,6 +33,12 @@ export type RequirementRow = {
   purpose: string | null;
   deadline: string | null;
   requirements_text: string | null;
+  /** Под что ищут: «цветочный магазин» словами клиента. */
+  activity: string | null;
+  /** Виды коммерции, json-массив кодов COMMERCIAL_LABEL. */
+  subkinds: string;
+  /** Требования к помещению, json-массив кодов NEED_LABEL. */
+  needs: string;
   agent_id: string;
   status: 'new' | 'qualified' | 'in_showings' | 'in_deal' | 'closed' | 'lost';
   closed_reason: string | null;
@@ -41,11 +50,14 @@ export type RequirementRow = {
   updated_at: string;
 };
 
-export type RequirementView = Omit<RequirementRow, 'zones' | 'rooms' | 'kinds'> & {
-  zones: string[];
-  rooms: number[];
-  kinds: string[];
-};
+export type RequirementView =
+  Omit<RequirementRow, 'zones' | 'rooms' | 'kinds' | 'subkinds' | 'needs'> & {
+    zones: string[];
+    rooms: number[];
+    kinds: string[];
+    subkinds: string[];
+    needs: string[];
+  };
 
 function view(row: RequirementRow): RequirementView {
   return {
@@ -53,6 +65,8 @@ function view(row: RequirementRow): RequirementView {
     zones: jsonArray<string>(row.zones),
     rooms: jsonArray<number>(row.rooms),
     kinds: jsonArray<string>(row.kinds),
+    subkinds: jsonArray<string>(row.subkinds),
+    needs: jsonArray<string>(row.needs),
   };
 }
 
@@ -118,7 +132,36 @@ export type NewRequirement = {
   purpose?: string | null;
   deadline?: string | null;
   requirements_text?: string | null;
+  activity?: string | null;
+  subkinds?: string[];
+  needs?: string[];
 };
+
+/**
+ * Строка для поиска по ключевым словам.
+ *
+ * Сюда идёт и вид деятельности, и подписи выбранных кодов: агент ищет
+ * «цветочный», «общепит» или «витрина» словами, а в базе лежат activity,
+ * retail и window. Без подписей поиск по «магазин» не нашёл бы ни одной
+ * потребности, где магазин выбран галочкой.
+ *
+ * Отдельной колонкой, а не like по трём: lower() в SQLite не приводит
+ * кириллицу, и поиск был бы регистрозависимым.
+ */
+function reqSearch(
+  text: string | null | undefined,
+  activity: string | null | undefined,
+  subkinds: string[] | null | undefined,
+  needs: string[] | null | undefined,
+): string {
+  const words = [
+    text ?? '',
+    activity ?? '',
+    ...cleanCodes(subkinds, COMMERCIAL_LABEL).map((c) => COMMERCIAL_LABEL[c]),
+    ...cleanCodes(needs, NEED_LABEL).map((c) => NEED_LABEL[c]),
+  ];
+  return searchText(words.join(' '));
+}
 
 export async function createRequirement(
   input: NewRequirement,
@@ -175,19 +218,24 @@ export async function createRequirement(
     `insert into requirements (id, contact_id, deal_type, budget_min_minor,
                                budget_max_minor, zones, rooms, kinds,
                                area_min, area_max, purpose, deadline,
-                               requirements_text, agent_id, status, search_text,
+                               requirements_text, activity, subkinds, needs,
+                               agent_id, status, search_text,
                                created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
     id, contactId, input.deal_type, min, max,
     toJson(input.zones ?? []), toJson(input.rooms ?? []),
     toJson(cleanKinds(input.kinds)),
     areaMin, areaMax, cleanPurpose(input.purpose),
     input.deadline ?? null,
     (input.requirements_text ?? '').trim() || null,
+    (input.activity ?? '').trim() || null,
+    toJson(cleanCodes(input.subkinds, COMMERCIAL_LABEL)),
+    toJson(cleanCodes(input.needs, NEED_LABEL)),
     agent.id,
     // Поиск идёт по этой колонке, а не по requirements_text: lower() в
     // SQLite не приводит кириллицу, и поиск был регистрозависимым.
-    searchText(input.requirements_text), at, at,
+    reqSearch(input.requirements_text, input.activity, input.subkinds, input.needs),
+    at, at,
   ));
   writes.push(auditStmt('requirements', id, 'insert', agent.id,
     { contact_id: contactId, deal_type: input.deal_type }));
@@ -215,7 +263,9 @@ export type RequirementPatch = Partial<Pick<NewRequirement,
   'budget_min_minor' | 'budget_max_minor' | 'budget_currency'
   | 'zones' | 'rooms' | 'kinds'
   | 'area_min' | 'area_max' | 'purpose'
-  | 'deadline' | 'requirements_text'>> & {
+  | 'deadline' | 'requirements_text' | 'activity'>> & {
+  subkinds?: string[];
+  needs?: string[];
   status?: RequirementRow['status'];
   closed_reason?: string | null;
 };
@@ -249,9 +299,28 @@ export async function updateRequirement(
   if (patch.deadline !== undefined) next.deadline = patch.deadline;
   if (patch.requirements_text !== undefined) {
     next.requirements_text = (patch.requirements_text ?? '').trim() || null;
-    // В том же наборе колонок: иначе поиск нашёл бы потребность по
-    // прежнему тексту и не нашёл по новому.
-    next.search_text = searchText(patch.requirements_text);
+  }
+  if (patch.activity !== undefined) {
+    next.activity = (patch.activity ?? '').trim() || null;
+  }
+  if (patch.subkinds !== undefined) {
+    next.subkinds = toJson(cleanCodes(patch.subkinds, COMMERCIAL_LABEL));
+  }
+  if (patch.needs !== undefined) {
+    next.needs = toJson(cleanCodes(patch.needs, NEED_LABEL));
+  }
+  // Поиск пересчитывается от СЛИТЫХ значений, не от пришедших: правка
+  // одного вида деятельности иначе стёрла бы из поиска пожелания, по
+  // которым потребность находили вчера.
+  if (patch.requirements_text !== undefined || patch.activity !== undefined
+      || patch.subkinds !== undefined || patch.needs !== undefined) {
+    next.search_text = reqSearch(
+      patch.requirements_text !== undefined
+        ? patch.requirements_text : before.requirements_text,
+      patch.activity !== undefined ? patch.activity : before.activity,
+      patch.subkinds ?? jsonArray<string>(before.subkinds),
+      patch.needs ?? jsonArray<string>(before.needs),
+    );
   }
   if (patch.status !== undefined) {
     next.status = patch.status;

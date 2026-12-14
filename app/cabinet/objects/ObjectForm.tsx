@@ -10,6 +10,7 @@ import { PhotoUpload } from './PhotoUpload';
 import { PanoramaUpload } from './PanoramaUpload';
 import { MapPick } from './MapPick';
 import { Suggest } from '../../Suggest';
+import { COMMERCIAL_KINDS } from '@/lib/request-labels';
 import { citiesOf, zonesOf } from '@/lib/geo';
 import {
   BUILDING_TYPE, PARKING_TYPE, REGION, ROOM_LOCATION, SERIE,
@@ -90,22 +91,10 @@ function Pick({
  * Теперь спрашиваем своё, а значение для площадки выводим из ответа
  * (mhouseCommercial). Один вопрос вместо двух, и словарь один.
  */
-const SUBKINDS: [string, string][] = [
-  ['office', 'офис'],
-  ['cabinet', 'кабинет'],
-  ['desk', 'рабочее место в коворкинге'],
-  ['building', 'здание целиком'],
-  ['retail', 'магазин, бутик'],
-  ['container', 'торговый контейнер'],
-  ['warehouse', 'склад'],
-  ['production', 'цех, завод, мастерская'],
-  ['catering', 'ресторан, кафе, общепит'],
-  ['hotel', 'отель, хостел, зона отдыха'],
-  ['auto', 'автосервис, автомойка'],
-  ['beauty', 'салон красоты'],
-  ['medical', 'медцентр, аптека'],
-  ['agriculture', 'сельское хозяйство'],
-];
+// Виды коммерции живут в общем словаре: тот же список выбирает клиент
+// в потребности, и разошедшиеся наборы развели бы «ищет склад» с
+// «объект склад» (lib/request-labels.ts, COMMERCIAL_KINDS).
+const SUBKINDS = COMMERCIAL_KINDS;
 
 /**
  * Срок аренды: вопрос к агенту и диапазон дней за ним.

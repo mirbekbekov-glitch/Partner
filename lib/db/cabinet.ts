@@ -1533,6 +1533,7 @@ export async function requirementCard(id: string) {
     zones: string; rooms: string; kinds: string; deadline: string | null;
     area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
+    activity: string | null; subkinds: string; needs: string;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; client_phone: string | null;
     agent_name: string | null; origin_at: string | null; stage: string;
@@ -1543,7 +1544,7 @@ export async function requirementCard(id: string) {
             r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.deadline,
             r.area_min, r.area_max, r.purpose,
-            r.requirements_text, r.agent_id,
+            r.requirements_text, r.activity, r.subkinds, r.needs, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
             r.tracked, r.tracked_checked_at, r.origin_at,
             ${DEMAND_STAGE('r')} as stage,
@@ -1568,6 +1569,8 @@ export async function requirementCard(id: string) {
     zones: jsonArray<string>(row.zones),
     rooms: jsonArray<number>(row.rooms),
     kinds: jsonArray<string>(row.kinds),
+    subkinds: jsonArray<string>(row.subkinds),
+    needs: jsonArray<string>(row.needs),
   };
 }
 
@@ -1738,10 +1741,11 @@ export async function demandFor(objectId: string): Promise<{
   await asker();
 
   const o = await one<{
-    deal_type: 'rent' | 'sale'; kind: string; address: string; zone: string | null;
+    deal_type: 'rent' | 'sale'; kind: string; subkind: string | null;
+    address: string; zone: string | null;
     rooms: number | null; area: number | null; price: number; currency: string;
   }>(
-    `select deal_type, kind, address, zone, rooms, area,
+    `select deal_type, kind, subkind, address, zone, rooms, area,
             price_minor / 100.0 as price, currency
        from objects where id = ?`,
     objectId,
@@ -1754,10 +1758,11 @@ export async function demandFor(objectId: string): Promise<{
   const rows = await all<{
     id: string; budget_min_minor: number | null; budget_max_minor: number | null;
     budget_currency: string; zones: string; rooms: string; kinds: string;
-    area_min: number | null; area_max: number | null; client_name: string | null;
+    subkinds: string; area_min: number | null; area_max: number | null;
+    client_name: string | null;
   }>(
     `select r.id, r.budget_min_minor, r.budget_max_minor, r.budget_currency,
-            r.zones, r.rooms, r.kinds, r.area_min, r.area_max,
+            r.zones, r.rooms, r.kinds, r.subkinds, r.area_min, r.area_max,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name
        from requirements r
@@ -1767,7 +1772,8 @@ export async function demandFor(objectId: string): Promise<{
 
   const rate = (await usdRate())?.som_per_unit ?? null;
   const obj: MatchObject = {
-    deal_type: o.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+    deal_type: o.deal_type, kind: o.kind, subkind: o.subkind,
+    address: o.address, zone: o.zone,
     rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
   };
 
@@ -1785,6 +1791,7 @@ export async function demandFor(objectId: string): Promise<{
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
       kinds: jsonArray<string>(r.kinds),
+      subkinds: jsonArray<string>(r.subkinds),
       areaMin: r.area_min,
       areaMax: r.area_max,
     };
@@ -1865,11 +1872,11 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     deal_type: 'rent' | 'sale';
     budget_min_minor: number | null; budget_max_minor: number | null;
     budget_currency: string;
-    zones: string; rooms: string; kinds: string;
+    zones: string; rooms: string; kinds: string; subkinds: string;
     area_min: number | null; area_max: number | null;
   }>(
     `select deal_type, budget_min_minor, budget_max_minor, budget_currency,
-            zones, rooms, kinds, area_min, area_max
+            zones, rooms, kinds, subkinds, area_min, area_max
        from requirements where id = ?`,
     requirementId,
   );
@@ -1883,6 +1890,7 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     zones: jsonArray<string>(r.zones),
     rooms: jsonArray<number>(r.rooms),
     kinds: jsonArray<string>(r.kinds),
+    subkinds: jsonArray<string>(r.subkinds),
     areaMin: r.area_min,
     areaMax: r.area_max,
   };
@@ -1892,6 +1900,7 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     + (req.zones.length ? 1 : 0)
     + (req.rooms.length ? 1 : 0)
     + (req.kinds.length ? 1 : 0)
+    + ((req.subkinds ?? []).length ? 1 : 0)
     + (req.areaMin !== null || req.areaMax !== null ? 1 : 0);
 
   // Ни одного условия — подбирать не по чему, и выдавать весь каталог
@@ -1904,10 +1913,11 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
   // выше, со своим статусом.
   const rows = await all<{
     id: string; address: string; zone: string | null; kind: string;
+    subkind: string | null;
     rooms: number | null; area: number | null; price: number; currency: string;
     actual_at: string; listing_agent_name: string | null;
   }>(
-    `select o.id, o.address, o.zone, o.kind, o.rooms, o.area,
+    `select o.id, o.address, o.zone, o.kind, o.subkind, o.rooms, o.area,
             o.price_minor / 100.0 as price, o.currency, o.actual_at,
             ag.full_name as listing_agent_name
        from objects o
@@ -1931,7 +1941,8 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     if (rate === null && o.currency !== 'USD') rateMissing = true;
 
     const obj: MatchObject = {
-      deal_type: r.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+      deal_type: r.deal_type, kind: o.kind, subkind: o.subkind,
+      address: o.address, zone: o.zone,
       rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
     };
     const v = judge(req, obj, rate);

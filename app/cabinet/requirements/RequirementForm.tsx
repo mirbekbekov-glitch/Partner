@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import type { FormResult } from './form-actions';
-import { KIND_LABEL, PURPOSE_LABEL, PURPOSES } from '@/lib/request-labels';
+import {
+  COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES,
+} from '@/lib/request-labels';
 
 export type RequirementDraft = {
   id?: string;
@@ -19,6 +21,9 @@ export type RequirementDraft = {
   purpose: string | null;
   deadline: string | null;
   requirements_text: string | null;
+  activity?: string | null;
+  subkinds?: string[] | null;
+  needs?: string[] | null;
   status?: string;
   closed_reason?: string | null;
 };
@@ -51,6 +56,12 @@ export function RequirementForm({
   draft?: RequirementDraft;
   mode: 'create' | 'edit';
 }) {
+  // Коммерческий блок показывается по отметке «коммерческая», поэтому
+  // отметки живут в состоянии, а не только в DOM: иначе поля «под что
+  // ищет» пришлось бы держать открытыми у того, кто ищет квартиру.
+  const [kinds, setKinds] = useState<string[]>(draft?.kinds ?? []);
+  const commercial = kinds.includes('commercial');
+
   const [state, formAction, pending] = useActionState<FormResult, FormData>(
     async (_prev, fd) => action(fd),
     { error: null },
@@ -104,7 +115,12 @@ export function RequirementForm({
           {KINDS.map(([code, label]) => (
             <label key={code} className="check">
               <input type="checkbox" name="kinds" value={code}
-                     defaultChecked={(draft?.kinds ?? []).includes(code)} />
+                     checked={kinds.includes(code)}
+                     onChange={(e) => setKinds((prev) => (
+                       e.target.checked
+                         ? [...prev, code]
+                         : prev.filter((k) => k !== code)
+                     ))} />
               <span>{label}</span>
             </label>
           ))}
@@ -113,6 +129,65 @@ export function RequirementForm({
           Ничего не отмечено — подойдёт любой тип.
         </p>
       </fieldset>
+
+      {/* ПОД ЧТО ИЩУТ — сразу под типом и только у коммерческой, как
+          «Вид коммерции» в форме объекта.
+
+          До этих полей потребность знала площадь и бюджет, но не знала
+          главного: цветочному нужны витрина, первый этаж и вода, кафе —
+          вытяжка и мощность. Агент спрашивал это по телефону и держал в
+          голове, а когда через месяц появлялось помещение, вспомнить,
+          кому оно подходит, было не по чему.
+
+          Вид деятельности остаётся свободной строкой рядом с галочками:
+          «цветочный магазин» и «кофейня навынос» в список не уложить, а
+          искать потом будут именно этими словами — они уходят в
+          search_text вместе с подписями отмеченного. */}
+      {commercial ? (
+        <>
+          <div className="field">
+            <label className="key" htmlFor="activity">Вид деятельности</label>
+            <input id="activity" name="activity" type="text"
+                   defaultValue={draft?.activity ?? ''}
+                   placeholder="Цветочный магазин" />
+            <p className="key">
+              Словами клиента. По ним помещение потом и находят.
+            </p>
+          </div>
+
+          <fieldset className="field">
+            <legend className="key">Вид помещения</legend>
+            <div className="checks">
+              {COMMERCIAL_KINDS.map(([code, label]) => (
+                <label key={code} className="check">
+                  <input type="checkbox" name="subkinds" value={code}
+                         defaultChecked={(draft?.subkinds ?? []).includes(code)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="key">
+              Отмечайте всё, что подойдёт: объект ищется по этим видам.
+            </p>
+          </fieldset>
+
+          <fieldset className="field">
+            <legend className="key">Требования к помещению</legend>
+            <div className="checks">
+              {NEEDS.map(([code, label]) => (
+                <label key={code} className="check">
+                  <input type="checkbox" name="needs" value={code}
+                         defaultChecked={(draft?.needs ?? []).includes(code)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="key">
+              Из-за этого чаще всего отказываются, уже приехав смотреть.
+            </p>
+          </fieldset>
+        </>
+      ) : null}
 
       <div className="grid2">
         <div className="field s1">

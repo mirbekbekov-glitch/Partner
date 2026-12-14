@@ -70,6 +70,9 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
       purpose: str(formData.get('purpose')),
       deadline: str(formData.get('deadline')),
       requirements_text: str(formData.get('requirements_text')),
+      activity: str(formData.get('activity')),
+      subkinds: checks(formData, 'subkinds'),
+      needs: checks(formData, 'needs'),
     });
     id = created.id;
   } catch (e) {
@@ -96,6 +99,9 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
     purpose: str(formData.get('purpose')),
     deadline: str(formData.get('deadline')),
     requirements_text: str(formData.get('requirements_text')),
+    activity: str(formData.get('activity')),
+    subkinds: checks(formData, 'subkinds'),
+    needs: checks(formData, 'needs'),
     status: (str(formData.get('status')) ?? undefined) as 'new' | undefined,
     closed_reason: str(formData.get('closed_reason')),
   }));
