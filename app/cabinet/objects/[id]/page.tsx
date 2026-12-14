@@ -489,8 +489,15 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
-      <h2>Публикация и договор</h2>
+      {/* Заголовок — ВНУТРИ карточки и с подзаголовком, как на дашборде.
+          Половина разделов этой страницы держала заголовок снаружи,
+          половина внутри: одинаковые по сути куски выглядели разными
+          сущностями. */}
       <div className="card">
+        <div className="head">
+          <h2>Публикация и договор</h2>
+          <p className="key">Где объект виден и на чём держатся условия</p>
+        </div>
         {/* СОСТОЯНИЕ ОДНОЙ ФРАЗОЙ. Ниже те же факты по отдельности —
             они нужны, когда что-то правят. Но открывают карточку чаще
             не чтобы править, а чтобы решить: можно ли предлагать этот
@@ -733,7 +740,10 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           его нечем, а ошибка обвиняет агента в перепосте чужого. Поэтому
           «похоже» и список совпавших признаков — решает человек. */}
       <div className="card">
-        <h2>Проверка по площадкам</h2>
+        <div className="head">
+          <h2>Проверка по площадкам</h2>
+          <p className="key">Цена против рынка и похожие объявления</p>
+        </div>
 
         {/* Когда считали — рядом с самим ответом: «на 76% выше рынка»
             без даты не отличить от сегодняшнего, а рынок за неделю
@@ -886,8 +896,11 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           отвечает за объект, — он же и отвечает за то, что стёр. */}
       {canEdit === true && object.photos.length > 0 ? (
         <>
-          <h2>Обработка снимков</h2>
           <div className="card">
+            <div className="head">
+              <h2>Обработка снимков</h2>
+              <p className="key">Свет и стирание лишнего на фотографиях</p>
+            </div>
             <PhotoEditor
               objectId={object.id}
               photos={object.photos.map((url) => ({
@@ -904,8 +917,11 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           панорам стало две — ходить до этого некуда. */}
       {canEdit === true && object.panoramas.length > 1 ? (
         <>
-          <h2>Переходы в туре</h2>
           <div className="card">
+            <div className="head">
+              <h2>Переходы в туре</h2>
+              <p className="key">Из какой панорамы куда можно перейти</p>
+            </div>
             <TourEditor objectId={object.id} panoramas={object.panoramas} />
           </div>
         </>
