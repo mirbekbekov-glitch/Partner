@@ -3,11 +3,21 @@
 import { requireAdmin } from '@/lib/db/session';
 import {
   bitrixActivities, bitrixCalls, bitrixCategories, bitrixComments, bitrixConfigured,
-  bitrixContacts, bitrixDealsFull, bitrixStages, bitrixUserNames,
+  bitrixContacts, bitrixDealsAfter, bitrixDealsFull, bitrixStages, bitrixUserNames,
 } from '@/lib/bitrix';
+import type { BitrixContact } from '@/lib/bitrix';
 import { bitrixCommentsOf } from '@/lib/bitrix';
 import { toCall } from '@/lib/bitrix-calls';
-import { pairByPhone, pairDeals, resolveAuthor, withTitle } from '@/lib/bitrix-match';
+import {
+  dayOfBitrix, matchPerson, pairByPhone, pairDeals, resolveAuthor, withTitle,
+} from '@/lib/bitrix-match';
+import {
+  landingOf, outcomeOfStage, outcomesOf, stageNamesOf, type Outcome,
+} from '@/lib/bitrix-outcome';
+import {
+  applyOutcomes, createFromDeals, linkDeals, linkedDeals, outcomeTally,
+  type NewRequirement, type OutcomeWrite,
+} from '@/lib/db/bitrix-outcome';
 import { normalizePhone } from '@/lib/db/normalize';
 import { plainComment } from '@/lib/bitrix-text';
 import {
@@ -31,6 +41,12 @@ import type { Call } from '@/lib/moizvonki';
  */
 
 export type Said = { ok: boolean; text: string };
+
+/** Исход по-русски. Один словарь на все отчёты переноса. */
+const OUTCOME_RU: Record<Outcome, string> = {
+  won: 'ВЫИГРАНА', lost: 'провалена',
+  refused: 'отказ от сотрудничества', open: 'в работе',
+};
 
 /** Воронки портала: без их номеров перенос спроса не с чего начинать. */
 export async function funnels(): Promise<Said> {
@@ -57,11 +73,12 @@ export async function funnels(): Promise<Said> {
  * потребностями, включая закрытые в 2024 году. Воронка показывает не
  * текущую работу, а всю историю агентства разом.
  *
- * ИСХОД БЕРЁТСЯ У БИТРИКСА, А НЕ УГАДЫВАЕТСЯ ПО НАЗВАНИЮ. У каждой
- * стадии есть поле SEMANTICS: S — в работе, S:SUCCESS — выиграна,
- * S:FAILURE — провалена. Называться стадия может как угодно —
- * «Апологетика», «Роял», — и читать исход из названия значит однажды
- * объявить проигранной выигранную сделку.
+ * ИСХОД БЕРЁТСЯ У БИТРИКСА, А НЕ УГАДЫВАЕТСЯ ПО НАЗВАНИЮ, и правило
+ * живёт одно на весь перенос — в lib/bitrix-outcome.ts. Своя таблица
+ * исходов здесь уже была, и она же врала: ждала строку «S:SUCCESS», а
+ * портал отвечает буквой «S». «УСПЕШНАЯ СДЕЛКА» подписывалась «в
+ * работе», все провальные — «исход не указан». Числа спасло только то,
+ * что рядом печаталась сама буква.
  */
 export async function stages(_prev: Said | null, form: FormData): Promise<Said> {
   try {
@@ -84,17 +101,21 @@ export async function stages(_prev: Said | null, form: FormData): Promise<Said> 
       count.set(key, (count.get(key) ?? 0) + 1);
     }
 
-    const RU: Record<string, string> = {
-      S: 'в работе', 'S:SUCCESS': 'выиграна', 'S:FAILURE': 'провалена',
-      'S:APOLOGY': 'провалена', P: 'в работе',
-    };
-
     const lines = [`Воронка ${category}: сделок ${deals.length}, стадий ${list.length}.`, ''];
+    const tally: Record<Outcome, number> = { won: 0, lost: 0, refused: 0, open: 0 };
     for (const st of list) {
       const n = count.get(st.STATUS_ID) ?? 0;
-      const outcome = RU[st.SEMANTICS ?? ''] ?? `исход не указан (${st.SEMANTICS ?? '—'})`;
-      lines.push(`${String(n).padStart(5)}  ${st.NAME} — ${outcome}  [${st.STATUS_ID}]`);
+      const outcome = outcomeOfStage(st);
+      tally[outcome] += n;
+      // Буква печатается рядом с подписью намеренно: именно она показала,
+      // что подпись врёт, когда разметка была неверной.
+      lines.push(
+        `${String(n).padStart(5)}  ${st.NAME} — ${OUTCOME_RU[outcome]}`
+        + `  [${st.STATUS_ID}, ${st.SEMANTICS ?? '—'}]`,
+      );
     }
+    lines.push('', `Выиграно ${tally.won}, провалено ${tally.lost},`
+      + ` отказ от сотрудничества ${tally.refused}, в работе ${tally.open}.`);
 
     // Стадии, которых нет в справочнике, но на которых стоят сделки:
     // переименованная или удалённая стадия иначе потерялась бы молча.
@@ -557,6 +578,264 @@ export async function importSupply(_prev: Said | null, form: FormData): Promise<
           : 'Это были последние сцепленные сделки воронки.',
       ].join('\n'),
     };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/* ──────────────────── Перенос исходов ────────────────────
+ *
+ * Первый перенос взял только сделки В РАБОТЕ: 940 заявок из 5284 по
+ * аренде, 403 из 480 по покупке. 499 выигранных сделок агентства и 5747
+ * провальных остались в Битриксе, и воронка у нас показывала агентство
+ * без прошлого.
+ *
+ * Три шага, и порядок важен. РАЗВЕДКА только читает и показывает, что
+ * выйдет. ПРИВЯЗКА проставляет заявкам номер сделки: первый перенос его
+ * не сохранил, и без него перенос завёл бы 1343 существующие заявки
+ * второй раз. ПЕРЕНОС идёт окном по номеру сделки и опирается уже на
+ * номер, а не на догадку по заголовку.
+ *
+ * Воронки спроса — 4 «Снять в аренду» и 26 «Покупка». Сделки воронок
+ * предложения (2 и 28) — это предложения собственников, им заявок не
+ * отвечает, и исход у них ложится не сюда.
+ */
+
+/** Вид сделки по номеру воронки. Воронки предложения сюда не ходят. */
+const DEMAND: Record<number, 'rent' | 'sale'> = { 4: 'rent', 26: 'sale' };
+
+function demandOf(category: number): 'rent' | 'sale' | null {
+  return DEMAND[category] ?? null;
+}
+
+/**
+ * Что даст перенос, ничего не меняя.
+ *
+ * Отвечает на вопросы, которые до записи задавать поздно: сколько сделок
+ * сцепится с нашими заявками, сколько останется спорными, сколько заявок
+ * придётся завести и скольким из них контакт у нас уже есть.
+ */
+export async function outcomeReport(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+    const kind = demandOf(category);
+    if (!kind) {
+      return { ok: false, text:
+        `Воронка ${category} не относится к спросу. Исходы переносятся по 4 «Снять в аренду» и 26 «Покупка»: `
+        + 'сделки воронок предложения — это предложения собственников, заявок им не отвечает.' };
+    }
+
+    const [deals, stageRows, reqs, linked] = await Promise.all([
+      bitrixDealsFull(category), bitrixStages(category),
+      requirementsForMatch(), linkedDeals(),
+    ]);
+
+    const outcome = outcomesOf(stageRows);
+    const tally: Record<Outcome, number> = { won: 0, lost: 0, refused: 0, open: 0 };
+    for (const d of deals) tally[outcome.get(String(d.STAGE_ID)) ?? 'open'] += 1;
+
+    const p = pairDeals(deals, reqs);
+    const alreadyLinked = deals.filter((d) => linked.has(String(d.ID))).length;
+
+    // Что перенос ЗАВЕДЁТ: закрытые сделки, которых у нас нет ни по
+    // номеру, ни по сцепке. Открытые не заводятся — их первый перенос
+    // уже взял, и дубликат живой заявки хуже отсутствующей истории.
+    const pairedIds = new Set(p.pairs.map((x) => x.dealId));
+    const toCreate = deals.filter((d) => {
+      const o = outcome.get(String(d.STAGE_ID)) ?? 'open';
+      return o !== 'open' && !linked.has(String(d.ID)) && !pairedIds.has(String(d.ID));
+    });
+    const noContact = toCreate.filter((d) => !d.CONTACT_ID).length;
+
+    return { ok: true, text: [
+      `Воронка ${category} (${kind === 'rent' ? 'аренда' : 'покупка'}): сделок ${deals.length}.`,
+      `Исходы: выиграно ${tally.won}, провалено ${tally.lost},`
+        + ` отказ от сотрудничества ${tally.refused}, в работе ${tally.open}.`,
+      '',
+      `Уже привязано номером сделки: ${alreadyLinked}.`,
+      `Сцепится по заголовку и дню: ${p.pairs.length}. Спорных ключей: ${p.ambiguous.length}.`,
+      `Наших заявок переноса всего: ${reqs.length}; без сделки этой воронки: ${p.requirementsAlone}.`,
+      '',
+      `Перенос ЗАВЕДЁТ заявок: ${toCreate.length}.`,
+      `Из них без контакта в Битриксе: ${noContact} — такие пропускаются, цеплять их не к кому.`,
+      '',
+      'Разведка ничего не записала. Дальше: сперва «Привязать сделки», потом «Перенести исходы».',
+    ].join('\n') };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/**
+ * Проставить заявкам номер их сделки.
+ *
+ * Шаг отдельный и прогоняется один раз на воронку. Он читает воронку
+ * целиком — иначе спорные ключи не разглядеть: два одинаковых заголовка
+ * в один день, попавшие в разные окна, каждый выглядел бы единственным.
+ */
+export async function linkOutcomeDeals(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+    if (!demandOf(category)) return { ok: false, text: `Воронка ${category} не относится к спросу.` };
+
+    const [deals, reqs] = await Promise.all([bitrixDealsFull(category), requirementsForMatch()]);
+    const p = pairDeals(deals, reqs);
+    const linked = await linkDeals(p.pairs);
+
+    return { ok: true, text: [
+      `Воронка ${category}: сделок ${deals.length}, сцеплено однозначно ${p.pairs.length}.`,
+      `Номер сделки проставлен впервые: ${linked}.`,
+      `Уже стоял: ${p.pairs.length - linked} — повторный прогон их не трогает.`,
+      `Спорных ключей: ${p.ambiguous.length} — эти заявки остались без номера намеренно.`,
+      '',
+      'Теперь «Перенести исходы».',
+    ].join('\n') };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/**
+ * Сколько сделок берём за прогон.
+ *
+ * Пятьсот — это десять обращений к порталу за контактами (по 50) плюс
+ * десять страниц сделок. Больше воркер не успеет; меньше — и воронку на
+ * пять тысяч сделок придётся щёлкать двадцать раз.
+ */
+const OUTCOME_PER_RUN = 500;
+
+/**
+ * Перенести исходы окном по номеру сделки.
+ *
+ * Привязанным заявкам проставляется исход, закрытым сделкам без заявки
+ * заводится своя. Открытые сделки НЕ ТРОГАЮТСЯ: их этапы агенты двигали
+ * руками, и возврат на стадию из Битрикса отменил бы эту работу.
+ */
+export async function importOutcomes(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+    const kind = demandOf(category);
+    if (!kind) return { ok: false, text: `Воронка ${category} не относится к спросу.` };
+    const after = String(form.get('after') ?? '0').trim() || '0';
+
+    const pages = Math.ceil(OUTCOME_PER_RUN / 50);
+    const [deals, stageRows, linked, agents, aliases, names] = await Promise.all([
+      bitrixDealsAfter(category, after, pages),
+      bitrixStages(category),
+      linkedDeals(),
+      agentsForMatch(),
+      agentAliases(),
+      bitrixUserNames(),
+    ]);
+
+    if (deals.length === 0) {
+      return { ok: true, text: `С номера ${after} сделок больше нет — воронка ${category} пройдена.` };
+    }
+
+    const outcome = outcomesOf(stageRows);
+    const stageName = stageNamesOf(stageRows);
+
+    // Кому достаётся заявка: ответственный из Битрикса, если он у нас
+    // есть. Иначе — тот, кто нажал кнопку: заявка не может быть ничьей,
+    // это не позволяет схема. Сколько таких, говорится в отчёте.
+    const me = await requireAdmin();
+    const ours = (bitrixUserId: string | null): { id: string; mine: boolean } => {
+      const name = bitrixUserId ? names.get(String(bitrixUserId)) : undefined;
+      const found = matchPerson(name ?? null, agents, aliases);
+      return found ? { id: found, mine: false } : { id: me.id, mine: true };
+    };
+
+    const updates: OutcomeWrite[] = [];
+    const fresh: NewRequirement[] = [];
+    let open = 0;
+    let orphanStage = 0;
+    let noContact = 0;
+    let onMe = 0;
+
+    const closed = deals.filter((d) => {
+      const o = outcome.get(String(d.STAGE_ID));
+      if (o === undefined) { orphanStage += 1; return false; }
+      if (o === 'open') { open += 1; return false; }
+      return true;
+    });
+
+    // Контакты спрашиваются только у тех сделок, которым заявку заводить:
+    // у привязанных контакт уже есть, и лишние десять обращений к порталу
+    // прогону не нужны.
+    const needContact = closed.filter((d) => !linked.has(String(d.ID)) && d.CONTACT_ID);
+    const contacts = needContact.length > 0
+      ? await bitrixContacts([...new Set(needContact.map((d) => String(d.CONTACT_ID)))])
+      : new Map<string, BitrixContact>();
+
+    for (const d of closed) {
+      const id = String(d.ID);
+      const o = outcome.get(String(d.STAGE_ID))!;
+      const name = stageName.get(String(d.STAGE_ID)) ?? '';
+      const landing = landingOf(o, name);
+      if (!landing) continue;
+
+      const mine = linked.get(id);
+      if (mine) { updates.push({ requirementId: mine, landing }); continue; }
+
+      if (!d.CONTACT_ID) { noContact += 1; continue; }
+      const c = contacts.get(String(d.CONTACT_ID));
+      const who = ours(d.ASSIGNED_BY_ID);
+      if (who.mine) onMe += 1;
+
+      const day = dayOfBitrix(d.DATE_CREATE);
+      fresh.push({
+        dealId: id,
+        dealType: kind,
+        // Имя собирается в том же порядке, что и у первого переноса.
+        contactName: c ? [c.LAST_NAME, c.NAME, c.SECOND_NAME].filter(Boolean).join(' ').trim() : '',
+        phone: c?.PHONE?.[0]?.VALUE ?? null,
+        agentId: who.id,
+        // Текст в том же виде, что писал первый перенос: по нему работает
+        // и сцепка, и разбор даты (0042). Своего формата здесь заводить
+        // нельзя — он рассорил бы новые строки со старыми.
+        text: `${(d.TITLE ?? '').trim()}\n\nИз Битрикс24: воронка «${category === 4 ? 'Снять в аренду' : 'Покупка'}»`
+          + `, стадия «${name}»`
+          + (day ? `, заведена ${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}.` : '.'),
+        originAt: day,
+        createdAt: d.DATE_CREATE ?? new Date().toISOString(),
+        landing,
+      });
+    }
+
+    const changed = await applyOutcomes(updates);
+    const made = await createFromDeals(fresh);
+    const last = String(deals[deals.length - 1].ID);
+    const tally = await outcomeTally();
+
+    return { ok: true, text: [
+      `Воронка ${category}: прогон взял ${deals.length} сделок, с номера ${after}.`,
+      `В работе — не тронуто: ${open}.`
+        + (orphanStage > 0 ? ` Стадия вне справочника: ${orphanStage}.` : ''),
+      '',
+      `Исход проставлен существующим заявкам: ${updates.length}, из них изменил: ${changed}.`,
+      `Заведено заявок: ${made.requirements}, контактов: ${made.contacts}.`,
+      `Пропущено — номер уже привязан: ${made.already}; без имени и телефона: ${made.nameless};`
+        + ` без контакта в Битриксе: ${noContact}.`,
+      ...(onMe > 0 ? [`Поставлено на вас — ответственного не нашлось среди агентов: ${onMe}.`] : []),
+      '',
+      `Сейчас в базе: заявок ${tally.total}, из них с номером сделки ${tally.linked};`
+        + ` закрытых ${tally.won}, провальных ${tally.lost}, отказов ${tally.refused}.`,
+      deals.length < OUTCOME_PER_RUN
+        ? 'Это был последний прогон по этой воронке.'
+        : `Нажмите ещё раз, поставив «с номера» ${last}.`,
+    ].join('\n') };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
   }

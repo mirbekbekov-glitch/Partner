@@ -14,6 +14,10 @@ import { resetCookies, setCookie } from './stubs/next-headers';
 
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
 import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
+import {
+  applyOutcomes, createFromDeals, linkDeals, linkedDeals, outcomeTally,
+} from '@/lib/db/bitrix-outcome';
+import { landingOf } from '@/lib/bitrix-outcome';
 import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login';
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -10937,6 +10941,102 @@ export default {
         JSON.stringify(strip.rows.map((a) => a.due_at)));
     }
 
+
+    /* ──────────── Перенос исходов из Битрикса ────────────
+     *
+     * Самое дорогое, что здесь может сломаться, — ПОВТОРНЫЙ ПРОГОН.
+     * Перенос идёт окном в двадцать с лишним нажатий по пяти тысячам
+     * сделок, его прерывают и запускают заново, и если защита слабая,
+     * база получает историю агентства в двух экземплярах. Отличить
+     * потом дубликат от правды будет нечем.
+     *
+     * Поэтому прогон здесь делается ДВАЖДЫ и сверяется, что второй раз
+     * не добавил ничего.
+     */
+    {
+      const boss = await seedAgent(db, 'bitrix-boss', 'admin');
+      await loginAs(db, boss);
+
+      const won = landingOf('won', 'УСПЕШНАЯ СДЕЛКА')!;
+      const lost = landingOf('lost', 'НЕ ВЫШЛИ НА СВЯЗЬ')!;
+      const refused = landingOf('refused', 'ОТКАЗ ОТ СОТРУДНИЧЕСТВА')!;
+
+      const deal = (dealId: string, phone: string | null, landing: typeof won) => ({
+        dealId, dealType: 'rent' as const, contactName: `Клиент ${dealId}`,
+        phone, agentId: boss, text: `Сделка ${dealId}\n\nИз Битрикс24: воронка «Снять в аренду»`,
+        originAt: '2024-04-19', createdAt: '2024-04-19T10:00:00Z', landing,
+      });
+
+      const before = await outcomeTally();
+      const first = await createFromDeals([
+        deal('bx-1', '+996700111222', won),
+        // Тот же номер: один человек держит несколько сделок, и контакт
+        // ему полагается ОДИН. Без памяти внутри прогона он завёлся бы
+        // столько раз, сколько у него сделок.
+        deal('bx-2', '+996700111222', lost),
+        deal('bx-3', '+996700333444', refused),
+        // Ни телефона, ни имени — цеплять заявку не к кому.
+        { ...deal('bx-4', null, lost), contactName: '   ' },
+      ]);
+
+      check('перенос завёл заявки по закрытым сделкам',
+        first.requirements === 3, JSON.stringify(first));
+      check('один человек с двумя сделками получил один контакт',
+        first.contacts === 2, JSON.stringify(first));
+      check('сделка без имени и телефона пропущена, а не заведена наугад',
+        first.nameless === 1, JSON.stringify(first));
+
+      const mid = await outcomeTally();
+      check('заявок стало ровно на три больше',
+        mid.total === before.total + 3, `${before.total} → ${mid.total}`);
+      check('выигранная легла закрытой',
+        mid.won === before.won + 1, `${before.won} → ${mid.won}`);
+      check('провальная легла провальной',
+        mid.lost === before.lost + 1, `${before.lost} → ${mid.lost}`);
+      // Отказ считается отдельно от провала: по нему собирается список на
+      // повторный обзвон, и растворись он в провале — собирать было бы
+      // нечего.
+      check('отказ считается отдельно от провала',
+        mid.refused === before.refused + 1, `${before.refused} → ${mid.refused}`);
+      check('у каждой заведённой заявки стоит номер сделки',
+        mid.linked === before.linked + 3, `${before.linked} → ${mid.linked}`);
+
+      /* Второй прогон тем же набором: не должен добавить НИЧЕГО. */
+      const again = await createFromDeals([
+        deal('bx-1', '+996700111222', won),
+        deal('bx-2', '+996700111222', lost),
+        deal('bx-3', '+996700333444', refused),
+      ]);
+      const after = await outcomeTally();
+      check('повторный прогон ничего не завёл',
+        after.total === mid.total, `${mid.total} → ${after.total}`);
+      check('повторный прогон отчитался, что номера уже привязаны',
+        again.already === 3, JSON.stringify(again));
+      check('повторный прогон не завёл контактов заново',
+        again.contacts === 0, JSON.stringify(again));
+
+      /* Исход переносится поверх прежнего: хозяин у него в Битриксе. */
+      const linked = await linkedDeals();
+      const moved = linked.get('bx-2');
+      check('сделка находится по своему номеру', !!moved);
+      const changed = await applyOutcomes([{ requirementId: moved!, landing: won }]);
+      check('переезд сделки со стадии на стадию меняет заявку', changed === 1);
+      const won2 = await outcomeTally();
+      check('заявка перешла из провальных в закрытые',
+        won2.won === after.won + 1 && won2.lost === after.lost - 1,
+        JSON.stringify(won2));
+      // Второй раз тот же исход — подтверждение, а не правка. Иначе
+      // отчёт прогона врал бы: «обновлено 500» на каждом нажатии.
+      check('повторная запись того же исхода ничего не меняет',
+        (await applyOutcomes([{ requirementId: moved!, landing: won }])) === 0);
+
+      /* Привязка не перетирает уже проставленный номер. */
+      const tiedAgain = await linkDeals([{ dealId: 'bx-999', requirementId: moved! }]);
+      check('привязка не отбирает заявку у её сделки', tiedAgain === 0);
+      check('номер сделки остался прежним',
+        (await linkedDeals()).get('bx-2') === moved,
+        JSON.stringify([...(await linkedDeals()).keys()].filter((k) => k.startsWith('bx-'))));
+    }
 
     } catch (e) {
       // Падение посреди набора — это тоже результат, и он должен быть виден

@@ -287,15 +287,45 @@ export function bitrixUsers(): Promise<BitrixUser[]> {
   return list<BitrixUser>('user.get', {});
 }
 
-/** Сделки воронки с полями, нужными для сопоставления с нашими заявками. */
+/**
+ * Сделки воронки с полями, нужными для сопоставления с нашими заявками.
+ *
+ * ASSIGNED_BY_ID — ответственный. Нужен переносу исходов: заявка не может
+ * остаться ничьей, а ставить всю историю агентства на того, кто нажал
+ * кнопку, значит приписать ему пять тысяч чужих сделок.
+ */
 export function bitrixDealsFull(categoryId: number): Promise<(BitrixDeal & {
-  DATE_CREATE: string | null; COMMENTS: string | null;
+  DATE_CREATE: string | null; COMMENTS: string | null; ASSIGNED_BY_ID: string | null;
 })[]> {
   return list('crm.deal.list', {
     filter: { CATEGORY_ID: categoryId },
-    select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'DATE_CREATE', 'COMMENTS'],
+    select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'DATE_CREATE',
+             'COMMENTS', 'ASSIGNED_BY_ID'],
     order: { ID: 'ASC' },
   });
+}
+
+/**
+ * Сделки воронки ОКНОМ, начиная с номера.
+ *
+ * Перенос исходов идёт в несколько прогонов: сделок в воронке «Снять в
+ * аренду» пять тысяч, и в один заход они не укладываются. Читать ради
+ * каждого прогона всю воронку — это 106 запросов к порталу на каждое
+ * нажатие кнопки, и так двадцать раз подряд.
+ *
+ * Окно задаётся номером сделки, а не смещением. Смещение врёт, если
+ * список между прогонами сдвинулся; номер — нет, и прерванный перенос
+ * продолжается ровно с того места, на котором встал.
+ */
+export function bitrixDealsAfter(categoryId: number, afterId: string, pages: number): Promise<(BitrixDeal & {
+  DATE_CREATE: string | null; ASSIGNED_BY_ID: string | null;
+})[]> {
+  return list('crm.deal.list', {
+    filter: { CATEGORY_ID: categoryId, '>ID': afterId },
+    select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'DATE_CREATE',
+             'ASSIGNED_BY_ID'],
+    order: { ID: 'ASC' },
+  }, pages);
 }
 
 /** Названия стадий воронки: без них STAGE_ID — это «C7:UC_8KZSQ6». */
@@ -313,8 +343,12 @@ export async function bitrixStages(categoryId: number): Promise<
   return rows.map((r) => ({
     STATUS_ID: String(r.STATUS_ID),
     NAME: String(r.NAME),
-    // S — в работе, S:SUCCESS — выиграна, S:FAILURE/APOLOGY — провалена.
-    // Битрикс знает исход сам; угадывать его по названию стадии не нужно.
+    // Исход отдаётся ОДНОЙ БУКВОЙ: S — выиграна, F — провалена, P — в
+    // работе. Прежний комментарий здесь утверждал «S — в работе,
+    // S:SUCCESS — выиграна», и по нему была написана первая разметка:
+    // «УСПЕШНАЯ СДЕЛКА» подписывалась «в работе», а все провальные —
+    // «исход не указан». Что означает буква, знает lib/bitrix-outcome.ts;
+    // здесь она только передаётся как есть.
     SEMANTICS: r.SEMANTICS == null ? null : String(r.SEMANTICS),
   }));
 }
