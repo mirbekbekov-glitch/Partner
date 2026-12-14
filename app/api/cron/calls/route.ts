@@ -1,9 +1,5 @@
 import { denyCron } from '@/lib/cron-auth';
-import {
-  callsToTranscribe, firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls, saveTranscript,
-  transcribeLeft,
-} from '@/lib/db/calls';
-import { transcribeRecording } from '@/lib/ai/transcribe';
+import { firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls } from '@/lib/db/calls';
 import { configShape, fetchCalls, moizvonkiConfig, type MoizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
@@ -58,47 +54,6 @@ const COLD_START_DAYS = 7;
  */
 const HISTORY_DAYS = 180;
 
-/**
- * Сколько времени прогон тратит на расшифровку и сколько записей берёт.
- *
- * РАНЬШЕ БЫЛО «пять за прогон» и только записи с 8 декабря. Теперь
- * расшифровывается вся история — тридцать три тысячи записей, тысяча
- * часов разговоров. По пять за четверть часа это заняло бы два месяца.
- *
- * Поэтому не счёт, а БЮДЖЕТ ВРЕМЕНИ. Сколько записей успеется, зависит
- * от их длины: минутный разговор модель разбирает за секунды, получасовой
- * — дольше. Фиксированное число пришлось бы ставить по самой длинной
- * записи, то есть почти всегда простаивать.
- *
- * ЧИСЛА ВЫВЕДЕНЫ ИЗ ЗАМЕРА НА БОЕВОМ, а не из головы. При бюджете в
- * двадцать секунд и трёх записях разом прогон успевал три-четыре: одна
- * запись уходит у модели примерно за двадцать секунд, то есть первая же
- * порция съедала весь бюджет. Триста записей в сутки — история
- * разбиралась бы три месяца.
- *
- * Семьдесят секунд дают три порции вместо одной. Предел Worker'а тут не
- * препятствие: расшифровка — это ожидание сети и модели, а не счёт,
- * и процессорное время при ней почти не тратится.
- *
- * Потолок в шестьдесят записей — страховка на случай, если записи
- * окажутся короткими и порции начнут пролетать: прогон не превратится в
- * двести обращений к модели за один раз.
- */
-const TRANSCRIBE_BUDGET_MS = 70_000;
-const TRANSCRIBE_MAX_PER_RUN = 60;
-
-/**
- * Сколько записей разбирать разом.
- *
- * Расшифровка — это ожидание: скачать запись, дождаться модель. Пока
- * ждём одну, можно ждать ещё пять.
- *
- * Пять, а не десять: каждая держит в памяти свою запись целиком, а
- * предел памяти у Worker'а общий. Запись у нас ограничена двенадцатью
- * мегабайтами, пять таких — шестьдесят, и это ещё с запасом. Десять
- * упёрлись бы в предел на десяти длинных разговорах подряд.
- */
-const TRANSCRIBE_AT_ONCE = 5;
 const HISTORY_STEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -155,47 +110,6 @@ async function backfill(config: MoizvonkiConfig) {
   }
 }
 
-/**
- * Расшифровка нескольких записей за прогон.
- *
- * Здесь же, а не отдельным расписанием: расшифровывать нечего, пока
- * звонок не записан, и два расписания вокруг одной таблицы разошлись бы
- * во времени без всякой пользы.
- *
- * Неудача одной записи не трогает остальные и не роняет прогон: причина
- * ложится в строку звонка, и больше эту запись не берут.
- */
-async function transcribe() {
-  const pending = await callsToTranscribe(TRANSCRIBE_MAX_PER_RUN);
-  if (pending.length === 0) return null;
-
-  const начало = Date.now();
-  let сделано = 0;
-  let отказов = 0;
-
-  // Порциями по три, и после каждой проверяем время. Проверка между
-  // порциями, а не внутри: начатую запись доводим до конца, иначе она
-  // останется без текста и без причины и попадётся снова следующему
-  // прогону — заплатим дважды за одно и то же.
-  for (let i = 0; i < pending.length; i += TRANSCRIBE_AT_ONCE) {
-    if (Date.now() - начало > TRANSCRIBE_BUDGET_MS) break;
-
-    const порция = pending.slice(i, i + TRANSCRIBE_AT_ONCE);
-    const итоги = await Promise.all(порция.map(async (call) => {
-      const result = await transcribeRecording(call.url);
-      await saveTranscript(call.id, result);
-      return result;
-    }));
-
-    for (const result of итоги) {
-      if ('text' in result) сделано++;
-      else отказов++;
-    }
-  }
-
-  return { сделано, отказов, осталось: await transcribeLeft() };
-}
-
 export async function GET(request: Request) {
   const denied = denyCron(request);
   if (denied) return Response.json({ error: denied }, { status: 401 });
@@ -233,7 +147,6 @@ export async function GET(request: Request) {
 
     const { received, created } = await saveCalls(calls);
     const history = days ? null : await backfill(settings.config);
-    const transcribed = days ? null : await transcribe();
 
     return Response.json({
       from: new Date(from).toISOString(),
@@ -254,8 +167,6 @@ export async function GET(request: Request) {
       // Шаг добора истории — пока она не добрана до конца. Когда дошли
       // до края, строки нет: о законченном деле писать нечего.
       ...(history ? { история: history } : {}),
-      // Расшифровки — пока есть что расшифровывать.
-      ...(transcribed ? { расшифровки: transcribed } : {}),
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : 'не удалось забрать звонки';
