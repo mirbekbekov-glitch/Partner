@@ -168,7 +168,7 @@ export default async function RequirementsList({
             <option value="asc">по возрастанию: сначала старые</option>
           </select>
         </label>
-        <button type="submit">Фильтр</button>
+        <button type="submit" className="ghost">Фильтр</button>
         {f.deal || f.status || f.zone || f.q || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
           || f.rooms != null || f.kind ? (
@@ -251,8 +251,14 @@ export default async function RequirementsList({
                       r.rooms?.length ? `${r.rooms.join(', ')} комн.` : null,
                       areaText(r.area_min, r.area_max) || null,
                     ].filter(Boolean).join(' · ') || '—'}
+                    {/* Пожелание клиента бывает в абзац: одна такая строка
+                        растягивала всю таблицу, и соседние строки уезжали
+                        с экрана. Три строки на экране, остальное — по
+                        наведению и на карточке. */}
                     {r.requirements_text ? (
-                      <span className="tbl-sub">{r.requirements_text}</span>
+                      <span className="tbl-sub clamp3" title={r.requirements_text}>
+                        {r.requirements_text}
+                      </span>
                     ) : null}
                   </td>
                   <td className="num" data-l="Подборов">{r.matches_count}</td>

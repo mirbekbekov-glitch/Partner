@@ -93,7 +93,7 @@ export default async function ContactsList({
             <input type="hidden" name="dir" value={f.dir} />
           </>
         ) : null}
-        <button type="submit">Фильтр</button>
+        <button type="submit" className="ghost">Фильтр</button>
         {q || role ? (
           <Link href="/cabinet/contacts" className="key reset">сбросить</Link>
         ) : null}
