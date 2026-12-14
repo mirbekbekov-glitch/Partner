@@ -1,7 +1,7 @@
 'use client';
 
-import { useActionState } from 'react';
-import { importOutcomes, linkOutcomeDeals, outcomeReport, type Said } from './actions';
+import { useActionState, useRef, useState } from 'react';
+import { importOutcomesRun, linkOutcomeDeals, outcomeReport, type Said } from './actions';
 
 /**
  * Перенос исходов сделок: закрытых, провальных и отказов.
@@ -23,7 +23,50 @@ import { importOutcomes, linkOutcomeDeals, outcomeReport, type Said } from './ac
 export function Outcomes() {
   const [seen, see, seeing] = useActionState(outcomeReport, null);
   const [tied, tie, tying] = useActionState(linkOutcomeDeals, null);
-  const [moved, move, moving] = useActionState(importOutcomes, null);
+
+  /* ПРОГОН ИДЁТ САМ, пока не кончится воронка.
+   *
+   * Воронка «Снять в аренду» — это одиннадцать прогонов по пятьсот
+   * сделок. В первый раз их щёлкали руками, и на втором нажатии
+   * отвалился браузер: перенос встал на середине, а понять это можно
+   * было только заглянув в базу. Человек, сидящий над вкладкой
+   * пятнадцать минут ради десяти одинаковых нажатий, — это не работа.
+   *
+   * Поэтому страница нажимает за него: каждый прогон возвращает номер,
+   * с которого продолжать, и следующий начинается сам. Остановить можно
+   * в любой момент — перенесённое остаётся, а продолжить потом можно с
+   * того же номера: защита стоит на уникальности номера сделки, и
+   * повторный прогон ничего не задваивает.
+   *
+   * Отчёт КОПИТСЯ, а не затирается: иначе от пятнадцати минут работы
+   * осталась бы последняя строчка, и проверить середину было бы нечем. */
+  const [log, setLog] = useState<string[]>([]);
+  const [running, setRunning] = useState(false);
+  const stop = useRef(false);
+
+  const runAll = async (form: FormData) => {
+    const category = Number(form.get('category'));
+    let after = String(form.get('after') ?? '0').trim() || '0';
+
+    stop.current = false;
+    setRunning(true);
+    setLog([]);
+    try {
+      // Предел прогонов — не перестраховка, а защита от зацикливания:
+      // если номер вдруг перестанет расти, цикл крутился бы вечно,
+      // переписывая одно и то же.
+      for (let i = 0; i < 40; i++) {
+        const said = await importOutcomesRun(category, after);
+        setLog((was) => [...was, said.text]);
+        if (!said.ok || !said.next || stop.current) break;
+        after = said.next;
+      }
+    } catch (e) {
+      setLog((was) => [...was, e instanceof Error ? e.message : 'Прогон оборвался.']);
+    } finally {
+      setRunning(false);
+    }
+  };
 
   const answer = (said: Said | null) => (said ? (
     <pre className={said.ok ? 'key' : 'error'} style={{ whiteSpace: 'pre-wrap' }}>{said.text}</pre>
@@ -66,7 +109,7 @@ export function Outcomes() {
         {answer(tied)}
       </form>
 
-      <form className="stack" action={move}>
+      <form className="stack" action={runAll}>
         <div className="field">
           <label className="key" htmlFor="bx-out-cat">Номер воронки спроса</label>
           <input id="bx-out-cat" name="category" inputMode="numeric" required placeholder="4 или 26" />
@@ -75,17 +118,28 @@ export function Outcomes() {
           <label className="key" htmlFor="bx-out-after">С номера сделки</label>
           <input id="bx-out-after" name="after" inputMode="numeric" defaultValue="0" />
           <span className="key">
-            За прогон берётся 500 сделок. Ответ скажет, с какого номера
-            продолжать. Сделки в работе не трогаются: их этапы агенты
-            двигали руками.
+            Прогон идёт сам, по 500 сделок за раз, пока воронка не
+            кончится. Вкладку держать открытой. Прервётся — перенесённое
+            останется, а продолжить можно с номера последнего прогона:
+            повторный прогон ничего не задваивает. Сделки в работе не
+            трогаются: их этапы агенты двигали руками.
           </span>
         </div>
-        <div>
-          <button type="submit" disabled={moving}>
-            {moving ? 'Переносим…' : 'Перенести исходы'}
+        <div className="row">
+          <button type="submit" disabled={running}>
+            {running ? 'Переносим…' : 'Перенести исходы'}
           </button>
+          {running ? (
+            <button type="button" className="ghost" onClick={() => { stop.current = true; }}>
+              Остановить после этого прогона
+            </button>
+          ) : null}
         </div>
-        {answer(moved)}
+        {log.length > 0 ? (
+          <pre className="key" style={{ whiteSpace: 'pre-wrap' }}>
+            {log.join('\n\n────────\n\n')}
+          </pre>
+        ) : null}
       </form>
     </div>
   );

@@ -725,16 +725,33 @@ const OUTCOME_PER_RUN = 500;
  * заводится своя. Открытые сделки НЕ ТРОГАЮТСЯ: их этапы агенты двигали
  * руками, и возврат на стадию из Битрикса отменил бы эту работу.
  */
-export async function importOutcomes(_prev: Said | null, form: FormData): Promise<Said> {
+/**
+ * Один прогон переноса, вызываемый напрямую.
+ *
+ * Отдельно от действия формы, потому что у прогона есть ПРОДОЛЖЕНИЕ, и
+ * страница должна уметь нажать кнопку за человека. Воронка «Снять в
+ * аренду» — это одиннадцать прогонов подряд; первый раз я щёлкал их
+ * руками через браузер, на втором браузер отвалился, и перенос встал на
+ * середине. Человек, сидящий над вкладкой пятнадцать минут ради десяти
+ * одинаковых нажатий, — это не работа, а надзор за машиной.
+ *
+ * Поэтому `next` возвращается ОТДЕЛЬНЫМ ПОЛЕМ, а не только в тексте:
+ * выковыривать номер регулярным выражением из фразы для человека значит
+ * сломать перенос в тот день, когда фразу перепишут.
+ */
+export async function importOutcomesRun(
+  category: number, after: string,
+): Promise<Said & { next: string | null }> {
   try {
     await requireAdmin();
-    if (!bitrixConfigured()) return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
-
-    const category = Number(form.get('category'));
-    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+    if (!bitrixConfigured()) {
+      return { ok: false, text: 'BITRIX_WEBHOOK не задан.', next: null };
+    }
+    if (!Number.isFinite(category)) {
+      return { ok: false, text: 'Номер воронки не похож на число.', next: null };
+    }
     const kind = demandOf(category);
-    if (!kind) return { ok: false, text: `Воронка ${category} не относится к спросу.` };
-    const after = String(form.get('after') ?? '0').trim() || '0';
+    if (!kind) return { ok: false, text: `Воронка ${category} не относится к спросу.`, next: null };
 
     const pages = Math.ceil(OUTCOME_PER_RUN / 50);
     const [deals, stageRows, linked, agents, aliases, names] = await Promise.all([
@@ -747,7 +764,11 @@ export async function importOutcomes(_prev: Said | null, form: FormData): Promis
     ]);
 
     if (deals.length === 0) {
-      return { ok: true, text: `С номера ${after} сделок больше нет — воронка ${category} пройдена.` };
+      return {
+        ok: true,
+        text: `С номера ${after} сделок больше нет — воронка ${category} пройдена.`,
+        next: null,
+      };
     }
 
     const outcome = outcomesOf(stageRows);
@@ -825,7 +846,8 @@ export async function importOutcomes(_prev: Said | null, form: FormData): Promis
     const last = String(deals[deals.length - 1].ID);
     const tally = await outcomeTally();
 
-    return { ok: true, text: [
+    const more = deals.length >= OUTCOME_PER_RUN;
+    return { ok: true, next: more ? last : null, text: [
       `Воронка ${category}: прогон взял ${deals.length} сделок, с номера ${after}.`,
       `В работе — не тронуто: ${open}.`
         + (orphanStage > 0 ? ` Стадия вне справочника: ${orphanStage}.` : ''),
@@ -839,11 +861,11 @@ export async function importOutcomes(_prev: Said | null, form: FormData): Promis
       `Сейчас в базе: заявок ${tally.total}, из них с номером сделки ${tally.linked};`
         + ` закрытых ${tally.won}, провальных ${tally.lost},`
         + ` нашли сами ${tally.self_found}, отказов ${tally.refused}.`,
-      deals.length < OUTCOME_PER_RUN
-        ? 'Это был последний прогон по этой воронке.'
-        : `Нажмите ещё раз, поставив «с номера» ${last}.`,
+      more
+        ? `Дальше с номера ${last}.`
+        : 'Это был последний прогон по этой воронке.',
     ].join('\n') };
   } catch (e) {
-    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.', next: null };
   }
 }
