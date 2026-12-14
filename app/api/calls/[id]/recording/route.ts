@@ -59,13 +59,18 @@ export async function GET(
           'accept-ranges': 'bytes',
           'content-length': String(archived.size),
         };
-        if (archived.range && 'offset' in archived.range) {
+        // 206 — только когда кусок ПРОСИЛИ. Хранилище возвращает поле
+        // range и у целого объекта, и отвечать по нему значило бы слать
+        // 206 на обычный запрос: ответ «кусок» без запроса куска
+        // некоторые проигрыватели и посредники считают ошибкой.
+        if (range && archived.range && 'offset' in archived.range) {
           const from = archived.range.offset ?? 0;
           const length = archived.range.length ?? (archived.size - from);
           headers['content-range'] = `bytes ${from}-${from + length - 1}/${archived.size}`;
+          headers['content-length'] = String(length);
         }
         return new Response(archived.body, {
-          status: archived.range ? 206 : 200,
+          status: range && archived.range ? 206 : 200,
           headers,
         });
       }
