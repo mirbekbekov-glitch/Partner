@@ -70,7 +70,7 @@ function RoleRow({
         </div>
       ) : row.contract_confirmed === false ? (
         <div className="row" style={{ marginTop: 6 }}>
-          <span className="warn">договор требует подтверждения</span>
+          <span className="warn">устная договорённость</span>
         </div>
       ) : null}
 

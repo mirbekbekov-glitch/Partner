@@ -521,26 +521,40 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                 : 'половина комиссии',
             } : null,
             views: viewsTotal(views),
-          }).map((part, i) => (
+          }).map((part) => (
+            // Точка-разделитель убрана: части стали метками, и между
+            // ними стоит пробел сетки, а не знак препинания.
             <span key={part.text} className={part.tone === 'plain' ? undefined : part.tone}>
-              {i > 0 ? ' · ' : ''}{part.text}
+              {part.text}
             </span>
           ))}
         </p>
 
-        <div className="row">
-          <span className="key">Публикация</span>
-          <span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span>
-          <span className="key">Опубликован</span>
-          <span>{whenOrDash(object.published_at)}</span>
-          <span className="key">Актуально на</span>
-          <span>{whenOrDash(object.actual_at)}</span>
+        {/* Четыре факта полосой: подпись сверху, значение снизу. В одну
+            строку они шли вперемешку — подпись, значение, подпись,
+            значение, — и глазу приходилось разбирать, где кончается одна
+            пара и начинается следующая. */}
+        <dl className="facts">
+          <div>
+            <dt>Публикация</dt>
+            <dd><span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span></dd>
+          </div>
+          <div>
+            <dt>Опубликован</dt>
+            <dd>{whenOrDash(object.published_at)}</dd>
+          </div>
+          <div>
+            <dt>Актуально на</dt>
+            <dd>{whenOrDash(object.actual_at)}</dd>
+          </div>
           {/* Просмотры считаются с 9 декабря и задним числом не
               добираются: у давних объявлений здесь ноль, и это не
               поломка. */}
-          <span className="key">Просмотры за неделю</span>
-          <span>{viewsTotal(views)}</span>
-        </div>
+          <div>
+            <dt>Просмотры за неделю</dt>
+            <dd>{viewsTotal(views)}</dd>
+          </div>
+        </dl>
         {/* Выгрузка на площадки. Две разные причины не доехать, и обе
             должны быть видны тому, кто может их закрыть: вид объекта,
             который яндексовский фид не берёт, и незаполненные поля, без
@@ -559,7 +573,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             </span>
           </div>
         ) : null}
-        <div className="row" style={{ marginTop: 8 }}>
+        <div className="factrow">
           <span className="key">Выгрузка</span>
           {feedGaps.length === 0 ? (
             <span className="ok">объявление уйдёт на площадки</span>
@@ -580,7 +594,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             приходила ни разу. Теперь рядом стоит имя забравшего, и
             решает человек, а не наша догадка. */}
         {exported ? (
-          <div className="row" style={{ marginTop: 8 }}>
+          <div className="factrow">
             <span className="key">MHouse</span>
             {exported.exportedAt && exported.status === 'exported' ? (
               <span>
@@ -618,7 +632,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             сайте он показывается как обычно.
           </p>
         ) : null}
-        <div className="row" style={{ marginTop: 8 }}>
+        <div className="factrow">
           <span className="key">Договор</span>
           {mandate ? (
             <>
@@ -685,7 +699,10 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           изменения уходят в каталог сразу. */}
       {canEdit === true ? (
         <div className="actions" style={{ marginBottom: 4 }}>
-          <Link className="btn" href={`/cabinet/objects/${object.id}/edit`}>
+          {/* Чернилами, а не фирменным красным: красный на экране один,
+              и он за кнопкой «Создать» в шапке. «Редактировать» —
+              главное действие карточки, ему хватает заливки тёмным. */}
+          <Link className="btn ink" href={`/cabinet/objects/${object.id}/edit`}>
             Редактировать
           </Link>
         </div>
