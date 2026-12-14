@@ -1317,13 +1317,14 @@ function personSearch(
  * её исход главнее этапа; без этапа колонка следует из статуса.
  */
 const DEMAND_STAGE = (r: string) => `case
-    -- Отказ от сотрудничества проверяется ПЕРВЫМ. Статусом он lost —
+    -- Названные исходы проверяются ПЕРВЫМИ. Статусом они lost —
     -- седьмого значения в CHECK'е статуса нет, — и проверка статуса
-    -- первой стёрла бы его в общий отвал. А это список на повторный
-    -- обзвон: 93 контакта, с которыми ещё будут разговаривать.
+    -- первой стёрла бы их в общий отвал. А разница существенная:
+    -- «нашли сами» это провал, «отказ от сотрудничества» — список на
+    -- повторный обзвон, 93 человека, с которыми ещё будут разговаривать.
     -- Повторяет demandStageOf в lib/request-labels.ts: разъедутся —
     -- доска и карточка заявки скажут про неё разное.
-    when ${r}.stage = 'refused' then 'refused'
+    when ${r}.stage in ('refused', 'self_found') then ${r}.stage
     when ${r}.status in ('in_deal', 'closed', 'lost') then ${r}.status
     when ${r}.stage is not null then ${r}.stage
     when ${r}.status = 'in_showings' then 'showings'
@@ -1360,15 +1361,16 @@ export async function requirementList(query: {
   const where: string[] = ['1 = 1'];
   let n = 1;
 
-  /* СТАТУС. «Отказ от сотрудничества» — не отдельный статус в базе, а
-     этап при статусе lost, и в отборе он ведёт себя как статус: иначе
-     найти эти заявки нечем, а в отвале они создают видимость провала,
-     которого не было. Поэтому отвал отбирается БЕЗ отказов, а отказы —
-     своим пунктом. */
-  if (query.status === 'refused') {
-    where.push(`r.stage = 'refused'`);
+  /* СТАТУС. «Нашли сами» и «отказ от сотрудничества» — не отдельные
+     статусы в базе, а этапы при статусе lost, и в отборе ведут себя как
+     статусы: иначе найти эти заявки нечем. Отвал отбирается БЕЗ них —
+     он остаётся тем, что пришло из Битрикса со своей причиной. */
+  if (query.status === 'refused' || query.status === 'self_found') {
+    where.push(`r.stage = ?${++n}`); params.push(query.status);
   } else if (query.status === 'lost') {
-    where.push(`r.status = 'lost' and coalesce(r.stage, '') <> 'refused'`);
+    where.push(
+      `r.status = 'lost' and coalesce(r.stage, '') not in ('refused', 'self_found')`,
+    );
   } else if (query.status) {
     where.push(`r.status = ?${++n}`); params.push(query.status);
   }

@@ -44,7 +44,7 @@ export type Said = { ok: boolean; text: string };
 
 /** Исход по-русски. Один словарь на все отчёты переноса. */
 const OUTCOME_RU: Record<Outcome, string> = {
-  won: 'ВЫИГРАНА', lost: 'провалена',
+  won: 'ВЫИГРАНА', lost: 'провалена', self_found: 'нашли сами',
   refused: 'отказ от сотрудничества', open: 'в работе',
 };
 
@@ -102,7 +102,9 @@ export async function stages(_prev: Said | null, form: FormData): Promise<Said> 
     }
 
     const lines = [`Воронка ${category}: сделок ${deals.length}, стадий ${list.length}.`, ''];
-    const tally: Record<Outcome, number> = { won: 0, lost: 0, refused: 0, open: 0 };
+    const tally: Record<Outcome, number> = {
+      won: 0, lost: 0, self_found: 0, refused: 0, open: 0,
+    };
     for (const st of list) {
       const n = count.get(st.STATUS_ID) ?? 0;
       const outcome = outcomeOfStage(st);
@@ -115,6 +117,7 @@ export async function stages(_prev: Said | null, form: FormData): Promise<Said> 
       );
     }
     lines.push('', `Выиграно ${tally.won}, провалено ${tally.lost},`
+      + ` нашли сами ${tally.self_found},`
       + ` отказ от сотрудничества ${tally.refused}, в работе ${tally.open}.`);
 
     // Стадии, которых нет в справочнике, но на которых стоят сделки:
@@ -635,7 +638,9 @@ export async function outcomeReport(_prev: Said | null, form: FormData): Promise
     ]);
 
     const outcome = outcomesOf(stageRows);
-    const tally: Record<Outcome, number> = { won: 0, lost: 0, refused: 0, open: 0 };
+    const tally: Record<Outcome, number> = {
+      won: 0, lost: 0, self_found: 0, refused: 0, open: 0,
+    };
     for (const d of deals) tally[outcome.get(String(d.STAGE_ID)) ?? 'open'] += 1;
 
     const p = pairDeals(deals, reqs);
@@ -654,6 +659,7 @@ export async function outcomeReport(_prev: Said | null, form: FormData): Promise
     return { ok: true, text: [
       `Воронка ${category} (${kind === 'rent' ? 'аренда' : 'покупка'}): сделок ${deals.length}.`,
       `Исходы: выиграно ${tally.won}, провалено ${tally.lost},`
+        + ` нашли сами ${tally.self_found},`
         + ` отказ от сотрудничества ${tally.refused}, в работе ${tally.open}.`,
       '',
       `Уже привязано номером сделки: ${alreadyLinked}.`,
@@ -831,7 +837,8 @@ export async function importOutcomes(_prev: Said | null, form: FormData): Promis
       ...(onMe > 0 ? [`Поставлено на вас — ответственного не нашлось среди агентов: ${onMe}.`] : []),
       '',
       `Сейчас в базе: заявок ${tally.total}, из них с номером сделки ${tally.linked};`
-        + ` закрытых ${tally.won}, провальных ${tally.lost}, отказов ${tally.refused}.`,
+        + ` закрытых ${tally.won}, провальных ${tally.lost},`
+        + ` нашли сами ${tally.self_found}, отказов ${tally.refused}.`,
       deals.length < OUTCOME_PER_RUN
         ? 'Это был последний прогон по этой воронке.'
         : `Нажмите ещё раз, поставив «с номера» ${last}.`,

@@ -15,12 +15,14 @@
  * Исход сделки.
  *
  *   won     — сдали или продали через нас;
- *   lost    — не сдали; собственник сдал сам — тоже сюда;
+ *   lost    — не сдали: дорого, не вышли на связь, приостановили поиски;
+ *   self_found — сняли или купили МИМО НАС. Провал, как бы хорошо ни шла
+ *             работа до того: успех у агентства один — сделка через нас;
  *   refused — собственник не захотел работать с нами. НЕ провал: таких
  *             оставляют, чтобы позже перезвонить и переубедить;
  *   open    — ещё в работе.
  */
-export type Outcome = 'won' | 'lost' | 'refused' | 'open';
+export type Outcome = 'won' | 'lost' | 'self_found' | 'refused' | 'open';
 
 /** Стадия воронки в том виде, в каком её отдаёт crm.status.list. */
 export type OutcomeStage = { STATUS_ID: string; NAME: string; SEMANTICS: string | null };
@@ -59,9 +61,38 @@ function flat(name: string): string {
  * как бы ни назывался договор.
  */
 export function outcomeOfStage(stage: OutcomeStage): Outcome {
-  if (flat(stage.NAME).includes('отказ от сотрудничества')) return 'refused';
-  return SEMANTICS[(stage.SEMANTICS ?? '').trim().toUpperCase()] ?? 'open';
+  const name = flat(stage.NAME);
+  if (name.includes('отказ от сотрудничества')) return 'refused';
+
+  const outcome = SEMANTICS[(stage.SEMANTICS ?? '').trim().toUpperCase()] ?? 'open';
+  // Уточняем ТОЛЬКО провал. Выигранную сделку название не переназначает:
+  // Битрикс знает исход лучше, а ошибка здесь объявила бы провалом то, за
+  // что агентство получило комиссию.
+  return outcome === 'lost' && SELF_FOUND.some((p) => name.includes(p))
+    ? 'self_found'
+    : outcome;
 }
+
+/**
+ * Названия стадий, означающих «нашли сами».
+ *
+ * В воронке «Снять в аренду» это «Сняли в другом месте» — 197 сделок.
+ * Остальные провальные стадии там про другое: «ДОРОГО» (3213),
+ * «Приостановили поиски» (379), «Анализ причины провала» (241), и
+ * валить их в одну кучу значит потерять единственное различие, которое
+ * агентство и хочет видеть: ушёл клиент по цене или снял мимо нас.
+ *
+ * Список явный, а не догадка по словам вроде «сам»: «сами приостановили
+ * поиски» попало бы под такое правило и соврало бы о 379 сделках.
+ */
+const SELF_FOUND = [
+  'сняли в другом',
+  'купили в другом',
+  'нашли сами',
+  'нашли сам',
+  'снял сам',
+  'сдал сам',
+];
 
 /**
  * Что означает SEMANTICS. ТАБЛИЦЕЙ ЦЕЛИКОМ, не разбором по префиксу.
@@ -129,6 +160,8 @@ export function landingOf(outcome: Outcome, stageName: string): Landing | null {
       return { status: 'closed', stage: 'closed', closedReason: stageName.trim() || null };
     case 'lost':
       return { status: 'lost', stage: null, closedReason: stageName.trim() || 'провалена в Битриксе' };
+    case 'self_found':
+      return { status: 'lost', stage: 'self_found', closedReason: 'нашли сами' };
     case 'refused':
       return { status: 'lost', stage: 'refused', closedReason: 'отказ от сотрудничества' };
     // Открытую сделку перенос исходов НЕ трогает: её этап поставил первый

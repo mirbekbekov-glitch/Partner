@@ -764,6 +764,43 @@ export default {
     await throws('«в сделке» доской не ставится (инвариант 2)',
       () => setRequirementStage(stagedSale.id, 'in_deal'), Invalid);
 
+    /* ИСХОД СТАВИТСЯ ЩЕЛЧКОМ, как и обычный этап.
+     *
+     * Раньше здесь стоял отказ на всё завершающее: исход требовал
+     * причины, а щелчком её не спросишь. Теперь причина и есть название
+     * этапа, и завершать можно с доски и с карточки — иначе исход
+     * отмечают через «Редактировать» по заявке за раз и при пяти
+     * тысячах заявок не отмечают вовсе. */
+    const won = await setRequirementStage(stagedRent.id, 'closed');
+    check('«Закрыто нами» ставится щелчком и даёт статус «закрыта»',
+      won.stage === 'closed' && won.status === 'closed',
+      `${won.stage} / ${won.status}`);
+    // Это не провал, и причины у него нет: закрыли мы.
+    check('у закрытого нами причины нет', won.closed_reason === null,
+      String(won.closed_reason));
+
+    const self = await setRequirementStage(stagedRent.id, 'self_found');
+    check('«Нашли сами» — провал со своей причиной',
+      self.stage === 'self_found' && self.status === 'lost'
+      && self.closed_reason === 'нашли сами',
+      `${self.stage} / ${self.status} / ${self.closed_reason}`);
+    // Отбор по исходу — то, ради чего исходы и различаются. В общем
+    // отвале «нашли сами» искать нечем.
+    check('отбор находит заявку по исходу «нашли сами»',
+      (await requirementList({ status: 'self_found', perPage: 200 })).rows
+        .some((r) => r.id === stagedRent.id));
+    check('общий отвал «нашли сами» к себе не записывает',
+      !(await requirementList({ status: 'lost', perPage: 200 })).rows
+        .some((r) => r.id === stagedRent.id));
+
+    const reopened = await setRequirementStage(stagedRent.id, 'showings');
+    check('заявку можно вернуть в работу тем же щелчком',
+      reopened.stage === 'showings' && reopened.status === 'in_showings');
+    // Причина живёт ровно столько, сколько исход: иначе карточка
+    // объясняла бы провал, которого больше нет.
+    check('возврат в работу убирает причину', reopened.closed_reason === null,
+      String(reopened.closed_reason));
+
     // Статус сменили мимо этапа — этап сбрасывается, колонка следует
     // из статуса, а не застревает на «Принимают решение».
     await setRequirementStage(stagedRent.id, 'deciding');
