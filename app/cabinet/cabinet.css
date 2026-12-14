@@ -3026,3 +3026,37 @@ a.tbl-sub:hover { color: var(--accent); }
    уже можно послушать, — поэтому контурная и мелкая. */
 .transcribe-ask { margin-top: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .transcribe-ask button { font-size: 0.8125rem; padding: 5px 12px; }
+
+/* ── Записка для своих ────────────────────────────────────
+   Знание агентства об объекте: код домофона, у кого ключ, о чём
+   договорились на словах. Живёт на карточке отдельной панелью, а не
+   заметкой в хронологии: хронология отвечает на «что происходило», а
+   это не событие, и в ленте оно к декабрю уезжает на двадцать записей
+   вниз.
+
+   Замок и тёплая подложка — чтобы случайно не прочесть это вслух
+   клиенту, открыв карточку при нём. Не красная: это не тревога и не
+   ошибка, а обычная рабочая тайна. */
+.obj-private { background: var(--sunk); border-color: var(--line); }
+
+.obj-private h3 { display: flex; align-items: center; gap: 7px; }
+.obj-private h3 svg { color: var(--muted); flex: none; }
+
+/* pre-wrap: записку пишут строками — код, ключ, подъезд, — и склеенная в
+   абзац она перестаёт быть списком. */
+.obj-private-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 12px;
+}
+
+.obj-private textarea { width: 100%; resize: vertical; }
+.obj-private .actions { margin-top: 10px; }
+
+/* Кому видно — мелким и в самом низу. Это не то, что читают каждый раз,
+   но ровно то, что нужно знать, когда пишешь сюда в первый раз. */
+.obj-private-who {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}

@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { stateLabel } from '@/lib/object-state';
 import { StageBar, type Stage } from '../../StageBar';
 import { AddPerson } from '../AddPerson';
-import { addObjectPerson } from '../people-actions';
+import { addObjectPerson, saveObjectNote } from '../people-actions';
+import { PrivateNote } from '../PrivateNote';
 import { moveObjectStage } from '../../funnels/supply-actions';
 import { KIND_LABEL, PUBLICATION_TONE, areaText } from '@/lib/request-labels';
 import { notFound } from 'next/navigation';
@@ -466,6 +467,23 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </p>
             </div>
           </section>
+
+          {/* ЗАПИСКА ДЛЯ СВОИХ. Показывается ровно тем, кто и так видит
+              точный адрес: ведущему агенту, его подтверждённому агентству
+              и админу. Это одна тайна и одно право — заводить под неё
+              второе правило значит однажды разойтись с первым молча.
+
+              Агент чужого агентства не видит блок вовсе, а не видит его
+              пустым: пустая рамка с замком сообщает, что тайна есть, и
+              этого уже достаточно, чтобы начать выяснять. */}
+          {object.address_exact ? (
+            <PrivateNote
+              objectId={object.id}
+              note={object.private_note}
+              canEdit={canEdit === true}
+              action={saveObjectNote}
+            />
+          ) : null}
         </aside>
 
         <div>

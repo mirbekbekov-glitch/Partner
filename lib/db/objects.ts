@@ -407,6 +407,39 @@ const EDITABLE = [
   'commercial_type', 'room_location', 'parking_type', 'build_year',
 ] as const;
 
+/**
+ * Записка для своих — сохранить.
+ *
+ * Отдельной функцией, а не полем в updateObject: правка объекта пишет
+ * аудит с разбором «что на что поменялось», и записка попала бы туда
+ * целиком. А в ней ровно то, ради чего она заведена, — код домофона, у
+ * кого ключ, почему собственник торопится. В журнале правок этому не
+ * место: журнал читают шире, чем саму записку.
+ *
+ * Право на правку — то же, что у объекта: завёл, ведёт по действующему
+ * договору, админ. Читают записку шире (всё агентство), пишет тот, кто
+ * за объект отвечает: иначе знание об объекте правит кто угодно из
+ * агентства, а спросить за него некого.
+ */
+export async function setObjectNote(id: string, note: string): Promise<void> {
+  await requireAgent();
+
+  if (!(await canEditObject(id))) {
+    throw new Forbidden(
+      'Записку для своих правит тот, кто объект завёл, listing-агент '
+      + 'активного договора или администратор',
+    );
+  }
+
+  const text = note.trim();
+  // Пустая строка и NULL — одно и то же состояние: записки нет. Хранить
+  // их по-разному значит однажды проверить не то.
+  await stmt(
+    'update objects set private_note = ?2, updated_at = ?3 where id = ?1',
+    id, text === '' ? null : text, now(),
+  ).run();
+}
+
 export async function updateObject(id: string, patch: ObjectPatch): Promise<ObjectView> {
   const agent = await requireAgent();
 
