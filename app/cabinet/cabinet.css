@@ -3021,3 +3021,8 @@ a.tbl-sub:hover { color: var(--accent); }
    ссылка на действие, — поэтому без фирменного красного. */
 .crm-content details.terms > summary { color: var(--fg); }
 .crm-content details.terms > summary:hover { color: var(--accent); }
+
+/* Кнопка «Расшифровать» под записью: действие второстепенное — запись
+   уже можно послушать, — поэтому контурная и мелкая. */
+.transcribe-ask { margin-top: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.transcribe-ask button { font-size: 0.8125rem; padding: 5px 12px; }
