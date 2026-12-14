@@ -22,7 +22,8 @@ import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
-  confirmActual, createObject, deleteObject, getObject, publishObject, restoreObject, setObjectIntakeStage, updateObject, withdrawObject,
+  confirmActual, createObject, deleteObject, getObject, publishObject, restoreObject,
+  setObjectIntakeStage, setObjectNote, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
   createMandate, expireMandates, setMandateContract, setMandateTerms,
@@ -10808,6 +10809,71 @@ export default {
       // в Битриксе, и уточнённый разбор должен до заявки доезжать.
       check('повторный прогон обновляет текст',
         seen?.body === 'Созвон перенесён на понедельник', String(seen?.body));
+    }
+
+    // --- Записка для своих -------------------------------------------------
+    //
+    // Знание агентства об объекте: код домофона, у кого ключ, о чём
+    // договорились на словах. Видна по тому же правилу, что точный адрес,
+    // и проверять надо прежде всего то, КОМУ ОНА НЕ ВИДНА: ошибка здесь
+    // не ломает экран, она тихо отдаёт чужому агентству рабочую тайну.
+    {
+      await loginAs(db, anna);
+      const obj = 'note-obj-1';
+      await db.prepare(
+        `insert into objects
+           (id, kind, deal_type, address, city, zone, rooms, price_minor, currency,
+            photos, search_text, publication_state, actual_at, created_by_agent_id,
+            created_at, updated_at)
+         values (?, 'flat', 'rent', 'Тыныстанова 99', 'Бишкек', 'Центр', 3, 192720_00,
+                 'KGS', '[]', 'тыныстанова 99', 'draft', ?, ?, ?, ?)`,
+      ).bind(obj, iso(), anna, iso(), iso()).run();
+      await setObjectNote(obj, 'Код домофона 1234, ключ у соседа справа');
+
+      check('свой объект — записка видна',
+        (await objectCard(obj))?.private_note === 'Код домофона 1234, ключ у соседа справа');
+
+      // Коллега по ПОДТВЕРЖДЁННОМУ агентству: видит.
+      const mate = await seedAgent(db, 'note-mate');
+      await db.prepare(
+        `update agents set organization_id = (select organization_id from agents where id = ?),
+                           org_confirmed = 1 where id = ?`,
+      ).bind(anna, mate).run();
+      await loginAs(db, mate);
+      check('коллега по агентству записку видит',
+        (await objectCard(obj))?.private_note !== null);
+
+      // Тот же коллега, но агентство ещё не подтверждено админом. Это и
+      // есть дыра, ради которой правило требует подтверждения: иначе любой
+      // вписал бы «Liberterra» и прочитал записки всей базы.
+      await db.prepare('update agents set org_confirmed = 0 where id = ?').bind(mate).run();
+      await loginAs(db, mate);
+      check('неподтверждённому агентству записка не видна',
+        (await objectCard(obj))?.private_note === null);
+
+      // Агент чужого агентства.
+      const rival = await seedAgent(db, 'note-rival');
+      await loginAs(db, rival);
+      const seen = await objectCard(obj);
+      check('чужому агентству записка не видна', seen?.private_note === null);
+      // И адрес ему тоже не точный — это одно право, и расходиться они
+      // не должны.
+      check('чужому агентству и адрес не точный',
+        seen?.address !== 'Тыныстанова 99' && !seen?.address_exact,
+        String(seen?.address));
+
+      // Писать может только тот, кто отвечает за объект.
+      let refused = false;
+      try { await setObjectNote(obj, 'подменил'); } catch { refused = true; }
+      check('чужой агент записку не перепишет', refused);
+      await loginAs(db, anna);
+      check('и она осталась прежней',
+        (await objectCard(obj))?.private_note === 'Код домофона 1234, ключ у соседа справа');
+
+      // Пустая строка стирает записку, а не хранит пробел.
+      await setObjectNote(obj, '   ');
+      check('пустая записка стирается в NULL',
+        (await objectCard(obj))?.private_note === null);
     }
 
     // --- Сводка под фильтром и полоса дел ---------------------------------

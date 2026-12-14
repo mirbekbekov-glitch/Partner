@@ -955,9 +955,15 @@ export async function objectCard(id: string) {
     owner_phone: string | null; has_owner: number;
     intake_stage: string; intake_lost_reason: string | null;
     created_by_name: string | null; responsible_name: string | null;
+    // Записка для своих и признак того, что адрес виден точным. Оба — под
+    // ОДНИМ правилом addressExact: это одна и та же тайна агентства, и
+    // двух правил к ней быть не должно.
+    private_note: string | null; address_exact: number;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
             o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
+            case when ${exact.sql} then o.private_note end as private_note,
+            (${exact.sql}) as address_exact,
             o.rooms, o.area,
             o.floor, o.floors_total, o.price_minor / 100.0 as price, o.currency,
             o.photos, o.photo_captions, o.description, o.publication_state,
