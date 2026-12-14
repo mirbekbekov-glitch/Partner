@@ -434,8 +434,9 @@ export default async function ObjectsList({
                     <span className="tag">
                       {stateLabel(o.publication_state, o.withdrawn_reason, o.deal_type as 'rent' | 'sale')}
                     </span>
-                    {/* Состояние мандата важнее остального: без активного
-                        объект нельзя опубликовать. */}
+                    {/* Состояние мандата важнее остального: публиковать без
+                        него теперь можно, но условия с собственником тогда
+                        нигде не записаны — и это надо видеть в списке. */}
                     {!o.mandate_id ? (
                       <span className="tbl-note">
                         <span className="warn">без договора</span>

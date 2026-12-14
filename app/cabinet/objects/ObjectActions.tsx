@@ -9,6 +9,8 @@ type Props = {
   publicationState: string;
   activeMandateId: string | null;
   canEdit: boolean;
+  /** Чего не хватает площадкам. Спрашиваем об этом перед публикацией. */
+  feedGaps: string[];
 };
 
 function Act({
@@ -109,7 +111,7 @@ function FinishObject({ objectId, dealType }: {
 }
 
 export function ObjectActions({
-  objectId, dealType, publicationState, activeMandateId, canEdit,
+  objectId, dealType, publicationState, activeMandateId, canEdit, feedGaps,
 }: Props) {
   if (!canEdit) {
     return (
@@ -122,16 +124,31 @@ export function ObjectActions({
 
   return (
     <div className="actions">
-      {/* Без активного мандата публиковать нечего — кнопку не показываем,
-          иначе она только собирала бы отказы (инвариант 1). */}
-      {activeMandateId && publicationState !== 'published' ? (
-        <Act objectId={objectId} what="publish" label="Опубликовать" />
+      {/* Публикуется и без договора: договор перестал быть условием, а
+          объект без него помечен на карточке и в списке.
+
+          Нехватку полей для площадок спрашиваем ДО публикации, а не
+          показываем после. Разница в том, кто кого ищет: после
+          публикации агент узнаёт о нехватке, только если вернётся на
+          карточку, — а до публикации он уже здесь и правит сразу.
+          Отказа нет: на своём сайте объект покажется и так. */}
+      {publicationState !== 'published' ? (
+        <Act
+          objectId={objectId}
+          what="publish"
+          label="Опубликовать"
+          confirmText={feedGaps.length > 0
+            ? `На сайте объект покажется, а на площадки не уйдёт:`
+              + ` не хватает ${feedGaps.join(', ')}.`
+              + ` Опубликовать всё равно?`
+            : undefined}
+        />
       ) : null}
 
       {/* Из архива — возврат в работу. Ведёт в черновик, а не сразу на
-          витрину: объект мог уйти с закрытым договором, а без действующего
-          публиковать нельзя. Из черновика его публикуют, когда договор
-          снова в силе. */}
+          витрину: объект ушёл с рынка, и прежде чем показывать его снова,
+          кто-то должен подтвердить, что он опять продаётся. Из черновика
+          публикуют одной кнопкой. */}
       {publicationState === 'withdrawn' ? (
         <Act
           objectId={objectId}

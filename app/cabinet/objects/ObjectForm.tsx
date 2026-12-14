@@ -497,14 +497,15 @@ export function ObjectForm({
 
           <h2>Договор</h2>
           <p className="key">
-            Без договора объект нельзя опубликовать. Можно оставить пустым
-            и заключить договор позже — объект останется черновиком.
+            Можно оставить пустым и заключить договор позже: публиковать
+            объект это не мешает. Но пока договора нет, условия с
+            собственником нигде не записаны, и объект помечен в списке.
           </p>
           <div className="grid2">
             <div className="field">
               <label className="key" htmlFor="mandate_kind">Вид договора</label>
               <select id="mandate_kind" name="mandate_kind" defaultValue="">
-                <option value="">без договора — черновик</option>
+                <option value="">без договора</option>
                 <option value="exclusive">эксклюзив</option>
                 <option value="non_exclusive">неэксклюзив</option>
               </select>

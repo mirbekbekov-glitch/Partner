@@ -283,8 +283,12 @@ export default {
     });
     check('объект рождается черновиком', obj.publication_state === 'draft');
 
-    await throws('инв.1: публикация без мандата отклонена',
-      () => publishObject(obj.id), Conflict);
+    // Договор перестал быть условием публикации: он слишком дорого
+    // стоил — шесть полей формы ради кнопки, — и половина объектов
+    // оседала в черновиках. Защита переведена в метку на карточке.
+    const early = await publishObject(obj.id);
+    check('публикуется без мандата', early.publication_state === 'published');
+    await withdrawObject(obj.id, 'paused');
 
     const mandate = await createMandate({ object_id: obj.id, kind: 'non_exclusive' });
     const published = await publishObject(obj.id);
