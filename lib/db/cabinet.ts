@@ -2520,7 +2520,7 @@ export async function cabinetCounters() {
   const visible = contactVisible('c', me.id, me.admin).sql;
 
   return one<{
-    objects: number; published: number; need_mandate: number;
+    objects: number; published: number; need_mandate: number; verbal_old: number;
     contacts: number; requirements: number; open_requirements: number;
     matches: number; open_deals: number; tasks_overdue: number;
     leads_new: number; requests_new: number;
@@ -2529,13 +2529,24 @@ export async function cabinetCounters() {
        (select count(*) from objects o where ${editable}) as objects,
        (select count(*) from objects o
          where o.publication_state = 'published' and ${editable}) as published,
-       -- Объект без активного мандата опубликовать нельзя (инвариант 1),
-       -- поэтому это не статистика, а список дел.
+       -- Объект без активного мандата: условия с собственником нигде не
+       -- записаны. Публиковать его теперь можно, но спорить о комиссии
+       -- будет нечем — поэтому это список дел, а не статистика.
        (select count(*) from objects o
          where ${editable}
            and not exists (select 1 from mandates m
                             where m.object_id = o.id and m.status = 'active'))
          as need_mandate,
+       -- Устная договорённость, которой больше месяца. Само по себе
+       -- работать без бумаги — нормально, и мы ничего за это не снимаем.
+       -- Но через месяц это уже не «пока не дошли руки», а решение,
+       -- которое стоит либо закрепить, либо принять сознательно.
+       (select count(*) from objects o
+         join mandates m on m.object_id = o.id and m.status = 'active'
+         where ${editable}
+           and coalesce(m.contract_confirmed, 0) = 0
+           and m.valid_from <= date(?2, '-30 days'))
+         as verbal_old,
        (select count(*) from contacts c where ${visible}) as contacts,
        (select count(*) from requirements r where r.agent_id = ?1) as requirements,
        (select count(*) from requirements r

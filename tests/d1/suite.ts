@@ -4670,6 +4670,10 @@ export default {
     check('счётчики главной считают только своё',
       (counters?.open_deals ?? 0) === 0 && (counters?.objects ?? 0) === 0,
       `сделок ${counters?.open_deals}, объектов ${counters?.objects}`);
+    // Устная договорённость считается только после месяца: свежая — это
+    // нормальная работа, а не повод звать агента на дашборде.
+    check('свежая устная договорённость в напоминание не идёт',
+      (counters?.verbal_old ?? 0) === 0, `устных старше месяца: ${counters?.verbal_old}`);
 
     await loginAs(db, anna);
 
