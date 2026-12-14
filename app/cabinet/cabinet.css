@@ -2773,37 +2773,92 @@ a.tbl-sub:hover { color: var(--accent); }
 .dash-table thead th:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); padding-left: 10px; }
 .dash-table thead th:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; padding-right: 10px; }
 
-/* ── Главный блок дашборда ────────────────────────────────
-   Комиссия за период — то, ради чего дашборд открывают. Заливка
-   графитом, а не фирменным красным: красный на блоке в пол-экрана
-   читается как тревога, а здесь ничего тревожного нет. Красный
-   остаётся внутри — на шкале факта и в легенде, где он означает
-   «закрыто».
 
-   В тёмной теме графит совпал бы с фоном, поэтому там блок,
-   наоборот, светлее фона. */
-.dash-fee {
-  background: linear-gradient(150deg, #212934, #141A22 70%);
-  border-color: #2C3542;
-  color: #F4F6F8;
-}
-.dash-fee .dash-kpi-label,
-.dash-fee .dash-fee-plan,
-.dash-fee .dash-legend,
-.dash-fee .key { color: #A8B4C4; }
-.dash-fee a { color: #CBD6E6; }
-.dash-fee a:hover { color: #FFFFFF; }
-.dash-fee .dash-meter { background: rgba(255, 255, 255, 0.12); }
-.dash-fee .dash-meter-plan { background: #F4F6F8; }
-.dash-fee .sw.plan { background: #F4F6F8; }
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД ПО ПРАВИЛАМ МАКЕТА
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .dash-fee {
-    background: linear-gradient(150deg, #27303C, #1B222C 70%);
-    border-color: #3A4452;
-  }
+   Семь правил, по которым собран утверждённый макет. Записаны здесь,
+   потому что следующая правка будет их нарушать, если их не видно:
+
+   1. Один акцент. Фирменный красный — только на главном действии и на
+      полосе закрытой комиссии. Нигде больше.
+   2. Цвет означает, а не украшает: важность строки — полосой слева,
+      этап воронки — своим тоном, остальное нейтральное.
+   3. Иерархию держит типографика: 44 — главное число, 30 —
+      показатели, 16 — заголовки разделов, 13 — подписи. Цифры
+      табличные, чтобы стояли в колонку.
+   4. Никаких залитых блоков во весь экран. Вес даёт размер и воздух.
+      Прежняя графитовая заливка главного блока снята отсюда же.
+   5. Сетка в 4 пикселя: отступы 8/12/16/20, два радиуса, одна тень.
+   6. Строка таблицы 48 пикселей, числа вправо, инициалы кружком.
+   7. Пусто — тоже состояние: одна строка с объяснением вместо поля.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── 1 и 4. Главный блок без заливки ─────────────────────
+   Акцентная полоса в три пикселя вместо прямоугольника в пол-экрана:
+   столько же внимания, в сто раз меньше краски. */
+.dash-fee { position: relative; overflow: hidden; }
+.dash-fee::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
 }
-:root[data-theme='dark'] .dash-fee {
-  background: linear-gradient(150deg, #27303C, #1B222C 70%);
-  border-color: #3A4452;
+.dash-fee-fact { font-size: 2.75rem; line-height: 1; }
+.dash-fee-row { margin: 10px 0 18px; }
+/* Шкала тоньше и в рамке: это полоса-показатель, а не поле ввода. */
+.dash-meter { height: 8px; border: 1px solid var(--line); background: var(--sunk); }
+
+/* ── 2. Важность — полосой слева ─────────────────────────
+   Контур целиком в цвете спорил с текстом, заливка забирала строку
+   целиком. Полоса в три пикселя кодирует важность на краю, где её
+   ловит боковое зрение, и оставляет текст на белом. */
+.dash-attn li {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--c-steel);
+  background: var(--panel);
+}
+.dash-attn li.bad { border-left-color: var(--c-rose); border-color: var(--line); }
+.dash-attn li.warn { border-left-color: var(--c-amber); border-color: var(--line); }
+.dash-attn li:hover { background: var(--sunk); border-color: var(--line-ink); }
+
+/* ── 3. Размеры показателей ──────────────────────────────── */
+.dash-kpi-value { font-size: 1.875rem; }
+.dash-spark-fill { fill: color-mix(in srgb, var(--c-green) 12%, transparent); stroke: none; }
+.dash-spark polyline { stroke: var(--c-green); }
+.dash-spark circle { fill: var(--c-green); }
+
+/* ── 6. Таблицы: строка 48, числа вправо, кружок с инициалами ── */
+.dash-table th, .dash-table td { height: 48px; padding: 0 10px; }
+.dash-table thead th {
+  height: 38px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 0 10px;
+}
+/* Числа — вправо и в колонку. Иначе пять строк с «$0» читаются как
+   лесенка, и сравнить их нельзя. */
+.dash-table td { text-align: right; }
+.dash-table thead th + th { text-align: right; }
+.dash-table tbody th { text-align: left; }
+.who { display: inline-flex; align-items: center; gap: 10px; }
+.av {
+  width: 28px; height: 28px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-ink);
+  background: var(--sunk);
+  font-size: 0.71875rem; font-weight: 700; color: var(--muted);
+}
+
+/* ── Переключатели: выбранное — заливкой чернилами ──────────
+   Белая плашка на светло-сером читалась как «ничего не выбрано».
+   Чернила вместо фирменного красного: это не действие, а положение
+   переключателя, и красный тут означал бы тревогу. */
+.dash-switches .seg a[aria-current='page'] {
+  background: var(--fg);
+  color: var(--panel);
+  border-color: var(--fg);
 }

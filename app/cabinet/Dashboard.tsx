@@ -45,6 +45,15 @@ function Sparkline({ series, label }: { series: Array<number | null>; label: str
   return (
     <svg className="dash-spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img"
       aria-label={`${label}: последние ${series.length} периодов`}>
+      {/* Заливка под линией — не украшение: по голой линии в 28 пикселей
+          высотой трудно понять, где верх, а где низ. Заливка даёт форму,
+          которую видно боковым зрением, не вчитываясь в цифры. Рисуется
+          только у сплошного куска: протянуть заливку через разрыв значит
+          соврать о тех периодах, где данных не было. */}
+      {parts.filter((p) => p.length > 1).map((p, i) => (
+        <polygon key={`f${i}`} className="dash-spark-fill"
+          points={`${p[0].split(',')[0]},${h} ${p.join(' ')} ${p[p.length - 1].split(',')[0]},${h}`} />
+      ))}
       {parts.filter((p) => p.length > 1).map((p, i) => (
         <polyline key={i} points={p.join(' ')} fill="none" />
       ))}
@@ -53,6 +62,14 @@ function Sparkline({ series, label }: { series: Array<number | null>; label: str
       ) : null}
     </svg>
   );
+}
+
+/** Инициалы для кружка: две первые буквы слов, а у почты — одна. */
+function initials(name: string): string {
+  const words = name.trim().split(/[\s.]+/).filter(Boolean);
+  if (!words.length) return '?';
+  if (name.includes('@')) return name[0].toUpperCase();
+  return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 }
 
 function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
@@ -311,7 +328,15 @@ export function Dashboard({ d, extra }: {
                 <tbody>
                   {d.agents.map((a) => (
                     <tr key={a.id}>
-                      <th scope="row">{a.name}</th>
+                      <th scope="row">
+                        {/* Инициалы кружком: пять строк с почтой и длинными
+                            именами сравнивать глазом тяжело, а кружок даёт
+                            точку привязки в начале каждой строки. */}
+                        <span className="who">
+                          <span className="av" aria-hidden>{initials(a.name)}</span>
+                          {a.name}
+                        </span>
+                      </th>
                       <td>{usd(a.fee)}</td>
                       <td>{a.closed}</td>
                       <td className={a.response !== null && a.response > 60 ? 'warn' : ''}>
