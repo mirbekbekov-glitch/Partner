@@ -1317,6 +1317,13 @@ function personSearch(
  * её исход главнее этапа; без этапа колонка следует из статуса.
  */
 const DEMAND_STAGE = (r: string) => `case
+    -- Отказ от сотрудничества проверяется ПЕРВЫМ. Статусом он lost —
+    -- седьмого значения в CHECK'е статуса нет, — и проверка статуса
+    -- первой стёрла бы его в общий отвал. А это список на повторный
+    -- обзвон: 93 контакта, с которыми ещё будут разговаривать.
+    -- Повторяет demandStageOf в lib/request-labels.ts: разъедутся —
+    -- доска и карточка заявки скажут про неё разное.
+    when ${r}.stage = 'refused' then 'refused'
     when ${r}.status in ('in_deal', 'closed', 'lost') then ${r}.status
     when ${r}.stage is not null then ${r}.stage
     when ${r}.status = 'in_showings' then 'showings'
@@ -1353,7 +1360,18 @@ export async function requirementList(query: {
   const where: string[] = ['1 = 1'];
   let n = 1;
 
-  if (query.status) { where.push(`r.status = ?${++n}`); params.push(query.status); }
+  /* СТАТУС. «Отказ от сотрудничества» — не отдельный статус в базе, а
+     этап при статусе lost, и в отборе он ведёт себя как статус: иначе
+     найти эти заявки нечем, а в отвале они создают видимость провала,
+     которого не было. Поэтому отвал отбирается БЕЗ отказов, а отказы —
+     своим пунктом. */
+  if (query.status === 'refused') {
+    where.push(`r.stage = 'refused'`);
+  } else if (query.status === 'lost') {
+    where.push(`r.status = 'lost' and coalesce(r.stage, '') <> 'refused'`);
+  } else if (query.status) {
+    where.push(`r.status = ?${++n}`); params.push(query.status);
+  }
   if (query.deal)   { where.push(`r.deal_type = ?${++n}`); params.push(query.deal); }
 
   // Район — внутри JSON-массива зон. like по тексту массива: зон у

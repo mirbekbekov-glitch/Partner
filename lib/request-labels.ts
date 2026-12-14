@@ -171,6 +171,21 @@ export const REQ_STATUS_RU: Record<string, string> = {
 };
 
 /**
+ * Пункты отбора по статусу.
+ *
+ * Шире, чем сами статусы, ровно на один. «Отказ от сотрудничества» в базе
+ * не статус, а этап при статусе lost — седьмого значения CHECK статуса не
+ * знает. Но ищут его именно как статус: это список на повторный обзвон, и
+ * без своего пункта он тонет в пяти тысячах провальных заявок. Отвал при
+ * этом отбирается БЕЗ отказов — иначе он показывает провал, которого не
+ * было (lib/db/cabinet.ts, requirementList).
+ */
+export const REQ_STATUS_FILTER: Record<string, string> = {
+  ...REQ_STATUS_RU,
+  refused: 'отказ от сотрудничества',
+};
+
+/**
  * Текст пожеланий отдельно от справки о происхождении.
  *
  * При переносе из Битрикса к словам клиента дописан хвост «Из Битрикс24:
@@ -240,10 +255,21 @@ export const DEMAND_STAGES: Record<'rent' | 'sale', DemandStage[]> = {
 export const DEMAND_LOCKED: Array<{ key: string; title: string }> = [
   { key: 'in_deal', title: 'В сделке' },
   { key: 'closed', title: 'Закрыта' },
+  // Отказ от сотрудничества — НЕ провал. Собственник не захотел работать
+  // с нами, но его оставляют, чтобы позже перезвонить и переубедить.
+  // В базе он под статусом lost: CHECK статуса знает шесть значений, и
+  // седьмое добавить можно только пересозданием таблицы, а с ней каскадом
+  // связаны подборы. Здесь он живёт своим этапом и своим именем — иначе
+  // 93 контакта на повторный обзвон растворились бы в пяти тысячах
+  // провальных сделок и найти их было бы нечем.
+  { key: 'refused', title: 'Отказ от сотрудничества' },
 ];
 
 /** Где заявка на доске: этап, а если его нет — то, что следует из статуса. */
 export function demandStageOf(status: string, stage: string | null): string {
+  // Отказ проверяется ДО статуса: статусом он lost, и проверка статуса
+  // первой стёрла бы его в общий провал.
+  if (stage === 'refused') return 'refused';
   if (status === 'in_deal' || status === 'closed' || status === 'lost') return status;
   if (stage) return stage;
   return status === 'in_showings' ? 'showings' : status;
@@ -258,7 +284,9 @@ export function demandStageTitle(deal: 'rent' | 'sale', key: string): string {
 
 /** Тон метки этапа: новая — внимание, в работе — синий, сделка — зелёный. */
 export function demandStageTone(key: string): Tone {
-  if (key === 'new') return 'warn';
+  // Отказ не серый: серое читается как «забудь», а по этим и надо
+  // перезвонить. Янтарный — «вернуться к этому».
+  if (key === 'new' || key === 'refused') return 'warn';
   if (key === 'in_deal' || key === 'closed') return 'ok';
   if (key === 'lost') return 'muted';
   return 'info';

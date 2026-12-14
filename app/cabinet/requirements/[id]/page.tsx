@@ -146,9 +146,13 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           ...DEMAND_LOCKED.map((s) => ({ key: s.key, title: s.title, movable: false })),
         ]}
         current={requirement.stage}
-        offLabel={requirement.status === 'lost'
-          ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
-          : null}
+        offLabel={requirement.stage === 'refused'
+          // Отказ от сотрудничества — не отвал, и подписать его отвалом
+          // значит сказать агенту «забудь», когда надо «перезвони».
+          ? 'Отказ от сотрудничества. Не провал: с такими связываются повторно'
+          : requirement.status === 'lost'
+            ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
+            : null}
         id={requirement.id}
         field="stage"
         action={moveRequirement}

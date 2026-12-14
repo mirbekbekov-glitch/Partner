@@ -8,16 +8,14 @@ import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
 import {
-  KIND_LABEL, KIND_FILTER, REQ_STATUS_RU, demandStageTitle, demandStageTone, kindsOf, areaText,
+  KIND_LABEL, KIND_FILTER, REQ_STATUS_FILTER,
+  demandStageTitle, demandStageTone, kindsOf, areaText,
 } from '@/lib/request-labels';
 import { phoneText, telHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Потребности' };
 
 const BASE = '/cabinet/requirements';
-
-
-const STATUS_RU = REQ_STATUS_RU;
 
 export default async function RequirementsList({
   searchParams,
@@ -138,7 +136,7 @@ export default async function RequirementsList({
           <span>Статус</span>
           <select name="status" defaultValue={f.status ?? ''}>
             <option value="">любой</option>
-            {Object.entries(STATUS_RU).map(([k, v]) => (
+            {Object.entries(REQ_STATUS_FILTER).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
