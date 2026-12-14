@@ -8,7 +8,7 @@ import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
 import {
-  DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, splitRequirementText,
+  DEMAND_FINAL, DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, splitRequirementText,
 } from '@/lib/request-labels';
 import { telHref, phoneText } from '@/lib/contact-links';
 
@@ -24,8 +24,13 @@ import { telHref, phoneText } from '@/lib/contact-links';
  * сделки из подбора (инвариант 2): перетащи его человек рукой, мандат и
  * подбор разошлись бы со сделкой. Показываем, но не даём бросить.
  *
- * Завершённых этапов на доске нет: закрытие и потеря требуют причины, а
- * перетаскиванием её не спросишь. Для них открывается карточка.
+ * Колонок у завершённых этапов нет: доска показывает работу, а
+ * закрытая заявка — уже не работа, и колонка на тысячу закрытых сделок
+ * растянула бы доску ни для чего. Но ИСХОД С ДОСКИ СТАВИТСЯ — списком
+ * этапа на самой карточке. Раньше его там не было, потому что исход
+ * требовал причины, а перетаскиванием её не спросишь; теперь причина и
+ * есть название этапа: «Закрыто нами», «Нашли сами», «Отказ от
+ * сотрудничества». Выбрал — карточка ушла с доски.
  */
 /** Та же колонка, но бросать в неё нельзя: «в сделке» ставит сделка. */
 const LOCKED = DEMAND_LOCKED.find((s) => s.key === 'in_deal')!;
@@ -275,6 +280,14 @@ export function Board(
               {STAGES.map((s) => (
                 <option key={s.key} value={s.key}>{s.title}</option>
               ))}
+              {/* Исходы — отдельной группой, чтобы щелчок по «Закрыто
+                  нами» не случался при попытке попасть в «Показы».
+                  Колонок у них нет: выбрал — карточка уходит с доски. */}
+              <optgroup label="чем кончилось">
+                {DEMAND_FINAL.map((s) => (
+                  <option key={s.key} value={s.key}>{s.title}</option>
+                ))}
+              </optgroup>
             </select>
           </label>
         ) : movable ? (
