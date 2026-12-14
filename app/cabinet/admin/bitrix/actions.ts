@@ -3,7 +3,7 @@
 import { requireAdmin } from '@/lib/db/session';
 import {
   bitrixActivities, bitrixCalls, bitrixCategories, bitrixComments, bitrixConfigured,
-  bitrixContacts, bitrixDealsFull, bitrixUserNames,
+  bitrixContacts, bitrixDealsFull, bitrixStages, bitrixUserNames,
 } from '@/lib/bitrix';
 import { bitrixCommentsOf } from '@/lib/bitrix';
 import { toCall } from '@/lib/bitrix-calls';
@@ -44,6 +44,68 @@ export async function funnels(): Promise<Said> {
     if (rows.length === 0) return { ok: true, text: 'Портал не вернул ни одной воронки.' };
 
     return { ok: true, text: rows.map((c) => `${c.ID} — ${c.NAME}`).join('\n') };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/**
+ * Стадии воронки и сколько сделок стоит на каждой.
+ *
+ * Разведка перед переносом исходов. При первом переносе стадия не
+ * сохранялась вовсе: 1343 сделки из Битрикса легли сюда открытыми
+ * потребностями, включая закрытые в 2024 году. Воронка показывает не
+ * текущую работу, а всю историю агентства разом.
+ *
+ * ИСХОД БЕРЁТСЯ У БИТРИКСА, А НЕ УГАДЫВАЕТСЯ ПО НАЗВАНИЮ. У каждой
+ * стадии есть поле SEMANTICS: S — в работе, S:SUCCESS — выиграна,
+ * S:FAILURE — провалена. Называться стадия может как угодно —
+ * «Апологетика», «Роял», — и читать исход из названия значит однажды
+ * объявить проигранной выигранную сделку.
+ */
+export async function stages(_prev: Said | null, form: FormData): Promise<Said> {
+  try {
+    await requireAdmin();
+    if (!bitrixConfigured()) {
+      return { ok: false, text: 'BITRIX_WEBHOOK не задан.' };
+    }
+
+    const category = Number(form.get('category'));
+    if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
+
+    const [list, deals] = await Promise.all([
+      bitrixStages(category),
+      bitrixDealsFull(category),
+    ]);
+
+    const count = new Map<string, number>();
+    for (const d of deals) {
+      const key = String(d.STAGE_ID ?? '');
+      count.set(key, (count.get(key) ?? 0) + 1);
+    }
+
+    const RU: Record<string, string> = {
+      S: 'в работе', 'S:SUCCESS': 'выиграна', 'S:FAILURE': 'провалена',
+      'S:APOLOGY': 'провалена', P: 'в работе',
+    };
+
+    const lines = [`Воронка ${category}: сделок ${deals.length}, стадий ${list.length}.`, ''];
+    for (const st of list) {
+      const n = count.get(st.STATUS_ID) ?? 0;
+      const outcome = RU[st.SEMANTICS ?? ''] ?? `исход не указан (${st.SEMANTICS ?? '—'})`;
+      lines.push(`${String(n).padStart(5)}  ${st.NAME} — ${outcome}  [${st.STATUS_ID}]`);
+    }
+
+    // Стадии, которых нет в справочнике, но на которых стоят сделки:
+    // переименованная или удалённая стадия иначе потерялась бы молча.
+    const known = new Set(list.map((s) => s.STATUS_ID));
+    const orphan = [...count].filter(([k]) => !known.has(k));
+    if (orphan.length) {
+      lines.push('', 'Стадии вне справочника (их исход неизвестен):');
+      for (const [k, n] of orphan) lines.push(`${String(n).padStart(5)}  [${k}]`);
+    }
+
+    return { ok: true, text: lines.join('\n') };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
   }
