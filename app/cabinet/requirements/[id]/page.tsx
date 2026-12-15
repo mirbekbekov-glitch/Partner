@@ -22,7 +22,8 @@ import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
-  DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
+  COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
+  PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
 import { StageBar } from '../../StageBar';
@@ -107,6 +108,11 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const facts = [
     { label: 'Тип', value: requirement.kinds?.length
       ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ') : '' },
+    // Под что ищут — сразу за типом и перед площадью: это то, с чего
+    // начинается разговор, когда подходящее помещение наконец нашлось.
+    { label: 'Под что', value: requirement.activity ?? '' },
+    { label: 'Вид помещения', value: requirement.subkinds?.length
+      ? requirement.subkinds.map((k) => COMMERCIAL_LABEL[k] ?? k).join(', ') : '' },
     { label: 'Площадь', value: areaText(requirement.area_min, requirement.area_max) ?? '' },
     { label: 'Бюджет', value: hasBudget
       ? `${money(requirement.budget_min, requirement.budget_currency)} – ${money(requirement.budget_max, requirement.budget_currency)}`
@@ -117,6 +123,9 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       ? (PURPOSE_LABEL[requirement.purpose] ?? requirement.purpose) : '' },
     { label: 'Срок', value: requirement.deadline
       ? whenDate(requirement.deadline) : '' },
+    // Требования последними: их читают, уже решив показывать объект.
+    { label: 'Требования', value: requirement.needs?.length
+      ? requirement.needs.map((n) => NEED_LABEL[n] ?? n).join(', ') : '' },
   ].filter((f) => f.value);
 
   return (
