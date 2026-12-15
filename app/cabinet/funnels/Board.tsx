@@ -8,7 +8,8 @@ import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
 import {
-  DEMAND_FINAL, DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, splitRequirementText,
+  DEMAND_FINAL, DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, demandStageOf,
+  splitRequirementText,
 } from '@/lib/request-labels';
 import { telHref, phoneText } from '@/lib/contact-links';
 
@@ -301,20 +302,29 @@ export function Board(
             пять-шесть, и они забивали карточку, которую только что
             расчистили. Перетаскивание никуда не делось, список — для тех,
             кому удобнее выбрать, и для телефона. */}
-        {movable && mayMove(r) ? (
+        {/* СПИСОК ЕСТЬ И У ЗАВЕРШЁННЫХ. Пока исход ставила сделка,
+            здесь стояла честная подпись «этап ставит сделка». Теперь
+            исход ставит агент щелчком, и подпись начала врать: заявку,
+            закрытую по ошибке или перенесённую с чужой стадией, с доски
+            было не вернуть — только открывать карточку. А возвращают
+            именно отсюда, глядя на соседние.
+            «В сделке» — единственное исключение: его по-прежнему ставит
+            сделка, созданная из подбора (инвариант 2). Проверяется по
+            самой заявке, а не по колонке: колонка говорит, куда можно
+            БРОСИТЬ карточку, а это другой вопрос. */}
+        {r.status !== 'in_deal' && mayMove(r) ? (
           <label className="board-stage">
             <span className="key">этап</span>
             <select
-              value={r.stage}
+              value={demandStageOf(r.status, r.stage)}
               disabled={pending}
               onChange={(e) => move(r.id, e.target.value)}
             >
               {STAGES.map((s) => (
                 <option key={s.key} value={s.key}>{s.title}</option>
               ))}
-              {/* Исходы — отдельной группой, чтобы щелчок по «Закрыто
-                  нами» не случался при попытке попасть в «Показы».
-                  Колонок у них нет: выбрал — карточка уходит с доски. */}
+              {/* Исходы — отдельной группой, чтобы щелчок по «Успешной
+                  сделке» не случался при попытке попасть в «Показы». */}
               <optgroup label="чем кончилось">
                 {DEMAND_FINAL.map((s) => (
                   <option key={s.key} value={s.key}>{s.title}</option>
@@ -322,10 +332,10 @@ export function Board(
               </optgroup>
             </select>
           </label>
-        ) : movable ? (
-          <p className="key board-line">потребность коллеги</p>
-        ) : (
+        ) : r.status === 'in_deal' ? (
           <p className="key board-line">этап ставит сделка</p>
+        ) : (
+          <p className="key board-line">потребность коллеги</p>
         )}
       </div>
     </article>
