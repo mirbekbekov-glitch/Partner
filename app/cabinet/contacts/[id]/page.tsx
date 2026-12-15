@@ -16,6 +16,9 @@ import { Calls } from '../../Calls';
 import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { MergeForm } from '../MergeForm';
 import { Ownerships, type OwnershipRow, type LinkableObject } from '../Ownerships';
+import { offersOfContact } from '@/lib/db/owner-offers';
+import { offerOutcomeTitle, offerOutcomeTone } from '@/lib/offer-labels';
+import { whenDate } from '@/lib/when';
 import { updateContact } from '../actions';
 
 export const metadata = { title: 'Контакт' };
@@ -31,7 +34,8 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
   const contact = await contactCard(id);
   if (!contact) notFound();
 
-  const [phones, objects, requirements, activities, colleagues, duplicates, linkable, calls] =
+  const [phones, objects, requirements, activities, colleagues, duplicates, linkable, calls,
+         offers] =
     await Promise.all([
       contactPhoneList(id),
       contactObjects(id),
@@ -49,6 +53,10 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       // Звонки ищутся по номерам контакта, поэтому идут тем же запросом
       // параллельно: от phones они не зависят.
       contactCalls(id, CALLS_SHOWN + 1),
+      // Что нам предлагал этот собственник и чем кончилось. Запрос свой,
+      // а не внутри contactObjects: предложение — не объект, объекта у
+      // него может не быть вовсе.
+      offersOfContact(id),
     ]);
 
 
@@ -85,6 +93,35 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
         linkable={(linkable ?? []) as LinkableObject[]}
         canEdit={canEdit}
       />
+
+      {/* ЧТО УЖЕ БЫЛО ПО ОБЪЕКТАМ ЭТОГО СОБСТВЕННИКА.
+          Главное, ради чего история переносилась: агент берётся за
+          объект и видит, что по нему два года назад уже работали и чем
+          это кончилось. Раньше этого не было видно нигде, и на второй
+          круг заходили вслепую. */}
+      {offers.length > 0 ? (
+        <>
+          <h2>Предложения собственника ({offers.length})</h2>
+          <div className="card stack">
+            {offers.map((o) => (
+              <div className="row" key={o.id}>
+                <span className="tbl-main">{o.title}</span>
+                <span className="tag" data-tone={offerOutcomeTone(o.outcome)}>
+                  {offerOutcomeTitle(o.outcome, o.deal_type)}
+                </span>
+                {/* Причина названа своими словами Битрикса: «СЛИШКОМ
+                    ДОРОГО» и «ВЫБРАЛИ ДРУГИХ» — разные разговоры, и
+                    агенту перед звонком важны именно они. */}
+                {o.closed_reason ? <span className="key">{o.closed_reason}</span> : null}
+                <span className="key">
+                  {o.agent_name ?? '—'}
+                  {o.origin_at ? ` · ${whenDate(o.origin_at)}` : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
 
       <h2>Потребности ({(requirements ?? []).length})</h2>
       {(requirements ?? []).length === 0 ? (

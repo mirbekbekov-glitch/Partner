@@ -35,6 +35,9 @@ export type Filters = {
   zone: string | null;
   state: string | null;
   status: string | null;
+  /** Исход предложения собственника. Своё поле, а не статус заявки:
+   *  у собственника нет «квалифицирована», у заявки нет «сдали сами». */
+  outcome: string | null;
   q: string | null;
   /** Пункт фильтра видов недвижимости, не сам вид: см. KIND_FILTER. */
   kind: string | null;
@@ -57,7 +60,23 @@ export type Filters = {
 
 const DEALS = ['rent', 'sale'];
 const STATES = ['draft', 'published', 'withdrawn'];
-const REQ_STATUSES = ['new', 'qualified', 'in_showings', 'in_deal', 'closed', 'lost'];
+/**
+ * Что принимается в поле «статус» у потребностей.
+ *
+ * ПОСЛЕДНИЕ ДВА — НЕ СТАТУСЫ, а этапы при статусе «отвал»: седьмого
+ * значения CHECK статуса не знает. В отборе они ведут себя как статусы,
+ * и список обязан их пропускать. Забыл — и отбор молча отдаёт всё
+ * подряд, потому что неизвестное значение здесь не ошибка, а null.
+ * Ровно так «отказ от сотрудничества» и не работал после выкладки:
+ * пункт в выпадающем списке был, а отбора по нему не было.
+ */
+const REQ_STATUSES = [
+  'new', 'qualified', 'in_showings', 'in_deal', 'closed', 'lost',
+  'refused', 'self_found',
+];
+
+/** Исходы предложений собственников: своё измерение, своё поле. */
+const OFFER_OUTCOMES = ['won', 'lost', 'self_found', 'refused', 'open'];
 
 const pick = (v: string | undefined, allowed: string[]) =>
   v && allowed.includes(v) ? v : null;
@@ -93,6 +112,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     zone: one('zone')?.trim() || null,
     state: pick(one('state'), STATES),
     status: pick(one('status'), REQ_STATUSES),
+    outcome: pick(one('outcome'), OFFER_OUTCOMES),
     q: one('q')?.trim() || null,
     kind: one('kind')?.trim() || null,
     budgetFrom: num(one('bmin')),
@@ -117,6 +137,7 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.zone) p.set('zone', f.zone);
   if (f.state) p.set('state', f.state);
   if (f.status) p.set('status', f.status);
+  if (f.outcome) p.set('outcome', f.outcome);
   if (f.q) p.set('q', f.q);
   if (f.kind) p.set('kind', f.kind);
   if (f.budgetFrom != null) p.set('bmin', String(f.budgetFrom));

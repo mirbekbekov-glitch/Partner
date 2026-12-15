@@ -18,6 +18,7 @@ import {
   applyOutcomes, createFromDeals, linkDeals, linkedDeals, outcomeTally,
 } from '@/lib/db/bitrix-outcome';
 import { landingOf } from '@/lib/bitrix-outcome';
+import { offerList, offerTally, offersOfContact, saveOffers } from '@/lib/db/owner-offers';
 import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login';
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -11171,6 +11172,78 @@ export default {
       check('номер сделки остался прежним',
         (await linkedDeals()).get('bx-2') === moved,
         JSON.stringify([...(await linkedDeals()).keys()].filter((k) => k.startsWith('bx-'))));
+    }
+
+    /* ──────────── Предложения собственников ────────────
+     *
+     * Обратная сторона: не клиент ищет, а собственник предлагает.
+     * Проверяется то же, что у заявок, плюс главное здешнее: отбор по
+     * исходу «отказ от сотрудничества». Ради него всё и затевалось —
+     * это список тех, кому агентство ещё позвонит, и до переноса его не
+     * существовало нигде.
+     */
+    {
+      const boss = await seedAgent(db, 'offers-boss', 'admin');
+      await loginAs(db, boss);
+
+      const offer = (dealId: string, phone: string | null, outcome: string, title: string) => ({
+        dealId, dealType: 'rent' as const, title,
+        phone, contactName: `Собственник ${dealId}`, agentId: boss,
+        outcome: outcome as 'won' | 'lost' | 'self_found' | 'refused' | 'open',
+        closedReason: outcome === 'refused' ? 'ОТКАЗ ОТ СОТРУДНИЧЕСТВА' : null,
+        originAt: '2024-06-01', createdAt: '2024-06-01T09:00:00Z',
+      });
+
+      const first = await saveOffers([
+        offer('ow-1', '+996555000111', 'won', '2 комн Джал 23'),
+        // Тот же номер: у одного собственника несколько объектов, и
+        // контакт ему полагается ОДИН.
+        offer('ow-2', '+996555000111', 'refused', '160 кв.м Чуй/Турусбекова'),
+        offer('ow-3', '+996555000222', 'refused', 'дом Военно-Антоновка'),
+        offer('ow-4', '+996555000333', 'open', 'офис БЦ Виктори'),
+        { ...offer('ow-5', null, 'lost', 'без хозяина'), contactName: '  ' },
+      ]);
+
+      check('предложения заведены', first.made === 4, JSON.stringify(first));
+      check('собственник с двумя объектами — один контакт',
+        first.contacts === 3, JSON.stringify(first));
+      check('предложение без имени и телефона пропущено',
+        first.nameless === 1, JSON.stringify(first));
+
+      const tally = await offerTally();
+      check('исходы считаются по отдельности',
+        tally.won === 1 && tally.refused === 2 && tally.open === 1,
+        JSON.stringify(tally));
+
+      // ВОТ ЭТО И ЕСТЬ СМЫСЛ ТАБЛИЦЫ: отказ отбирается сам по себе, а не
+      // тонет в общем провале, как пришлось сделать у заявок.
+      const recall = await offerList({ outcome: 'refused' });
+      check('список на повторный обзвон собирается отбором по исходу',
+        recall.total === 2
+        && recall.rows.every((r) => r.outcome === 'refused'),
+        JSON.stringify(recall.rows.map((r) => r.title)));
+
+      // Второй вопрос экрана: «не работали ли по этому адресу раньше».
+      const byAddress = await offerList({ q: 'Турусбекова' });
+      check('предложение находится по адресу в заголовке',
+        byAddress.total === 1 && byAddress.rows[0].title.includes('Турусбекова'),
+        JSON.stringify(byAddress.rows.map((r) => r.title)));
+
+      const card = await offersOfContact(recall.rows[0].contact_id);
+      check('карточка собственника показывает его предложения', card.length >= 1);
+
+      /* Повторный прогон: исход ОБНОВЛЯЕТСЯ, предложения не двоятся. */
+      const again = await saveOffers([
+        offer('ow-2', '+996555000111', 'won', '160 кв.м Чуй/Турусбекова'),
+      ]);
+      check('повторный прогон не заводит предложение заново',
+        again.made === 0 && again.updated === 1, JSON.stringify(again));
+      const after = await offerTally();
+      check('переубедили собственника — исход поменялся',
+        after.refused === tally.refused - 1 && after.won === tally.won + 1,
+        JSON.stringify(after));
+      check('всего предложений не прибавилось',
+        after.total === tally.total, `${tally.total} → ${after.total}`);
     }
 
     } catch (e) {

@@ -1,7 +1,9 @@
 'use client';
 
 import { useActionState, useRef, useState } from 'react';
-import { importOutcomesRun, linkOutcomeDeals, outcomeReport, type Said } from './actions';
+import {
+  importOutcomesRun, importOwnerOffersRun, linkOutcomeDeals, outcomeReport, type Said,
+} from './actions';
 
 /**
  * Перенос исходов сделок: закрытых, провальных и отказов.
@@ -44,7 +46,9 @@ export function Outcomes() {
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
 
-  const runAll = async (form: FormData) => {
+  const runAll = (
+    step: (category: number, from: number) => Promise<Said & { next: number | null }>,
+  ) => async (form: FormData) => {
     const category = Number(form.get('category'));
     let from = Number(String(form.get('after') ?? '0').trim() || '0');
 
@@ -53,10 +57,10 @@ export function Outcomes() {
     setLog([]);
     try {
       // Предел прогонов — не перестраховка, а защита от зацикливания:
-      // если номер вдруг перестанет расти, цикл крутился бы вечно,
-      // переписывая одно и то же.
+      // если место вдруг перестанет расти, цикл крутился бы вечно,
+      // переписывая одно и то же окно.
       for (let i = 0; i < 40; i++) {
-        const said = await importOutcomesRun(category, from);
+        const said = await step(category, from);
         setLog((was) => [...was, said.text]);
         if (!said.ok || said.next === null || stop.current) break;
         from = said.next;
@@ -109,7 +113,7 @@ export function Outcomes() {
         {answer(tied)}
       </form>
 
-      <form className="stack" action={runAll}>
+      <form className="stack" action={runAll(importOutcomesRun)}>
         <div className="field">
           <label className="key" htmlFor="bx-out-cat">Номер воронки спроса</label>
           <input id="bx-out-cat" name="category" inputMode="numeric" required placeholder="4 или 26" />
@@ -129,6 +133,48 @@ export function Outcomes() {
         <div className="row">
           <button type="submit" disabled={running}>
             {running ? 'Переносим…' : 'Перенести исходы'}
+          </button>
+          {running ? (
+            <button type="button" className="ghost" onClick={() => { stop.current = true; }}>
+              Остановить после этого прогона
+            </button>
+          ) : null}
+        </div>
+        {log.length > 0 ? (
+          <pre className="key" style={{ whiteSpace: 'pre-wrap' }}>
+            {log.join('\n\n────────\n\n')}
+          </pre>
+        ) : null}
+      </form>
+
+      <hr />
+
+      {/* СТОРОНА ПРЕДЛОЖЕНИЯ — другая сущность, а не другая воронка той
+          же. У клиента заявка, у собственника предложение по объекту, и
+          складывать их в одну таблицу значило бы считать спрос вместе с
+          предложением. Поэтому отдельная форма, а не ещё один номер
+          воронки в поле выше. */}
+      <form className="stack" action={runAll(importOwnerOffersRun)}>
+        <div className="field">
+          <label className="key" htmlFor="bx-off-cat">Номер воронки предложения</label>
+          <input id="bx-off-cat" name="category" inputMode="numeric" required placeholder="2 или 28" />
+          <span className="key">
+            2 — «Сдать в аренду», 28 — «Продажа». Здесь лежат 223 из 499
+            выигранных сделок агентства и все 93 отказа от сотрудничества.
+          </span>
+        </div>
+        <div className="field">
+          <label className="key" htmlFor="bx-off-from">С какого места</label>
+          <input id="bx-off-from" name="after" inputMode="numeric" defaultValue="0" />
+          <span className="key">
+            Переносятся ВСЕ сделки, и открытые тоже: предложений у нас не
+            было вовсе, а открытое — это работа, которая идёт прямо сейчас.
+            Собственник ищется по телефону; не нашёлся — заводится.
+          </span>
+        </div>
+        <div className="row">
+          <button type="submit" disabled={running}>
+            {running ? 'Переносим…' : 'Перенести предложения собственников'}
           </button>
           {running ? (
             <button type="button" className="ghost" onClick={() => { stop.current = true; }}>
