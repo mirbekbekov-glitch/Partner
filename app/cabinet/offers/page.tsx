@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { RowLink } from '../RowLink';
 import { Pager } from '../Pager';
 import { offerList, offerTally, type OfferListItem } from '@/lib/db/owner-offers';
-import { offerOutcomeTitle, offerOutcomeTone, OFFER_OUTCOME_RU } from '@/lib/offer-labels';
+import {
+  offerOutcomeTitle, offerOutcomeTone, offerReason, OFFER_OUTCOME_RU,
+} from '@/lib/offer-labels';
 import { day, parseFilters, PAGE_SIZE } from '@/lib/list-params';
 
 export const metadata = { title: 'Предложения собственников' };
@@ -133,8 +135,10 @@ export default async function OffersPage({
                     <span className="tbl-main">{o.title}</span>
                     {/* Причина под названием, а не в столбце исхода:
                         «СЛИШКОМ ДОРОГО» и «ВЫБРАЛИ ДРУГИХ» — это разные
-                        истории, и агенту важнее они, чем слово «провал». */}
-                    {o.closed_reason ? (
+                        истории, и агенту важнее они, чем слово «провал».
+                        У прочих исходов причина лишь пересказывает метку
+                        рядом, и её здесь нет. */}
+                    {offerReason(o.outcome, o.closed_reason) ? (
                       <span className="tbl-sub">{o.closed_reason}</span>
                     ) : null}
                   </td>
