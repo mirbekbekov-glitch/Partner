@@ -89,9 +89,10 @@ async function list<T>(
   method: string,
   params: Record<string, unknown>,
   maxPages = 400,
+  from = 0,
 ): Promise<T[]> {
   const rows: T[] = [];
-  let start: number | undefined = 0;
+  let start: number | undefined = from;
 
   for (let page = 0; page < maxPages; page++) {
     const body: Envelope<T[]> = await raw<T[]>(method, { ...params, start });
@@ -306,26 +307,45 @@ export function bitrixDealsFull(categoryId: number): Promise<(BitrixDeal & {
 }
 
 /**
- * Сделки воронки ОКНОМ, начиная с номера.
+ * Сделки воронки ОКНОМ, начиная с места в списке.
  *
  * Перенос исходов идёт в несколько прогонов: сделок в воронке «Снять в
- * аренду» пять тысяч, и в один заход они не укладываются. Читать ради
- * каждого прогона всю воронку — это 106 запросов к порталу на каждое
- * нажатие кнопки, и так двадцать раз подряд.
+ * аренду» пять тысяч, и в один заход они не укладываются.
  *
- * Окно задаётся номером сделки, а не смещением. Смещение врёт, если
- * список между прогонами сдвинулся; номер — нет, и прерванный перенос
- * продолжается ровно с того места, на котором встал.
+ * ОКНО ПО МЕСТУ В СПИСКЕ, А НЕ ПО НОМЕРУ СДЕЛКИ. Прежняя редакция
+ * отбирала сделки условием «ID больше такого-то» — и это молча съело
+ * почти всю воронку. Портал сравнил номера КАК СТРОКИ: при пороге 85200
+ * «85201» строкой больше, а «100000» — меньше, потому что «1» идёт
+ * раньше «8». Прогон отчитался «взял 71 сделку, это был последний» и
+ * выглядел законченным; на деле из 5284 сделок он посмотрел 571, и
+ * узналось это только по числу заведённых заявок.
+ *
+ * Смещение такой двусмысленности не знает: оно считает позиции, а не
+ * сравнивает значения. Список упорядочен по ID, и пока в воронку не
+ * добавляют сделок задним числом, окна идут встык. Даже если список
+ * сдвинется, пропущенное не пропадёт: номер сделки уникален, и
+ * повторный прогон с нуля доберёт то, чего нет, ничего не задваивая.
  */
-export function bitrixDealsAfter(categoryId: number, afterId: string, pages: number): Promise<(BitrixDeal & {
-  DATE_CREATE: string | null; ASSIGNED_BY_ID: string | null;
-})[]> {
-  return list('crm.deal.list', {
-    filter: { CATEGORY_ID: categoryId, '>ID': afterId },
+export async function bitrixDealsWindow(categoryId: number, from: number, pages: number): Promise<{
+  deals: (BitrixDeal & { DATE_CREATE: string | null; ASSIGNED_BY_ID: string | null })[];
+  /** Сколько сделок в воронке ВСЕГО — по ответу портала. */
+  total: number;
+}> {
+  const params = {
+    filter: { CATEGORY_ID: categoryId },
     select: ['ID', 'TITLE', 'CONTACT_ID', 'CATEGORY_ID', 'STAGE_ID', 'DATE_CREATE',
              'ASSIGNED_BY_ID'],
     order: { ID: 'ASC' },
-  }, pages);
+  };
+  // ВСЕГО СДЕЛОК портал говорит сам, в каждом ответе. Без этого числа
+  // прогон мог отчитаться «это был последний» и выглядеть законченным,
+  // пройдя восьмую часть воронки, — именно так и случилось. Отчёт,
+  // который не сверяется ни с чем, подтверждает только сам себя.
+  const head = await raw<unknown[]>('crm.deal.list', { ...params, start: from });
+  return {
+    deals: await list('crm.deal.list', params, pages, from),
+    total: head.total ?? 0,
+  };
 }
 
 /** Названия стадий воронки: без них STAGE_ID — это «C7:UC_8KZSQ6». */

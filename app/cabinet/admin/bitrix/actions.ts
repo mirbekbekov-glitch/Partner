@@ -3,7 +3,7 @@
 import { requireAdmin } from '@/lib/db/session';
 import {
   bitrixActivities, bitrixCalls, bitrixCategories, bitrixComments, bitrixConfigured,
-  bitrixContacts, bitrixDealsAfter, bitrixDealsFull, bitrixStages, bitrixUserNames,
+  bitrixContacts, bitrixDealsFull, bitrixDealsWindow, bitrixStages, bitrixUserNames,
 } from '@/lib/bitrix';
 import type { BitrixContact } from '@/lib/bitrix';
 import { bitrixCommentsOf } from '@/lib/bitrix';
@@ -153,6 +153,7 @@ export async function peek(_prev: Said | null, form: FormData): Promise<Said> {
     if (!Number.isFinite(category)) return { ok: false, text: 'Номер воронки не похож на число.' };
 
     const deals = await bitrixDealsFull(category);
+
     if (deals.length === 0) {
       return { ok: true, text: `В воронке ${category} сделок нет.` };
     }
@@ -740,8 +741,8 @@ const OUTCOME_PER_RUN = 500;
  * сломать перенос в тот день, когда фразу перепишут.
  */
 export async function importOutcomesRun(
-  category: number, after: string,
-): Promise<Said & { next: string | null }> {
+  category: number, from: number,
+): Promise<Said & { next: number | null }> {
   try {
     await requireAdmin();
     if (!bitrixConfigured()) {
@@ -754,8 +755,8 @@ export async function importOutcomesRun(
     if (!kind) return { ok: false, text: `Воронка ${category} не относится к спросу.`, next: null };
 
     const pages = Math.ceil(OUTCOME_PER_RUN / 50);
-    const [deals, stageRows, linked, agents, aliases, names] = await Promise.all([
-      bitrixDealsAfter(category, after, pages),
+    const [slice, stageRows, linked, agents, aliases, names] = await Promise.all([
+      bitrixDealsWindow(category, from, pages),
       bitrixStages(category),
       linkedDeals(),
       agentsForMatch(),
@@ -763,10 +764,12 @@ export async function importOutcomesRun(
       bitrixUserNames(),
     ]);
 
+    const { deals, total } = slice;
+
     if (deals.length === 0) {
       return {
         ok: true,
-        text: `С номера ${after} сделок больше нет — воронка ${category} пройдена.`,
+        text: `С места ${from} сделок больше нет — воронка ${category} пройдена.`,
         next: null,
       };
     }
@@ -843,12 +846,12 @@ export async function importOutcomesRun(
 
     const changed = await applyOutcomes(updates);
     const made = await createFromDeals(fresh);
-    const last = String(deals[deals.length - 1].ID);
     const tally = await outcomeTally();
 
     const more = deals.length >= OUTCOME_PER_RUN;
-    return { ok: true, next: more ? last : null, text: [
-      `Воронка ${category}: прогон взял ${deals.length} сделок, с номера ${after}.`,
+    return { ok: true, next: more ? from + deals.length : null, text: [
+      `Воронка ${category}: прогон взял ${deals.length} сделок,`
+        + ` места с ${from + 1} по ${from + deals.length} из ${total}.`,
       `В работе — не тронуто: ${open}.`
         + (orphanStage > 0 ? ` Стадия вне справочника: ${orphanStage}.` : ''),
       '',
@@ -862,8 +865,14 @@ export async function importOutcomesRun(
         + ` закрытых ${tally.won}, провальных ${tally.lost},`
         + ` нашли сами ${tally.self_found}, отказов ${tally.refused}.`,
       more
-        ? `Дальше с номера ${last}.`
-        : 'Это был последний прогон по этой воронке.',
+        ? `Дальше с места ${from + deals.length}.`
+        // Прогон сверяется с числом портала, а не со своим ощущением
+        // конца. Иначе «последний прогон» значит лишь «страница
+        // вернула меньше, чем я просил», и это уже один раз соврало.
+        : from + deals.length >= total
+          ? `Воронка пройдена целиком: ${from + deals.length} из ${total}.`
+          : `ОСТАНОВИЛОСЬ РАНЬШЕ ВРЕМЕНИ: пройдено ${from + deals.length} из ${total}.`
+            + ' Запустите ещё раз с этого места.',
     ].join('\n') };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.', next: null };

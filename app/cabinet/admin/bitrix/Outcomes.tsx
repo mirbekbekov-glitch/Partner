@@ -46,7 +46,7 @@ export function Outcomes() {
 
   const runAll = async (form: FormData) => {
     const category = Number(form.get('category'));
-    let after = String(form.get('after') ?? '0').trim() || '0';
+    let from = Number(String(form.get('after') ?? '0').trim() || '0');
 
     stop.current = false;
     setRunning(true);
@@ -56,10 +56,10 @@ export function Outcomes() {
       // если номер вдруг перестанет расти, цикл крутился бы вечно,
       // переписывая одно и то же.
       for (let i = 0; i < 40; i++) {
-        const said = await importOutcomesRun(category, after);
+        const said = await importOutcomesRun(category, from);
         setLog((was) => [...was, said.text]);
-        if (!said.ok || !said.next || stop.current) break;
-        after = said.next;
+        if (!said.ok || said.next === null || stop.current) break;
+        from = said.next;
       }
     } catch (e) {
       setLog((was) => [...was, e instanceof Error ? e.message : 'Прогон оборвался.']);
@@ -115,12 +115,13 @@ export function Outcomes() {
           <input id="bx-out-cat" name="category" inputMode="numeric" required placeholder="4 или 26" />
         </div>
         <div className="field">
-          <label className="key" htmlFor="bx-out-after">С номера сделки</label>
+          <label className="key" htmlFor="bx-out-after">С какого места</label>
           <input id="bx-out-after" name="after" inputMode="numeric" defaultValue="0" />
           <span className="key">
-            Прогон идёт сам, по 500 сделок за раз, пока воронка не
-            кончится. Вкладку держать открытой. Прервётся — перенесённое
-            останется, а продолжить можно с номера последнего прогона:
+            Место в списке сделок воронки, а не номер сделки. Ноль —
+            с начала. Прогон идёт сам, по 500 сделок за раз, пока
+            воронка не кончится; вкладку держать открытой. Прервётся —
+            перенесённое останется, и продолжить можно хоть с нуля:
             повторный прогон ничего не задваивает. Сделки в работе не
             трогаются: их этапы агенты двигали руками.
           </span>
