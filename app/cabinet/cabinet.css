@@ -3215,3 +3215,19 @@ a.tbl-sub:hover { color: var(--accent); }
 
 .crm-shell .writelinks a.msg.wa:hover { background: var(--c-green-bg); }
 .crm-shell .writelinks a.msg.tg:hover { background: var(--c-blue-bg); }
+
+/* Поля отбора: сетка, которая сама решает, сколько полей в ряд.
+
+   Фиксированных колонок нет нарочно: на ноутбуке помещается пять, на
+   телефоне одно, и перечислять каждый случай в media-запросах значило
+   бы править их при каждом новом поле. */
+.crm-shell .pickfilters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.crm-shell .pickfilters .field { margin: 0; }
+.crm-shell .pickfilters input,
+.crm-shell .pickfilters select { width: 100%; }
