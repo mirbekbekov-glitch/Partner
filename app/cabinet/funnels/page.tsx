@@ -7,7 +7,7 @@ import { Board } from './Board';
 import { NewCalls } from './NewCalls';
 import { newCallAgents, newCalls, newCallsCount, type NewCallRow } from '@/lib/db/calls';
 import { SupplyBoard } from './SupplyBoard';
-import { DEMAND_LOCKED, DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
+import { DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { parseFilters } from '@/lib/list-params';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
@@ -183,14 +183,10 @@ export default async function Funnels({
       // Колонка разбора живёт своей жизнью: ни этапов, ни отбора.
     } else if (current.side === 'demand') {
       const pages = board as Array<Awaited<ReturnType<typeof requirementList>>>;
-      /* Провал в колонке один, а в счётчиках этапов три: «нашли сами»,
-         «отказ» и старые строки без названного исхода. Без слияния
-         заголовок «Проигранная» показал бы только последние и выглядел
-         бы меньше правды. */
-      counts = {
-        ...counts,
-        lost: (counts.lost ?? 0) + (counts.self_found ?? 0) + (counts.refused ?? 0),
-      };
+      /* Складывать «нашли сами» и «отказ» в провал здесь больше не надо:
+         их сводит само выражение колонки (DEMAND_STAGE), и счётчики
+         приходят уже слитыми. Сложение осталось бы прибавлением нуля и
+         обещало бы разделение, которого нет. */
       demandRows = pages.flatMap((pg) => pg.rows);
       total = pages.reduce((a, pg) => a + pg.total, 0);
       truncated = pages.some((pg) => pg.total > pg.rows.length);

@@ -8,7 +8,7 @@ import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
 import {
-  DEMAND_FINAL, DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, demandStageOf,
+  DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, areaText, demandStageOf,
   splitRequirementText,
 } from '@/lib/request-labels';
 import { telHref, phoneText } from '@/lib/contact-links';
@@ -33,8 +33,19 @@ import { telHref, phoneText } from '@/lib/contact-links';
  * есть название этапа: «Закрыто нами», «Нашли сами», «Отказ от
  * сотрудничества». Выбрал — карточка ушла с доски.
  */
-/** Та же колонка, но бросать в неё нельзя: «в сделке» ставит сделка. */
-const LOCKED = DEMAND_LOCKED.find((s) => s.key === 'in_deal')!;
+/**
+ * «В сделке» КОЛОНКИ НЕ ИМЕЕТ.
+ *
+ * Этап настоящий: его ставит создание сделки из подбора (инвариант 2),
+ * и руками он не двигается. Но на доске он стоял посреди пути и был
+ * пуст — сделок пока не завели ни одной, — а доска и без того в девять
+ * колонок и прокручивается вбок. Пустая колонка на полпути стоит
+ * дороже, чем польза от неё.
+ *
+ * Заявки в сделке от этого не пропадают: ниже доски появляется строка
+ * со ссылкой на доску сделок, где с ними и работают. Появляется только
+ * когда такие заявки есть.
+ */
 
 /**
  * ЧЕМ КОНЧИЛОСЬ — две колонки в конце доски.
@@ -370,6 +381,11 @@ export function Board(
     </section>
   );
 
+  // Заявки в сделке: по статусу, а не по этапу. Этап у них сведён в
+  // «in_deal» выражением доски, но статус — первоисточник, и спрашивать
+  // надо его.
+  const inDeal = rows.filter((r) => r.status === 'in_deal');
+
   return (
     <>
       {error ? <p className="error">{error}</p> : null}
@@ -377,11 +393,25 @@ export function Board(
       <BoardScroller>
         {STAGES.map((s) =>
           column(s.key, s.title, rows.filter((r) => r.stage === s.key), true))}
-        {column(LOCKED.key, LOCKED.title,
-          rows.filter((r) => r.stage === LOCKED.key), false)}
         {OUTCOMES.map((o) => column(o.key, o.title,
           rows.filter((r) => o.stages.includes(r.stage)), false))}
       </BoardScroller>
+
+      {/* ЗАЯВКИ В СДЕЛКЕ — строкой, а не колонкой.
+          Колонка «В сделке» стояла посреди доски и была пуста: сделку
+          заводят из подбора, и пока ни одной не завели, она девятая по
+          счёту колонка, через которую приходится прокручивать доску.
+          Но молча убрать её нельзя — тогда заявка, по которой сделку
+          всё-таки завели, исчезла бы с доски без следа. Поэтому здесь
+          строка, которая появляется, только если такие заявки есть, и
+          ведёт туда, где с ними работают. */}
+      {inDeal.length > 0 ? (
+        <p className="key">
+          {inDeal.length === 1 ? 'Одна заявка в сделке' : `Заявок в сделке: ${inDeal.length}`}
+          {' — '}
+          <Link href="/cabinet/deals">на доске сделок →</Link>
+        </p>
+      ) : null}
     </>
   );
 }
