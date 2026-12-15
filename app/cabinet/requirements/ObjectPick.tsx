@@ -54,7 +54,7 @@ export function ObjectPick({ value, label }: {
         <p className="statusline">
           <Link href={`/cabinet/objects/${picked.id}`}>{picked.label}</Link>
           {' · '}
-          <button type="button" className="btn ink"
+          <button type="button" className="linklike"
                   onClick={() => { setPicked(null); setQ(''); }}>
             убрать
           </button>
@@ -69,10 +69,9 @@ export function ObjectPick({ value, label }: {
             <p className="key">Ничего не нашлось. Можно оставить пустым.</p>
           ) : null}
           {found.length > 0 ? (
-            <div className="checks">
+            <div className="pickhits">
               {found.map((o) => (
-                <button key={o.id} type="button" className="btn"
-                        onClick={() => setPicked(o)}>
+                <button key={o.id} type="button" onClick={() => setPicked(o)}>
                   {o.label}
                 </button>
               ))}
