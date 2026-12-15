@@ -250,7 +250,10 @@ const COMMON_STAGES: DemandStage[] = [
 
 export const DEMAND_STAGES: Record<'rent' | 'sale', DemandStage[]> = {
   rent: [...COMMON_STAGES, { key: 'waiting', title: 'В ожидании', status: 'in_showings' }],
-  sale: [...COMMON_STAGES, { key: 'royal', title: 'Royalololo', status: 'in_showings' }],
+  // У покупки своего последнего этапа нет: приехавший из Битрикса
+  // «Royalololo» агентству не нужен, а выдумывать вместо него этап,
+  // которым не пользуются, — это колонка, которая всегда пуста.
+  sale: COMMON_STAGES,
 };
 
 /**

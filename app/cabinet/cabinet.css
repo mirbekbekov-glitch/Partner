@@ -2260,7 +2260,6 @@ a.tbl-sub:hover { color: var(--accent); }
 .board-col[data-stage='kp_sent']      { --stage: var(--c-cyan);   --stage-bg: var(--c-cyan-bg); }
 .board-col[data-stage='showings']     { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
 .board-col[data-stage='deciding']     { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
-.board-col[data-stage='royal']        { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
 .board-col[data-stage='in_deal']      { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
 .board-col[data-stage='closed']       { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
 /* Предложение */
