@@ -12,6 +12,7 @@ import { CallOutcomeBar, StageChecklist, type StageItem } from '../DealQuick';
 import { OPEN_STAGE_RU, STAGE_TASKS } from '@/lib/deal-stages';
 import { DEAL_STATUS_RU } from '../page';
 import { telHref, phoneText } from '@/lib/contact-links';
+import { WriteLinks } from '../../WriteLinks';
 
 export const metadata = { title: 'Сделка' };
 
@@ -148,9 +149,9 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
                     <ContactCell name={null} />
                   )}
                 </div>
-                {d.client_phone ? (
-                  <a className="btn" href={telHref(d.client_phone)}>{phoneText(d.client_phone) ?? d.client_phone}</a>
-                ) : null}
+                {/* Те же кнопки, что на заявке: по сделке пишут столько
+                    же, сколько звонят. */}
+                {d.client_phone ? <WriteLinks phone={d.client_phone} /> : null}
               </li>
             </ul>
 

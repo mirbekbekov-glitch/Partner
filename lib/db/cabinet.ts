@@ -1547,6 +1547,7 @@ export async function requirementCard(id: string) {
     source_object_id: string | null; source_object_label: string | null;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; client_phone: string | null;
+    client_telegram: string | null;
     agent_name: string | null; origin_at: string | null; stage: string;
     tracked: number; tracked_checked_at: string | null;
   }>(
@@ -1569,7 +1570,11 @@ export async function requirementCard(id: string) {
                       (select cp.phone from contact_phones cp
                         where cp.contact_id = c.id
                         order by cp.is_primary desc limit 1) end
-               from contacts c where c.id = r.contact_id) as client_phone
+               from contacts c where c.id = r.contact_id) as client_phone,
+            -- Ник для Telegram за тем же условием, что имя и номер: это
+            -- такой же способ связаться с человеком (инвариант 4).
+            (select case when ${visible.sql} then c.telegram end
+               from contacts c where c.id = r.contact_id) as client_telegram
        from requirements r
        left join agents ag on ag.id = r.agent_id
        -- Объявление, по которому позвонили; left join, потому что его
