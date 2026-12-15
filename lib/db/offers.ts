@@ -79,13 +79,25 @@ async function requireOwnRequirement(requirementId: string): Promise<string> {
  * показывала бы другой набор, и разговор «мы же смотрели четыре» терял бы
  * опору.
  */
+/**
+ * Собрать КП.
+ *
+ * Без objectIds берутся все подборы заявки, кроме отклонённых и ушедших
+ * в сделку, — так КП собиралось с самого начала.
+ *
+ * С objectIds берутся ровно отмеченные. Это понадобилось, когда КП стали
+ * собирать галочками из списка объектов: у заявки может быть десяток
+ * старых подборов, и молча доложить их в свежее КП значило бы отправить
+ * клиенту то, чего агент не выбирал.
+ */
 export async function createOffer(
   requirementId: string,
   note?: string | null,
+  objectIds?: string[] | null,
 ): Promise<OfferRow> {
   const agentId = await requireOwnRequirement(requirementId);
 
-  const matches = await all<{ id: string; object_id: string }>(
+  const all_matches = await all<{ id: string; object_id: string }>(
     `select mt.id, mt.object_id
        from matches mt
        join objects o on o.id = mt.object_id
@@ -96,9 +108,25 @@ export async function createOffer(
     requirementId,
   );
 
+  // Отмеченные, но неподходящие молча не пропадают: объект мог быть снят
+  // с публикации, пока агент заполнял форму, и КП из трёх объектов
+  // вместо четырёх, без единого слова, агент заметил бы у клиента.
+  const wanted = objectIds?.length ? new Set(objectIds) : null;
+  const matches = wanted
+    ? all_matches.filter((m) => wanted.has(m.object_id))
+    : all_matches;
+
   if (matches.length === 0) {
     throw new Invalid(
-      'В заявке нет подборов, которые можно показать: отберите объекты клиенту.',
+      wanted
+        ? 'Отмеченные объекты в КП не попадают: объект должен быть опубликован и не отклонён клиентом.'
+        : 'В заявке нет подборов, которые можно показать: отберите объекты клиенту.',
+    );
+  }
+  if (wanted && matches.length < wanted.size) {
+    throw new Invalid(
+      `Из отмеченных показать можно ${matches.length} из ${wanted.size}: `
+      + 'остальные сняты с публикации или уже отклонены клиентом.',
     );
   }
 

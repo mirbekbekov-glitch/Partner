@@ -2033,6 +2033,38 @@ export default {
       // Отклонённый подбор во второе КП не попадает: клиент его уже отверг.
       await throws('нечего показать — КП не собирается',
         () => createOffer(kpNeed.id), Invalid);
+
+      /* ОТБОР ГАЛОЧКАМИ: КП собирается из отмеченного, а не из всех
+         подборов заявки. Старые подборы у заявки есть почти всегда, и
+         молча доложить их в свежее КП значило бы отправить клиенту то,
+         чего агент не выбирал. */
+      const kpSecond = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Байтик Баатыра 5',
+        price_minor: 3_000_000,
+      });
+      await createMandate({ object_id: kpSecond.id, kind: 'non_exclusive' });
+      await publishObject(kpSecond.id);
+      const kpThird = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Жибек Жолу 7',
+        price_minor: 3_500_000,
+      });
+      await createMandate({ object_id: kpThird.id, kind: 'non_exclusive' });
+      await publishObject(kpThird.id);
+      await createMatch(kpSecond.id, kpNeed.id);
+      await createMatch(kpThird.id, kpNeed.id);
+
+      const picked = await createOffer(kpNeed.id, null, [kpSecond.id]);
+      const pickedView = await offerByToken(picked.token);
+      check('в КП уехал только отмеченный объект',
+        pickedView?.items.length === 1, `объектов ${pickedView?.items.length}`);
+
+      // Черновик в КП не уходит, и молча из отмеченного не пропадает.
+      const kpDraft = await createObject({
+        kind: 'flat', deal_type: 'rent', address: 'Черновиковая 1',
+        price_minor: 2_000_000,
+      });
+      await throws('отмеченный черновик не собирается в КП молча',
+        () => createOffer(kpNeed.id, null, [kpThird.id, kpDraft.id]), Invalid);
     }
 
     // -----------------------------------------------------------------

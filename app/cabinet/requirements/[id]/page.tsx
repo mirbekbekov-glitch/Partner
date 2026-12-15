@@ -8,7 +8,7 @@ import {
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
-import { CreateMatchForm } from '../../CreateMatchForm';
+import { PickObjects } from './PickObjects';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
 import { StartDealButton } from '../../deals/StartDealButton';
@@ -87,12 +87,21 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const rows = matches;
   const alreadyMatched = new Set(rows.map((r) => r.object_id));
 
-  const options = objects
-    .filter((o) => !alreadyMatched.has(o.id))
-    .map((o) => ({
-      id: o.id,
-      label: `${o.address} · ${money(o.price, o.currency)}${o.rooms ? ` · ${o.rooms} комн.` : ''}`,
-    }));
+  /* Список для отбора в КП: все объекты того же направления, вместе с
+     уже подобранными. Прятать подобранные, как делал выпадающий список,
+     здесь нельзя — агент собирает КП из того, что видит, и объект,
+     показанный клиенту вчера, обязан быть в списке сегодня. */
+  const pickRows = objects.map((o) => ({
+    id: o.id,
+    address: o.address,
+    zone: o.zone,
+    kind: KIND_LABEL[o.kind] ?? o.kind,
+    rooms: o.rooms,
+    area: o.area,
+    price: money(o.price, o.currency),
+    matched: alreadyMatched.has(o.id),
+    draft: o.publication_state !== 'published',
+  }));
 
   // Имя клиента отдаёт сам запрос карточки: null означает, что инвариант 4
   // его не открывает, и страница обязана показать это как «контакт скрыт»,
@@ -405,14 +414,18 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         />
       ) : null}
 
-      <h2>Подобрать вручную</h2>
-      <CreateMatchForm
-        fixed="requirement"
-        fixedValue={requirement.id}
-        options={options}
-        back={`/cabinet/requirements/${requirement.id}`}
-        emptyHint="Нет опубликованных объектов с подходящим типом сделки, которые ещё не подобраны под эту потребность."
-      />
+      {/* ОТБОР В КП — там же, где сборка. Раньше здесь был выпадающий
+          список на один объект, а кнопка «Собрать КП» жила выше и брала
+          всё подряд: что именно уедет клиенту, по экрану понять было
+          нельзя. */}
+      <h2>Отобрать объекты</h2>
+      <p className="key">
+        Отметьте то, что покажете клиенту, — и соберите из отмеченного
+        одну ссылку. Точный адрес в КП не показывается.
+      </p>
+      <div className="card">
+        <PickObjects requirementId={requirement.id} rows={pickRows} />
+      </div>
     </>
   );
 }

@@ -1659,11 +1659,12 @@ export async function requirementMatches(requirementId: string) {
 export async function matchableObjects(dealType: string) {
   await asker();
   return all<{
-    id: string; address: string; zone: string | null; rooms: number | null;
-    price: number; currency: string;
+    id: string; address: string; zone: string | null; kind: string;
+    rooms: number | null; area: number | null;
+    price: number; currency: string; publication_state: string;
   }>(
-    `select o.id, o.address, o.zone, o.rooms,
-            o.price_minor / 100.0 as price, o.currency
+    `select o.id, o.address, o.zone, o.kind, o.rooms, o.area,
+            o.price_minor / 100.0 as price, o.currency, o.publication_state
        from objects o
       where o.deal_type = ? and o.publication_state <> 'withdrawn'
       order by o.actual_at desc limit 200`,
