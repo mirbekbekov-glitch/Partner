@@ -102,7 +102,7 @@ export function RequirementForm({
         </section>
       ) : null}
 
-      <section className="form-sec">
+      <section className="form-sec" data-sec="search">
         <h3>Что ищет</h3>
         <p className="key sec-hint">С этого начинается разговор.</p>
 
@@ -159,7 +159,7 @@ export function RequirementForm({
           искать потом будут именно этими словами — они уходят в
           search_text вместе с подписями отмеченного. */}
 
-      <section className="form-sec">
+      <section className="form-sec" data-sec="money">
         <h3>Деньги и место</h3>
         <p className="key sec-hint">По этим числам подбор и отсекает лишнее.</p>
 
@@ -267,7 +267,7 @@ export function RequirementForm({
         </section>
       ) : null}
 
-      <section className="form-sec">
+      <section className="form-sec" data-sec="details">
         <h3>Подробности</h3>
         <p className="key sec-hint">
           То, что не отсекает объекты, но решает дело при показе.
@@ -301,7 +301,7 @@ export function RequirementForm({
       {/* СОСТОЯНИЕ — своим разделом и только в правке: при заведении
           потребность всегда новая, и выбор из пяти там лишний. */}
       {mode === 'edit' ? (
-        <section className="form-sec">
+        <section className="form-sec" data-sec="state">
           <h3>Состояние</h3>
           <p className="key sec-hint">
             То же, что на полосе этапов в карточке.
