@@ -22,7 +22,7 @@ import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
-  COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
+  COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
   PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
@@ -156,8 +156,12 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           })),
           // «В сделке» ставит создание сделки из подбора (инвариант 2):
           // щелчок по нему оставил бы заявку в сделке без сделки.
-          { key: 'in_deal', title: 'В сделке', movable: false,
-            hint: 'Этот этап ставит сделка, созданная из подбора' },
+          // Название — из общего списка, а не написанное здесь: именно
+          // так доска с карточкой однажды и разошлись.
+          ...DEMAND_LOCKED.filter((s) => s.key === 'in_deal').map((s) => ({
+            key: s.key, title: s.title, movable: false,
+            hint: 'Этот этап ставит сделка, созданная из подбора',
+          })),
           // А исходы ставятся щелчком: причина у каждого своя и зашита в
           // название, спрашивать нечего. Подтверждения нет намеренно —
           // щелчок отменяется таким же щелчком обратно, а лишнее окно на
