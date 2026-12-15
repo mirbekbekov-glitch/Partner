@@ -31,7 +31,7 @@ const block = source.slice(source.indexOf('export const DEMAND_FINAL'));
 const titles = [...block.slice(0, block.indexOf('];')).matchAll(/title:\s*'([^']+)'/g)]
   .map((m) => m[1]);
 
-ok('список исходов найден и не пуст', titles.length >= 3, `нашлось: ${titles.length}`);
+ok('список исходов найден и не пуст', titles.length >= 2, `нашлось: ${titles.length}`);
 ok('список исходов назван теми словами, что видит агент',
   titles.includes('Успешная сделка') && titles.includes('Проигранная сделка'),
   titles.join(' / '));

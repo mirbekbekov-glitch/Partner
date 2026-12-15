@@ -853,18 +853,31 @@ export default {
     check('у закрытого нами причины нет', won.closed_reason === null,
       String(won.closed_reason));
 
-    const self = await setRequirementStage(stagedRent.id, 'self_found');
-    check('«Нашли сами» — провал со своей причиной',
-      self.stage === 'self_found' && self.status === 'lost'
-      && self.closed_reason === 'нашли сами',
-      `${self.stage} / ${self.status} / ${self.closed_reason}`);
-    // Отбор по исходу — то, ради чего исходы и различаются. В общем
-    // отвале «нашли сами» искать нечем.
-    check('отбор находит заявку по исходу «нашли сами»',
+    const lost = await setRequirementStage(stagedRent.id, 'lost');
+    check('«Проигранная сделка» ставится щелчком и даёт статус «отвал»',
+      lost.stage === 'lost' && lost.status === 'lost',
+      `${lost.stage} / ${lost.status}`);
+
+    /* ОТЧЕГО ПРОИГРАЛИ — ОТБОР, А НЕ ЭТАП.
+     *
+     * «Нашли сами» стояло на полосе отдельной кнопкой рядом с
+     * «Проигранной сделкой» и читалось как другое состояние, хотя в
+     * базе это одно: заявка проиграна. Руками теперь выбирают из двух,
+     * а 195 перенесённых «нашли сами» никуда не делись и достаются
+     * отбором: это ответ на вопрос «сколько клиентов ушло мимо нас». */
+    await throws('«нашли сами» руками не ставится — исходов два',
+      () => setRequirementStage(stagedRent.id, 'self_found'), Invalid);
+
+    await db.prepare(
+      `update requirements set stage = 'self_found', status = 'lost',
+                               closed_reason = 'нашли сами' where id = ?`,
+    ).bind(stagedRent.id).run();
+    check('отбор находит заявку по причине «нашли сами»',
       (await requirementList({ status: 'self_found', perPage: 200 })).rows
         .some((r) => r.id === stagedRent.id));
-    check('общий отвал «нашли сами» к себе не записывает',
-      !(await requirementList({ status: 'lost', perPage: 200 })).rows
+    // А на доске она в общей колонке проигранных: отдельной у неё нет.
+    check('на доске «нашли сами» лежит в проигранных',
+      (await requirementList({ stage: 'lost', perPage: 200 })).rows
         .some((r) => r.id === stagedRent.id));
 
     const reopened = await setRequirementStage(stagedRent.id, 'showings');
