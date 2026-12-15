@@ -825,13 +825,16 @@ export default {
     check('счётчик колонок различает этапы одного статуса',
       ((await requirementStageCounts('rent')).kp_sent ?? 0) >= 1);
 
-    await throws('«Royalololo» у аренды не ставится',
-      () => setRequirementStage(stagedRent.id, 'royal'), Invalid);
-    const royal = await setRequirementStage(stagedSale.id, 'royal');
-    check('у покупки «Royalololo» — этап с базовым статусом «показы»',
-      royal.stage === 'royal' && royal.status === 'in_showings');
+    // Этапы у воронок разные, и чужой не ставится. «В ожидании» есть
+    // только у аренды; у покупки своего последнего этапа нет с тех пор,
+    // как убрали приехавший из Битрикса «Royalololo».
     await throws('«В ожидании» у покупки не ставится',
       () => setRequirementStage(stagedSale.id, 'waiting'), Invalid);
+    await throws('и убранный «Royalololo» больше не ставится нигде',
+      () => setRequirementStage(stagedSale.id, 'royal'), Invalid);
+    const saleShowings = await setRequirementStage(stagedSale.id, 'showings');
+    check('а «Показы» у покупки ставятся, со статусом «показы»',
+      saleShowings.stage === 'showings' && saleShowings.status === 'in_showings');
     await throws('«в сделке» доской не ставится (инвариант 2)',
       () => setRequirementStage(stagedSale.id, 'in_deal'), Invalid);
 
