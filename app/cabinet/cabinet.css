@@ -3060,3 +3060,55 @@ a.tbl-sub:hover { color: var(--accent); }
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
+
+/* ------------------------------------------------------------------
+   ВЫБОР ОБЪЯВЛЕНИЯ: список найденного
+
+   Первой версией это были обычные .btn — и выдача встала рядом пятью
+   залитыми акцентом плашками. Акцент на экране один и достаётся
+   главному действию; пять красных кнопок подряд читаются как пять
+   тревог. Плюс подписи не помещались в кнопку и обрезались на
+   «Гоголя/Фрунзе · 205…», то есть именно там, где адрес и кончается
+   полезной частью.
+
+   Поэтому — строки во всю ширину, контуром, с переносом: выдача, а не
+   набор действий.
+   ------------------------------------------------------------------ */
+.crm-shell .pickhits {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.crm-shell .pickhits button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+  font: inherit;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line-ink);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background var(--t-1) var(--t-ease),
+              border-color var(--t-1) var(--t-ease);
+}
+
+.crm-shell .pickhits button:hover {
+  background: var(--sunk);
+  border-color: var(--fg);
+}
+
+/* «Убрать» — отмена выбора, а не действие: ссылкой, рядом с выбранным. */
+.crm-shell button.linklike {
+  padding: 0;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
