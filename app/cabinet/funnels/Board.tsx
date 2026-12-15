@@ -54,9 +54,18 @@ const LOCKED = DEMAND_LOCKED.find((s) => s.key === 'in_deal')!;
  * знание о том, почему ушёл клиент.
  */
 const OUTCOMES: Array<{ key: string; title: string; stages: string[] }> = [
-  { key: 'closed', title: 'Успешная сделка', stages: ['closed'] },
-  { key: 'lost', title: 'Проигранная', stages: ['lost', 'self_found', 'refused'] },
+  // НАЗВАНИЯ БЕРУТСЯ ИЗ ОБЩЕГО СПИСКА, а не пишутся здесь своими
+  // словами. Именно так доска и карточка и разошлись: на доске стояло
+  // «Успешная сделка», на карточке «Закрыто нами», и агент видел два
+  // названия у одного состояния.
+  { key: 'closed', title: finalTitle('closed'), stages: ['closed'] },
+  { key: 'lost', title: finalTitle('lost'), stages: ['lost', 'self_found', 'refused'] },
 ];
+
+/** Название исхода из общего списка — чтобы его нельзя было переписать здесь. */
+function finalTitle(key: string): string {
+  return DEMAND_FINAL.find((s) => s.key === key)?.title ?? key;
+}
 
 /**
  * Итог колонки — по валютам, через разделитель.
