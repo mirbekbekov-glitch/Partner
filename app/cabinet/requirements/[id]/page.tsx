@@ -173,8 +173,12 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         // проигранной она и есть всё содержание: «ДОРОГО» и «СНЯЛИ В
         // ДРУГОМ МЕСТЕ» это разные разговоры. У остальных исходов
         // причина лишь пересказала бы название этапа рядом.
-        offLabel={requirement.status === 'lost' && requirement.stage === null
-          && requirement.closed_reason
+        // Состояние подписывать нечем: оба исхода стоят на полосе и
+        // горят там. Осталась ПРИЧИНА — её на полосе нет с тех пор, как
+        // «нашли сами» перестало быть отдельной кнопкой, а у
+        // проигранной она и есть всё содержание: «ДОРОГО», «нашли
+        // сами» и «НЕ ВЫШЛИ НА СВЯЗЬ» — это три разных разговора.
+        offLabel={requirement.status === 'lost' && requirement.closed_reason
           ? `Причина: ${requirement.closed_reason}`
           : null}
         id={requirement.id}
