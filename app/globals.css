@@ -490,8 +490,6 @@ div.tile { background: var(--sunk); }
    полей — для этого и align-items: end выше. */
 .filters .reset { padding-bottom: 10px; }
 
-.pager { display: flex; gap: 16px; align-items: center; margin-top: 20px; }
-
 
 /* Заголовок с действием справа */
 .head {
@@ -562,20 +560,14 @@ textarea {
 .check { display: flex; gap: 8px; align-items: center; font-size: 0.9375rem; }
 .check input { width: auto; }
 
-/* Ряд галочек: семь типов недвижимости в столбик заняли бы пол-экрана, а
-   в строку с переносом читаются как один вопрос. Фиксированная ширина
-   колонки, а не auto-fit: иначе «коммерческая» растягивала бы все
-   остальные, и галочки перестали бы стоять в одну линию. */
-.checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 6px 12px;
-  margin-top: 6px;
-}
-
 /* fieldset по умолчанию приходит с рамкой и отступами браузера: в форме,
-   где все остальные поля их не имеют, он выглядел бы чужим. */
-fieldset.field { border: 0; padding: 0; margin: 0; }
+   где все остальные поля их не имеют, он выглядел бы чужим.
+
+   min-width — не придирка. У fieldset он браузерный и равен ширине
+   содержимого: обычный блок в тесноте сжимается, fieldset упирается и
+   распирает родителя. Поля «от — до — валюта» так вылезали из раздела
+   на 54 px, и вся страница ехала вбок горизонтальной полосой. */
+fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.field legend { padding: 0; }
 
 /* Активности */
@@ -1278,7 +1270,12 @@ main:has(.auth) { max-width: none; padding: 0; }
 .none { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: var(--r-lg);
   padding: 64px 16px; text-align: center; color: var(--muted); }
 
-.pager { display: flex; align-items: center; gap: 16px; padding-bottom: 56px; }
+/* Одним объявлением, а не двумя. Прежде .pager описывался здесь и ещё
+   раз восемьюстами строками выше: второе не заменяло первое, а
+   смешивалось с ним — margin-top приходил оттуда, padding-bottom
+   отсюда, и понять это можно было, только сложив два места. */
+.pager { display: flex; align-items: center; gap: 16px;
+  margin-top: 20px; padding-bottom: 56px; }
 .pager .key { font-size: 0.8125rem; }
 .pager a { font-weight: 600; text-decoration: none; }
 .pager a:hover { text-decoration: underline; }
@@ -2224,3 +2221,186 @@ a.agent-row:hover { background: var(--sunk); }
 .transcript summary:hover { color: var(--fg); }
 .transcript p { margin: 8px 0 0; white-space: pre-wrap; }
 .transcript .hint { font-size: 0.8125rem; }
+
+/* --- Длинная форма: разделы, фишки, липкая полоса ----------------------- */
+
+/*
+ * ФОРМА ПОТРЕБНОСТИ БЫЛА ОДНОЙ ПЛОСКОЙ СТОПКОЙ в узкой колонке посреди
+ * широкого экрана. Два десятка полей и три решётки галочек шли подряд,
+ * одного веса, без границ между смыслами: где кончается «что ищем» и
+ * начинается «за сколько», видно не было. На мониторе 2000 px форма
+ * занимала половину, а прокручивалась на два экрана вниз.
+ *
+ * Разделы раскладываются по ширине, а не тянутся в одну колонку. Поля
+ * внутри раздела остаются узкими: строка ввода на всю ширину монитора
+ * читается хуже, а не лучше — глазу некуда опереться.
+ */
+.form-wide { display: grid; gap: 14px; align-items: start; }
+
+@media (min-width: 1100px) {
+  .form-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Третьей колонки нет намеренно: раздел на всю ширину встаёт в ряд
+   только там, где ряд успел заполниться, и при трёх колонках он оставлял
+   бы под собой дыру в полряда. Две колонки раскладываются без дыр и на
+   мониторе, и на ноутбуке. */
+
+/* Раздел с решётками фишек занимает ряд целиком: двадцать видов
+   помещения в треть ширины встают в два столбца и рвут слова. */
+.form-wide > .span-all { grid-column: 1 / -1; }
+
+.form-sec {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  padding: 14px 16px 16px;
+}
+
+/* Заголовок раздела — не h2 страницы: тот кеглем спорит с названием
+   формы. Здесь он чуть крупнее подписи поля и этого довольно. */
+.form-sec > h3 {
+  font-size: 1rem;
+  margin: 0;
+  line-height: 1.3;
+}
+
+/* Подпись раздела отвечает «зачем он», а не повторяет заголовок. */
+.form-sec > .sec-hint { margin: 2px 0 0; }
+.form-sec > h3 + .field,
+.form-sec > .sec-hint + .field,
+.form-sec > h3 + .grid2,
+.form-sec > .sec-hint + .grid2,
+.form-sec > h3 + fieldset,
+.form-sec > .sec-hint + fieldset { margin-top: 12px; }
+/* Выпадающий список не тянется во всю карточку. У поля ввода потолок в
+   340 px стоит давно, у select его не было: на узком экране список из
+   двух значений разъезжался на восемьсот пикселей и выглядел полем для
+   текста. Валюта в «от — до» исключение: её ширина по содержимому. */
+.form-sec select { max-width: 340px; }
+.form-sec .range select { max-width: none; }
+
+.form-sec .field + .field,
+.form-sec .field + fieldset,
+.form-sec fieldset + .field,
+.form-sec fieldset + fieldset { margin-top: 12px; }
+
+/*
+ * ФИШКИ ВМЕСТО СИСТЕМНЫХ ГАЛОЧЕК.
+ *
+ * Имя .choice, а не .chip: .chip в системе уже занят — это вкладка-ссылка
+ * фильтра на пяти экранах (сделки, активности, заявки, подбор, спроси).
+ * Второе правило с тем же именем не заменило бы его, а СМЕШАЛОСЬ с ним:
+ * вкладки получили бы квадрат под галочку, а форма — чужой кегль. Беда
+ * тихая: на своей странице всё выглядит верно, ломается на чужой.
+ *
+ * Квадратик браузера размером 13 px — самая мелкая цель на экране, и
+ * мимо него промахиваются даже мышью. Здесь нажимается вся фишка
+ * целиком: в ней те же слова, но попасть можно куда угодно.
+ *
+ * Отмеченная фишка НЕ ЗАЛИВАЕТСЯ красным. Фирменный красный — цвет
+ * одного главного действия на экране; тридцать красных плашек
+ * превратили бы форму в сплошное предупреждение. Отметка видна рамкой,
+ * бледной заливкой и галочкой — и не одним только цветом: кто его не
+ * различает, увидит галочку.
+ */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--panel);
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color .12s, background-color .12s;
+}
+
+/* Сам флажок не убран из потока (display:none забрал бы его у клавиатуры
+   и у экранного диктора), а спрятан под фишкой. */
+.choice input {
+  position: absolute;
+  width: 1px; height: 1px;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
+/* Место под галочку занято всегда — иначе фишка дёргается при нажатии. */
+.choice::before {
+  content: '';
+  width: 15px; height: 15px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 11px;
+}
+
+.choice:hover { border-color: var(--muted); }
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+
+.choice:has(input:checked)::before {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  /* Галочка рисуется фоном, а не знаком: знак «✓» в разных шрифтах
+     разного размера и съезжает с середины. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.5 3.5L13 5'/%3E%3C/svg%3E");
+}
+
+/* Обвод по фишке, а не по спрятанному флажку: иначе с клавиатуры не
+   видно, где ты находишься. */
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * ОТ И ДО — ОДНИМ ПОЛЕМ.
+ *
+ * «Бюджет от» и «Бюджет до» стояли двумя отдельными подписями, и слово
+ * «бюджет» читалось дважды подряд. Это одна величина с двумя границами,
+ * и выглядеть она должна одной.
+ */
+.range { display: flex; align-items: center; gap: 8px; }
+.range input { flex: 1 1 0; min-width: 0; max-width: none; }
+.range .dash { color: var(--muted); flex: none; }
+.range select { flex: none; width: auto; }
+
+/*
+ * ПОЛОСА ДЕЙСТВИЙ ПРИЛИПАЕТ К НИЗУ.
+ *
+ * Форма длиннее экрана, и кнопка «Сохранить» лежала за его краем: чтобы
+ * сохранить правку в первом поле, приходилось прокручивать всё вниз.
+ */
+.form-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin-top: 4px;
+  padding: 12px 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+/* Ошибка живёт в полосе, рядом с кнопкой, которую нажали: сообщение,
+   уехавшее за край экрана, — это молчание. */
+.form-bar .error { margin: 0; }
