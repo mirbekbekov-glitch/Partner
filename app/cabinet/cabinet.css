@@ -3221,3 +3221,41 @@ a.tbl-sub:hover { color: var(--accent); }
 .crm-shell .pickfilters .field { margin: 0; }
 .crm-shell .pickfilters input,
 .crm-shell .pickfilters select { width: 100%; }
+
+/* ------------------------------------------------------------------
+   ЛЕНТА СОБЫТИЙ: контур по виду записи
+
+   Карточки стояли одинаково серыми, и лента читалась сплошной стеной:
+   звонок, показ и заметка различались только подписью, которую нужно
+   прочесть. Цвет узнаётся раньше слова — в ленте на сорок записей это
+   разница между «просмотреть» и «прочитать всё».
+
+   Цвета те же, что у метки вида рядом: один смысл — один цвет, иначе
+   метка и рамка спорили бы между собой.
+
+   Рамка целиком — приглушённый тон, левая полоса — полный. Залить
+   карточку целиком нельзя: лента стала бы пёстрой, а читают в ней
+   текст, а не рамки.
+
+   border-color идёт ДО border-left-color: сокращённое свойство после
+   частного молча затирает его — этим уже однажды стёрло полосы
+   «требует внимания» на дашборде.
+   ------------------------------------------------------------------ */
+.crm-content .act[data-kind] {
+  border-color: color-mix(in srgb, var(--act) 40%, var(--line));
+  border-left-color: var(--act);
+}
+
+.crm-content .act[data-kind='call']    { --act: var(--c-cyan); }
+.crm-content .act[data-kind='showing'] { --act: var(--c-violet); }
+.crm-content .act[data-kind='task']    { --act: var(--c-amber); }
+.crm-content .act[data-kind='note']    { --act: var(--c-steel); }
+.crm-content .act[data-kind='message'] { --act: var(--c-blue); }
+
+/* Просроченная задача — красная рамка поверх вида: срок важнее того,
+   чем запись была задумана. Это единственное место в ленте, где цвет
+   значит тревогу, и поэтому он тут один. */
+.crm-content .act[data-kind]:has(.warn) {
+  border-color: color-mix(in srgb, var(--c-rose) 45%, var(--line));
+  border-left-color: var(--c-rose);
+}

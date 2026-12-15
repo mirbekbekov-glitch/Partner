@@ -132,7 +132,7 @@ export { activityWhen } from '@/lib/activity-format';
 
 function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
   return (
-    <div className="act">
+    <div className="act" data-kind={a.kind}>
       {/* КОГДА И КТО — у каждой записи, и у своей тоже.
           Подпись стояла только под чужими: своя запись висела без даты
           и без имени, и через неделю нельзя было сказать, когда её
@@ -397,7 +397,7 @@ export function Activities({
           <div className="feed">
             {merged.map((e) => (e.act
               ? <Row key={e.act.id} a={e.act} colleagues={colleagues} />
-              : <div key={`call-${e.call!.id}`} className="act call"><CallItem r={e.call!} /></div>))}
+              : <div key={`call-${e.call!.id}`} className="act call" data-kind="call"><CallItem r={e.call!} /></div>))}
           </div>
         )
       ) : (
