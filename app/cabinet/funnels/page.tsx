@@ -140,6 +140,20 @@ export default async function Funnels({
   }
 
   try {
+    /* КОЛОНКИ СПРОСА: рабочие этапы, «в сделке» и два завершённых.
+       Завершённых на доске раньше не было — считалось, что доска
+       показывает работу. Но агент приходит на воронку в том числе
+       посмотреть, чем кончилось: без этих колонок успешные и провальные
+       сделки были двумя числами внизу, и какие именно — не видно.
+       Колонки читаются сверху вниз от свежего, по 60 в каждой. */
+    const DEMAND_COLUMNS = [
+      ...DEMAND_STAGES[current.deal].map((s) => ({ key: s.key, stages: [s.key] })),
+      { key: 'in_deal', stages: ['in_deal'] },
+      { key: 'closed', stages: ['closed'] },
+      // Провал записан тремя этапами, а колонка одна.
+      { key: 'lost', stages: ['lost', 'self_found', 'refused'] },
+    ];
+
     // Подписи вкладок считаются всегда: воронка, в которую не заходили,
     // обязана сказать, сколько в ней работы, иначе её не откроют.
     const [tabs, board] = await Promise.all([
@@ -147,11 +161,12 @@ export default async function Funnels({
         ? requirementStageCounts(f.deal)
         : supplyStageCounts(f.deal)))),
       onCalls ? Promise.resolve([]) : current.side === 'demand'
-        ? Promise.all([
-          ...DEMAND_STAGES[current.deal].map((s) => s.key),
-          ...DEMAND_LOCKED.filter((s) => s.key === 'in_deal').map((s) => s.key),
-        ].map((stage) => requirementList({
-          deal: current.deal, stage, perPage: PER_COLUMN, q,
+        ? Promise.all(DEMAND_COLUMNS.map((col) => requirementList({
+          deal: current.deal,
+          stage: col.stages.length === 1 ? col.stages[0] : null,
+          stages: col.stages.length > 1 ? col.stages : null,
+          perPage: col.stages.length === 1 ? PER_COLUMN : PER_COLUMN,
+          q,
           kinds, budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
           areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms, agentId,
         })))
@@ -168,14 +183,24 @@ export default async function Funnels({
       // Колонка разбора живёт своей жизнью: ни этапов, ни отбора.
     } else if (current.side === 'demand') {
       const pages = board as Array<Awaited<ReturnType<typeof requirementList>>>;
+      /* Провал в колонке один, а в счётчиках этапов три: «нашли сами»,
+         «отказ» и старые строки без названного исхода. Без слияния
+         заголовок «Проигранная» показал бы только последние и выглядел
+         бы меньше правды. */
+      counts = {
+        ...counts,
+        lost: (counts.lost ?? 0) + (counts.self_found ?? 0) + (counts.refused ?? 0),
+      };
       demandRows = pages.flatMap((pg) => pg.rows);
       total = pages.reduce((a, pg) => a + pg.total, 0);
       truncated = pages.some((pg) => pg.total > pg.rows.length);
       // При отборе заголовок колонки говорит, сколько НАЙДЕНО в этапе, а не
       // сколько в нём всего: иначе «Новая 125» над тремя карточками.
       if (filtered) {
-        const keys = [...DEMAND_STAGES[current.deal].map((s) => s.key), 'in_deal'];
-        counts = { ...counts, ...Object.fromEntries(keys.map((k, i) => [k, pages[i].total])) };
+        counts = {
+          ...counts,
+          ...Object.fromEntries(DEMAND_COLUMNS.map((c, i) => [c.key, pages[i].total])),
+        };
       }
     } else {
       supplyRows = board as SupplyListItem[];
@@ -381,9 +406,11 @@ export default async function Funnels({
         ? <Board rows={demandRows} isAdmin={isAdmin} deal={current.deal} counts={counts} />
         : <SupplyBoard rows={supplyRows} isAdmin={isAdmin} />}
 
-      {/* Завершённые этапы на доске не показываются, но молчать о них
-          нельзя: иначе воронка выглядит пустее, чем была работа. */}
-      {onCalls ? null : (
+      {/* У спроса завершённые этапы теперь стоят колонками и считаются в
+          их заголовках — вторая строка с теми же числами внизу только
+          заставляла бы сверять, почему они расходятся. У предложения
+          колонок нет, и строка остаётся единственным словом об исходах. */}
+      {onCalls || current.side === 'demand' ? null : (
       <p className="sub">
         {DONE[current.side].map(([key, label], i) => (
           <span key={key}>

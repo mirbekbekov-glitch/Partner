@@ -1333,6 +1333,7 @@ const DEMAND_STAGE = (r: string) => `case
 
 export async function requirementList(query: {
   status?: string | null;
+  stages?: string[] | null;
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
@@ -1399,6 +1400,16 @@ export async function requirementList(query: {
   if (query.stage) {
     where.push(`${DEMAND_STAGE('r')} = ${mark()}`);
     params.push(query.stage);
+  }
+
+  /* Несколько этапов одной колонкой. Нужно одним завершённым: провал
+     записан тремя этапами — «нашли сами», «отказ от сотрудничества» и
+     старые строки без названного исхода, — а в воронке это одна
+     колонка. Три запроса по 60 дали бы не последние 60 проигранных, а
+     по 60 каждого вида. */
+  if (query.stages?.length) {
+    where.push(`${DEMAND_STAGE('r')} in (${query.stages.map(() => mark()).join(', ')})`);
+    params.push(...query.stages);
   }
 
   /* ВИД НЕДВИЖИМОСТИ. Пустой массив значит «вида нет» — это отдельное
