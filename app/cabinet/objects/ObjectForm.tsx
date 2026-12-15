@@ -197,10 +197,16 @@ export function ObjectForm({
     .filter(Boolean);
 
   return (
-    <form ref={formRef} action={formAction} className="stack">
+    <form ref={formRef} action={formAction}>
       {draft?.id ? <input type="hidden" name="id" value={draft.id} /> : null}
 
-      <div className="grid2">
+      <div className="form-wide">
+
+      <section className="form-sec">
+        <h3>Что и почём</h3>
+        <p className="key sec-hint">Первое, что спрашивают и по чему ищут.</p>
+
+        <div className="grid2">
         <div className="field">
           <label className="key" htmlFor="deal_type">Сделка</label>
           <select id="deal_type" name="deal_type" required
@@ -227,7 +233,7 @@ export function ObjectForm({
           за картой. */}
       {kind === 'commercial' ? (
         <div className="grid2">
-          <div className="field">
+          <div className="field s4">
             <label className="key" htmlFor="subkind">Вид коммерции</label>
             <select id="subkind" name="subkind" defaultValue={draft?.subkind ?? ''}>
               <option value="">не указано</option>
@@ -243,47 +249,34 @@ export function ObjectForm({
         </div>
       ) : null}
 
-      <div className="grid2">
-        <div className="field s4">
+        {/* Цена и валюта одним полем: валюта относится к этому числу и
+            ни к чему больше, и отдельной подписью занимала полряда. */}
+        <fieldset className="field">
+          <legend className="key">Цена</legend>
+          <div className="range">
+            <input id="price" name="price" type="text" inputMode="decimal" required
+                   aria-label="Цена" defaultValue={draft?.price ?? ''} />
+            <select name="currency" aria-label="Валюта"
+                    defaultValue={draft?.currency ?? 'USD'}>
+              <option value="USD">USD</option>
+              <option value="KGS">KGS</option>
+            </select>
+          </div>
+          <p className="key">Для аренды — за месяц: комиссия считается от первого месяца.</p>
+        </fieldset>
+      </section>
+
+      <section className="form-sec">
+        <h3>Где</h3>
+        <p className="key sec-hint">
+          Точный адрес остаётся внутри агентства, наружу уходит ориентир.
+        </p>
+
+        <div className="field">
           <label className="key" htmlFor="address">Адрес</label>
           <input id="address" name="address" type="text" required
                  defaultValue={draft?.address ?? ''} placeholder="Чүй 120, кв. 5" />
         </div>
-      </div>
-
-      <div className="grid2">
-        <div className="field">
-          <label className="key" htmlFor="price">Цена</label>
-          <input id="price" name="price" type="text" inputMode="decimal" required
-                 defaultValue={draft?.price ?? ''} />
-          <p className="key">Для аренды — за месяц: комиссия считается от первого месяца.</p>
-        </div>
-        <div className="field">
-          <label className="key" htmlFor="currency">Валюта</label>
-          <select id="currency" name="currency" defaultValue={draft?.currency ?? 'USD'}>
-            <option value="USD">USD</option>
-            <option value="KGS">KGS</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Телефон спрашивается здесь, а не в профиле, куда агент заходит
-          раз в жизнь: объявление без связи бессмысленно — покупатель
-          прочитал карточку и не может ничего спросить. Сохраняется он в
-          профиль: номер у агента один, и копия в каждой карточке дала бы
-          десять разных номеров одного человека. */}
-      <div className="grid2">
-        <div className="field">
-          <label className="key" htmlFor="agent_phone">Ваш телефон <span className="req">*</span></label>
-          <input id="agent_phone" name="agent_phone" type="tel" required
-                 defaultValue={agentPhone ?? ''} placeholder="+996 700 00 00 00"
-                 autoComplete="tel" />
-          <p className="key">
-            Покупатель увидит его в объявлении и позвонит вам напрямую.
-            Кнопки WhatsApp и Telegram включаются в профиле.
-          </p>
-        </div>
-      </div>
 
       <div className="grid2">
         <div className="field">
@@ -309,7 +302,33 @@ export function ObjectForm({
         </div>
       </div>
 
-      <div className="grid2">
+      {/* ОРИЕНТИР СРАЗУ ПОД АДРЕСОМ: заполняется в том же разговоре с
+          собственником и отвечает на тот же вопрос «где». */}
+      <div className="field">
+        <label className="key" htmlFor="landmark">Ориентир — пересечение улиц</label>
+        <input id="landmark" name="landmark" type="text"
+               defaultValue={draft?.landmark ?? ''}
+               placeholder="Карла Маркса / Джантошева" />
+        <p className="key">
+          Это видят на площадках, на сайте и агенты чужих агентств —
+          вместо адреса. Точный адрес и номер дома остаются внутри
+          агентства. Пусто — наружу уйдёт только район.
+        </p>
+      </div>
+
+      <div className="field">
+        <label className="key" htmlFor="house_number">Номер дома</label>
+        <input id="house_number" name="house_number" type="text"
+               defaultValue={draft?.house_number ?? ''} placeholder="21/7" />
+        <p className="key">Внутри агентства. На площадки не уходит.</p>
+      </div>
+      </section>
+
+      <section className="form-sec">
+        <h3>Характеристики</h3>
+        <p className="key sec-hint">По ним объект находят в подборе.</p>
+
+        <div className="grid2">
         <div className="field s1">
           <label className="key" htmlFor="rooms">Комнат</label>
           <input id="rooms" name="rooms" type="text" inputMode="numeric"
@@ -332,45 +351,53 @@ export function ObjectForm({
         </div>
       </div>
 
+      </section>
+
+      {/* СВЯЗЬ своим разделом: телефон спрашивается здесь, а не в
+          профиле, куда агент заходит раз в жизнь. Объявление без связи
+          бессмысленно — покупатель прочитал карточку и не может ничего
+          спросить. Сохраняется он в профиль: номер у агента один, и
+          копия в каждой карточке дала бы десять разных номеров одного
+          человека. */}
+      <section className="form-sec">
+        <h3>Связь</h3>
+        <p className="key sec-hint">Этот номер увидят в объявлении.</p>
+        <div className="field">
+          <label className="key" htmlFor="agent_phone">
+            Ваш телефон <span className="req">*</span>
+          </label>
+          <input id="agent_phone" name="agent_phone" type="tel" required
+                 defaultValue={agentPhone ?? ''} placeholder="+996 700 00 00 00"
+                 autoComplete="tel" />
+          <p className="key">
+            Покупатель позвонит вам напрямую. Кнопки WhatsApp и Telegram
+            включаются в профиле.
+          </p>
+        </div>
+      </section>
+
       {/* ── Поля для площадок ──────────────────────────────────
           Площадка не публикует объявление, если нет хотя бы одного
-          обязательного поля. Поэтому они собраны отдельным блоком и
+          обязательного поля. Поэтому они собраны отдельным разделом и
           подписаны: агент видит, чего не хватает, ещё в кабинете, а не
-          узнаёт из отчёта площадки через сутки. */}
-      <h3 className="form-part">Для площадок</h3>
-      <p className="key">
-        Без координат объявление не примет ни одна площадка. Остальное
-        зависит от типа объекта.
-      </p>
+          узнаёт из отчёта площадки через сутки.
 
-      <MapPick lat={draft?.latitude ?? null} lng={draft?.longitude ?? null} />
+          Раздел на всю ширину: внутри карта, а полоска карты в треть
+          экрана не показывает ничего — на ней не разглядеть, куда
+          поставлена точка. */}
+      <section className="form-sec span-all">
+        <h3>Чтобы опубликовали</h3>
+        <p className="key sec-hint">
+          Без координат объявление не примет ни одна площадка. Остальное
+          зависит от типа объекта, и у каждого поля сказано, чего без
+          него не будет.
+        </p>
 
-      <div className="grid2">
+        <MapPick lat={draft?.latitude ?? null} lng={draft?.longitude ?? null} />
+
+        <div className="grid2">
         <Pick name="region" label="Регион" values={REGION} value={draft?.region}
               hint="Пусто и город Бишкек — подставится «Чуйская область / Бишкек»." />
-        <div className="field">
-          <label className="key" htmlFor="house_number">Номер дома</label>
-          <input id="house_number" name="house_number" type="text"
-                 defaultValue={draft?.house_number ?? ''} placeholder="21/7" />
-          <p className="key">Внутри агентства. На площадки не уходит.</p>
-        </div>
-      </div>
-
-      {/* ОРИЕНТИР — единственное место, которое объект показывает наружу.
-          Стоит сразу под адресом, потому что заполняется в том же
-          разговоре с собственником и отвечает на тот же вопрос «где».
-          Пусто — наружу уйдёт район, а не адрес. */}
-      <div className="field">
-        <label className="key" htmlFor="landmark">Ориентир — пересечение улиц</label>
-        <input id="landmark" name="landmark" type="text"
-               defaultValue={draft?.landmark ?? ''}
-               placeholder="Карла Маркса / Джантошева" />
-        <p className="key">
-          Это видят на площадках, на сайте и агенты чужих агентств —
-          вместо адреса. Точный адрес и номер дома остаются внутри
-          агентства. Пусто — наружу уйдёт только район.
-        </p>
-      </div>
 
       {/* Районов у объекта один: тот, что выше, — «Асанбай», «6
           микрорайон». Его спрашивают один раз и по-человечески.
@@ -391,7 +418,6 @@ export function ObjectForm({
       <input type="hidden" name="district" value={draft?.district ?? ''} />
       <input type="hidden" name="micro_district" value={draft?.micro_district ?? ''} />
 
-      <div className="grid2">
         {kind === 'flat' ? (
           <>
             <Pick name="building_type" label="Тип дома" values={BUILDING_TYPE}
@@ -443,37 +469,50 @@ export function ObjectForm({
           <input id="build_year" name="build_year" type="text" inputMode="numeric"
                  defaultValue={draft?.build_year ?? ''} placeholder="2023" />
         </div>
-      </div>
-
-      <div className="field">
-        <label className="key" htmlFor="description">Описание</label>
-        <textarea id="description" name="description" rows={4}
-                  value={description} onChange={(e) => setDescription(e.target.value)} />
-        <div className="actions">
-          <button type="button" className="ghost" onClick={draftIt} disabled={drafting}>
-            {drafting ? 'Пишу…' : 'Черновик по данным карточки'}
-          </button>
         </div>
-        <p className="key">
-          Модель пишет только по заполненным полям и вашим заметкам в этом
-          поле — ничего не придумывает. Прочитайте и поправьте: под текстом
-          стоит ваше имя.
-        </p>
-        {draftError ? <p className="error">{draftError}</p> : null}
-      </div>
+      </section>
 
-      <PhotoUpload objectId={draft?.id ?? null} initial={photoList}
-                   initialCaptions={draft?.photo_captions ?? undefined} />
 
-      {/* Панорамы отдельным блоком от снимков: это разные вещи. Снимок
-          смотрят целиком, панораму крутят, и показывать её в ленте
-          обложкой нельзя — она выглядит растянутой полосой. */}
-      <PanoramaUpload objectId={draft?.id ?? null} initial={draft?.panoramas ?? []} />
+      {/* Описание на всю ширину: это сплошной текст, и в треть экрана он
+          встаёт колодцем в восемь строк. */}
+      <section className="form-sec span-all">
+        <h3>Описание</h3>
+        <p className="key sec-hint">То, что прочитает покупатель на витрине.</p>
+        <div className="field">
+          <textarea id="description" name="description" rows={5} aria-label="Описание"
+                    value={description} onChange={(e) => setDescription(e.target.value)} />
+          <div className="actions">
+            <button type="button" className="ghost" onClick={draftIt} disabled={drafting}>
+              {drafting ? 'Пишу…' : 'Черновик по данным карточки'}
+            </button>
+          </div>
+          <p className="key">
+            Модель пишет только по заполненным полям и вашим заметкам в этом
+            поле — ничего не придумывает. Прочитайте и поправьте: под текстом
+            стоит ваше имя.
+          </p>
+          {draftError ? <p className="error">{draftError}</p> : null}
+        </div>
+      </section>
+
+      {/* Снимки на всю ширину: их выкладывают сеткой и перетаскивают
+          между собой, и в узкой колонке сетка становится столбиком. */}
+      <section className="form-sec span-all">
+        <h3>Снимки</h3>
+        <PhotoUpload objectId={draft?.id ?? null} initial={photoList}
+                     initialCaptions={draft?.photo_captions ?? undefined} />
+
+        {/* Панорамы отдельно от снимков: это разные вещи. Снимок смотрят
+            целиком, панораму крутят, и показывать её в ленте обложкой
+            нельзя — она выглядит растянутой полосой. */}
+        <PanoramaUpload objectId={draft?.id ?? null} initial={draft?.panoramas ?? []} />
+      </section>
 
       {mode === 'create' ? (
         <>
-          <h2>Собственник</h2>
-          <p className="key">
+          <section className="form-sec">
+          <h3>Собственник</h3>
+          <p className="key sec-hint">
             Телефон виден вам, участникам активной сделки по объекту и администратору.
           </p>
           <div className="grid2">
@@ -489,8 +528,13 @@ export function ObjectForm({
             </div>
           </div>
 
-          <h2>Договор</h2>
-          <p className="key">
+          </section>
+
+          {/* Договор на всю ширину: шесть полей и доля партнёра, в
+              половине ряда они встают в один столбик. */}
+          <section className="form-sec span-all">
+          <h3>Договор</h3>
+          <p className="key sec-hint">
             Можно оставить пустым и заключить договор позже: публиковать
             объект это не мешает. Но пока договора нет, условия с
             собственником нигде не записаны, и объект помечен в списке.
@@ -537,22 +581,29 @@ export function ObjectForm({
               <input id="document_url" name="document_url" type="url" />
             </div>
           </div>
-          <label className="check">
-            <input type="checkbox" name="contract_confirmed" /> договор подтверждён документом
-          </label>
+          <div className="choices" style={{ marginTop: 12 }}>
+            <label className="choice">
+              <input type="checkbox" name="contract_confirmed" />
+              <span>договор подтверждён документом</span>
+            </label>
+          </div>
+          </section>
         </>
       ) : null}
 
-      <div className="actions">
+      </div>
+
+      {/* Полоса вне сетки: внутри ячейки липкость держит её у своего
+          края, и кнопка встаёт посреди формы поверх соседнего раздела. */}
+      <div className="form-bar">
         <button type="submit" disabled={pending}>
           {pending ? 'Сохраняем…' : mode === 'create' ? 'Создать объект' : 'Сохранить'}
         </button>
         <Link className="btn ghostlink" href={draft?.id ? `/cabinet/objects/${draft.id}` : '/cabinet/objects'}>
           отмена
         </Link>
+        {state.error ? <p className="error">{state.error}</p> : null}
       </div>
-
-      {state.error ? <p className="error">{state.error}</p> : null}
     </form>
   );
 }
