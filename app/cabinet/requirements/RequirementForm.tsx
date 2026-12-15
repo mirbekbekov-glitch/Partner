@@ -72,72 +72,78 @@ export function RequirementForm({
   );
 
   return (
-    <form action={formAction} className="stack">
+    <form action={formAction}>
       {draft?.id ? <input type="hidden" name="id" value={draft.id} /> : null}
 
-      <div className="field">
-        <label className="key" htmlFor="deal_type">Что нужно</label>
-        <select id="deal_type" name="deal_type" required defaultValue={draft?.deal_type ?? 'sale'}>
-          <option value="sale">купить</option>
-          <option value="rent">снять</option>
-        </select>
-      </div>
+      <div className="form-wide">
 
+      {/* КЛИЕНТ ПЕРВЫМ, когда его заводят вместе с потребностью: сперва
+          кто, потом что он ищет. В правке его нет — он уже есть. */}
       {mode === 'create' ? (
-        <>
-          <h2>Клиент</h2>
-          <p className="key">
+        <section className="form-sec">
+          <h3>Клиент</h3>
+          <p className="key sec-hint">
             Телефон виден вам, участникам активной сделки и администратору.
           </p>
-          <div className="grid2">
-            <div className="field">
-              <label className="key" htmlFor="client_name">Имя</label>
-              <input id="client_name" name="client_name" type="text" required
-                     placeholder="Жумаев Азамат" />
-            </div>
-            <div className="field">
-              <label className="key" htmlFor="client_phone">Телефон</label>
-              <input id="client_phone" name="client_phone" type="tel"
-                     placeholder="+996 700 00 00 00" />
-            </div>
+          <div className="field">
+            <label className="key" htmlFor="client_name">Имя</label>
+            <input id="client_name" name="client_name" type="text" required
+                   autoComplete="off" placeholder="Жумаев Азамат" />
           </div>
-          <p className="key">
-            Если клиент уже есть в базе — не заводите второго: один человек, одна запись.
-            Заведите ему вторую потребность с его карточки.
+          <div className="field">
+            <label className="key" htmlFor="client_phone">Телефон</label>
+            <input id="client_phone" name="client_phone" type="tel"
+                   autoComplete="off" placeholder="+996 700 00 00 00" />
+          </div>
+          <p className="key" style={{ marginTop: 10 }}>
+            Если клиент уже есть в базе — не заводите второго: один человек, одна
+            запись. Заведите ему вторую потребность с его карточки.
           </p>
-        </>
+        </section>
       ) : null}
 
-      <h2>Условия</h2>
+      <section className="form-sec">
+        <h3>Что ищет</h3>
+        <p className="key sec-hint">С этого начинается разговор.</p>
 
-      {/* Галочками, а не выпадающим списком: клиент редко ищет ровно один
-          тип. «Дом или таунхаус» — один запрос, и выбор из одного
-          заставил бы агента завести вторую потребность тому же человеку. */}
-      {/* Объявление идёт перед типом: разговор начинается с «звоню по
-          вашему объявлению», и записывается это первым. */}
-      <ObjectPick value={draft?.source_object_id}
-                  label={draft?.source_object_label} />
-
-      <fieldset className="field">
-        <legend className="key">Тип недвижимости</legend>
-        <div className="checks">
-          {KINDS.map(([code, label]) => (
-            <label key={code} className="check">
-              <input type="checkbox" name="kinds" value={code}
-                     checked={kinds.includes(code)}
-                     onChange={(e) => setKinds((prev) => (
-                       e.target.checked
-                         ? [...prev, code]
-                         : prev.filter((k) => k !== code)
-                     ))} />
-              <span>{label}</span>
-            </label>
-          ))}
+        <div className="field">
+          <label className="key" htmlFor="deal_type">Сделка</label>
+          <select id="deal_type" name="deal_type" required
+                  defaultValue={draft?.deal_type ?? 'sale'}>
+            <option value="sale">купить</option>
+            <option value="rent">снять</option>
+          </select>
         </div>
-        <p className="key">
-          Ничего не отмечено — подойдёт любой тип.
-        </p>
-      </fieldset>
+
+        {/* Объявление идёт перед типом: разговор начинается с «звоню по
+            вашему объявлению», и записывается это первым. */}
+        <ObjectPick value={draft?.source_object_id}
+                    label={draft?.source_object_label} />
+
+        {/* Фишками, а не выпадающим списком: клиент редко ищет ровно один
+            тип. «Дом или таунхаус» — один запрос, и выбор из одного
+            заставил бы агента завести вторую потребность тому же человеку. */}
+        <fieldset className="field">
+          <legend className="key">Тип недвижимости</legend>
+          <div className="choices">
+            {KINDS.map(([code, label]) => (
+              <label key={code} className="choice">
+                <input type="checkbox" name="kinds" value={code}
+                       checked={kinds.includes(code)}
+                       onChange={(e) => setKinds((prev) => (
+                         e.target.checked
+                           ? [...prev, code]
+                           : prev.filter((k) => k !== code)
+                       ))} />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+          <p className="key" style={{ marginTop: 8 }}>
+            Ничего не отмечено — подойдёт любой тип.
+          </p>
+        </fieldset>
+      </section>
 
       {/* ПОД ЧТО ИЩУТ — сразу под типом и только у коммерческой, как
           «Вид коммерции» в форме объекта.
@@ -152,97 +158,122 @@ export function RequirementForm({
           «цветочный магазин» и «кофейня навынос» в список не уложить, а
           искать потом будут именно этими словами — они уходят в
           search_text вместе с подписями отмеченного. */}
-      {commercial ? (
-        <>
-          <div className="field">
-            <label className="key" htmlFor="activity">Вид деятельности</label>
-            <input id="activity" name="activity" type="text"
-                   defaultValue={draft?.activity ?? ''}
-                   placeholder="Цветочный магазин" />
-            <p className="key">
-              Словами клиента. По ним помещение потом и находят.
-            </p>
+
+      <section className="form-sec">
+        <h3>Деньги и место</h3>
+        <p className="key sec-hint">По этим числам подбор и отсекает лишнее.</p>
+
+        {/* Бюджет одним полем с двумя границами и валютой: слово
+            «бюджет» стояло три раза подряд над тремя полями. */}
+        <fieldset className="field">
+          <legend className="key">Бюджет</legend>
+          <div className="range">
+            <input id="budget_min" name="budget_min" type="text" inputMode="decimal"
+                   aria-label="Бюджет от" placeholder="от"
+                   defaultValue={draft?.budget_min ?? ''} />
+            <span className="dash" aria-hidden="true">—</span>
+            <input name="budget_max" type="text" inputMode="decimal"
+                   aria-label="Бюджет до" placeholder="до"
+                   defaultValue={draft?.budget_max ?? ''} />
+            {/* Валюта здесь, а не в общих настройках: она относится к этим
+                двум числам и ни к чему больше. Цена объекта живёт со своей
+                валютой, подбор сводит обе курсом. */}
+            <select name="budget_currency" aria-label="Валюта бюджета"
+                    defaultValue={draft?.budget_currency ?? 'USD'}>
+              <option value="USD">$</option>
+              <option value="KGS">сом</option>
+            </select>
           </div>
+        </fieldset>
 
-          <fieldset className="field">
-            <legend className="key">Вид помещения</legend>
-            <div className="checks">
-              {COMMERCIAL_KINDS.map(([code, label]) => (
-                <label key={code} className="check">
-                  <input type="checkbox" name="subkinds" value={code}
-                         defaultChecked={(draft?.subkinds ?? []).includes(code)} />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-            <p className="key">
-              Отмечайте всё, что подойдёт: объект ищется по этим видам.
-            </p>
-          </fieldset>
+        <fieldset className="field">
+          <legend className="key">Площадь, м²</legend>
+          <div className="range">
+            <input id="area_min" name="area_min" type="text" inputMode="decimal"
+                   aria-label="Площадь от" placeholder="от"
+                   defaultValue={draft?.area_min ?? ''} />
+            <span className="dash" aria-hidden="true">—</span>
+            <input name="area_max" type="text" inputMode="decimal"
+                   aria-label="Площадь до" placeholder="до"
+                   defaultValue={draft?.area_max ?? ''} />
+          </div>
+        </fieldset>
 
-          <fieldset className="field">
-            <legend className="key">Требования к помещению</legend>
-            <div className="checks">
-              {NEEDS.map(([code, label]) => (
-                <label key={code} className="check">
-                  <input type="checkbox" name="needs" value={code}
-                         defaultChecked={(draft?.needs ?? []).includes(code)} />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-            <p className="key">
-              Из-за этого чаще всего отказываются, уже приехав смотреть.
-            </p>
-          </fieldset>
-        </>
-      ) : null}
-
-      <div className="grid2">
-        <div className="field s1">
-          <label className="key" htmlFor="budget_min">Бюджет от</label>
-          <input id="budget_min" name="budget_min" type="text" inputMode="decimal"
-                 defaultValue={draft?.budget_min ?? ''} />
-        </div>
-        <div className="field s1">
-          <label className="key" htmlFor="budget_max">Бюджет до</label>
-          <input id="budget_max" name="budget_max" type="text" inputMode="decimal"
-                 defaultValue={draft?.budget_max ?? ''} />
-        </div>
-        {/* Валюта рядом с бюджетом, а не в общих настройках: она
-            относится к этим двум числам и ни к чему больше. Цена
-            объекта живёт со своей валютой, подбор сводит обе курсом. */}
-        <div className="field s1">
-          <label className="key" htmlFor="budget_currency">Валюта</label>
-          <select id="budget_currency" name="budget_currency"
-                  defaultValue={draft?.budget_currency ?? 'USD'}>
-            <option value="USD">доллары</option>
-            <option value="KGS">сомы</option>
-          </select>
-        </div>
         <div className="field">
           <label className="key" htmlFor="zones">Зоны</label>
           <input id="zones" name="zones" type="text"
                  defaultValue={(draft?.zones ?? []).join(', ')} placeholder="Центр, Юг" />
           <p className="key">Через запятую.</p>
         </div>
-        <div className="field s1">
+
+        <div className="field">
           <label className="key" htmlFor="rooms">Комнат</label>
           <input id="rooms" name="rooms" type="text"
                  defaultValue={(draft?.rooms ?? []).join(', ')} placeholder="2, 3" />
           <p className="key">Через запятую.</p>
         </div>
-        <div className="field s1">
-          <label className="key" htmlFor="area_min">Площадь от, м²</label>
-          <input id="area_min" name="area_min" type="text" inputMode="decimal"
-                 defaultValue={draft?.area_min ?? ''} placeholder="60" />
-        </div>
-        <div className="field s1">
-          <label className="key" htmlFor="area_max">Площадь до, м²</label>
-          <input id="area_max" name="area_max" type="text" inputMode="decimal"
-                 defaultValue={draft?.area_max ?? ''} placeholder="90" />
-        </div>
-        <div className="field s1">
+      </section>
+
+      {commercial ? (
+        /* РЯД ЦЕЛИКОМ: тут две решётки по полтора десятка фишек, и в
+           трети ширины слова в них переносились бы по слогам. */
+        <section className="form-sec span-all">
+          <h3>Под какое дело</h3>
+          <p className="key sec-hint">
+            Цветочному нужны витрина, первый этаж и вода, кафе — вытяжка и
+            мощность. Раньше это держали в голове, и через месяц, когда
+            появлялось помещение, вспомнить, кому оно подходит, было не по чему.
+          </p>
+
+          <div className="field">
+            <label className="key" htmlFor="activity">Вид деятельности</label>
+            <input id="activity" name="activity" type="text"
+                   defaultValue={draft?.activity ?? ''}
+                   placeholder="Цветочный магазин" />
+            <p className="key">Словами клиента. По ним помещение потом и находят.</p>
+          </div>
+
+          <fieldset className="field">
+            <legend className="key">Вид помещения</legend>
+            <div className="choices">
+              {COMMERCIAL_KINDS.map(([code, label]) => (
+                <label key={code} className="choice">
+                  <input type="checkbox" name="subkinds" value={code}
+                         defaultChecked={(draft?.subkinds ?? []).includes(code)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="key" style={{ marginTop: 8 }}>
+              Отмечайте всё, что подойдёт: объект ищется по этим видам.
+            </p>
+          </fieldset>
+
+          <fieldset className="field">
+            <legend className="key">Требования к помещению</legend>
+            <div className="choices">
+              {NEEDS.map(([code, label]) => (
+                <label key={code} className="choice">
+                  <input type="checkbox" name="needs" value={code}
+                         defaultChecked={(draft?.needs ?? []).includes(code)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className="key" style={{ marginTop: 8 }}>
+              Из-за этого чаще всего отказываются, уже приехав смотреть.
+            </p>
+          </fieldset>
+        </section>
+      ) : null}
+
+      <section className="form-sec">
+        <h3>Подробности</h3>
+        <p className="key sec-hint">
+          То, что не отсекает объекты, но решает дело при показе.
+        </p>
+
+        <div className="field">
           <label className="key" htmlFor="purpose">Для чего</label>
           <select id="purpose" name="purpose" defaultValue={draft?.purpose ?? ''}>
             <option value="">не указано</option>
@@ -252,11 +283,29 @@ export function RequirementForm({
           </select>
           <p className="key">Под сдачу и для себя подбирают разное.</p>
         </div>
-        <div className="field s1">
+
+        <div className="field">
           <label className="key" htmlFor="deadline">Срок</label>
-          <input id="deadline" name="deadline" type="date" defaultValue={draft?.deadline ?? ''} />
+          <input id="deadline" name="deadline" type="date"
+                 defaultValue={draft?.deadline ?? ''} />
         </div>
-        {mode === 'edit' ? (
+
+        <div className="field">
+          <label className="key" htmlFor="requirements_text">Требования словами</label>
+          <textarea id="requirements_text" name="requirements_text" rows={4}
+                    defaultValue={draft?.requirements_text ?? ''}
+                    placeholder="Не первый и не последний этаж, своя парковка" />
+        </div>
+      </section>
+
+      {/* СОСТОЯНИЕ — своим разделом и только в правке: при заведении
+          потребность всегда новая, и выбор из пяти там лишний. */}
+      {mode === 'edit' ? (
+        <section className="form-sec">
+          <h3>Состояние</h3>
+          <p className="key sec-hint">
+            То же, что на полосе этапов в карточке.
+          </p>
           <div className="field">
             <label className="key" htmlFor="status">Статус</label>
             <select id="status" name="status" defaultValue={draft?.status ?? 'new'}>
@@ -269,25 +318,24 @@ export function RequirementForm({
               «В сделке» ставится созданием сделки из подбора, вручную — нет.
             </p>
           </div>
-        ) : null}
-      </div>
-
-      <div className="field">
-        <label className="key" htmlFor="requirements_text">Требования</label>
-        <textarea id="requirements_text" name="requirements_text" rows={3}
-                  defaultValue={draft?.requirements_text ?? ''}
-                  placeholder="Не первый и не последний этаж, своя парковка" />
-      </div>
-
-      {mode === 'edit' ? (
-        <div className="field">
-          <label className="key" htmlFor="closed_reason">Причина закрытия или отвала</label>
-          <input id="closed_reason" name="closed_reason" type="text"
-                 defaultValue={draft?.closed_reason ?? ''} />
-        </div>
+          <div className="field">
+            <label className="key" htmlFor="closed_reason">Причина</label>
+            <input id="closed_reason" name="closed_reason" type="text"
+                   defaultValue={draft?.closed_reason ?? ''}
+                   placeholder="Дорого" />
+            <p className="key">
+              Для проигранной. «Дорого» и «сняли в другом месте» — разные разговоры.
+            </p>
+          </div>
+        </section>
       ) : null}
 
-      <div className="actions">
+      </div>
+
+      {/* ПОЛОСА КНОПОК ВНЕ СЕТКИ. Внутри неё липкость не работает так, как
+          ждёшь: ячейка сетки держит полосу у своего края, и кнопка
+          «Сохранить» вставала посреди формы поверх соседнего раздела. */}
+      <div className="form-bar">
         <button type="submit" disabled={pending}>
           {pending ? 'Сохраняем…' : mode === 'create' ? 'Создать потребность' : 'Сохранить'}
         </button>
@@ -295,9 +343,8 @@ export function RequirementForm({
               href={draft?.id ? `/cabinet/requirements/${draft.id}` : '/cabinet/requirements'}>
           отмена
         </Link>
+        {state.error ? <p className="error">{state.error}</p> : null}
       </div>
-
-      {state.error ? <p className="error">{state.error}</p> : null}
     </form>
   );
 }

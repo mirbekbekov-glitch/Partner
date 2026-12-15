@@ -26,13 +26,11 @@ export default async function NewRequirementPage(
         У одного клиента может быть несколько потребностей одновременно — второй
         раз заводить его не нужно.
       </p>
-      <div className="card">
-        <RequirementForm action={createRequirement} mode="create"
-          draft={from ? {
-            source_object_id: from.id,
-            source_object_label: from.address,
-          } : undefined} />
-      </div>
+      <RequirementForm action={createRequirement} mode="create"
+        draft={from ? {
+          source_object_id: from.id,
+          source_object_label: from.address,
+        } : undefined} />
     </div>
   );
 }

@@ -18,13 +18,11 @@ export default async function EditRequirementPage({
   return (
     <div className="crm-form-page">
       <h1>Редактирование потребности</h1>
-      <div className="card">
-        <RequirementForm
-          action={updateRequirement}
-          draft={requirement}
-          mode="edit"
-        />
-      </div>
+      <RequirementForm
+        action={updateRequirement}
+        draft={requirement}
+        mode="edit"
+      />
     </div>
   );
 }
