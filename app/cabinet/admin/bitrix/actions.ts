@@ -18,6 +18,7 @@ import {
   applyOutcomes, createFromDeals, linkDeals, linkedDeals, outcomeTally,
   type NewRequirement, type OutcomeWrite,
 } from '@/lib/db/bitrix-outcome';
+import { offerTally, saveOffers, type NewOffer } from '@/lib/db/owner-offers';
 import { normalizePhone } from '@/lib/db/normalize';
 import { plainComment } from '@/lib/bitrix-text';
 import {
@@ -869,6 +870,143 @@ export async function importOutcomesRun(
         // Прогон сверяется с числом портала, а не со своим ощущением
         // конца. Иначе «последний прогон» значит лишь «страница
         // вернула меньше, чем я просил», и это уже один раз соврало.
+        : from + deals.length >= total
+          ? `Воронка пройдена целиком: ${from + deals.length} из ${total}.`
+          : `ОСТАНОВИЛОСЬ РАНЬШЕ ВРЕМЕНИ: пройдено ${from + deals.length} из ${total}.`
+            + ' Запустите ещё раз с этого места.',
+    ].join('\n') };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.', next: null };
+  }
+}
+
+/* ──────────────────── Предложения собственников ────────────────────
+ *
+ * Воронки 2 «Сдать в аренду» (2074 сделки) и 28 «Продажа» (659) — это
+ * обратная сторона рынка: не клиент ищет, а собственник предлагает.
+ * Заявок им не отвечает, и перенос исходов спроса их не касается.
+ *
+ * Из 499 выигранных сделок агентства 223 лежат именно здесь, и здесь же
+ * все 93 отказа от сотрудничества — те, кому ещё позвонят.
+ */
+
+/** Вид сделки по номеру воронки предложения. */
+const SUPPLY: Record<number, 'rent' | 'sale'> = { 2: 'rent', 28: 'sale' };
+
+function supplyOf(category: number): 'rent' | 'sale' | null {
+  return SUPPLY[category] ?? null;
+}
+
+/**
+ * Перенести предложения собственников окном.
+ *
+ * ПЕРЕНОСЯТСЯ ВСЕ, А НЕ ТОЛЬКО ЗАКРЫТЫЕ. У спроса открытую сделку
+ * трогать нельзя: её этап агенты двигали руками уже у нас. Здесь
+ * двигать нечего — предложений у нас не было вовсе, и открытое
+ * предложение это ровно то, что агенту нужно видеть на карточке
+ * собственника: «по этому объекту работа идёт прямо сейчас».
+ */
+export async function importOwnerOffersRun(
+  category: number, from: number,
+): Promise<Said & { next: number | null }> {
+  try {
+    const me = await requireAdmin();
+    if (!bitrixConfigured()) {
+      return { ok: false, text: 'BITRIX_WEBHOOK не задан.', next: null };
+    }
+    if (!Number.isFinite(category)) {
+      return { ok: false, text: 'Номер воронки не похож на число.', next: null };
+    }
+    const kind = supplyOf(category);
+    if (!kind) {
+      return { ok: false, next: null, text:
+        `Воронка ${category} не относится к предложению. Предложения переносятся по 2 «Сдать в аренду»`
+        + ' и 28 «Продажа»: в воронках спроса сделка — это заявка клиента, и ей место в потребностях.' };
+    }
+
+    const pages = Math.ceil(OUTCOME_PER_RUN / 50);
+    const [slice, stageRows, agents, aliases, names] = await Promise.all([
+      bitrixDealsWindow(category, from, pages),
+      bitrixStages(category),
+      agentsForMatch(),
+      agentAliases(),
+      bitrixUserNames(),
+    ]);
+    const { deals, total } = slice;
+
+    if (deals.length === 0) {
+      return { ok: true, next: null,
+        text: `С места ${from} сделок больше нет — воронка ${category} пройдена.` };
+    }
+
+    const outcome = outcomesOf(stageRows);
+    const stageName = stageNamesOf(stageRows);
+
+    const withContact = deals.filter((d) => d.CONTACT_ID);
+    const contacts = withContact.length > 0
+      ? await bitrixContacts([...new Set(withContact.map((d) => String(d.CONTACT_ID)))])
+      : new Map<string, BitrixContact>();
+
+    const fresh: NewOffer[] = [];
+    const tally: Record<Outcome, number> = {
+      won: 0, lost: 0, self_found: 0, refused: 0, open: 0,
+    };
+    let noContact = 0;
+    let onMe = 0;
+
+    for (const d of deals) {
+      const o = outcome.get(String(d.STAGE_ID)) ?? 'open';
+      tally[o] += 1;
+
+      if (!d.CONTACT_ID) { noContact += 1; continue; }
+      const c = contacts.get(String(d.CONTACT_ID));
+
+      const who = matchPerson(
+        d.ASSIGNED_BY_ID ? names.get(String(d.ASSIGNED_BY_ID)) ?? null : null,
+        agents, aliases,
+      );
+      if (!who) onMe += 1;
+
+      const name = stageName.get(String(d.STAGE_ID)) ?? '';
+      fresh.push({
+        dealId: String(d.ID),
+        dealType: kind,
+        title: (d.TITLE ?? '').trim(),
+        phone: c?.PHONE?.[0]?.VALUE ?? null,
+        contactName: c
+          ? [c.LAST_NAME, c.NAME, c.SECOND_NAME].filter(Boolean).join(' ').trim() : '',
+        agentId: who ?? me.id,
+        outcome: o,
+        // Причина — название стадии целиком. «СЛИШКОМ ДОРОГО», «ВЫБРАЛИ
+        // ДРУГИХ» и «БЕЗ ПРИЧИНЫ» это разные истории; у работающего
+        // предложения причины нет, потому что ничем ещё не кончилось.
+        closedReason: o === 'open' ? null : name.trim() || null,
+        originAt: dayOfBitrix(d.DATE_CREATE),
+        createdAt: d.DATE_CREATE ?? new Date().toISOString(),
+      });
+    }
+
+    const written = await saveOffers(fresh);
+    const now = await offerTally();
+    const more = deals.length >= OUTCOME_PER_RUN;
+
+    return { ok: true, next: more ? from + deals.length : null, text: [
+      `Воронка ${category} (${kind === 'rent' ? 'сдать' : 'продать'}):`
+        + ` прогон взял ${deals.length} сделок, места с ${from + 1} по ${from + deals.length} из ${total}.`,
+      `Исходы в окне: выиграно ${tally.won}, провалено ${tally.lost},`
+        + ` нашли сами ${tally.self_found}, отказ от сотрудничества ${tally.refused},`
+        + ` в работе ${tally.open}.`,
+      '',
+      `Заведено предложений: ${written.made}, обновлено: ${written.updated}.`,
+      `Заведено собственников: ${written.contacts}.`,
+      `Пропущено — без контакта в Битриксе: ${noContact};`
+        + ` без имени и телефона: ${written.nameless}.`,
+      ...(onMe > 0 ? [`Поставлено на вас — ответственного не нашлось среди агентов: ${onMe}.`] : []),
+      '',
+      `Сейчас в базе предложений: ${now.total}. Выиграно ${now.won}, провалено ${now.lost},`
+        + ` нашли сами ${now.self_found}, отказ ${now.refused}, в работе ${now.open}.`,
+      more
+        ? `Дальше с места ${from + deals.length}.`
         : from + deals.length >= total
           ? `Воронка пройдена целиком: ${from + deals.length} из ${total}.`
           : `ОСТАНОВИЛОСЬ РАНЬШЕ ВРЕМЕНИ: пройдено ${from + deals.length} из ${total}.`
