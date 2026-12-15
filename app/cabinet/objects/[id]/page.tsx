@@ -1034,6 +1034,16 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         back={`/cabinet/objects/${object.id}`}
         emptyHint="Нет открытых потребностей с подходящим типом сделки, под которые этот объект ещё не подобран."
       />
+
+      {/* Подбор — для тех, кто уже в базе. А позвонивший по этому
+          объявлению в ней ещё не числится: ссылка заводит потребность
+          с уже проставленным объектом, чтобы не искать руками то, что
+          открыто на экране. */}
+      <p className="statusline" style={{ marginTop: 12 }}>
+        <Link href={`/cabinet/requirements/new?object=${object.id}`}>
+          Завести потребность по звонку с этого объявления →
+        </Link>
+      </p>
     </div>
   );
 }

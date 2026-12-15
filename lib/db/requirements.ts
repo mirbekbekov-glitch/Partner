@@ -39,6 +39,8 @@ export type RequirementRow = {
   subkinds: string;
   /** Требования к помещению, json-массив кодов NEED_LABEL. */
   needs: string;
+  /** Объявление, по которому позвонили. */
+  source_object_id: string | null;
   agent_id: string;
   status: 'new' | 'qualified' | 'in_showings' | 'in_deal' | 'closed' | 'lost';
   closed_reason: string | null;
@@ -135,6 +137,7 @@ export type NewRequirement = {
   activity?: string | null;
   subkinds?: string[];
   needs?: string[];
+  source_object_id?: string | null;
 };
 
 /**
@@ -161,6 +164,19 @@ function reqSearch(
     ...cleanCodes(needs, NEED_LABEL).map((c) => NEED_LABEL[c]),
   ];
   return searchText(words.join(' '));
+}
+
+/**
+ * Существует ли объект.
+ *
+ * Внешний ключ в D1 включён, так что чужой id уронил бы не поле, а всё
+ * сохранение: агент потерял бы заполненную форму из-за объявления,
+ * удалённого минуту назад. Поэтому несуществующий просто не ложится.
+ */
+async function objectAlive(id: string | null | undefined): Promise<string | null> {
+  if (!id) return null;
+  const row = await one<{ id: string }>('select id from objects where id = ?', id);
+  return row?.id ?? null;
 }
 
 export async function createRequirement(
@@ -219,9 +235,9 @@ export async function createRequirement(
                                budget_max_minor, zones, rooms, kinds,
                                area_min, area_max, purpose, deadline,
                                requirements_text, activity, subkinds, needs,
-                               agent_id, status, search_text,
+                               source_object_id, agent_id, status, search_text,
                                created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
     id, contactId, input.deal_type, min, max,
     toJson(input.zones ?? []), toJson(input.rooms ?? []),
     toJson(cleanKinds(input.kinds)),
@@ -231,6 +247,7 @@ export async function createRequirement(
     (input.activity ?? '').trim() || null,
     toJson(cleanCodes(input.subkinds, COMMERCIAL_LABEL)),
     toJson(cleanCodes(input.needs, NEED_LABEL)),
+    await objectAlive(input.source_object_id),
     agent.id,
     // Поиск идёт по этой колонке, а не по requirements_text: lower() в
     // SQLite не приводит кириллицу, и поиск был регистрозависимым.
@@ -263,7 +280,7 @@ export type RequirementPatch = Partial<Pick<NewRequirement,
   'budget_min_minor' | 'budget_max_minor' | 'budget_currency'
   | 'zones' | 'rooms' | 'kinds'
   | 'area_min' | 'area_max' | 'purpose'
-  | 'deadline' | 'requirements_text' | 'activity'>> & {
+  | 'deadline' | 'requirements_text' | 'activity' | 'source_object_id'>> & {
   subkinds?: string[];
   needs?: string[];
   status?: RequirementRow['status'];
@@ -308,6 +325,9 @@ export async function updateRequirement(
   }
   if (patch.needs !== undefined) {
     next.needs = toJson(cleanCodes(patch.needs, NEED_LABEL));
+  }
+  if (patch.source_object_id !== undefined) {
+    next.source_object_id = await objectAlive(patch.source_object_id);
   }
   // Поиск пересчитывается от СЛИТЫХ значений, не от пришедших: правка
   // одного вида деятельности иначе стёрла бы из поиска пожелания, по

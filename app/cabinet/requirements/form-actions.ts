@@ -6,6 +6,7 @@ import {
   createRequirement as addRequirement, updateRequirement as editRequirement,
   setRequirementTracked,
 } from '@/lib/db/requirements';
+import { objectList } from '@/lib/db/cabinet';
 import { toMinor } from '@/lib/db/money';
 import { attempt, explain } from '@/lib/db/report';
 
@@ -73,6 +74,7 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
       activity: str(formData.get('activity')),
       subkinds: checks(formData, 'subkinds'),
       needs: checks(formData, 'needs'),
+      source_object_id: str(formData.get('source_object_id')),
     });
     id = created.id;
   } catch (e) {
@@ -102,6 +104,7 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
     activity: str(formData.get('activity')),
     subkinds: checks(formData, 'subkinds'),
     needs: checks(formData, 'needs'),
+    source_object_id: str(formData.get('source_object_id')),
     status: (str(formData.get('status')) ?? undefined) as 'new' | undefined,
     closed_reason: str(formData.get('closed_reason')),
   }));
@@ -128,4 +131,33 @@ export async function toggleTracked(formData: FormData): Promise<void> {
   // том, что кнопки не видно.
   await setRequirementTracked(id, on);
   revalidatePath(`/cabinet/requirements/${id}`);
+}
+
+/**
+ * Поиск объявления, по которому позвонили.
+ *
+ * Выпадающим списком не обойтись: объектов тысячи. Поэтому — поиск по
+ * тому же запросу, что в базе объектов, и первые восемь попаданий.
+ *
+ * Отдаются только id и подпись: форма не должна знать про объект
+ * ничего сверх того, что покажет строкой.
+ */
+export async function findObjects(
+  q: string,
+): Promise<{ id: string; label: string }[]> {
+  const text = q.trim();
+  if (text.length < 2) return [];
+  // Нет доступа или сорвался запрос — пустой список, а не ошибка на всю
+  // форму: поле вспомогательное, и из-за него нельзя терять заполненное.
+  const found = await objectList({ q: text, perPage: 8 }).catch(() => null);
+  if (!found) return [];
+  return found.rows.map((o) => ({
+    id: o.id,
+    label: [
+      o.address,
+      o.rooms ? `${o.rooms} комн.` : null,
+      o.area ? `${o.area} м²` : null,
+      `${Math.round(o.price).toLocaleString('ru-RU')} ${o.currency}`,
+    ].filter(Boolean).join(' · '),
+  }));
 }

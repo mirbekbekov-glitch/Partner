@@ -729,6 +729,33 @@ export default {
       (await getRequirement(strange.id))?.needs.length === 0);
 
     // -----------------------------------------------------------------
+    // ПО КАКОМУ ОБЪЯВЛЕНИЮ ПОЗВОНИЛИ
+    // -----------------------------------------------------------------
+    const calledAbout = await createObject({
+      kind: 'commercial', deal_type: 'rent', address: 'Исанова 8',
+      price_minor: 90_000, owner_name: 'Хозяин Исанова', owner_phone: '0700 44 55 66',
+    });
+    const byAd = await createRequirement({
+      client_name: 'Позвонил По Объявлению', deal_type: 'rent',
+      source_object_id: calledAbout.id,
+    });
+    check('объявление записалось в потребность',
+      (await getRequirement(byAd.id))?.source_object_id === calledAbout.id);
+
+    // Внешний ключ в D1 включён: несуществующий id уронил бы всё
+    // сохранение, и агент потерял бы заполненную форму.
+    const ghost = await createRequirement({
+      client_name: 'Объект Исчез', deal_type: 'rent',
+      source_object_id: 'нет-такого-объекта',
+    });
+    check('несуществующее объявление не ложится, но заявка сохраняется',
+      (await getRequirement(ghost.id))?.source_object_id === null);
+
+    await updateRequirement(byAd.id, { source_object_id: null });
+    check('связь с объявлением снимается',
+      (await getRequirement(byAd.id))?.source_object_id === null);
+
+    // -----------------------------------------------------------------
     // Поиск лида по человеку: имя, номер — и граница инварианта 4
     // -----------------------------------------------------------------
     check('лид находится по имени клиента',

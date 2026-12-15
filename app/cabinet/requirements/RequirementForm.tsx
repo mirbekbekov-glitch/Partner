@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
+import { ObjectPick } from './ObjectPick';
 import type { FormResult } from './form-actions';
 import {
   COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES,
@@ -22,6 +23,8 @@ export type RequirementDraft = {
   deadline: string | null;
   requirements_text: string | null;
   activity?: string | null;
+  source_object_id?: string | null;
+  source_object_label?: string | null;
   subkinds?: string[] | null;
   needs?: string[] | null;
   status?: string;
@@ -53,7 +56,8 @@ export function RequirementForm({
   mode,
 }: {
   action: (fd: FormData) => Promise<FormResult>;
-  draft?: RequirementDraft;
+  /** Partial: форму открывают и с одним проставленным полем — объектом. */
+  draft?: Partial<RequirementDraft>;
   mode: 'create' | 'edit';
 }) {
   // Коммерческий блок показывается по отметке «коммерческая», поэтому
@@ -109,6 +113,11 @@ export function RequirementForm({
       {/* Галочками, а не выпадающим списком: клиент редко ищет ровно один
           тип. «Дом или таунхаус» — один запрос, и выбор из одного
           заставил бы агента завести вторую потребность тому же человеку. */}
+      {/* Объявление идёт перед типом: разговор начинается с «звоню по
+          вашему объявлению», и записывается это первым. */}
+      <ObjectPick value={draft?.source_object_id}
+                  label={draft?.source_object_label} />
+
       <fieldset className="field">
         <legend className="key">Тип недвижимости</legend>
         <div className="checks">
