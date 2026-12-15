@@ -17,7 +17,7 @@ import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { MergeForm } from '../MergeForm';
 import { Ownerships, type OwnershipRow, type LinkableObject } from '../Ownerships';
 import { offersOfContact } from '@/lib/db/owner-offers';
-import { offerOutcomeTitle, offerOutcomeTone } from '@/lib/offer-labels';
+import { offerOutcomeTitle, offerOutcomeTone, offerReason } from '@/lib/offer-labels';
 import { whenDate } from '@/lib/when';
 import { updateContact } from '../actions';
 
@@ -111,8 +111,10 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
                 </span>
                 {/* Причина названа своими словами Битрикса: «СЛИШКОМ
                     ДОРОГО» и «ВЫБРАЛИ ДРУГИХ» — разные разговоры, и
-                    агенту перед звонком важны именно они. */}
-                {o.closed_reason ? <span className="key">{o.closed_reason}</span> : null}
+                    агенту перед звонком важны именно они. У остальных
+                    исходов она лишь пересказывает метку рядом. */}
+                {offerReason(o.outcome, o.closed_reason)
+                  ? <span className="key">{o.closed_reason}</span> : null}
                 <span className="key">
                   {o.agent_name ?? '—'}
                   {o.origin_at ? ` · ${whenDate(o.origin_at)}` : ''}
