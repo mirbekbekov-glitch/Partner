@@ -168,9 +168,14 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         // Подпись нужна только там, где состояние НЕ видно на полосе:
         // отвал из Битрикса со своей причиной. У названных исходов
         // подписывать нечего — этап горит на полосе и говорит сам.
-        offLabel={requirement.status === 'lost'
-          && requirement.stage !== 'refused' && requirement.stage !== 'self_found'
-          ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
+        // Состояние подписывать больше нечем: все исходы стоят на самой
+        // полосе и горят там. Осталась ПРИЧИНА — её на полосе нет, а у
+        // проигранной она и есть всё содержание: «ДОРОГО» и «СНЯЛИ В
+        // ДРУГОМ МЕСТЕ» это разные разговоры. У остальных исходов
+        // причина лишь пересказала бы название этапа рядом.
+        offLabel={requirement.status === 'lost' && requirement.stage === null
+          && requirement.closed_reason
+          ? `Причина: ${requirement.closed_reason}`
           : null}
         id={requirement.id}
         field="stage"
