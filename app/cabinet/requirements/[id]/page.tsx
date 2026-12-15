@@ -183,6 +183,17 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           подборами, в самом низу. */}
       <div className="card-split">
         <div>
+          {/* Объявление — единственный факт со ссылкой, поэтому своей
+              строкой над остальными: с него начался разговор. */}
+          {requirement.source_object_id ? (
+            <p className="statusline" style={{ marginBottom: 12 }}>
+              <span className="key">Звонили по объявлению</span>{' '}
+              <Link href={`/cabinet/objects/${requirement.source_object_id}`}>
+                {requirement.source_object_label ?? 'объект удалён'}
+              </Link>
+            </p>
+          ) : null}
+
           <dl className="req-facts">
             {facts.length === 0 ? (
               <p className="tbl-note">

@@ -1534,6 +1534,7 @@ export async function requirementCard(id: string) {
     area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
     activity: string | null; subkinds: string; needs: string;
+    source_object_id: string | null; source_object_label: string | null;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; client_phone: string | null;
     agent_name: string | null; origin_at: string | null; stage: string;
@@ -1544,7 +1545,8 @@ export async function requirementCard(id: string) {
             r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.deadline,
             r.area_min, r.area_max, r.purpose,
-            r.requirements_text, r.activity, r.subkinds, r.needs, r.agent_id,
+            r.requirements_text, r.activity, r.subkinds, r.needs,
+            r.source_object_id, so.address as source_object_label, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
             r.tracked, r.tracked_checked_at, r.origin_at,
             ${DEMAND_STAGE('r')} as stage,
@@ -1560,6 +1562,9 @@ export async function requirementCard(id: string) {
                from contacts c where c.id = r.contact_id) as client_phone
        from requirements r
        left join agents ag on ag.id = r.agent_id
+       -- Объявление, по которому позвонили; left join, потому что его
+       -- могли удалить, а связь в строке осталась.
+       left join objects so on so.id = r.source_object_id
       where r.id = ?2`,
     me.id, id,
   );
