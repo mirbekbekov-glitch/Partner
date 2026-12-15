@@ -2,15 +2,20 @@
 
 import { when } from '@/lib/when';
 import { useActionState, useState } from 'react';
-import { buildOffer, dropOffer, type OfferResult } from '../offer-actions';
+import { dropOffer, type OfferResult } from '../offer-actions';
 import type { OfferSummary } from '@/lib/db/offers';
 
 /**
  * Коммерческие предложения заявки.
  *
- * КП — это подборы клиента, собранные в одну ссылку: агент кидает её в
- * WhatsApp, клиент отмечает, что подходит, и отметки возвращаются сюда
+ * КП — это отобранные объекты, собранные в одну ссылку: агент кидает её
+ * в WhatsApp, клиент отмечает, что подходит, и отметки возвращаются сюда
  * статусами подборов.
+ *
+ * Здесь только собранное. Сборка живёт в «Отобрать объекты», рядом с
+ * галочками: пока кнопка «Собрать КП» стояла здесь, она брала все
+ * подборы заявки разом, и по экрану нельзя было понять, что именно
+ * уедет клиенту.
  *
  * Ссылка показана целиком и копируется кнопкой: её несут в чужое
  * приложение, и «скопировать» — единственное, что с ней делают.
@@ -22,9 +27,6 @@ export function Offers({
   offers: OfferSummary[];
   origin: string;
 }) {
-  const [made, build, building] = useActionState<OfferResult, FormData>(
-    async (_prev, fd) => buildOffer(fd), { error: null },
-  );
   const [dropped, drop, dropping] = useActionState<OfferResult, FormData>(
     async (_prev, fd) => dropOffer(fd), { error: null },
   );
@@ -34,28 +36,22 @@ export function Offers({
 
   return (
     <div className="card" style={{ marginTop: 12 }}>
-      <h2>Коммерческое предложение</h2>
+      <h2>Коммерческие предложения</h2>
       <p className="key">
-        Собирает отобранные объекты в одну ссылку. Клиент открывает её без
-        регистрации и отмечает, что подходит, — отметки вернутся сюда,
-        в подборы. Точный адрес в КП не показывается.
+        Ссылка, которую клиент открывает без регистрации и отмечает, что
+        подходит; отметки вернутся сюда, в подборы.
       </p>
-
-      <form action={build} className="terms-form">
-        <input type="hidden" name="id" value={requirementId} />
-        <div className="field s4">
-          <label className="key" htmlFor="offer-note">Что написать клиенту</label>
-          <input id="offer-note" name="note" type="text"
-                 placeholder="Посмотрите, пожалуйста, эти четыре — все свободны с января" />
-        </div>
-        <button type="submit" disabled={building}>
-          {building ? 'Собираем…' : 'Собрать КП'}
-        </button>
-      </form>
-      {made.error ? <p className="warn">{made.error}</p> : null}
       {dropped.error ? <p className="warn">{dropped.error}</p> : null}
 
-      {offers.length === 0 ? null : (
+      {offers.length === 0 ? (
+        /* Пусто — это не «ничего нет», а «вот что сделать». Кнопка
+           сборки отсюда убрана: собирают из отмеченного, внизу, где
+           видно, что именно уедет клиенту. */
+        <p className="tbl-note">
+          Ещё ни одного. Отметьте объекты ниже, в «Отобрать объекты», и
+          соберите из них ссылку.
+        </p>
+      ) : (
         <ul className="offer-list">
           {offers.map((o) => (
             <li key={o.id} className="offer-row">
