@@ -363,9 +363,10 @@ export function ObjectForm({
         <h3>Связь</h3>
         <p className="key sec-hint">Этот номер увидят в объявлении.</p>
         <div className="field">
-          <label className="key" htmlFor="agent_phone">
-            Ваш телефон <span className="req">*</span>
-          </label>
+          {/* Звёздочка не пишется рукой: её ставит сама форма любому
+              обязательному полю (.field:has(input:required)). Написанная
+              ещё и здесь, она удваивалась — «Ваш телефон * *». */}
+          <label className="key" htmlFor="agent_phone">Ваш телефон</label>
           <input id="agent_phone" name="agent_phone" type="tel" required
                  defaultValue={agentPhone ?? ''} placeholder="+996 700 00 00 00"
                  autoComplete="tel" />
