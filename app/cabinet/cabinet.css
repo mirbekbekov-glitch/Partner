@@ -3188,3 +3188,22 @@ a.tbl-sub:hover { color: var(--accent); }
   align-items: center;
   margin: 8px 0 0;
 }
+
+/* Мессенджеры: контуром и своим цветом.
+
+   Залитыми они были бы двумя акцентами рядом со звонком — а красный на
+   экране один и принадлежит действию, которое меняет данные. Цвет всё
+   же свой у каждого: WhatsApp и Telegram различают по нему быстрее, чем
+   по слову, и зелёное с синим рядом не спорят со звонком. */
+.crm-shell .writelinks a.msg {
+  background: var(--panel);
+  border: 1px solid currentColor;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crm-shell .writelinks a.msg.wa { color: var(--c-green); }
+.crm-shell .writelinks a.msg.tg { color: var(--c-blue); }
+
+.crm-shell .writelinks a.msg.wa:hover { background: var(--c-green-bg); }
+.crm-shell .writelinks a.msg.tg:hover { background: var(--c-blue-bg); }
