@@ -99,9 +99,28 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     rooms: o.rooms,
     area: o.area,
     price: money(o.price, o.currency),
+    // Отдельно от подписи: по подписи «87 600 KGS» отбирать нельзя.
+    priceValue: o.price,
+    currency: o.currency,
+    kindCode: o.kind,
     matched: alreadyMatched.has(o.id),
     draft: o.publication_state !== 'published',
   }));
+
+  /* Условия самой заявки — чтобы отбор начинался не с пустого фильтра.
+     Нажал «по условиям заявки» — и видишь то, что ей подходит. Само
+     собой это не подставляется: агент часто ищет шире записанного,
+     потому что помнит разговор, а заявка помнит только поля. */
+  const askCriteria = {
+    kinds: requirement.kinds,
+    budgetMin: requirement.budget_min,
+    budgetMax: requirement.budget_max,
+    currency: requirement.budget_currency,
+    areaMin: requirement.area_min,
+    areaMax: requirement.area_max,
+    rooms: requirement.rooms,
+    zones: requirement.zones,
+  };
 
   // Имя клиента отдаёт сам запрос карточки: null означает, что инвариант 4
   // его не открывает, и страница обязана показать это как «контакт скрыт»,
@@ -427,7 +446,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         одну ссылку. Точный адрес в КП не показывается.
       </p>
       <div className="card">
-        <PickObjects requirementId={requirement.id} rows={pickRows} />
+        <PickObjects requirementId={requirement.id} rows={pickRows}
+                     ask={askCriteria} />
       </div>
     </>
   );
