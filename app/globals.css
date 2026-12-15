@@ -2277,12 +2277,25 @@ a.agent-row:hover { background: var(--sunk); }
    двух значений разъезжался на восемьсот пикселей и выглядел полем для
    текста. Валюта в «от — до» исключение: её ширина по содержимому. */
 .form-sec select { max-width: 340px; }
+/* И внутри сетки тоже. Общее правило сетки растягивает поле на всю
+   колонку — для строки ввода это верно, для списка из трёх значений
+   нет: «Регион» разъезжался на шестьсот пикселей. Правило местное,
+   другие формы оно не трогает. */
+.form-sec .grid2 .field select { max-width: 340px; }
 .form-sec .range select { max-width: none; }
 
 .form-sec .field + .field,
 .form-sec .field + fieldset,
 .form-sec fieldset + .field,
 .form-sec fieldset + fieldset { margin-top: 12px; }
+
+/* Но НЕ внутри сетки: у неё свой зазор, и отступ поверх него опускал
+   каждое поле, кроме первого, на двенадцать пикселей. Подписи в ряду
+   вставали на разной высоте — вроде мелочь, а ряд перестаёт читаться
+   как ряд. */
+.form-sec .grid2 > .field + .field,
+.form-sec .grid2 > .field + fieldset,
+.form-sec .grid2 > fieldset + .field { margin-top: 0; }
 
 /*
  * ФИШКИ ВМЕСТО СИСТЕМНЫХ ГАЛОЧЕК.
