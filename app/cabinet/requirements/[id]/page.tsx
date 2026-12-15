@@ -28,7 +28,7 @@ import {
 } from '@/lib/request-labels';
 import { StageBar } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
-import { phoneText, telHref } from '@/lib/contact-links';
+import { WriteLinks } from '../../WriteLinks';
 
 
 
@@ -234,9 +234,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             <span className="key">Клиент</span>
             <p className="req-client-name"><ContactCell name={clientName} /></p>
             {requirement.client_phone ? (
-              <a className="btn" href={telHref(requirement.client_phone)}>
-                Позвонить {phoneText(requirement.client_phone) ?? requirement.client_phone}
-              </a>
+              <WriteLinks phone={requirement.client_phone}
+                          telegram={requirement.client_telegram} />
             ) : clientName ? (
               <p className="tbl-note">телефон не записан</p>
             ) : null}
