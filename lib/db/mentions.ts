@@ -2,6 +2,7 @@ import 'server-only';
 import { all, batch, now, one, run, stmt } from './sql';
 import { Invalid, NotFound } from './errors';
 import { requireAgent } from './session';
+import { siteUrl } from '@/lib/site';
 
 /**
  * ОТМЕТКИ КОЛЛЕГ В ЗАПИСЯХ.
@@ -64,9 +65,23 @@ export async function addMentions(
 
   const act = await one<{
     id: string; body: string | null; entity_type: string; entity_id: string;
-    title: string | null;
+    title: string | null; path: string | null;
   }>(
     `select a.id, a.body, a.entity_type, a.entity_id,
+            /* Куда идти отвечать. У подбора и договора своей страницы
+               нет: подбор живёт на карточке заявки, договор — на
+               карточке объекта, и ссылка ведёт туда, где коллега
+               увидит запись, а не в несуществующий адрес. */
+            case a.entity_type
+              when 'object'      then '/cabinet/objects/' || a.entity_id
+              when 'contact'     then '/cabinet/contacts/' || a.entity_id
+              when 'requirement' then '/cabinet/requirements/' || a.entity_id
+              when 'deal'        then '/cabinet/deals/' || a.entity_id
+              when 'match'       then (select '/cabinet/requirements/' || m.requirement_id
+                                         from matches m where m.id = a.entity_id)
+              when 'mandate'     then (select '/cabinet/objects/' || md.object_id
+                                         from mandates md where md.id = a.entity_id)
+            end as path,
             case a.entity_type
               when 'object'      then (select o.address from objects o where o.id = a.entity_id)
               when 'contact'     then (select c.name from contacts c where c.id = a.entity_id)
@@ -107,8 +122,13 @@ export async function addMentions(
     telegram_id: p.telegram_id,
     // Текст собирается здесь, чтобы отправщик остался простым. Сама
     // запись идёт целиком: вопрос без вопроса — это просто дёрганье.
+    /* Ссылка на карточку — последней строкой. Без неё коллега получал
+       вопрос и шёл искать клиента в кабинете руками; вопрос «ты уверен,
+       что она хочет купить?» требует посмотреть карточку, а не
+       вспомнить её. */
     body: `${me.full_name} отметил вас в записи${where}.`
-      + (act.body ? `\n\n${act.body}` : ''),
+      + (act.body ? `\n\n${act.body}` : '')
+      + (act.path ? `\n\n${siteUrl(act.path)}` : ''),
   }));
 
   await batch(rows.map((r) => stmt(
