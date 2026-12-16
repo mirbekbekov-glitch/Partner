@@ -18,7 +18,6 @@ import {
   ExternalLink,
   FileCheck2,
   FileText,
-  Handshake,
   Image as ImageIcon,
   Inbox,
   KanbanSquare,
@@ -81,8 +80,15 @@ const GROUPS = [
       // ПОРЯДОК — ПО ХОДУ ДНЯ, а не по строению данных. Агент начинает
       // с воронок: там новые звонки и доска спроса, то есть то, что
       // пришло без него. Объекты и потребности — справочники, в них
-      // заходят, когда работа уже нашлась. Сделки идут выше подбора:
-      // начатое важнее того, что ещё только может начаться.
+      // заходят, когда работа уже нашлась.
+      //
+      // «Сделок» в меню нет. Сделка как отдельная сущность у агентства
+      // не прижилась: заведено ноль при 274 закрытых заявках, потому
+      // что завести её можно только из подбора, а подборами почти не
+      // пользуются. Работа живёт в воронке, исход и комиссия — там же.
+      // Сами сделки никуда не делись и открываются по ссылке; пункт
+      // меню, ведущий в пустой раздел, — это обещание работы, которой
+      // там нет.
       { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare,
         hint: 'Доска спроса по этапам: новая, квалификация, показы' },
       { href: '/cabinet/objects', label: 'Объекты', icon: Building2,
@@ -91,8 +97,6 @@ const GROUPS = [
         hint: 'Что ищут клиенты — вторая сторона рынка' },
       { href: '/cabinet/offers', label: 'Предложения', icon: KeyRound,
         hint: 'Что предлагали собственники и чем кончилось' },
-      { href: '/cabinet/deals', label: 'Сделки', icon: Handshake,
-        hint: 'Доска по этапам: аванс, документы, подписание, расчёт' },
       { href: '/cabinet/pick', label: 'Подбор', icon: Search,
         hint: 'Свести объект с потребностью. Отсюда рождается сделка' },
       { href: '/cabinet/closed', label: 'Завершённые', icon: CheckCircle2,
@@ -288,7 +292,9 @@ export function CabinetSidebar({
       <nav className="crm-tabs" aria-label="Быстрые разделы">
         {[
           { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true },
-          { href: '/cabinet/deals', label: 'Сделки', icon: Handshake },
+          // Внизу экрана место дорогое: вместо пустых сделок — воронки,
+          // с которых начинается день.
+          { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare },
           { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
           { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
         ].map((t) => (

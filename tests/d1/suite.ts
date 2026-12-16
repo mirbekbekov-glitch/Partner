@@ -46,7 +46,8 @@ import {
   createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
 } from '@/lib/db/offers';
 import {
-  createRequirement, getRequirement, setRequirementStage, updateRequirement,
+  createRequirement, getRequirement, setRequirementFee, setRequirementStage,
+  updateRequirement,
 } from '@/lib/db/requirements';
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
@@ -2171,6 +2172,49 @@ export default {
       ).bind(crypto.randomUUID(), forSale.id, noBot, 'без бота', soon, iso(), iso()).run();
       check('агенту без Telegram сводка не собирается',
         !(await dailyDigests()).some((d) => d.agent_id === noBot));
+    }
+
+    /* КОМИССИЯ НА ЗАЯВКЕ. Сделка отдельной сущностью у агентства не
+       прижилась — ноль заведённых при 274 закрытых заявках, — поэтому
+       заработок записывают там, где работу закрывают. */
+    {
+      const feeNeed = await createRequirement({
+        client_name: 'Комиссионный', deal_type: 'rent',
+      });
+
+      // По открытой заявке комиссии нет: это обещание, а не заработок,
+      // и в отчёте за месяц их потом не различить.
+      await throws('по открытой заявке комиссия не пишется',
+        () => setRequirementFee(feeNeed.id, 300, 'USD'), Invalid);
+
+      await setRequirementStage(feeNeed.id, 'closed');
+      const closedNow = await getRequirement(feeNeed.id);
+      check('закрытие проставляет дату закрытия',
+        Boolean(closedNow?.closed_at), String(closedNow?.closed_at));
+
+      const paid = await setRequirementFee(feeNeed.id, 300, 'USD');
+      check('комиссия записалась в копейках',
+        paid.fee_minor === 30000 && paid.fee_currency === 'USD',
+        `${paid.fee_minor} ${paid.fee_currency}`);
+
+      // Ноль — это «сделка была, не заработали», а не «не указано».
+      const free = await setRequirementFee(feeNeed.id, 0, 'USD');
+      check('ноль разрешён и это не пусто', free.fee_minor === 0);
+
+      await throws('отрицательная комиссия не принимается',
+        () => setRequirementFee(feeNeed.id, -5, 'USD'), Invalid);
+      await throws('валюта только сомы или доллары',
+        () => setRequirementFee(feeNeed.id, 10, 'EUR'), Invalid);
+
+      /* Возврат в работу снимает и комиссию, и дату: иначе в сводке за
+         месяц остался бы заработок за сделку, которой не случилось, и
+         заметить это можно было бы только вручную. */
+      await setRequirementFee(feeNeed.id, 300, 'USD');
+      await setRequirementStage(feeNeed.id, 'showings');
+      const back = await getRequirement(feeNeed.id);
+      check('возврат в работу стирает комиссию',
+        back?.fee_minor === null && back?.fee_currency === null);
+      check('и дату закрытия', back?.closed_at === null);
     }
 
     // Ссылка на карточку: напоминают тогда, когда времени нет, и искать

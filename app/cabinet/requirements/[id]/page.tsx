@@ -9,6 +9,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
 import { PickObjects } from './PickObjects';
+import { FeeForm } from './FeeForm';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
 import { StartDealButton } from '../../deals/StartDealButton';
@@ -241,6 +242,16 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           подборами, в самом низу. */}
       <div className="card-split">
         <div>
+          {/* КОМИССИЯ — только у успешной сделки и сразу под статусом.
+              Сделка отдельной сущностью не прижилась (их ноль при 274
+              закрытых заявках), поэтому заработок записывают здесь. */}
+          {requirement.status === 'closed' ? (
+            <FeeForm id={requirement.id}
+                     fee={requirement.fee_minor === null
+                       ? null : requirement.fee_minor / 100}
+                     currency={requirement.fee_currency} />
+          ) : null}
+
           {/* Объявление — единственный факт со ссылкой, поэтому своей
               строкой над остальными: с него начался разговор. */}
           {requirement.source_object_id ? (

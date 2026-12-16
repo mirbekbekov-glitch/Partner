@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { setRequirementStage } from '@/lib/db/requirements';
+import { setRequirementFee, setRequirementStage } from '@/lib/db/requirements';
 import { attempt } from '@/lib/db/report';
 
 export type FunnelResult = { error: string | null };
@@ -34,6 +34,30 @@ export async function moveRequirement(formData: FormData): Promise<FunnelResult>
   revalidatePath('/cabinet/funnels');
   revalidatePath(`/cabinet/requirements/${id}`);
   revalidatePath('/cabinet/requirements');
+  revalidatePath('/cabinet');
+
+  return { error };
+}
+
+/**
+ * Комиссия по успешной сделке.
+ *
+ * Отдельным действием, а не полем в переносе этапа: закрывают заявку
+ * сразу после разговора, а сумму называют, когда получили деньги, — и
+ * это разные дни. Требовать сумму в момент закрытия значило бы либо
+ * сочинённое число, либо незакрытую заявку.
+ */
+export async function recordFee(formData: FormData): Promise<FunnelResult> {
+  const id = String(formData.get('id') ?? '');
+  const raw = String(formData.get('fee') ?? '').trim().replace(',', '.');
+  const currency = String(formData.get('fee_currency') ?? 'USD');
+
+  const error = await attempt(() => setRequirementFee(
+    id, raw === '' ? null : Number(raw), currency,
+  ));
+
+  revalidatePath(`/cabinet/requirements/${id}`);
+  revalidatePath('/cabinet/funnels');
   revalidatePath('/cabinet');
 
   return { error };

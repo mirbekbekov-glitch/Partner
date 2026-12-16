@@ -92,6 +92,32 @@ function finalTitle(key: string): string {
  * Пусто — прочерк, а не ноль: ноль утверждал бы, что бюджета нет, тогда
  * как его просто не указали.
  */
+/**
+ * В колонке успешных считается не бюджет, а комиссия.
+ *
+ * Бюджет — то, что клиент собирался потратить; после закрытия он уже
+ * ничего не объясняет. Заработало агентство другое число, и на доске
+ * ему самое место: ради него всю воронку и ведут.
+ *
+ * Считается по видимым карточкам — их шестьдесят последних, — поэтому
+ * подписано «из показанных»: иначе сумма читалась бы как весь доход за
+ * всю историю, а это неправда.
+ */
+function feeSum(cards: RequirementListItem[]): string {
+  const by = new Map<string, number>();
+  let blank = 0;
+  for (const r of cards) {
+    if (r.fee_minor == null) { blank++; continue; }
+    const cur = r.fee_currency ?? 'USD';
+    by.set(cur, (by.get(cur) ?? 0) + r.fee_minor / 100);
+  }
+  if (by.size === 0) {
+    return cards.length === 0 ? 'комиссии нет' : 'комиссия не записана';
+  }
+  const sums = [...by].map(([cur, sum]) => money(sum, cur)).join(' · ');
+  return blank > 0 ? `${sums} · без комиссии: ${blank}` : sums;
+}
+
 function columnSum(cards: RequirementListItem[]): string {
   const by = new Map<string, number>();
   for (const r of cards) {
@@ -374,7 +400,9 @@ export function Board(
       <h3 className="board-head">
         {title} <span className="key">{counts[key] ?? cards.length}</span>
       </h3>
-      <p className="board-sum">{columnSum(cards)}</p>
+      <p className="board-sum">
+        {key === 'closed' ? feeSum(cards) : columnSum(cards)}
+      </p>
       {cards.length === 0
         ? <p className="board-empty">пусто</p>
         : cards.map((r) => card(r, movable))}
