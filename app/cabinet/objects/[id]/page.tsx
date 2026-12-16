@@ -192,6 +192,19 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
   if (!object) notFound();
 
+  /* КТО ДЕРЖИТ ЭТОТ ОБЪЕКТ — для того, кому правка закрыта. Правило
+     («завёл, listing-агент договора, админ») само по себе не говорит,
+     к кому идти: человек читает его и остаётся там же, где был. Имена
+     берём из уже загруженного списка коллег, без лишнего запроса; себя
+     он не содержит, но свой объект и не бывает закрыт. */
+  const nameOf = new Map(colleagues.map((c) => [c.id, c.full_name]));
+  const holders = canEdit === true ? [] : [...new Set(
+    [object.created_by_agent_id, mandate?.listing_agent_id ?? null]
+      .map((agentId) => (agentId ? nameOf.get(agentId) : undefined))
+      .filter((name): name is string => Boolean(name)),
+  )];
+
+
   const rows = matches;
   const alreadyMatched = new Set(rows.map((r) => r.requirement_id));
 
@@ -733,6 +746,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         publicationState={object.publication_state}
         activeMandateId={mandate?.id ?? null}
         canEdit={canEdit === true}
+        holders={holders}
         feedGaps={feedGaps}
       />
 

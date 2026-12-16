@@ -23,7 +23,7 @@ import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login'
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
-import { dailyDigests, markDigestSent } from '@/lib/db/digest';
+import { bishkekDay, dailyDigests, markDigestSent } from '@/lib/db/digest';
 import { dashboard } from '@/lib/db/dashboard';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
@@ -2132,8 +2132,14 @@ export default {
       const sv = await seedAgent(db, 'Сводкина');
       await db.prepare('update agents set telegram_id = 777111 where id = ?')
         .bind(sv).run();
-      const soon = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
-      const late = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+      /* Время задаётся, а не берётся из часов. Сводка собирает дела до
+         конца бишкекского дня, и «через два часа», запущенное вечером,
+         уезжало на завтра: проверка падала в зависимости от того, в
+         котором часу её позвали. Полдень — середина дня, и оба дела
+         ложатся по разные стороны от него в один день. */
+      const noon = new Date(`${bishkekDay(new Date())}T12:00:00+06:00`);
+      const soon = new Date(noon.getTime() + 2 * 3600 * 1000).toISOString();
+      const late = new Date(noon.getTime() - 2 * 3600 * 1000).toISOString();
       await db.prepare(
         `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
                                  due_at, done, is_shared, created_at, updated_at)
@@ -2147,7 +2153,7 @@ export default {
       ).bind(crypto.randomUUID(), forSale.id, sv, 'снять замеры',
         late, iso(), iso()).run();
 
-      const digests = await dailyDigests();
+      const digests = await dailyDigests(noon);
       const mine = digests.find((d) => d.agent_id === sv);
       check('сводка собирается одна на агента', Boolean(mine));
       check('и в ней оба дела',
@@ -2162,7 +2168,7 @@ export default {
       // дважды, а список своих дел дважды подряд — это шум.
       await markDigestSent([sv]);
       check('повторная сводка за тот же день не собирается',
-        !(await dailyDigests()).some((d) => d.agent_id === sv));
+        !(await dailyDigests(noon)).some((d) => d.agent_id === sv));
 
       // Агенту без бота отправлять некуда, и собирать нечего.
       const noBot = await seedAgent(db, 'Безбота');
@@ -2172,7 +2178,7 @@ export default {
          values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
       ).bind(crypto.randomUUID(), forSale.id, noBot, 'без бота', soon, iso(), iso()).run();
       check('агенту без Telegram сводка не собирается',
-        !(await dailyDigests()).some((d) => d.agent_id === noBot));
+        !(await dailyDigests(noon)).some((d) => d.agent_id === noBot));
     }
 
     /* КОМИССИЯ НА ЗАЯВКЕ. Сделка отдельной сущностью у агентства не
@@ -6494,8 +6500,31 @@ export default {
       found?.differences.some((d) => d.what === 'цена' && d.theirs.includes('+13%')) === true,
       JSON.stringify(found?.differences));
 
-    check('кто подаёт объявление — всегда в расхождениях',
+    check('у ЧУЖОГО объявления сказано, кто его подаёт',
       found?.differences.some((d) => d.what === 'подаёт' && d.theirs.includes('Этажи')) === true);
+
+    /* СВОЁ ОБЪЯВЛЕНИЕ — НЕ РАСХОЖДЕНИЕ ПО ПОДАТЕЛЮ.
+       Писало «подаёт — у нас агентство (мы), там агентство —
+       Liberterra» прямо под строкой «подано нами же»: карточка спорила
+       сама с собой, и настоящие расхождения тонули в этом. Своя подпись
+       — признак, по ней объявление и опознали. */
+    const mineFound = resemble(ourFlat, theirs({ sellerName: 'Liberterra' }), null, 'Liberterra');
+    check('своё объявление опознано',
+      mineFound?.ours === true);
+    check('у своего объявления податель НЕ расхождение',
+      mineFound?.differences.some((d) => d.what === 'подаёт') === false,
+      JSON.stringify(mineFound?.differences));
+    check('у своего объявления подпись — признак',
+      mineFound?.signals.includes('подписано нами') === true,
+      JSON.stringify(mineFound?.signals));
+
+    // Регистр и пробелы по краям не должны мешать узнать себя.
+    check('своя подпись узнаётся без оглядки на регистр',
+      resemble(ourFlat, theirs({ sellerName: '  liberterra ' }), null, 'Liberterra')?.ours === true);
+
+    // А однофамильца чужого агентства своим считать нельзя.
+    check('чужое агентство своим не становится',
+      resemble(ourFlat, theirs({ sellerName: 'Этажи' }), null, 'Liberterra')?.ours === false);
 
     const areaOff = resemble(ourFlat, theirs({ area: 72 }), null);
     check('расхождение в площади названо',
