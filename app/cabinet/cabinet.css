@@ -220,6 +220,24 @@ button.crm-nav-sep {
   font-family: inherit;
 }
 button.crm-nav-sep:hover { color: var(--accent); }
+
+/* СВЁРНУТЫЙ РАЗДЕЛ, В КОТОРОМ МЫ СТОИМ, остаётся отмеченным.
+   Свернуть свой раздел теперь можно — значит, подсветка пункта уезжает
+   вместе с пунктами, и столбик перестаёт отвечать на вопрос «где я».
+   Заголовок отвечает за них: цвет страницы и точка слева. Не только
+   цвет — по одному цвету состояние не читают. */
+.crm-nav-group[data-here='true'][data-open='false'] .crm-nav-sep {
+  color: var(--fg);
+}
+.crm-nav-group[data-here='true'][data-open='false'] .crm-nav-sep::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  flex: none;
+}
 /* Галочка поворачивается вниз, когда раздел открыт: по ней видно
    состояние, не читая содержимого. */
 .crm-nav-chevron { flex: none; transition: transform .15s; }
