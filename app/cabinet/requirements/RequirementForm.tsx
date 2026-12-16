@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { ObjectPick } from './ObjectPick';
+import { isCallStubName } from '@/lib/call-name';
 import type { FormResult } from './form-actions';
 import {
   COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES,
@@ -70,6 +71,10 @@ export function RequirementForm({
   const [kinds, setKinds] = useState<string[]>(draft?.kinds ?? []);
   const commercial = kinds.includes('commercial');
 
+  // Вместо имени стоит номер: контакт завёл разбор звонка, а человек
+  // ещё не назвался.
+  const unnamed = isCallStubName(draft?.client_name);
+
   const [state, formAction, pending] = useActionState<FormResult, FormData>(
     async (_prev, fd) => action(fd),
     { error: null },
@@ -116,14 +121,23 @@ export function RequirementForm({
         <section className="form-sec">
           <h3>Клиент</h3>
           <p className="key sec-hint">
-            Имя одно на все его заявки: исправленное здесь, оно меняется и
-            в карточке контакта, и в списках.
+            {unnamed
+              ? 'Имени пока нет — вместо него стоит номер, с которого позвонили. Впишите имя: оно встанет во все его заявки и в карточку контакта. Номер остаётся как есть.'
+              : 'Имя одно на все его заявки: исправленное здесь, оно меняется и в карточке контакта, и в списках.'}
           </p>
           <div className="field">
             <label className="key" htmlFor="client_name">Имя</label>
+            {/* ПОДПИСЬ ПО НОМЕРУ В ПОЛЕ НЕ СТОИТ. Её написал разбор
+                звонка, а не человек, и агент приходил сюда вписать имя —
+                но сначала должен был стереть номер, который сам же и
+                просил не трогать. Пустое поле с подсказкой просит ровно
+                то, чего не хватает; номер показан строкой ниже и никуда
+                не девается. Пустым оставленное поле имя не стирает:
+                сохранять нечего — подпись по номеру останется. */}
             <input id="client_name" name="client_name" type="text"
-                   autoComplete="off" placeholder="Жумаев Азамат"
-                   defaultValue={draft?.client_name ?? ''} />
+                   autoComplete="off"
+                   placeholder={unnamed ? 'Как зовут клиента' : 'Жумаев Азамат'}
+                   defaultValue={unnamed ? '' : (draft?.client_name ?? '')} />
           </div>
           {/* ТЕЛЕФОН ПОКАЗАН, НО НЕ ПРАВИТСЯ. По нему человека узнают и
               склеивают: один номер — один контакт. Подменённый здесь, он
