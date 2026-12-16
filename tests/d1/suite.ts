@@ -847,11 +847,11 @@ export default {
      * отмечают через «Редактировать» по заявке за раз и при пяти
      * тысячах заявок не отмечают вовсе. */
     const won = await setRequirementStage(stagedRent.id, 'closed');
-    check('«Закрыто нами» ставится щелчком и даёт статус «закрыта»',
+    check('«Успешная сделка» ставится щелчком и даёт статус «закрыта»',
       won.stage === 'closed' && won.status === 'closed',
       `${won.stage} / ${won.status}`);
     // Это не провал, и причины у него нет: закрыли мы.
-    check('у закрытого нами причины нет', won.closed_reason === null,
+    check('у успешной сделки причины нет', won.closed_reason === null,
       String(won.closed_reason));
 
     const lost = await setRequirementStage(stagedRent.id, 'lost');
@@ -880,6 +880,40 @@ export default {
     check('на доске «нашли сами» лежит в проигранных',
       (await requirementList({ stage: 'lost', perPage: 200 })).rows
         .some((r) => r.id === stagedRent.id));
+
+    /* ИМЯ КЛИЕНТА ПРАВИТСЯ ИЗ ЗАЯВКИ.
+     *
+     * Заявка со звонка заводится сама, и клиент у неё зовётся «Звонок
+     * +996707070730»: имени в разговоре ещё не было. Агент
+     * перезванивает, узнаёт — и называть человека должен там, где он на
+     * него смотрит. Раньше раздел «Клиент» показывался только при
+     * заведении, и приходилось искать карточку контакта.
+     */
+    {
+      await db.prepare('update contacts set name = ? where id = ?')
+        .bind('Звонок +996707070730', stagedRent.contact_id).run();
+
+      await updateRequirement(stagedRent.id, { client_name: 'Гульназ' });
+      const named = await db.prepare('select name from contacts where id = ?')
+        .bind(stagedRent.contact_id).first<{ name: string }>();
+      check('имя клиента ставится из правки заявки', named?.name === 'Гульназ',
+        String(named?.name));
+
+      // Поиск обязан найти человека по НОВОМУ имени: search_text пишет
+      // тот же updateContact, и мимо него имя писать нельзя.
+      const found = await db.prepare(
+        "select id from contacts where search_text like '%гульназ%'").all<{ id: string }>();
+      check('контакт находится поиском по новому имени',
+        (found.results ?? []).some((r) => r.id === stagedRent.contact_id));
+
+      // Пустое поле НЕ СТИРАЕТ имя: оно приходит пустым и тогда, когда
+      // контакт агенту не показан, а у контакта имя обязательно.
+      await updateRequirement(stagedRent.id, { client_name: '' });
+      const still = await db.prepare('select name from contacts where id = ?')
+        .bind(stagedRent.contact_id).first<{ name: string }>();
+      check('пустое имя не стирает клиента', still?.name === 'Гульназ',
+        String(still?.name));
+    }
 
     const reopened = await setRequirementStage(stagedRent.id, 'showings');
     check('заявку можно вернуть в работу тем же щелчком',

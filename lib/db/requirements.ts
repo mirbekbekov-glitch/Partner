@@ -3,6 +3,7 @@ import { batch, jsonArray, newId, now, one, stmt, toJson } from './sql';
 import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
+import { updateContact } from './contacts';
 import { Forbidden, Invalid, NotFound } from './errors';
 import {
   cleanCodes, COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL,
@@ -285,6 +286,8 @@ export type RequirementPatch = Partial<Pick<NewRequirement,
   needs?: string[];
   status?: RequirementRow['status'];
   closed_reason?: string | null;
+  /** Имя клиента. Ложится в контакт, а не в заявку: см. updateRequirement. */
+  client_name?: string | null;
 };
 
 export async function updateRequirement(
@@ -293,6 +296,32 @@ export async function updateRequirement(
 ): Promise<RequirementView> {
   const agent = await requireAgent();
   const before = await requireOwnRequirement(id);
+
+  /* ИМЯ КЛИЕНТА ЖИВЁТ В КОНТАКТЕ, а не в заявке, и пишется туда.
+     Заявка со звонка заводит контакт с подписью «Звонок +996707070730»,
+     и переименовать его надо там, где агент на него смотрит.
+
+     Правка идёт через updateContact: он проверит право на контакт и
+     запишет правку в журнал. Писать имя здесь своим запросом значило бы
+     обойти и то, и другое — и поиск нашёл бы человека по старому имени,
+     потому что search_text обновляет тот же updateContact.
+
+     Пустое поле НЕ СТИРАЕТ имя: у контакта оно обязательно, а пустым
+     оно приходит и тогда, когда форма открыта агентом, которому контакт
+     не показан (инвариант 4) — сохранение такой формы стёрло бы чужому
+     клиенту имя. */
+  const clientName = (patch.client_name ?? '').trim();
+  if (clientName) {
+    // Лишней записи не делаем: updateContact пишет в журнал правок, и
+    // сохранение формы без единой буквы изменений оставляло бы там след
+    // «имя менялось», хотя никто ничего не менял.
+    const who = await one<{ name: string }>(
+      'select name from contacts where id = ?', before.contact_id,
+    );
+    if (who && who.name !== clientName) {
+      await updateContact(before.contact_id, { name: clientName });
+    }
+  }
 
   // Инвариант 2: «в сделке» ставится созданием сделки, а «закрыта» —
   // её закрытием. Руками эти два состояния не выставляются, иначе мандат

@@ -107,12 +107,20 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
     source_object_id: str(formData.get('source_object_id')),
     status: (str(formData.get('status')) ?? undefined) as 'new' | undefined,
     closed_reason: str(formData.get('closed_reason')),
+    // ИМЯ КЛИЕНТА ПРАВИТСЯ ОТСЮДА ЖЕ. Заявка со звонка заводится сама, и
+    // клиент у неё зовётся «Звонок +996707070730»: имени в разговоре ещё
+    // не было. Агент перезванивает, узнаёт его — и называть человека
+    // должен там, где он на него смотрит, а не в другом разделе.
+    client_name: str(formData.get('client_name')),
   }));
 
   if (error) return { error };
 
   revalidatePath(`/cabinet/requirements/${id}`);
   revalidatePath('/cabinet/requirements');
+  // Имя клиента видно и в его карточке, и в списке контактов: правка
+  // здесь меняет человека, а не подпись у этой заявки.
+  revalidatePath('/cabinet/contacts');
   redirect(`/cabinet/requirements/${id}`);
 }
 
