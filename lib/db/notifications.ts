@@ -1,5 +1,6 @@
 import 'server-only';
 import { all, batch, from_now, newId, now, one, run, stmt } from './sql';
+import { siteUrl } from '@/lib/site';
 
 /**
  * Напоминания о задачах: очередь, а не отправка на месте.
@@ -68,9 +69,22 @@ export async function enqueueDueReminders(horizonMs = 24 * 60 * 60 * 1000): Prom
     activity_id: string; agent_id: string; activity_kind: string;
     body: string | null; due_at: string; entity_type: string;
     telegram_id: number | null; entity_title: string | null;
+    path: string | null;
   }>(
     `select a.id as activity_id, a.agent_id, a.kind as activity_kind, a.body,
             a.due_at, a.entity_type, ag.telegram_id,
+            /* Куда идти делать. Подбор живёт на карточке заявки, договор
+               на карточке объекта: своих страниц у них нет. */
+            case a.entity_type
+              when 'object'      then '/cabinet/objects/' || a.entity_id
+              when 'contact'     then '/cabinet/contacts/' || a.entity_id
+              when 'requirement' then '/cabinet/requirements/' || a.entity_id
+              when 'deal'        then '/cabinet/deals/' || a.entity_id
+              when 'match'       then (select '/cabinet/requirements/' || m.requirement_id
+                                         from matches m where m.id = a.entity_id)
+              when 'mandate'     then (select '/cabinet/objects/' || md.object_id
+                                         from mandates md where md.id = a.entity_id)
+            end as path,
             case a.entity_type
               when 'object'      then (select o.address from objects o where o.id = a.entity_id)
               when 'contact'     then (select c.name from contacts c where c.id = a.entity_id)
@@ -111,6 +125,10 @@ export async function enqueueDueReminders(horizonMs = 24 * 60 * 60 * 1000): Prom
       row.entity_title ? ` по «${row.entity_title}»` : '',
       row.body ? `\n${row.body}` : '',
       `\nСрок: ${bishkekTime(row.due_at)}`,
+      // Ссылка последней строкой, как в отметках коллег: напоминание
+      // без адреса заставляло искать задачу в кабинете руками, а
+      // напоминают как раз тогда, когда времени нет.
+      row.path ? `\n${siteUrl(row.path)}` : '',
     ].join('');
 
     return stmt(

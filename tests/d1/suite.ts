@@ -2122,6 +2122,14 @@ export default {
       (queued?.n ?? 0) === 1, `записей по задаче: ${queued?.n}`);
     check('второй прогон не добавил ничего', secondRun === 0, `добавлено ${secondRun}`);
 
+    // Ссылка на карточку: напоминают тогда, когда времени нет, и искать
+    // задачу в кабинете руками — ровно то время, которого нет.
+    const remindBody = await db.prepare(
+      'select body from notifications where activity_id = ?',
+    ).bind(task.id).first<{ body: string }>();
+    check('в напоминании есть ссылка на карточку',
+      (remindBody?.body ?? '').includes('/cabinet/'), remindBody?.body);
+
     // Агент без Telegram получает запись «нечем доставить», а не тишину.
     const noChannel = await db.prepare(
       `select status from notifications where activity_id = ?`,
