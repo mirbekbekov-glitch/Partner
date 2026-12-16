@@ -3293,3 +3293,29 @@ a.tbl-sub:hover { color: var(--accent); }
 .crm-shell .form-sec[data-sec='details'] { --sec: var(--c-violet); }
 /* Состояние — то, что требует решения агента. */
 .crm-shell .form-sec[data-sec='state']   { --sec: var(--c-amber); }
+
+/* Отметка коллеги в записи: строка выбора и уже отмеченные. */
+.crm-shell .mention-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.crm-shell .mention-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Отмеченный — кнопка снятия, а не метка: отметить не того случается
+   чаще, чем кажется, а уведомление уже не вернуть. Поэтому снять её
+   можно до отправки, одним нажатием и без подтверждения. */
+.crm-shell .mention-box .chip {
+  padding: 2px 8px;
+  font: inherit;
+  font-size: .85rem;
+  color: var(--c-blue);
+  background: var(--c-blue-bg);
+  border: 1px solid color-mix(in srgb, var(--c-blue) 40%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.crm-shell .act-mentions { margin-top: 6px; }

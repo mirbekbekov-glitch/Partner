@@ -22,6 +22,7 @@ import { offerList, offerTally, offersOfContact, saveOffers } from '@/lib/db/own
 import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login';
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
+import { addMentions, mentionsOf } from '@/lib/db/mentions';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
@@ -2795,6 +2796,47 @@ export default {
       agent_id: vera,
     });
     check('задачу можно поставить на коллегу', forVera.agent_id === vera);
+
+    /* ОТМЕТКИ КОЛЛЕГ. Агенты и раньше писали имя прямо в заметке —
+       вопрос был задан, но не доставлен. Теперь отметка хранится и
+       уходит в Telegram; здесь проверяется первое, отправка снаружи. */
+    const markNote = await createActivity({
+      kind: 'note', entity_type: 'object', entity_id: forSale.id,
+      body: '@Вера, она точно на аренду?',
+    });
+    const toSend = await addMentions(markNote.id, [vera]);
+    const markedRows = await mentionsOf([markNote.id]);
+    check('коллега отмечен в записи',
+      markedRows[markNote.id]?.[0]?.id === vera,
+      JSON.stringify(markedRows[markNote.id]));
+
+    // Без привязанного бота доставлять нечем — но отметка остаётся, и в
+    // карточке её видно. Молчание здесь было бы хуже всего.
+    check('без Telegram отправлять нечего, а отметка есть',
+      toSend.length === 0 && markedRows[markNote.id]?.length === 1);
+    check('и она помечена недоставленной',
+      markedRows[markNote.id]?.[0]?.delivered === false);
+
+    // Второй раз того же человека в той же записи не отмечают: иначе
+    // правка текста слала бы коллеге одно и то же.
+    await addMentions(markNote.id, [vera]);
+    check('повторная отметка не удваивается',
+      (await mentionsOf([markNote.id]))[markNote.id]?.length === 1);
+
+    // Себя отметить нельзя: уведомление самому себе — это шум.
+    const self = await createActivity({
+      kind: 'note', entity_type: 'object', entity_id: forSale.id, body: 'себе',
+    });
+    await addMentions(self.id, [(await currentAgent())!.id]);
+    check('себя отметить нельзя',
+      ((await mentionsOf([self.id]))[self.id] ?? []).length === 0);
+
+    // Неодобренного — тоже: ответа от него не дождёшься.
+    const blockedMate = await seedAgent(db, 'Выставленный');
+    await db.prepare("update agents set status = 'blocked' where id = ?")
+      .bind(blockedMate).run();
+    await throws('неодобренного коллегу отметить нельзя',
+      () => addMentions(markNote.id, [blockedMate]), Invalid);
 
     // Ради чего всё: задача должна появиться в списке дел ТОГО, на кого
     // поставлена, а не того, кто поставил. Иначе коллега о ней не узнает.

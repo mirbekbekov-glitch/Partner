@@ -2287,9 +2287,13 @@ export type ActivityItem = {
   entity_title: string | null;
   /** Вложения записи: снимки переписок, фото с осмотра, документы. */
   files?: ActivityFile[];
+  mentions?: ActivityMention[];
 };
 
 export type ActivityFile = { id: string; note: string | null; mine: boolean };
+
+/** Кто отмечен в записи и дошло ли до него. */
+export type ActivityMention = { id: string; name: string; delivered: boolean };
 
 /** Заголовок сущности, к которой привязана активность. */
 const ENTITY_TITLE = `case a.entity_type
@@ -2388,7 +2392,31 @@ export async function activityFeed(
     byActivity.set(f.entity_id, list);
   }
 
-  return items.map((i) => ({ ...i, files: byActivity.get(i.id) ?? [] }));
+  /* Отметки — третьим запросом, по той же причине, что и вложения:
+     отмеченных в записи бывает двое, и join размножил бы саму запись.
+     Права отдельно не проверяются — отметка видна тем же, кому запись. */
+  const marked = await all<{ activity_id: string; agent_id: string;
+    full_name: string; status: string }>(
+    `select m.activity_id, m.agent_id, ag.full_name, m.status
+       from activity_mentions m
+       join agents ag on ag.id = m.agent_id
+      where m.activity_id in (${holders(items.length)})
+      order by ag.full_name`,
+    ...items.map((i) => i.id),
+  );
+
+  const byMention = new Map<string, ActivityMention[]>();
+  for (const m of marked) {
+    const list = byMention.get(m.activity_id) ?? [];
+    list.push({ id: m.agent_id, name: m.full_name, delivered: m.status === 'sent' });
+    byMention.set(m.activity_id, list);
+  }
+
+  return items.map((i) => ({
+    ...i,
+    files: byActivity.get(i.id) ?? [],
+    mentions: byMention.get(i.id) ?? [],
+  }));
 }
 
 /** Личный список задач: свои незакрытые, по сроку. */

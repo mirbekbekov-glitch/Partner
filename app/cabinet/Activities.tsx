@@ -35,6 +35,7 @@ export type ActivityRow = {
   entity_type?: string;
   entity_id?: string;
   files?: Array<{ id: string; note: string | null; mine: boolean }>;
+  mentions?: Array<{ id: string; name: string; delivered: boolean }>;
 };
 
 import { activityWhen as when } from '@/lib/activity-format';
@@ -148,6 +149,18 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
 
       {a.body ? <p className="act-body">{a.body}</p> : null}
 
+      {/* Кому ушло. Строка нужна не ради порядка, а ради честности: у
+          коллеги без привязанного бота отметка останется только здесь,
+          и отправитель должен об этом узнать сразу, а не ждать ответа,
+          которого не будет. */}
+      {a.mentions && a.mentions.length > 0 ? (
+        <p className="key act-mentions">
+          Отмечены: {a.mentions.map((m) => m.name).join(', ')}
+          {a.mentions.some((m) => !m.delivered)
+            ? ' · кому-то не ушло в Telegram' : ''}
+        </p>
+      ) : null}
+
       {/* Вложения записи. Миниатюрами, а не именами файлов: это снимки
           переписок и фотографии, и узнают их глазами. Наружу они не
           уходят никогда — отдаются маршрутом с проверкой прав. */}
@@ -225,12 +238,22 @@ export function Activities({
         // тоже читаются как «не отправилось».
         formRef.current?.reset();
         setPicked(0);
+        // Текст и отметки живут в состоянии, и reset() их не трогает:
+        // без этого следующая запись ушла бы с теми же отметками, и
+        // коллега получил бы второй раз то, на что уже ответил.
+        setBody('');
+        setMentioned([]);
+        setPicking(false);
       }
       return result;
     },
     { error: null },
   );
   const [kind, setKind] = useState('note');
+  const [body, setBody] = useState('');
+  const [mentioned, setMentioned] = useState<Colleague[]>([]);
+  const [picking, setPicking] = useState(false);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   // Сколько файлов выбрано — подписью на кнопке: спрятанное поле иначе
   // не даёт понять, прикрепилось ли что-нибудь.
   const [picked, setPicked] = useState(0);
@@ -338,7 +361,72 @@ export function Activities({
           ) : null}
         </div>
 
-        <textarea name="body" rows={2} placeholder="что произошло или что нужно сделать" />
+        {/* ОТМЕТКА КОЛЛЕГИ. Открывается с «@» прямо в тексте — так уже
+            писали руками, когда никакой отметки не было, и привычку
+            стоит не ломать, а довести до дела. Кнопка рядом для тех,
+            кто про «@» не знает: приём, о котором нельзя догадаться,
+            существует только для того, кто о нём слышал. */}
+        <textarea ref={bodyRef} name="body" rows={2} value={body}
+                  onChange={(e) => {
+                    setBody(e.target.value);
+                    const at = e.target.value.slice(0, e.target.selectionStart ?? 0);
+                    if (at.endsWith('@')) setPicking(true);
+                  }}
+                  placeholder="что произошло или что нужно сделать" />
+
+        {mentioned.map((m) => (
+          <input key={m.id} type="hidden" name="mentions" value={m.id} />
+        ))}
+
+        {colleagues.length > 0 ? (
+          <div className="mention-box">
+            <button type="button" className="linklike"
+                    onClick={() => setPicking((v) => !v)}>
+              @ отметить коллегу
+            </button>
+
+            {mentioned.length > 0 ? (
+              <span className="mention-chips">
+                {mentioned.map((m) => (
+                  <button key={m.id} type="button" className="chip"
+                          title="Убрать отметку"
+                          onClick={() => setMentioned((p) => p.filter((x) => x.id !== m.id))}>
+                    {m.full_name} ×
+                  </button>
+                ))}
+              </span>
+            ) : null}
+
+            {picking ? (
+              <div className="pickhits">
+                {colleagues
+                  .filter((c) => !mentioned.some((m) => m.id === c.id))
+                  .map((c) => (
+                    <button key={c.id} type="button"
+                            onClick={() => {
+                              setMentioned((p) => [...p, c]);
+                              setPicking(false);
+                              // Имя дописывается в текст: запись должна
+                              // читаться и через год, когда отметки
+                              // станут строчкой в журнале.
+                              setBody((t) => (t.endsWith('@') ? t : `${t}${t && !t.endsWith(' ') ? ' ' : ''}@`)
+                                + `${c.full_name}, `);
+                              bodyRef.current?.focus();
+                            }}>
+                      {c.full_name}
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mentioned.length > 0 ? (
+          <p className="key">
+            Уйдёт в Telegram: {mentioned.map((m) => m.full_name).join(', ')}.
+            У кого бот не привязан — увидит отметку в карточке.
+          </p>
+        ) : null}
 
         {/* Файл выбирается вместе с записью и уезжает тем же
             отправлением: снимок переписки и строка о ней — это одно

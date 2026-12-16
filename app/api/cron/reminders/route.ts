@@ -2,6 +2,7 @@ import {
   claimNotifications, enqueueDueReminders, markNotification,
 } from '@/lib/db/notifications';
 import { idleRequests, markRequestNudged } from '@/lib/db/requests';
+import { markMention, pendingMentions } from '@/lib/db/mentions';
 import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
 import { sweepAbandonedApplications } from '@/lib/db/moderation';
 import { sweepExpired } from '@/lib/db/session';
@@ -119,6 +120,29 @@ export async function GET(request: Request) {
     await markNotification(row.id, error === null, error);
   }
 
+  /* Отметки коллег, которые не ушли сразу. Обычно их нет: отметка
+     отправляется в том же запросе, где её поставили. Сюда попадает то,
+     на чём Telegram ответил ошибкой, — и попадает не навсегда: после
+     трёх попыток строка замолкает, чтобы не долбить сломанный адрес
+     вечно. */
+  let mentioned = 0;
+  let mentionFailed = 0;
+  try {
+    for (const m of await pendingMentions(50)) {
+      const error = await sendTelegram(m.telegram_id, m.body);
+      await markMention(m.activity_id, m.agent_id, error === null, error);
+      if (error) {
+        mentionFailed++;
+        reasons[error] = (reasons[error] ?? 0) + 1;
+      } else {
+        mentioned++;
+      }
+    }
+  } catch (e) {
+    reasons[e instanceof Error ? e.message : 'отметки не разосланы'] =
+      (reasons['отметки не разосланы'] ?? 0) + 1;
+  }
+
   // Застоявшиеся заявки. Своей очереди у них нет — она жёстко привязана к
   // активностям, — но доставка общая: тот же sendTelegram, что и выше.
   // Второй копии отправки здесь не появилось, и появляться ей незачем.
@@ -213,6 +237,8 @@ export async function GET(request: Request) {
     failed,
     nudged,
     nudge_failed: nudgeFailed,
+    mentions_sent: mentioned,
+    mentions_failed: mentionFailed,
     abandoned_applications: abandoned,
     hidden_unconfirmed: hidden,
     actuality_nudged: aged,
