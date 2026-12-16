@@ -23,6 +23,7 @@ import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login'
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
+import { dailyDigests, markDigestSent } from '@/lib/db/digest';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
@@ -2121,6 +2122,56 @@ export default {
     check('повторный прогон расписания не плодит дублей',
       (queued?.n ?? 0) === 1, `записей по задаче: ${queued?.n}`);
     check('второй прогон не добавил ничего', secondRun === 0, `добавлено ${secondRun}`);
+
+    /* УТРЕННЯЯ СВОДКА: каждому агенту свои дела, одним сообщением.
+       Пять задач раньше означали пять сообщений подряд, а пять подряд
+       читаются как одно и не читаются вовсе. */
+    {
+      const sv = await seedAgent(db, 'Сводкина');
+      await db.prepare('update agents set telegram_id = 777111 where id = ?')
+        .bind(sv).run();
+      const soon = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+      const late = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+      await db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                                 due_at, done, is_shared, created_at, updated_at)
+         values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
+      ).bind(crypto.randomUUID(), forSale.id, sv, 'позвонить собственнику',
+        soon, iso(), iso()).run();
+      await db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                                 due_at, done, is_shared, created_at, updated_at)
+         values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
+      ).bind(crypto.randomUUID(), forSale.id, sv, 'снять замеры',
+        late, iso(), iso()).run();
+
+      const digests = await dailyDigests();
+      const mine = digests.find((d) => d.agent_id === sv);
+      check('сводка собирается одна на агента', Boolean(mine));
+      check('и в ней оба дела',
+        (mine?.body ?? '').includes('позвонить собственнику')
+        && (mine?.body ?? '').includes('снять замеры'), mine?.body);
+      check('просроченное выделено отдельно',
+        (mine?.body ?? '').includes('Просрочено (1)'), mine?.body);
+      check('и есть ссылка на карточку',
+        (mine?.body ?? '').includes('/cabinet/objects/'), mine?.body);
+
+      // Второй раз за день сводку не шлют: расписание может сработать
+      // дважды, а список своих дел дважды подряд — это шум.
+      await markDigestSent([sv]);
+      check('повторная сводка за тот же день не собирается',
+        !(await dailyDigests()).some((d) => d.agent_id === sv));
+
+      // Агенту без бота отправлять некуда, и собирать нечего.
+      const noBot = await seedAgent(db, 'Безбота');
+      await db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                                 due_at, done, is_shared, created_at, updated_at)
+         values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
+      ).bind(crypto.randomUUID(), forSale.id, noBot, 'без бота', soon, iso(), iso()).run();
+      check('агенту без Telegram сводка не собирается',
+        !(await dailyDigests()).some((d) => d.agent_id === noBot));
+    }
 
     // Ссылка на карточку: напоминают тогда, когда времени нет, и искать
     // задачу в кабинете руками — ровно то время, которого нет.
