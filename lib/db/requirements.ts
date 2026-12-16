@@ -42,6 +42,10 @@ export type RequirementRow = {
   needs: string;
   /** Объявление, по которому позвонили. */
   source_object_id: string | null;
+  /** Комиссия агентства по закрытой заявке, в копейках/центах. */
+  fee_minor: number | null;
+  fee_currency: string | null;
+  closed_at: string | null;
   agent_id: string;
   status: 'new' | 'qualified' | 'in_showings' | 'in_deal' | 'closed' | 'lost';
   closed_reason: string | null;
@@ -511,6 +515,48 @@ export async function setRequirementTracked(
  * перенесённой из Битрикса заявки стоит без всякой сделки, и запрет по
  * статусу запер бы ровно ту историю, которую агенты и правят.
  */
+/**
+ * Записать комиссию по закрытой заявке.
+ *
+ * Только на закрытой: комиссия по открытой — это обещание, а не
+ * заработок, и в отчёте за месяц такие обещания не отличить от денег.
+ *
+ * Ноль разрешён и значит «сделка была, агентство не заработало»: так
+ * бывает при обмене услугами и при отказе от комиссии ради клиента, и
+ * это не то же самое, что «не указано».
+ */
+export async function setRequirementFee(
+  id: string, amount: number | null, currency: string,
+): Promise<RequirementView> {
+  const agent = await requireAgent();
+  const before = await requireOwnRequirement(id);
+
+  if (before.status !== 'closed') {
+    throw new Invalid('Комиссия записывается по успешной сделке');
+  }
+  if (amount !== null && (!Number.isFinite(amount) || amount < 0)) {
+    throw new Invalid('Комиссия — число и не меньше нуля');
+  }
+  if (amount !== null && !['KGS', 'USD'].includes(currency)) {
+    throw new Invalid('Валюта комиссии — сомы или доллары');
+  }
+
+  const at = now();
+  await batch([
+    stmt(
+      `update requirements set fee_minor = ?1, fee_currency = ?2, updated_at = ?3
+        where id = ?4`,
+      amount === null ? null : Math.round(amount * 100),
+      amount === null ? null : currency, at, id,
+    ),
+    auditStmt('requirements', id, 'update', agent.id, {
+      fee_minor: { from: before.fee_minor, to: amount === null ? null : Math.round(amount * 100) },
+    }),
+  ]);
+
+  return (await getRequirement(id))!;
+}
+
 export async function setRequirementStage(id: string, stage: string): Promise<RequirementView> {
   const agent = await requireAgent();
   const before = await requireOwnRequirement(id);
@@ -540,11 +586,28 @@ export async function setRequirementStage(id: string, stage: string): Promise<Re
   const reason = 'reason' in found ? found.reason : null;
 
   const at = now();
+
+  /* Дата закрытия ставится при переходе в «успешную» и снимается при
+     возврате в работу — вместе с комиссией. Заявка, вернувшаяся на
+     показы, не должна оставлять в отчёте заработок, которого не было:
+     так в сводке за месяц появлялись бы деньги за несостоявшиеся
+     сделки, и заметить это можно было бы только вручную. */
+  const closing = found.status === 'closed';
+  const reopening = before.status === 'closed' && !closing;
+
   await batch([
     stmt(
-      `update requirements set stage = ?, status = ?, closed_reason = ?,
-                               updated_at = ? where id = ?`,
+      // Номерные параметры, а не вопросительные знаки: ?4 и ?7 нужны
+      // по нескольку раз, и смешивать две нумерации в одном запросе —
+      // верный способ однажды сдвинуть всё на единицу.
+      `update requirements set stage = ?1, status = ?2, closed_reason = ?3,
+              closed_at = case when ?6 = 1 then coalesce(closed_at, ?4)
+                               when ?7 = 1 then null else closed_at end,
+              fee_minor = case when ?7 = 1 then null else fee_minor end,
+              fee_currency = case when ?7 = 1 then null else fee_currency end,
+              updated_at = ?4 where id = ?5`,
       found.key, found.status, reason, at, id,
+      closing ? 1 : 0, reopening ? 1 : 0,
     ),
     auditStmt('requirements', id, 'update', agent.id, {
       stage: { from: before.stage, to: found.key },

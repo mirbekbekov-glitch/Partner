@@ -3355,3 +3355,9 @@ a.tbl-sub:hover { color: var(--accent); }
 .crm-content :is(.card, .req-facts, .req-client, .obj-panel, .tile) {
   border-color: var(--edge);
 }
+
+/* Комиссия в карточке закрытой заявки. */
+.crm-shell .feeform { margin: 0 0 12px; }
+.crm-shell .feeform .inline { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.crm-shell .feeform input { max-width: 140px; }
+.crm-shell .feeform select { max-width: 90px; }
