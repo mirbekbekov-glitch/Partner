@@ -2427,3 +2427,12 @@ a.agent-row:hover { background: var(--sunk); }
 /* Ошибка живёт в полосе, рядом с кнопкой, которую нажали: сообщение,
    уехавшее за край экрана, — это молчание. */
 .form-bar .error { margin: 0; }
+
+/* Страницы под поисковые запросы (app/[lang]/[topic]): вопросы-ответы и
+   ссылки на соседние направления. Текст для чтения, поэтому узкая колонка. */
+.landing-faq { max-width: 760px; padding-block: 8px 28px; }
+.landing-faq h2 { font-size: 1.25rem; font-weight: 800; margin: 18px 0 10px; }
+.landing-faq details { border-top: 1px solid var(--line, rgba(0,0,0,.1)); padding: 12px 0; }
+.landing-faq summary { cursor: pointer; font-weight: 600; }
+.landing-faq details p { color: var(--muted); margin: 8px 0 0; }
+.landing-faq ul { margin: 0; padding-left: 18px; line-height: 1.9; }
