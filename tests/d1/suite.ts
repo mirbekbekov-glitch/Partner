@@ -24,6 +24,7 @@ import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
 import { dailyDigests, markDigestSent } from '@/lib/db/digest';
+import { dashboard } from '@/lib/db/dashboard';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
@@ -2215,6 +2216,20 @@ export default {
       check('возврат в работу стирает комиссию',
         back?.fee_minor === null && back?.fee_currency === null);
       check('и дату закрытия', back?.closed_at === null);
+
+      /* Ради чего всё: записанная комиссия должна попасть в заработок
+         на дашборде. Пока её считали только из сделок, дашборд
+         показывал ноль при работающем агентстве. */
+      await setRequirementStage(feeNeed.id, 'closed');
+      await setRequirementFee(feeNeed.id, 250, 'USD');
+      const dash = await dashboard('team', 'month');
+      check('комиссия с заявки попала в факт дашборда',
+        dash.fee.fact >= 250, `факт ${dash.fee.fact}`);
+
+      /* Выработку по агентам отдельно не проверяем: она складывается
+         из того же массива, что и факт, но видна только админу, а
+         заводить второго админа ради проверки нельзя — на нём стоят
+         правила «последнего админа не разжаловать». */
     }
 
     // Ссылка на карточку: напоминают тогда, когда времени нет, и искать

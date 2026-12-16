@@ -210,7 +210,8 @@ export async function dashboard(
   const party = team ? '' : 'and (d.listing_agent_id = ?2 or d.closing_agent_id = ?2)';
   const partyParams = team ? [] : [me];
 
-  const [closed, open, targets, leadRows, requestRows, callRows, dealStarts, reqFunnel] =
+  const [closed, open, targets, leadRows, requestRows, callRows,
+         closedNeeds, dealStarts, reqFunnel] =
     await Promise.all([
       all<ClosedRow>(
         `select d.closed_at, d.listing_agent_id as la, d.closing_agent_id as ca,
@@ -277,6 +278,26 @@ export async function dashboard(
           where direction = 'in' and started_at >= ?1`,
         bs[0].from,
       ),
+      /* Комиссия из воронки. Сделка отдельной сущностью у агентства не
+         прижилась — ноль заведённых при 274 закрытых заявках, — и
+         заработок записывают на самой заявке. Считать его здесь надо
+         потому же, почему он там записывается: иначе дашборд показывает
+         ноль при работающем агентстве.
+
+         Заявки со сделкой исключены: сделка закрывает свою заявку, и
+         без этого условия одна и та же комиссия легла бы дважды. */
+      all<{ closed_at: string; agent_id: string; fee_minor: number; cur: string }>(
+        `select r.closed_at, r.agent_id, r.fee_minor,
+                coalesce(r.fee_currency, 'USD') as cur
+           from requirements r
+          where r.status = 'closed' and r.fee_minor is not null
+            and r.closed_at is not null and r.closed_at >= ?1
+            and not exists (select 1 from deals d where d.requirement_id = r.id)
+            ${team ? '' : 'and r.agent_id = ?2'}`,
+        // Та же граница, что у сделок: месяцы графика начинаются раньше
+        // периода, и по bs[0] часть месяцев осталась бы пустой.
+        since, ...(team ? [] : [me]),
+      ),
       all<{ created_at: string }>(
         `select d.created_at from deals d where d.created_at >= ?1 ${party}`,
         bs[0].from, ...partyParams,
@@ -301,6 +322,25 @@ export async function dashboard(
     if (usd === null) { skipped += 1; continue; }
     if (i >= 0) factBy[i] += usd;
     const j = idxOf(ms, d.closed_at);
+    if (j >= 0) factMonth[j] += usd;
+  }
+
+  /* Комиссии из воронки — в те же корзины, что и доли сделок. Это один
+     и тот же заработок, просто записанный там, где агентство работает;
+     разводить их по разным числам значило бы показывать два факта и
+     заставлять складывать в уме.
+
+     Валюта у комиссии своя: в работе и сомы, и доллары. Нет курса —
+     заявка считается пропущенной, как и сделка в такой же валюте: лучше
+     честный недосчёт с пометкой, чем сумма, собранная по выдуманному
+     курсу. */
+  for (const r of closedNeeds) {
+    const usd = toUsd(r.fee_minor, r.cur);
+    const i = idxOf(bs, r.closed_at);
+    if (i >= 0) closedBy[i] += 1;
+    if (usd === null) { skipped += 1; continue; }
+    if (i >= 0) factBy[i] += usd;
+    const j = idxOf(ms, r.closed_at);
     if (j >= 0) factMonth[j] += usd;
   }
 
@@ -485,6 +525,13 @@ export async function dashboard(
         n += 1;
         feeSum += toUsd(own, d.cur) ?? 0;
       }
+      // И комиссии с заявок этого агента — тем же счётом.
+      for (const r of closedNeeds) {
+        if (r.agent_id !== p.id || idxOf(bs, r.closed_at) !== cur) continue;
+        n += 1;
+        feeSum += toUsd(r.fee_minor, r.cur) ?? 0;
+      }
+
       let rs = 0; let rn = 0;
       for (const q of requestRows) {
         if (q.agent_id !== p.id || !q.first_response_at || idxOf(bs, q.created_at) !== cur) continue;
