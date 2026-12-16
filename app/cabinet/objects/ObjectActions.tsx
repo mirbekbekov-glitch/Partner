@@ -19,12 +19,17 @@ function Act({
   label,
   extra,
   confirmText,
+  tone,
 }: {
   objectId: string;
   what: string;
   label: string;
   extra?: Record<string, string>;
   confirmText?: string;
+  /* Цвет по смыслу действия, а не по месту в ряду: «подтвердить» в
+     карточке и «договор подписан» на доске — одно и то же событие, и
+     выглядеть они обязаны одинаково. */
+  tone?: 'ok' | 'warn' | 'info' | 'calm';
 }) {
   const [state, formAction, pending] = useActionState<FormResult, FormData>(
     async (_prev, fd) => objectAction(fd),
@@ -45,7 +50,7 @@ function Act({
         {Object.entries(extra ?? {}).map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}
-        <button type="submit" disabled={pending} className="ghost">
+        <button type="submit" disabled={pending} className="ghost" data-tone={tone}>
           {pending ? '…' : label}
         </button>
       </form>
@@ -101,7 +106,9 @@ function FinishObject({ objectId, dealType }: {
           <option value="closed_by_owner">{verb} собственником</option>
           <option value="closed_by_partner">{verb} партнёром (соброкеридж)</option>
         </select>
-        <button type="submit" disabled={pending} className="ghost">
+        {/* Завершение — не успех и не провал само по себе: исход выбран
+            в списке слева. Поэтому стальной, а не зелёный. */}
+        <button type="submit" disabled={pending} className="ghost" data-tone="calm">
           {pending ? '…' : 'Завершить'}
         </button>
       </form>
@@ -145,6 +152,7 @@ export function ObjectActions({
           objectId={objectId}
           what="create_mandate"
           label="Договорились устно"
+          tone="warn"
           extra={{ deal_type: dealType, mandate_kind: 'non_exclusive' }}
           confirmText={'Записать устную договорённость? Комиссия встанет по '
             + 'базовому правилу, партнёру — половина. Уточнить можно ниже.'}
@@ -156,6 +164,7 @@ export function ObjectActions({
           objectId={objectId}
           what="publish"
           label="Опубликовать"
+          tone="info"
           confirmText={feedGaps.length > 0
             ? `На сайте объект покажется, а на площадки не уйдёт:`
               + ` не хватает ${feedGaps.join(', ')}.`
@@ -173,6 +182,7 @@ export function ObjectActions({
           objectId={objectId}
           what="restore"
           label="Восстановить из архива"
+          tone="info"
           confirmText="Вернуть объект из архива в черновики? Дальше его можно будет опубликовать."
         />
       ) : null}
@@ -196,6 +206,7 @@ export function ObjectActions({
           objectId={objectId}
           what="withdraw"
           label="В паузу (временно)"
+          tone="calm"
           extra={{ reason: 'paused' }}
           confirmText="Отправить аренду в паузу? Объект уйдёт в архив как временно недоступный и вернётся восстановлением."
         />
@@ -212,11 +223,13 @@ export function ObjectActions({
           objectId={objectId}
           what="announce"
           label="Выложить в группу"
+          tone="info"
           confirmText="Выложить объявление в Telegram-группу? Запись появится там сразу, и убрать её можно будет только вручную в самой группе."
         />
       ) : null}
 
-      <Act objectId={objectId} what="confirm_actual" label="Подтвердить актуальность" />
+      <Act objectId={objectId} what="confirm_actual"
+           label="Подтвердить актуальность" tone="ok" />
 
       {/* Заключение договора ушло в форму в блоке «Договор»: двумя голыми
           кнопками его нельзя было ни датировать, ни подтвердить, и всё
@@ -227,6 +240,7 @@ export function ObjectActions({
           objectId={objectId}
           what="terminate_mandate"
           label="Расторгнуть договор"
+          tone="warn"
           extra={{ mandate_id: activeMandateId }}
           confirmText="Расторгнуть договор? Объект будет снят с публикации и со всех каналов, потому что без действующего договора он в каталоге быть не может."
         />

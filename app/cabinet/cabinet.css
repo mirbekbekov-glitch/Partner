@@ -3397,3 +3397,36 @@ a.tbl-sub:hover { color: var(--accent); }
   gap: 8px;
   align-items: center;
 }
+
+/* ------------------------------------------------------------------
+   ЦВЕТ ДЕЙСТВИЯ — по смыслу, контуром
+
+   Ряд из шести одинаковых кнопок требовал прочесть каждую, чтобы
+   выбрать одну. Цвет отвечает раньше слова: зелёное подтверждает,
+   янтарное меняет условия, синее выводит наружу, стальное убирает из
+   работы, бирюзовое отдаёт человеку.
+
+   Те же цвета, что у этапов на доске и у меток в ленте: «подтвердить
+   актуальность» в карточке и «договор подписан» на доске — родственные
+   события, и выглядеть они обязаны одинаково.
+
+   Только контур и текст. Заливки нет ни у одной: залитая кнопка на
+   странице одна — «Редактировать», — и шесть цветных плашек спорили бы
+   с ней и между собой. Красный не трогаем: он принадлежит удалению.
+   ------------------------------------------------------------------ */
+.crm-content button.ghost[data-tone] {
+  border-color: color-mix(in srgb, var(--tone) 55%, transparent);
+  color: var(--tone);
+  font-weight: 600;
+}
+
+.crm-content button.ghost[data-tone]:hover {
+  background: var(--tone-bg);
+  border-color: var(--tone);
+}
+
+.crm-content button.ghost[data-tone='ok']   { --tone: var(--c-green);  --tone-bg: var(--c-green-bg); }
+.crm-content button.ghost[data-tone='warn'] { --tone: var(--c-amber);  --tone-bg: var(--c-amber-bg); }
+.crm-content button.ghost[data-tone='info'] { --tone: var(--c-blue);   --tone-bg: var(--c-blue-bg); }
+.crm-content button.ghost[data-tone='calm'] { --tone: var(--c-steel);  --tone-bg: var(--c-steel-bg); }
+.crm-content button.ghost[data-tone='hand'] { --tone: var(--c-cyan);   --tone-bg: var(--c-cyan-bg); }
