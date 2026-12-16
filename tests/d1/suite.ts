@@ -2839,6 +2839,15 @@ export default {
       body: '@Вера, она точно на аренду?',
     });
     const toSend = await addMentions(markNote.id, [vera]);
+
+    // В сообщении должна быть ссылка на карточку: без неё коллега
+    // получает вопрос и идёт искать клиента руками.
+    const linkRow = await db.prepare(
+      'select body from activity_mentions where activity_id = ?',
+    ).bind(markNote.id).first<{ body: string }>();
+    check('в тексте отметки есть ссылка на карточку',
+      (linkRow?.body ?? '').includes(`/cabinet/objects/${forSale.id}`),
+      linkRow?.body);
     const markedRows = await mentionsOf([markNote.id]);
     check('коллега отмечен в записи',
       markedRows[markNote.id]?.[0]?.id === vera,
