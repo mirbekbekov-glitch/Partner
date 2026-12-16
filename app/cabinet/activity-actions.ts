@@ -6,6 +6,8 @@ import {
   reassignActivity as handOver,
 } from '@/lib/db/activities';
 import { currentAgent } from '@/lib/db/session';
+import { addMentions, markMention } from '@/lib/db/mentions';
+import { sendTelegram } from '@/lib/telegram-send';
 import { putProof } from '@/lib/db/proofs';
 import { attempt } from '@/lib/db/report';
 import { Invalid, NotFound } from '@/lib/db/errors';
@@ -77,6 +79,18 @@ export async function addActivity(formData: FormData): Promise<ActivityResult> {
       is_shared: formData.get('is_private') !== 'on',
       agent_id: str(formData.get('agent_id')),
     });
+
+    /* ОТМЕТКИ КОЛЛЕГ. Отправка пробуется здесь же, а не расписанием:
+       «ты уверен, что она хочет купить?» нужно коллеге сейчас, а не
+       через час. Не дошло — строка остаётся в очереди, её доберёт
+       рассылка напоминаний, и отметка в карточке видна в любом случае. */
+    const mentions = formData.getAll('mentions').map(String).filter(Boolean);
+    if (mentions.length > 0) {
+      for (const m of await addMentions(activity.id, mentions)) {
+        const failed = await sendTelegram(m.telegram_id!, m.body);
+        await markMention(activity.id, m.agent_id, failed === null, failed);
+      }
+    }
 
     // Файлы — после записи и по одному: вложение принадлежит записи и
     // видно ровно тем, кому видна она. Один негодный файл не должен
