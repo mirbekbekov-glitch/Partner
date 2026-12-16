@@ -55,8 +55,14 @@ export type Digest = { agent_id: string; telegram_id: number; body: string };
  * отправки: упади отправщик посередине, непосланная сводка должна
  * уйти следующим прогоном, а не считаться доставленной.
  */
-export async function dailyDigests(): Promise<Digest[]> {
-  const at = new Date();
+export async function dailyDigests(now?: Date): Promise<Digest[]> {
+  /* Точка отсчёта — доводом, а не только из часов.
+     Сводка собирает дела ДО конца бишкекского дня, и тест, ставивший
+     задачу «через два часа», после 22:00 получал задачу на завтра и
+     падал — не из-за сводки, а из-за часа, в который его запустили.
+     Тест, падающий по времени суток, кричит «волк» и приучает
+     пропускать красное. Прогон в работе зовёт без довода, как и звал. */
+  const at = now ?? new Date();
   const day = bishkekDay(at);
   const bound = endOfBishkekDay(at);
   const iso = at.toISOString();

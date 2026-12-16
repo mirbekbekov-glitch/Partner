@@ -9,6 +9,8 @@ type Props = {
   publicationState: string;
   activeMandateId: string | null;
   canEdit: boolean;
+  /** Кому объект принадлежит — для того, кому правка закрыта. */
+  holders: string[];
   /** Чего не хватает площадкам. Спрашиваем об этом перед публикацией. */
   feedGaps: string[];
 };
@@ -118,13 +120,26 @@ function FinishObject({ objectId, dealType }: {
 }
 
 export function ObjectActions({
-  objectId, dealType, publicationState, activeMandateId, canEdit, feedGaps,
+  objectId, dealType, publicationState, activeMandateId, canEdit, holders, feedGaps,
 }: Props) {
   if (!canEdit) {
+    /* СНАЧАЛА — К КОМУ ИДТИ, потом правило. Стояло одно правило: «может
+       тот, кто завёл объект, listing-агент договора и администратор».
+       Оно верное и бесполезное — агент дочитывал и оставался там же, где
+       был, не зная, кто из них держит ЭТОТ объект. Чаще всего это
+       объект, который завёл не он: перенёс ночной импорт или вёл
+       коллега. Имя закрывает вопрос в одну строку. */
+    const who = holders.length === 0
+      ? null
+      : holders.length === 1
+        ? `Объект ведёт ${holders[0]}.`
+        : `Объект ведут ${holders.slice(0, -1).join(', ')} и ${holders[holders.length - 1]}.`;
+
     return (
       <p className="key">
-        Редактировать может тот, кто завёл объект, listing-агент договора
-        и администратор.
+        {who ? `${who} ` : ''}
+        Менять его может тот, кто завёл объект, listing-агент активного
+        договора и администратор{who ? ' — попросите кого-то из них' : ''}.
       </p>
     );
   }
