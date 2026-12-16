@@ -736,6 +736,25 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         feedGaps={feedGaps}
       />
 
+      {/* ПЕРЕДАТЬ КОЛЛЕГЕ — в том же ряду, что остальные действия.
+          Стояло ниже удаления, через строку, и его не находили: ряд
+          действий кончался «Подтвердить актуальность», дальше шла
+          красная строка про удаление, и всё, что после неё, читалось
+          как хвост страницы. А объект, выгруженный с house.kg, падает
+          на того, кто его завёл, и передают такие чаще всего. */}
+      {canEdit === true ? (
+        <div className="actions" style={{ marginTop: 8 }}>
+          <TransferForm
+            action={transferObject}
+            idField="object_id"
+            idValue={object.id}
+            colleagues={(colleagues ?? []) as Colleague[]}
+            what="объект"
+            warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
+          />
+        </div>
+      ) : null}
+
       {/* Удаление — отдельной строкой под остальными действиями и только
           админу. Внизу и в стороне намеренно: это не продолжение ряда
           «Опубликовать — Завершить», а выход из него. */}
@@ -747,21 +766,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             он останется в завершённых.
           </span>
         </div>
-      ) : null}
-
-      {canEdit === true ? (
-        <>
-          <div style={{ marginTop: 12 }}>
-            <TransferForm
-              action={transferObject}
-              idField="object_id"
-              idValue={object.id}
-              colleagues={(colleagues ?? []) as Colleague[]}
-              what="объект"
-              warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
-            />
-          </div>
-        </>
       ) : null}
 
 
