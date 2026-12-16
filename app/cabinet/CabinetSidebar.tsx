@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import logo from '../../public/liberterra.png';
 import logoDark from '../../public/liberterra-dark.png';
+import { sectionShown } from '@/lib/nav-open';
 import {
   Activity,
   AtSign,
@@ -341,15 +342,30 @@ export function CabinetSidebar({
               return <div key="top" className="crm-nav-group">{items}</div>;
             }
 
-            /* Раздел страницы, на которой стоим, открыт всегда. Иначе
-               человек, пришедший по ссылке, видел бы свёрнутый столбик и
-               ни одного следа того, где он находится. */
+            /* Раздел страницы, на которой стоим, открыт ПО УМОЛЧАНИЮ:
+               человек, пришедший по ссылке, иначе видел бы свёрнутый
+               столбик и ни одного следа того, где он находится.
+
+               Но только по умолчанию. Было `here || …` — и раздел, в
+               котором стоишь, не закрывался вовсе: нажатие записывало
+               решение, а `here` его тут же перебивал. Кнопка щёлкала
+               впустую и при этом рапортовала aria-expanded="true" —
+               незрячему она обещала то, чего не делала. Закрыть свой же
+               раздел хотят чаще всего: его пункты и так знаешь наизусть,
+               а остальной кабинет из-за них не помещается.
+
+               След того, где стоим, не теряется: у свёрнутого раздела с
+               текущей страницей заголовок остаётся отмеченным
+               (data-here), см. cabinet.css. */
             const here = g.items.some((i) => isActive(i.href));
-            const shown = here || (opened === null ? here : opened[g.title] === true);
+            const chosen = opened?.[g.title];
+            const shown = sectionShown(chosen, here);
             const id = `crm-group-${g.title}`;
 
             return (
-              <div key={g.title} className="crm-nav-group" data-open={shown ? 'true' : 'false'}>
+              <div key={g.title} className="crm-nav-group"
+                   data-open={shown ? 'true' : 'false'}
+                   data-here={here ? 'true' : 'false'}>
                 <button
                   type="button"
                   className="crm-nav-sep"
