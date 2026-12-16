@@ -177,6 +177,21 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         {wish || facts.map((f) => f.value).join(' · ') || 'Пожелания не записаны'}
       </h1>
 
+      {/* РЕДАКТИРОВАНИЕ НАВЕРХУ, под полосой этапов.
+          Кнопка стояла внизу, за активностями, звонками и подборами — на
+          заявке со звонком это полтора экрана прокрутки. Агент снял
+          трубку, открыл карточку, прочитал «параметры не заполнены» — и
+          не нашёл, чем их заполнить. Самое частое действие карточки
+          должно быть там, где на неё смотрят.
+
+          Чернилами, а не фирменным красным: красный на экране один, и он
+          за кнопкой «Создать» в шапке. */}
+      <div className="actions" style={{ marginBottom: 12 }}>
+        <Link className="btn ink" href={`/cabinet/requirements/${requirement.id}/edit`}>
+          Редактировать
+        </Link>
+      </div>
+
       <StageBar
         stages={[
           ...DEMAND_STAGES[requirement.deal_type].map((s) => ({
@@ -332,13 +347,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       ) : null}
 
 
-      {/* Кнопкой и первой, как на карточке объекта: редактирование — самое
-          частое действие, и строчной ссылкой под остальными оно терялось. */}
-      <div className="actions">
-        <Link className="btn" href={`/cabinet/requirements/${requirement.id}/edit`}>
-          Редактировать
-        </Link>
-      </div>
 
       {/* Передаётся КЛИЕНТ целиком, а не одна потребность: иначе контакт
           остался бы у одного агента, а работа с ним — у другого. */}
