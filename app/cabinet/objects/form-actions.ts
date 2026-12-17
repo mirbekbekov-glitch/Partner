@@ -16,7 +16,7 @@ import {
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
 import { toMinor } from '@/lib/db/money';
-import { forgetMarketView } from '@/lib/db/market-cache';
+import { forgetMarketView, recountMarketFor } from '@/lib/db/market-cache';
 import { attempt, explain } from '@/lib/db/report';
 import { describeObject, type DraftResult } from '@/lib/ai/describe';
 import { geocode, type Spot } from '@/lib/geocode';
@@ -546,8 +546,16 @@ export async function findOnMap(formData: FormData): Promise<{
  */
 export async function recountMarket(formData: FormData): Promise<void> {
   const id = String(formData.get('id') ?? '');
-  // Отказ здесь ничего не ломает: не забыли старое — значит, показали
-  // прежний ответ, и человек нажмёт ещё раз.
-  await attempt(() => forgetMarketView(id));
+  /* Забыть и тут же посчитать заново. Карточка больше не считает рынок
+     сама — иначе агент ждал бы секунд десять при каждом открытии, — но
+     здесь ожидание попросили, и ответ должен появиться по нажатию, а не
+     в следующий прогон расписания.
+
+     Отказ ничего не ломает: не забыли старое — значит, показали прежний
+     ответ, и человек нажмёт ещё раз. */
+  await attempt(async () => {
+    await forgetMarketView(id);
+    await recountMarketFor(id);
+  });
   revalidatePath(`/cabinet/objects/${id}`);
 }

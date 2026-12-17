@@ -41,7 +41,7 @@ import { canSeeContact } from '@/lib/db/access';
 import { toCall as bitrixToCall } from '@/lib/bitrix-calls';
 import { objectSlug } from '@/lib/slug';
 import { when, whenDate } from '@/lib/when';
-import { forgetMarketView, marketView } from '@/lib/db/market-cache';
+import { forgetMarketView, marketView, warmMarketViews } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
   createOffer, markOfferOpened, offerByToken, offersOf, reactToOffer,
@@ -7221,8 +7221,19 @@ export default {
         area: 50, rooms: 2, price_minor: 5_000_000, currency: 'USD',
       });
 
-      const first = await marketView({ ...cached, price: 50_000 });
-      check('первый раз считается и запоминается', first.computed_at !== null);
+      /* Карточка НЕ считает рынок на глазах у агента: перебор 28 тысяч
+         объявлений занимает секунды, а база живёт в Калифорнии, и
+         агент из Бишкека ждал от пяти до четырнадцати секунд. */
+      const cold = await marketView({ ...cached, price: 50_000 });
+      check('без сохранённого карточка не считает, а говорит «пусто»',
+        cold.computed_at === null && cold.priced === null);
+      check('и в базу ничего не пишет',
+        (await db.prepare('select 1 as x from market_estimates where object_id = ?')
+          .bind(cached.id).first()) === null);
+
+      // Ожидание просят явно — кнопкой «пересчитать».
+      const first = await marketView({ ...cached, price: 50_000 }, { wait: true });
+      check('по просьбе считается и запоминается', first.computed_at !== null);
 
       const stored = await db.prepare(
         'select computed_at, length(valuation_json) as bytes'
@@ -7238,10 +7249,25 @@ export default {
       check('второй раз берётся сохранённое, а не считается заново',
         second.computed_at === first.computed_at);
 
-      // Сменилась цена — отпечаток другой, и старое не годится.
+      /* Сменилась цена — сохранённое устарело. Но карточка всё равно
+         показывает его, с датой: устаревшее число, рядом с которым
+         написано, когда его считали, честнее пустоты и быстрее
+         пересчёта. Агент видит дату и решает сам. */
       const repriced = await marketView({ ...cached, price: 61_000 });
-      check('после смены цены считается заново',
-        repriced.computed_at !== first.computed_at);
+      check('после смены цены показывается прежнее, с его датой',
+        repriced.computed_at === first.computed_at);
+      const asked = await marketView({ ...cached, price: 61_000 }, { wait: true });
+      check('а по просьбе пересчитывается',
+        asked.computed_at !== first.computed_at);
+
+      /* Расписание досчитывает отстающих — чтобы к приходу агента
+         сохранённое уже было. */
+      await forgetMarketView(cached.id);
+      const warmed = await warmMarketViews(4);
+      check('расписание досчитывает отстающих', warmed.посчитано > 0,
+        JSON.stringify(warmed));
+      check('и после него сохранённое есть',
+        (await marketView({ ...cached, price: 61_000 })).computed_at !== null);
 
       await forgetMarketView(cached.id);
       check('«пересчитать» забывает сохранённое',
