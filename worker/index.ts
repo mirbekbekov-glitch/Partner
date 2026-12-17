@@ -14,6 +14,58 @@
  * копия рано или поздно разошлась бы с оригиналом.
  */
 import handler from 'vinext/server/fetch-handler';
+import { anchorFor, type Anchor } from '@/lib/db/anchor';
+import { withSession } from '@/lib/db/sql';
+
+/**
+ * Имя cookie с закладкой D1.
+ *
+ * База стоит в Калифорнии, читатели в Бишкеке, и каждый запрос к
+ * первоисточнику стоит перелёта через океан. Реплики чтения отвечают
+ * рядом, но отстают на доли секунды, и без защиты агент мог бы сохранить
+ * объект и на следующей странице его не увидеть.
+ *
+ * Защита — закладка: метка состояния базы, после которого реплика обязана
+ * показывать данные. Она уезжает человеку сюда и возвращается со
+ * следующим запросом, так что СВОИ записи он видит всегда.
+ *
+ * Короткая по сроку нарочно: старая закладка никому не вредит, но и
+ * пользы не несёт — её состояние реплики давно обогнали.
+ */
+const BOOKMARK = 'lt_d1';
+
+/** Срок жизни закладки: час. */
+const BOOKMARK_TTL = 60 * 60;
+
+/** Значение cookie из заголовка запроса. */
+function cookie(request: Request, name: string): string | null {
+  const header = request.headers.get('cookie');
+  if (!header) return null;
+
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    return decodeURIComponent(part.slice(eq + 1).trim()) || null;
+  }
+
+  return null;
+}
+
+/** Правило выбора живёт в lib/db/anchor.ts: его проверяет тест. */
+function anchorOf(request: Request, bookmark: string | null): Anchor {
+  return anchorFor({
+    method: request.method,
+    path: new URL(request.url).pathname,
+    bookmark,
+    signedIn: cookie(request, 'lt_session') !== null,
+  });
+}
+
+/** Статика: своей закладки ей не нужно, в базу она не ходит. */
+function isAsset(path: string): boolean {
+  return path.startsWith('/_next/static/') || path.startsWith('/favicon');
+}
 
 /**
  * Частое расписание. Строка обязана совпадать с cloudflare.config.ts
@@ -38,7 +90,33 @@ const ARCHIVE = '*/5 * * * *';
 const MORNING = '4 3 * * *';
 
 export default {
-  fetch: handler.fetch,
+  /**
+   * Запрос человека — в сессии D1, чтобы читать с ближней реплики, но
+   * никогда не показывать данные старше того, что человек уже видел.
+   */
+  async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (isAsset(path)) return handler.fetch(request, env, ctx);
+
+    const had = cookie(request, BOOKMARK);
+    const { value: response, bookmark } = await withSession<Response>(
+      anchorOf(request, had),
+      async () => (await handler.fetch(request, env, ctx)) as Response,
+    );
+
+    // Закладка не сдвинулась — незачем и трогать ответ.
+    if (!bookmark || bookmark === had) return response;
+
+    /* Заголовки ответа бывают неизменяемыми (так приходит всё, что Worker
+       получил по сети), поэтому пересобираем ответ вокруг того же тела. */
+    const out = new Response(response.body, response);
+    out.headers.append(
+      'set-cookie',
+      `${BOOKMARK}=${encodeURIComponent(bookmark)}; Path=/; Max-Age=${BOOKMARK_TTL}`
+      + '; HttpOnly; Secure; SameSite=Lax',
+    );
+    return out;
+  },
 
   async scheduled(
     controller: ScheduledController,
