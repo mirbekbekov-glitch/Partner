@@ -3448,3 +3448,27 @@ a.tbl-sub:hover { color: var(--accent); }
 .crm-content button.ghost[data-tone='info'] { --tone: var(--c-blue);   --tone-bg: var(--c-blue-bg); }
 .crm-content button.ghost[data-tone='calm'] { --tone: var(--c-steel);  --tone-bg: var(--c-steel-bg); }
 .crm-content button.ghost[data-tone='hand'] { --tone: var(--c-cyan);   --tone-bg: var(--c-cyan-bg); }
+
+/* ------------------------------------------------------------------
+   ОТКАЗ СОХРАНЕНИЯ — заметный
+
+   Был серой строчкой у кнопки, между «Создать объект» и «отмена». 16
+   декабря из-за этого потеряли объект: связь с базой оборвалась на
+   секунду, сообщение показалось, агент его не увидел и ушёл со
+   страницы. Нашли только по логам, на следующий день.
+
+   Поэтому: рамка, подложка, полная ширина и своя строка. Это
+   единственное место в кабинете, где отказ показывается так громко, —
+   потому что это единственное место, где цена пропущенного сообщения
+   равна часу работы.
+   ------------------------------------------------------------------ */
+.crm-shell .save-failed {
+  flex: 1 0 100%;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  color: var(--error-fg);
+  background: color-mix(in srgb, var(--error-fg) 8%, var(--panel));
+  border: 1px solid var(--error-fg);
+  border-radius: 8px;
+  font-weight: 600;
+}

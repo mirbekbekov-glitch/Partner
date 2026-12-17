@@ -41,14 +41,44 @@ export function newId(): string {
 export type Param = string | number | null;
 
 /** Одна строка или ничего. */
+/**
+ * Обрыв связи с D1 — не ошибка запроса, а сбой сети на секунду.
+ *
+ * 16 декабря такой обрыв пришёлся ровно на сохранение нового объекта:
+ * агент заполнил форму, нажал «Создать», и всё пропало. В логах за те
+ * пять минут обрывов было два.
+ *
+ * Повторяем ТОЛЬКО чтение. Записи не повторяем никогда: ответа не было,
+ * и неизвестно, дошла ли она до базы. Повтор вслепую завёл бы второй
+ * объект или второй договор, а это хуже честной ошибки — лишний
+ * договор на объекте замечают через недели.
+ */
+function lostConnection(e: unknown): boolean {
+  const m = e instanceof Error ? e.message : String(e);
+  return /network connection lost|storage operation|connection was reset/i.test(m);
+}
+
+async function readTwice<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if (!lostConnection(e)) throw e;
+    // Одна попытка, без паузы: обрыв мгновенный, а агент ждёт ответа.
+    return read();
+  }
+}
+
 export async function one<T>(sql: string, ...params: Param[]): Promise<T | null> {
-  return (await db().prepare(sql).bind(...params).first<T>()) ?? null;
+  return readTwice(async () =>
+    (await db().prepare(sql).bind(...params).first<T>()) ?? null);
 }
 
 /** Все строки. */
 export async function all<T>(sql: string, ...params: Param[]): Promise<T[]> {
-  const r = await db().prepare(sql).bind(...params).all<T>();
-  return r.results ?? [];
+  return readTwice(async () => {
+    const r = await db().prepare(sql).bind(...params).all<T>();
+    return r.results ?? [];
+  });
 }
 
 /** Запрос без чтения. Возвращает число затронутых строк. */
