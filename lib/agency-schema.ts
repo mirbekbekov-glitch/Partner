@@ -23,6 +23,10 @@ export const AGENCY_PROFILES = [
   TELEGRAM_GROUP.url,
   'https://t.me/Liberterra_kg_bot',
   'https://www.house.kg/liberterra',
+  'https://stroka.kg/agency/2ca47fbc-0093-4b99-ad4d-c7186fe33f06',
+  'https://www.instagram.com/liberterra.kg/',
+  // Второй сайт агентства. Подтверждён владельцем 17 декабря 2026.
+  'https://liberterra.city',
 ];
 
 export function agencySchema() {
