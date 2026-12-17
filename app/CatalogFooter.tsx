@@ -1,6 +1,7 @@
 import { AGENCY_NAME, AGENCY_PHONES, TELEGRAM_GROUP } from '@/lib/agency';
 import { placeName, t, type Lang } from '@/lib/i18n';
 import { catalogCities } from '@/lib/db/catalog';
+import { LANDINGS } from '@/lib/landings';
 
 /**
  * Подвал. Телефоны повторяются здесь намеренно: человек, долиставший
@@ -38,6 +39,17 @@ export async function CatalogFooter({ lang }: { lang: Lang }) {
           </a>
           <p className="fine">{d.tgGroupLine}</p>
         </div>
+        {/* Направления — ссылками с каждой страницы: так поисковик
+            находит страницы под запросы и понимает, что они главные.
+            Только на русском: самих страниц на других языках нет. */}
+        {lang === 'ru' ? (
+          <div>
+            <h4>Направления</h4>
+            {LANDINGS.map((l) => (
+              <a key={l.slug} href={`/ru/${l.slug}`}>{l.h1}</a>
+            ))}
+          </div>
+        ) : null}
         <div>
           <h4>{d.forAgents}</h4>
           <p className="fine">{d.cabinetLine}</p>

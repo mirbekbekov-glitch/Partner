@@ -25,6 +25,7 @@
 import type { MetadataRoute } from 'next';
 import { catalogAgents, publishedIds } from '@/lib/db/catalog';
 import { LANGS } from '@/lib/i18n';
+import { LANDINGS } from '@/lib/landings';
 import { siteUrl } from '@/lib/site';
 
 /**
@@ -114,6 +115,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     },
+
+    // Страницы под поисковые запросы: только русские, без кластера —
+    // см. lib/landings.ts.
+    ...LANDINGS.map((l) => ({
+      url: siteUrl(`/ru/${l.slug}`),
+      lastModified: now,
+      changeFrequency: 'weekly' as const,
+      priority: 0.9,
+    })),
 
     // Список агентов и страница каждого.
     ...cluster((l) => `/${l}/agents`, now, 'weekly', 0.6),

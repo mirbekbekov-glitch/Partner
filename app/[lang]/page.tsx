@@ -27,6 +27,7 @@ import { Facade } from '../Facade';
 import { FavButton } from '../FavButton';
 import { Photo } from '../Photo';
 import { CatalogSkeleton } from './CatalogSkeleton';
+import { agencySchema, jsonLd } from '@/lib/agency-schema';
 
 export const dynamic = 'force-dynamic';
 
@@ -233,6 +234,9 @@ async function CatalogBody({
 
   return (
     <>
+      {/* Разметка агентства: кто стоит за каталогом. Из неё поисковик и
+          AI-поиск собирают карточку «Liberterra» — см. lib/agency-schema.ts. */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(agencySchema()) }} />
       <CatalogHeader lang={lang} money={money} />
 
       <section className="hero">

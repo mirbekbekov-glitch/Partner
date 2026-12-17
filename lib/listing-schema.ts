@@ -18,6 +18,8 @@ import { AGENCY_NAME } from './agency';
 
 type Listing = {
   id: string;
+  /** Адрес страницы. Разметка должна называть тот же адрес, что canonical. */
+  slug?: string | null;
   kind: string;
   deal_type: 'rent' | 'sale';
   address: string;
@@ -59,7 +61,7 @@ const BUSINESS_FUNCTION = {
 } as const;
 
 export function listingSchema(o: Listing, lang: string, title: string) {
-  const url = siteUrl(`/${lang}/objects/${o.id}`);
+  const url = siteUrl(`/${lang}/objects/${o.slug ?? o.id}`);
 
   const about: Record<string, unknown> = {
     '@type': SCHEMA_TYPE[o.kind] ?? 'Place',
@@ -98,7 +100,7 @@ export function listingSchema(o: Listing, lang: string, title: string) {
       priceCurrency: o.currency,
       businessFunction: BUSINESS_FUNCTION[o.deal_type],
       availability: 'https://schema.org/InStock',
-      seller: { '@type': 'RealEstateAgent', name: AGENCY_NAME, url: siteUrl('/') },
+      seller: { '@type': 'RealEstateAgent', '@id': siteUrl('/#agency'), name: AGENCY_NAME, url: siteUrl('/') },
     },
   };
 }
