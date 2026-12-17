@@ -25,6 +25,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
 import { bishkekDay, dailyDigests, markDigestSent } from '@/lib/db/digest';
 import { dashboard } from '@/lib/db/dashboard';
+import { explain } from '@/lib/db/report';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
@@ -2236,6 +2237,22 @@ export default {
          из того же массива, что и факт, но видна только админу, а
          заводить второго админа ради проверки нельзя — на нём стоят
          правила «последнего админа не разжаловать». */
+    }
+
+    /* ОБРЫВ СВЯЗИ С БАЗОЙ говорит о себе отдельно. 16 декабря агент
+       заполнил новый объект, связь с D1 оборвалась на секунду, и он
+       получил общее «не получилось»: из него не следует ни что объект
+       не сохранён, ни что надо просто нажать ещё раз. */
+    {
+      const lost = explain(new Error('Network connection lost.'));
+      check('обрыв связи назван обрывом', lost.includes('оборвалась'), lost);
+      check('и сказано, что ничего не сохранилось',
+        lost.includes('не сохранилось'), lost);
+      check('и что заполненное на месте', lost.includes('нажмите'), lost.toLowerCase());
+
+      const other = explain(new Error('что-то совсем другое'));
+      check('прочие сбои остаются общим сообщением',
+        other.includes('Попробуйте ещё раз'), other);
     }
 
     // Ссылка на карточку: напоминают тогда, когда времени нет, и искать

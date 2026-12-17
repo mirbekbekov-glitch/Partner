@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useRef, useState, useTransition } from 'react';
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import type { FormResult } from './form-actions';
 import type { Panorama } from '@/lib/db/panoramas';
 import { draftDescription } from './form-actions';
@@ -173,6 +173,14 @@ export function ObjectForm({
   const [draftError, setDraftError] = useState<string | null>(null);
   const [drafting, startDrafting] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // Ошибка появилась — подвести к ней. Агент мог уже прокрутить вверх
+  // или отвлечься на телефон; сообщение, которого не видно, равно
+  // отсутствию сообщения.
+  useEffect(() => {
+    if (state.error) errorRef.current?.scrollIntoView({ block: 'center' });
+  }, [state.error]);
 
   // Берём значения из самой формы, а не из состояния: поля, которые агент
   // только что заполнил, ещё нигде, кроме формы, не записаны, а черновик
@@ -603,7 +611,16 @@ export function ObjectForm({
         <Link className="btn ghostlink" href={draft?.id ? `/cabinet/objects/${draft.id}` : '/cabinet/objects'}>
           отмена
         </Link>
-        {state.error ? <p className="error">{state.error}</p> : null}
+        {/* Отказ сохранения — не подпись у кнопки, а сообщение, мимо
+            которого нельзя пройти. Форма длинная: агент нажимает
+            «Создать» внизу, а при ошибке смотрит туда же, но прежняя
+            серая строчка терялась рядом с «отмена». Из-за этого один
+            объект завели заново только на следующий день. */}
+        {state.error ? (
+          <p className="error save-failed" role="alert" ref={errorRef}>
+            {state.error}
+          </p>
+        ) : null}
       </div>
     </form>
   );
