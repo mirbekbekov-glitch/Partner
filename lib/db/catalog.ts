@@ -237,6 +237,11 @@ export type CatalogQuery = {
   priceMin?: number | null;
   priceMax?: number | null;
   q?: string | null;
+  /**
+   * Точные виды внутри kind: склад, офис. Нужны страницам под запросы
+   * (lib/landings.ts): «склад» в search_text не найти — там только адрес.
+   */
+  subkinds?: string[] | null;
   /** Объекты одного агента — для его публичной страницы. */
   agent?: string | null;
   /**
@@ -332,6 +337,10 @@ function conditions(query: CatalogQuery): { clause: string; params: (string | nu
     params.push(...query.cities);
   }
   if (query.zone) { where.push('o.zone = ?'); params.push(query.zone); }
+  if (query.subkinds && query.subkinds.length > 0) {
+    where.push(`o.subkind in (${query.subkinds.map(() => '?').join(', ')})`);
+    params.push(...query.subkinds);
+  }
   if (query.rooms) { where.push('o.rooms = ?'); params.push(query.rooms); }
 
   // Площадь без пересчётов: метр один во всех валютах. Объект без
