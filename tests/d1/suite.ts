@@ -41,6 +41,8 @@ import { canSeeContact } from '@/lib/db/access';
 import { toCall as bitrixToCall } from '@/lib/bitrix-calls';
 import { objectSlug } from '@/lib/slug';
 import { when, whenDate } from '@/lib/when';
+import { anchorFor } from '@/lib/db/anchor';
+import { newId, now, one, run, withSession } from '@/lib/db/sql';
 import { forgetMarketView, marketView, warmMarketViews } from '@/lib/db/market-cache';
 import { deleteProof, putProof, readProof } from '@/lib/db/proofs';
 import {
@@ -7273,6 +7275,53 @@ export default {
       check('«пересчитать» забывает сохранённое',
         (await db.prepare('select 1 as x from market_estimates where object_id = ?')
           .bind(cached.id).first()) === null);
+    }
+
+    /* --- реплики чтения: кто читает рядом, а кто первоисточник -------
+     *
+     * База в Калифорнии, агенты в Бишкеке. Реплика отвечает рядом, но
+     * отстаёт на доли секунды, и цена ошибки тут несимметрична: лишний
+     * перелёт стоит 150 мс, а решение по устаревшему чтению — неверная
+     * запись навсегда. Поэтому правило проверяется тестом.
+     */
+    {
+      const page = { method: 'GET', path: '/cabinet/objects', bookmark: null, signedIn: false };
+
+      check('гостю страницу читает ближняя реплика',
+        anchorFor(page) === 'first-unconstrained');
+
+      check('со своей закладкой читает её же',
+        anchorFor({ ...page, bookmark: 'bm-1', signedIn: true }) === 'bm-1');
+
+      check('вошёл, а закладки нет — первоисточник',
+        anchorFor({ ...page, signedIn: true }) === 'first-primary');
+
+      check('действие формы всегда к первоисточнику',
+        anchorFor({ ...page, method: 'POST', bookmark: 'bm-1', signedIn: true })
+          === 'first-primary');
+
+      check('и api тоже, даже на чтение',
+        anchorFor({ ...page, path: '/api/cron/reminders', bookmark: 'bm-1' })
+          === 'first-primary');
+
+      /* Запись внутри сессии видна её же чтению — ради этого всё и
+         затевалось: агент сохранил объект и сразу его видит. */
+      const mark = newId();
+      const seen = await withSession('first-primary', async () => {
+        await run(
+          'insert into districts (id, city, name, name_normalized, created_at)'
+          + ' values (?, ?, ?, ?, ?)',
+          mark, 'Бишкек', 'Сессионный', `сессионный-${mark}`, now(),
+        );
+        return one<{ name: string }>('select name from districts where id = ?', mark);
+      });
+      check('своя запись видна своему чтению', seen.value?.name === 'Сессионный');
+      check('закладка возвращается или сессий тут нет',
+        seen.bookmark === null || typeof seen.bookmark === 'string');
+
+      check('после сессии чтение идёт прежним путём',
+        (await one<{ name: string }>('select name from districts where id = ?', mark))
+          ?.name === 'Сессионный');
     }
 
     // --- резкая перемена цены: исправление, а не уступка -------------
