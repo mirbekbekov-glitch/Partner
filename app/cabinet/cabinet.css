@@ -655,19 +655,36 @@ a.tbl-sub:hover { color: var(--accent); }
 .board-col[data-stage='signing']    { --stage: var(--accent); }
 .board-col[data-stage='settlement'] { --stage: var(--ok-fg); }
 
+/* ЗАГОЛОВОК КОЛОНКИ. Одно объявление на весь файл: их было три, в
+   разных разделах, и последнее ставило background: transparent, не зная,
+   что первое дало фон, а третье — прилипание. Прилипший заголовок с
+   прозрачным фоном пропускает карточки сквозь себя: при прокрутке текст
+   ложился на текст. Собрано в одно место, чтобы следующая правка видела
+   всё сразу; сторож — tests/check-css-names.mjs.
+
+   Фон — цвет самой колонки. Прилипшее не бывает прозрачным, а --sunk
+   неотличим от прозрачного, пока колонка не прокручена: вид в покое
+   прежний, плотность появляется ровно тогда, когда нужна. */
 .board-head {
   margin: 0 0 2px;
   padding: 8px 10px;
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--stage) 14%, var(--panel));
-  color: var(--stage);
+  background: var(--sunk);
+  border-bottom: 1px solid var(--line);
+  color: color-mix(in srgb, var(--stage, var(--c-steel)) 80%, var(--fg));
   font-size: 0.8125rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .04em;
 }
-.board-head .key { font-weight: 400; color: inherit; opacity: .75; }
-/* Заголовок колонки держится наверху, пока колонка прокручивается внутри
-   доски: в шестидесяти карточках этап иначе терялся бы из виду. */
+/* Счётчик в колонке — тем же цветом, но приглушённо: он подпись к
+   названию, а не второе название. */
+.board-head .key {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--stage, var(--c-steel)) 60%, var(--muted));
+}
+/* Держится наверху, пока колонка прокручивается внутри доски: в
+   шестидесяти карточках этап иначе терялся бы из виду. */
 .board .board-head { position: sticky; top: 0; z-index: 2; }
 
 /* Итог колонки — крупнее подписи этапа и спокойным цветом: это число
@@ -2326,10 +2343,6 @@ a.tbl-sub:hover { color: var(--accent); }
   border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
   background: color-mix(in srgb, var(--stage-bg, var(--sunk)) 55%, var(--sunk));
 }
-.board-head {
-  background: color-mix(in srgb, var(--stage-bg, var(--sunk)) 85%, var(--panel));
-  font-weight: 700;
-}
 /* Итог колонки тоже в цвете этапа, но приглушённо: это число читают
    следом за подписью, и второй раз кричать ему незачем. */
 .board-sum { color: color-mix(in srgb, var(--stage) 75%, var(--fg)); }
@@ -2925,14 +2938,6 @@ a.tbl-sub:hover { color: var(--accent); }
   background: var(--sunk);
   border-radius: var(--r-md);
 }
-.board-head {
-  background: transparent;
-  border-bottom: 1px solid var(--line);
-  color: color-mix(in srgb, var(--stage, var(--c-steel)) 80%, var(--fg));
-}
-/* Счётчик в колонке — тем же цветом, но приглушённо: он подпись к
-   названию, а не второе название. */
-.board-head .key { color: color-mix(in srgb, var(--stage, var(--c-steel)) 60%, var(--muted)); }
 
 /* Карточка на доске: белая, с полосой этапа слева. Полоса —
    единственное место, где цвет этапа встречается внутри колонки, и
