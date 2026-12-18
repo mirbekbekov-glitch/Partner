@@ -1,5 +1,5 @@
 import { AGENCY_NAME, AGENCY_PHONES, TELEGRAM_GROUP } from '@/lib/agency';
-import { AGENCY_PROFILES } from '@/lib/agency-schema';
+import { AGENCY_ADDRESS, AGENCY_PROFILES } from '@/lib/agency-schema';
 import { catalogPage } from '@/lib/db/catalog';
 import { publicMoney } from '@/lib/catalog-params';
 import { spaceName } from '@/lib/i18n';
@@ -27,6 +27,7 @@ export async function GET() {
     '',
     `> ${AGENCY_NAME} — агентство недвижимости в Бишкеке (Кыргызстан). Основная специализация — коммерческая недвижимость: аренда и продажа складов, офисов, торговых и производственных помещений. Также квартиры и дома.`,
     '',
+    `Офис: ${AGENCY_ADDRESS.text}.`,
     `Телефоны: ${AGENCY_PHONES.map((p) => p.display).join(', ')}.`,
     `Telegram-группа с объектами: ${TELEGRAM_GROUP.url}`,
     `Сайт: ${siteUrl('/')}`,

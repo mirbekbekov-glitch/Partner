@@ -11,9 +11,8 @@
  * сущность «Liberterra» из разных сайтов в одну. Чужой или
  * непроверенный адрес сюда не добавлять: он склеит нас с другой фирмой.
  *
- * Адреса офиса здесь нет намеренно: его нет и на сайте. Когда появится
- * (и тот же будет в Google Business Profile и 2ГИС), его надо добавить
- * в address — совпадение адреса во всех местах важнее самого адреса.
+ * Адрес офиса должен совпадать во всех местах: на сайте, в 2ГИС и в
+ * Google Business Profile. Совпадение важнее самого адреса.
  */
 import { AGENCY_NAME, AGENCY_PHONES, TELEGRAM_GROUP } from './agency';
 import { siteUrl } from './site';
@@ -27,7 +26,21 @@ export const AGENCY_PROFILES = [
   'https://www.instagram.com/liberterra.kg/',
   // Второй сайт агентства. Подтверждён владельцем 17 декабря 2026.
   'https://liberterra.city',
+  'https://2gis.kg/bishkek/firm/70000001034811319',
 ];
+
+/**
+ * Адрес офиса. Подтверждён владельцем 17 декабря 2026; тот же стоит в
+ * 2ГИС. В Google Картах на ту же дату висел старый (Эркиндик 64б) —
+ * менять его надо там, а не здесь.
+ */
+export const AGENCY_ADDRESS = {
+  street: 'ул. Юнусалиева, 80, 3 этаж, офис 312',
+  district: 'Октябрьский район',
+  city: 'Бишкек',
+  postalCode: '720005',
+  text: 'Бишкек, ул. Юнусалиева, 80, 3 этаж, офис 312',
+};
 
 export function agencySchema() {
   return {
@@ -44,7 +57,13 @@ export function agencySchema() {
       { '@type': 'City', name: 'Бишкек' },
       { '@type': 'AdministrativeArea', name: 'Чуйская область' },
     ],
-    address: { '@type': 'PostalAddress', addressLocality: 'Бишкек', addressCountry: 'KG' },
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: AGENCY_ADDRESS.street,
+      addressLocality: AGENCY_ADDRESS.city,
+      postalCode: AGENCY_ADDRESS.postalCode,
+      addressCountry: 'KG',
+    },
     knowsAbout: [
       'аренда складов', 'коммерческая недвижимость', 'аренда офисов',
       'продажа коммерческой недвижимости', 'аренда квартир', 'продажа квартир',
