@@ -35,6 +35,9 @@ export type Filters = {
   zone: string | null;
   state: string | null;
   status: string | null;
+  /** Этап воронки: приходит ссылкой из колонки доски. Проверяется не
+   *  здесь, а белым списком запроса — список этапов живёт там. */
+  stage: string | null;
   /** Исход предложения собственника. Своё поле, а не статус заявки:
    *  у собственника нет «квалифицирована», у заявки нет «сдали сами». */
   outcome: string | null;
@@ -112,6 +115,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     zone: one('zone')?.trim() || null,
     state: pick(one('state'), STATES),
     status: pick(one('status'), REQ_STATUSES),
+    stage: one('stage')?.trim() || null,
     outcome: pick(one('outcome'), OFFER_OUTCOMES),
     q: one('q')?.trim() || null,
     kind: one('kind')?.trim() || null,

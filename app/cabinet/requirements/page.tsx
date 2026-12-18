@@ -35,7 +35,7 @@ export default async function RequirementsList({
 
   try {
     ({ rows, total } = await requirementList({
-      status: f.status, deal: f.deal, zone: f.zone, q: f.q,
+      status: f.status, stage: f.stage, deal: f.deal, zone: f.zone, q: f.q,
       kinds: kindsOf(f.kind),
       budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
       areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
@@ -171,7 +171,17 @@ export default async function RequirementsList({
           </select>
         </label>
         <button type="submit" className="ghost">Фильтр</button>
-        {f.deal || f.status || f.zone || f.q || f.budgetFrom != null
+        {/* ЭТАП ПРИШЁЛ ССЫЛКОЙ С ДОСКИ. Поля для него в форме нет: на
+            доске этап выбирают колонкой, и дублировать её выпадающим
+            списком незачем. Но молчать об отборе нельзя — список
+            укоротился бы без видимой причины, поэтому этап назван
+            рядом, а сбросить его можно ссылкой справа. */}
+        {f.stage ? (
+          <span className="tag" data-tone={demandStageTone(f.stage)}>
+            этап: {demandStageTitle(f.deal ?? 'rent', f.stage)}
+          </span>
+        ) : null}
+        {f.deal || f.status || f.stage || f.zone || f.q || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
           || f.rooms != null || f.kind ? (
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
@@ -188,7 +198,7 @@ export default async function RequirementsList({
 
       {rows.length === 0 ? (
         <p className="empty">
-          {total === 0 && !f.deal && !f.status && !f.zone && !f.q
+          {total === 0 && !f.deal && !f.status && !f.stage && !f.zone && !f.q
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
             && !f.kind
