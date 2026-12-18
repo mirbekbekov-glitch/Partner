@@ -1,4 +1,5 @@
 import { whenDate } from '@/lib/when';
+import { isStubName } from '@/lib/call-name';
 import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
@@ -243,7 +244,11 @@ export default async function RequirementsList({
                       открывают карточку ради телефона. Номер — ссылкой
                       tel:, чтобы с телефона звонок шёл в одно касание. */}
                   <td data-l="Клиент">
-                    {r.client_name ?? <span className="hidden-contact">скрыт</span>}
+                    {r.client_name === null
+                      ? <span className="hidden-contact">скрыт</span>
+                      : isStubName(r.client_name)
+                        ? <span className="stub-name">без имени</span>
+                        : r.client_name}
                     {r.client_phone ? (
                       <>
                         <br />

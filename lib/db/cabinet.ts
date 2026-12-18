@@ -1,4 +1,5 @@
 import 'server-only';
+import { isStubName } from '@/lib/call-name';
 import { all, holders, jsonArray, one } from './sql';
 import { requireAgent } from './session';
 import { fromMinor } from './money';
@@ -317,6 +318,14 @@ export async function contactDuplicates(): Promise<Array<{
   // вышло бы полмиллиона сравнений ради пятидесяти строк.
   const bySurname = new Map<string, Array<{ id: string; name: string }>>();
   for (const c of mine) {
+    /* ЗАГЛУШКИ В СРАВНЕНИИ НЕ УЧАСТВУЮТ. «Без имени» стоит у 3816
+       контактов, и для этого перебора они все — однофамильцы: группа по
+       ключу «без» набирала полсотни пар из одних заглушек и выбирала
+       квоту целиком, так что настоящие дубликаты до списка не доходили.
+       Хуже того, окно в тысячу имён отсортировано по имени и упиралось в
+       ту же «Б»: у агента с 5213 контактами в него попадало 375 заглушек,
+       а всё, что по алфавиту дальше, не проверялось вовсе. */
+    if (isStubName(c.name)) continue;
     const key = nameKey(c.name).split(' ')[0] ?? '';
     if (!key) continue;
     const group = bySurname.get(key);

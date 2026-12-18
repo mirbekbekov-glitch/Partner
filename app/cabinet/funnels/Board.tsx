@@ -1,6 +1,7 @@
 'use client';
 
 import { whenDate } from '@/lib/when';
+import { isStubName } from '@/lib/call-name';
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { BoardScroller } from './BoardScroller';
@@ -296,8 +297,20 @@ export function Board(
         ) : null}
         {/* draggable=false: иначе браузер начинает тащить саму ссылку —
             на экране появляется её адрес, а карточка остаётся на месте. */}
+        {/* ЗАГЛУШКА ВМЕСТО ИМЕНИ ПОКАЗАНА КАК ОТСУТСТВИЕ ИМЕНИ. В поле
+            имени у половины базы записано «Без имени», и в начертании
+            ссылки это читается как имя человека: агент на доске
+            пробегает шестьдесят заголовков и видит шестьдесят
+            «клиентов», которых так зовут. Серое «без имени» строчными
+            говорит то, что есть, а узнают запись по номеру — он строкой
+            ниже и никуда не делся. Правится тут же: в форме заявки поле
+            имени у таких пустое и просит вписать. */}
         <Link className="board-title" draggable={false} href={`/cabinet/requirements/${r.id}`}>
-          {r.client_name ?? <span className="hidden-contact">клиент скрыт</span>}
+          {r.client_name === null
+            ? <span className="hidden-contact">клиент скрыт</span>
+            : isStubName(r.client_name)
+              ? <span className="stub-name">без имени</span>
+              : r.client_name}
         </Link>
       </p>
 
