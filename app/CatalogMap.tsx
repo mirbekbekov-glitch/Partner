@@ -288,7 +288,7 @@ export function CatalogMap({
               <span className="price num">
                 {mapPrice(p.price, p.currency, money, somPerUsd, units).text}
               </span>
-              <span className="addr">{p.address}</span>
+              <span className="addr" title={p.address}>{p.address}</span>
               <span className="key">
                 {[p.rooms ? `${p.rooms} ${d.roomsShort}` : null,
                   p.area ? `${p.area} ${d.sqm}` : null].filter(Boolean).join(' · ')}

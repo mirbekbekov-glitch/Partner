@@ -165,6 +165,44 @@ if (!light.size || !dark.size) {
   process.exit(1);
 }
 
+/**
+ * Правила, которые задают СВОЙ цвет текста и СВОЙ фон сразу — обычно
+ * собственными цветами чего-то внешнего.
+ *
+ * Список таких пар не пишется руками: написанный руками, он повторяет
+ * значения из правила и перестаёт их сторожить — поменяй цвет в
+ * правиле, и проверка по-прежнему считает старый. Поэтому пары берутся
+ * из самого файла.
+ *
+ * Поймано этим: кнопки мессенджеров на карточке объекта стояли
+ * фирменными #128C7E и #2481CC с белым текстом — 4.14 и 4.13, при том
+ * что комментарий над ними утверждал обратное. Токены тут ни при чём,
+ * и проверка по токенам такое пропускает.
+ */
+function literalPairs(tokens) {
+  const found = [];
+  const rule = /([^{}@]+)\{([^{}]*)\}/g;
+  for (const [, selector, decl] of css.matchAll(rule)) {
+    const sel = selector.trim().split('\n').pop().trim();
+    if (!sel || sel.startsWith(':root') || sel.includes('%')) continue;
+    const grab = (prop) => {
+      const m = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`).exec(decl);
+      if (!m) return null;
+      const v = m[1].trim();
+      const via = /^var\(\s*(--[\w-]+)/.exec(v);
+      return via ? { color: value(tokens, via[1]), token: true } : { color: v, token: false };
+    };
+    const fg = grab('color');
+    const bg = grab('background-color') ?? grab('background');
+    if (!fg?.color?.startsWith('#') || !bg?.color?.startsWith('#')) continue;
+    /** Пара из двух токенов уже посчитана выше по списку PAIRS — здесь
+     *  ловим то, чего в токенах нет. */
+    if (fg.token && bg.token) continue;
+    found.push([fg.color, bg.color, sel.slice(0, 46)]);
+  }
+  return found;
+}
+
 const failures = [];
 const warnings = [];
 let worst = { value: Infinity };
@@ -174,7 +212,11 @@ let checked = 0;
 const resolve = (tokens, name) => (name.startsWith('#') ? name : value(tokens, name));
 
 for (const [theme, tokens] of [['светлая', light], ['тёмная', dark]]) {
-  for (const [list, min, warn] of [[PAIRS, MIN, WARN], [RINGS, RING_MIN, RING_MIN + 0.2]]) {
+  const lists = [[PAIRS, MIN, WARN], [RINGS, RING_MIN, RING_MIN + 0.2]];
+  /** Правила с собственными цветами одинаковы в обеих темах — считаем их
+   *  один раз, со светлой. */
+  if (theme === 'светлая') lists.push([literalPairs(tokens), MIN, WARN]);
+  for (const [list, min, warn] of lists) {
     for (const [fg, bg, where] of list) {
       const a = resolve(tokens, fg);
       const b = resolve(tokens, bg);

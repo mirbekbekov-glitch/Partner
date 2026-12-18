@@ -124,7 +124,7 @@ export default async function LandingPage({
                             {o.deal_type === 'rent' ? <small>{d.perMonth}</small> : null}
                           </span>
                         </span>
-                        <span className="addr">{o.address}</span>
+                        <span className="addr" title={o.address}>{o.address}</span>
                         <div className="facts">
                           <span className="fact">{kind.charAt(0).toUpperCase() + kind.slice(1)}</span>
                           {o.area ? <span className="fact">{o.area} {d.sqm}</span> : null}

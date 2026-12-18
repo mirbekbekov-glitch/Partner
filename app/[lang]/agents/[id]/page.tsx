@@ -134,7 +134,7 @@ export default async function AgentPage({
                 </div>
                 <div className="card-body">
                   <p className="price num">{publicMoney(lang, o.price, o.currency)}</p>
-                  <p className="addr">{o.address}</p>
+                  <p className="addr" title={o.address}>{o.address}</p>
                   <p className="facts">
                     <span className="fact">{spaceName(lang, o)}</span>
                     {o.zone ? <span className="fact">{o.zone}</span> : null}
