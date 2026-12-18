@@ -514,7 +514,7 @@ async function CatalogBody({
                         <span className="sr">{d.confirmedBy} {fresh}</span>
                       </span>
                     </span>
-                    <span className="addr">{o.address}</span>
+                    <span className="addr" title={o.address}>{o.address}</span>
                     {/* Доля партнёра. Её видит только вошедший агент, и
                         подпись об этом обязательна: иначе агент решит,
                         что цифру видят и клиенты, и перестанет её

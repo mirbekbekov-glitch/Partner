@@ -1266,6 +1266,11 @@ main:has(.auth) { max-width: none; padding: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; }
 .price small { font-size: 0.8125rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+/* Ориентир — одна строка с многоточием: в две строки карточки в ряду
+   разъезжаются по высоте. Но для посетителя это единственная подсказка
+   о месте — точного адреса в публичном каталоге нет. «Института
+   сейсмостойкого строительства, рядом с АУЦА» обрезается на «рядом», и
+   без title хвост не достать ни мышью, ни скринридером. */
 .addr { font-size: 1rem; font-weight: 700; letter-spacing: -.01em;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1404,13 +1409,19 @@ main:has(.auth) { max-width: none; padding: 0; }
   background: var(--bg); color: var(--fg); }
 .contact-btn:hover { border-color: var(--accent); }
 /* Цвета мессенджеров — их собственные: кнопку узнают по цвету раньше,
-   чем прочитают подпись. Белый текст на обоих даёт больше 4.5 : 1. */
+   чем прочитают подпись. Но фирменные зелёный и синий мессенджеров с
+   белым текстом давали 4.14 и 4.13 — ниже порога, при том что
+   комментарий здесь утверждал обратное. Подпись у кнопки 16.35px и
+   полужирная — это обычный текст, и 4.5 для неё не послабление.
+   Оба тона затемнены на три-четыре процента светлоты: 4.94 и 4.80.
+   Рядом с настоящим зелёным WhatsApp и синим Telegram разницы не
+   видно, а наведение затемняет дальше, как и у остальных кнопок. */
 .contact-btn.is-call { background: var(--accent); border-color: var(--accent);
   color: var(--accent-fg); }
-.contact-btn.is-whatsapp { background: #128C7E; border-color: #128C7E; color: #FFFFFF; }
-.contact-btn.is-telegram { background: #2481CC; border-color: #2481CC; color: #FFFFFF; }
-.contact-btn.is-whatsapp:hover { background: #0F7A6D; border-color: #0F7A6D; }
-.contact-btn.is-telegram:hover { background: #1F6FB0; border-color: #1F6FB0; }
+.contact-btn.is-whatsapp { background: #107E72; border-color: #107E72; color: #FFFFFF; }
+.contact-btn.is-telegram { background: #2176BB; border-color: #2176BB; color: #FFFFFF; }
+.contact-btn.is-whatsapp:hover { background: #0C6A5E; border-color: #0C6A5E; }
+.contact-btn.is-telegram:hover { background: #1A6099; border-color: #1A6099; }
 
 .registry { margin: 12px 0 0; font-size: 0.8125rem; font-weight: 700; }
 .registry .key { display: block; font-weight: 400; margin-top: 2px; }
