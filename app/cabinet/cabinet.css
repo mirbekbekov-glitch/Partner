@@ -706,6 +706,18 @@ a.tbl-sub:hover { color: var(--accent); }
 }
 .board-empty { margin: 0; color: var(--muted); font-size: 0.875rem; }
 
+/* Хвост колонки: сколько показано из скольких и куда идти за остальным.
+   Отделён линией сверху — это не ещё одна карточка, а подпись под
+   списком, и читаться должен как подпись. */
+.board-rest {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
 .board-card {
   background: var(--panel);
   border: 1px solid var(--line);
