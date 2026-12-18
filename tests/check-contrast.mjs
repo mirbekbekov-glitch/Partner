@@ -65,6 +65,31 @@ const PAIRS = [
   ['--on-ink-dim', '--ink-2', 'вторичный текст на второй тёмной плашке'],
   ['--on-ink-faint', '--ink-2', 'третий уровень на второй тёмной плашке'],
   ['--chip-fg', '--sunk', 'подпись фишки'],
+  ['--accent-2', '--ink', 'надзаголовок в тёмной секции'],
+];
+
+/**
+ * Кольцо фокуса. Порог другой: это не текст, а элемент интерфейса, и
+ * WCAG просит для него 3 : 1.
+ *
+ * Клавиатурой по сайту ходят те, кому мышь неудобна или недоступна, и
+ * кольцо для них — единственный ответ на вопрос «где я сейчас».
+ * Проверка статическая, а кольцо показывается только по :focus-visible,
+ * поэтому сканер в браузере его и не ловит: нажатия Tab он не делает.
+ * Здесь считается то, что можно посчитать по значениям, — хватает ли
+ * кольцу контраста на каждой подложке, на которой оно появляется.
+ *
+ * Внутри тёмных секций (.foot, .pitch, .callout — globals.css, правило
+ * рядом с объявлением :focus-visible) --focus переопределён на белый:
+ * тёмное кольцо на --ink не видно вовсе. Эта пара здесь записана
+ * литералом, потому что значение живёт в самом правиле, а не в токене.
+ */
+const RING_MIN = 3;
+const RINGS = [
+  ['--focus', '--bg', 'кольцо фокуса на фоне страницы'],
+  ['--focus', '--panel', 'кольцо фокуса в карточке'],
+  ['--focus', '--sunk', 'кольцо фокуса в утопленном блоке'],
+  ['#FFFFFF', '--ink', 'кольцо фокуса в тёмной секции'],
 ];
 
 const css = readFileSync(join(root, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -145,24 +170,32 @@ const warnings = [];
 let worst = { value: Infinity };
 let checked = 0;
 
+/** Токен или готовый цвет: в списке колец одна пара записана литералом. */
+const resolve = (tokens, name) => (name.startsWith('#') ? name : value(tokens, name));
+
 for (const [theme, tokens] of [['светлая', light], ['тёмная', dark]]) {
-  for (const [fg, bg, where] of PAIRS) {
-    const a = value(tokens, fg);
-    const b = value(tokens, bg);
-    if (!a?.startsWith('#') || !b?.startsWith('#')) continue;
-    const r = ratio(a, b);
-    checked += 1;
-    if (r < worst.value) worst = { value: r, theme, fg, bg, where };
-    const line = `  ${theme}: ${fg} (${a}) на ${bg} (${b}) — ${r.toFixed(2)} : 1 · ${where}`;
-    if (r < MIN) failures.push(line);
-    else if (r < WARN) warnings.push(line);
+  for (const [list, min, warn] of [[PAIRS, MIN, WARN], [RINGS, RING_MIN, RING_MIN + 0.2]]) {
+    for (const [fg, bg, where] of list) {
+      const a = resolve(tokens, fg);
+      const b = resolve(tokens, bg);
+      if (!a?.startsWith('#') || !b?.startsWith('#')) continue;
+      const r = ratio(a, b);
+      checked += 1;
+      /** Запас считается от своего порога: у кольца он ниже, и мерить
+       *  его той же меркой, что текст, значит вечно держать его в
+       *  предупреждениях. */
+      if (r / min < worst.value / (worst.min ?? 1)) worst = { value: r, min, theme, fg, bg, where };
+      const line = `  ${theme}: ${fg} (${a}) на ${bg} (${b}) — ${r.toFixed(2)} : 1 · ${where}`;
+      if (r < min) failures.push(line);
+      else if (r < warn) warnings.push(line);
+    }
   }
 }
 
 if (failures.length) {
-  console.log(`Контраст ниже ${MIN.toFixed(1)} : 1 — текст на этих подложках не прочитать:\n`);
+  console.log(`Контраст ниже порога — ${MIN.toFixed(1)} : 1 для текста, ${RING_MIN.toFixed(1)} : 1 для кольца фокуса:\n`);
   console.log(failures.join('\n'));
-  if (warnings.length) console.log(`\nНа грани (ниже ${WARN.toFixed(1)}):\n${warnings.join('\n')}`);
+  if (warnings.length) console.log(`\nНа грани:\n${warnings.join('\n')}`);
   console.log(`\n${file}: править цвет токена, а не порог проверки.`);
   process.exit(1);
 }
@@ -175,5 +208,5 @@ if (warnings.length) {
 const w = worst;
 console.log(
   `  контраст: проверено пар в двух темах — ${checked}, минимум ${w.value.toFixed(2)} : 1 ` +
-    `(${w.theme}, ${w.fg} на ${w.bg} — ${w.where})`,
+    `при пороге ${w.min.toFixed(1)} (${w.theme}, ${w.fg} на ${w.bg} — ${w.where})`,
 );
