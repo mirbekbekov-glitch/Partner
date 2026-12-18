@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { isStubName } from '@/lib/call-name';
 import { RowLink } from '../RowLink';
 import { contactDuplicates, contactList, type ContactListItem } from '@/lib/db/cabinet';
 import { ROLE_RU } from '@/lib/contact-roles';
@@ -124,8 +125,14 @@ export default async function ContactsList({
               {rows.map((c) => (
                 <RowLink key={c.id} href={`/cabinet/contacts/${c.id}`}>
                   <td>
+                    {/* Та же заглушка, что на доске: «Без имени» стоит у
+                        3816 записей из 6995, и в книге они шли сплошной
+                        страницей одинаковых имён. Телефон — в своей
+                        колонке, по нему запись и узнают. */}
                     <Link className="tbl-main" href={`/cabinet/contacts/${c.id}`}>
-                      {c.name}
+                      {isStubName(c.name)
+                        ? <span className="stub-name">без имени</span>
+                        : c.name}
                     </Link>
                     {c.kind === 'company' ? (
                       <span className="tbl-sub">компания</span>

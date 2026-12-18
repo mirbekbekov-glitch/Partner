@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { ObjectPick } from './ObjectPick';
-import { isCallStubName } from '@/lib/call-name';
+import { isStubName } from '@/lib/call-name';
 import type { FormResult } from './form-actions';
 import {
   COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES,
@@ -73,9 +73,11 @@ export function RequirementForm({
   const [kinds, setKinds] = useState<string[]>(draft?.kinds ?? []);
   const commercial = kinds.includes('commercial');
 
-  // Вместо имени стоит номер: контакт завёл разбор звонка, а человек
-  // ещё не назвался.
-  const unnamed = isCallStubName(draft?.client_name);
+  // Имени нет: либо контакт завёл разбор звонка и человек ещё не
+  // назвался, либо запись приехала импортом без имени — таких в базе
+  // больше половины. Для формы это один случай: поле пустое, подсказка
+  // просит имя, номер показан ниже и не трогается.
+  const unnamed = isStubName(draft?.client_name);
 
   // Ссылка на человека — только когда он этому агенту виден (инвариант
   // 4): у закрытого контакта имя и номер приходят пустыми, и вести
@@ -131,7 +133,7 @@ export function RequirementForm({
           <h3>Клиент</h3>
           <p className="key sec-hint">
             {unnamed
-              ? 'Имени пока нет — вместо него стоит номер, с которого позвонили. Впишите имя: оно встанет во все его заявки и в карточку контакта. Номер остаётся как есть.'
+              ? 'Имени пока нет — запись завелась без него. Впишите имя: оно встанет во все его заявки и в карточку контакта. Номер остаётся как есть.'
               : 'Имя одно на все его заявки: исправленное здесь, оно меняется и в карточке контакта, и в списках.'}
           </p>
           <div className="field">
