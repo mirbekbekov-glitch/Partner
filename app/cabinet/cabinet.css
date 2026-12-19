@@ -2518,9 +2518,16 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-shell button:active { transform: translateY(0); }
 
 /* Колонка под перетаскиваемой карточкой: подсветка въезжает, а не
-   вспыхивает, и глаз успевает понять, какая колонка приняла. */
+   вспыхивает, и глаз успевает понять, какая колонка приняла.
+
+   БЕЗ transform, и это не мелочь. Карточку тащат как position: fixed,
+   а она остаётся внутри своей колонки. Колонка с transform становится
+   для неё точкой отсчёта вместо окна — и карточка отъезжает от курсора
+   на всё смещение колонки: на сотни пикселей, стоит провести ею над
+   той колонкой, из которой её взяли. То есть в начале каждого переноса.
+   Подъём на два пикселя этого не стоил; рамка, фон и тень остались.
+   Держит это tests/check-board-drag.mjs. */
 .board-col[data-over='true'] {
-  transform: translateY(-2px);
   box-shadow: var(--sh-md);
 }
 
@@ -2547,8 +2554,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   }
   .crm-content a.tile:hover,
   .crm-content .chip:hover,
-  .crm-content .board-card[data-grab='true']:hover,
-  .board-col[data-over='true'] { transform: none; }
+  .crm-content .board-card[data-grab='true']:hover { transform: none; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════
