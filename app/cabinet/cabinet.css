@@ -2538,7 +2538,16 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   from { opacity: 0; transform: translateY(4px); }
   to   { opacity: 1; transform: none; }
 }
-.crm-page { animation: crm-rise var(--t-2) var(--t-ease) both; }
+/* backwards, а не both. С both анимация, отыграв, продолжает держать
+   конечный кадр — и transform у страницы остаётся навсегда, пусть и
+   единичный. А элемент с transform становится точкой отсчёта для всего
+   position: fixed внутри: карточка, которую тащат по доске, вставала
+   не под курсор, а правее и ниже — на ширину меню и высоту шапки.
+   Замерено на живой доске: left: 100px давало 411.
+   Конечный кадр совпадает с обычным видом страницы, так что держать
+   его незачем; backwards оставляет только начальный, до старта.
+   Держит это tests/check-board-drag.mjs. */
+.crm-page { animation: crm-rise var(--t-2) var(--t-ease) backwards; }
 
 /* Кому движение мешает — не получает его. Это не настройка «для
    галочки»: при вестибулярных расстройствах анимация интерфейса
