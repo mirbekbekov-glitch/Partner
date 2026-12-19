@@ -2447,3 +2447,13 @@ a.agent-row:hover { background: var(--sunk); }
 .landing-faq summary { cursor: pointer; font-weight: 600; }
 .landing-faq details p { color: var(--muted); margin: 8px 0 0; }
 .landing-faq ul { margin: 0; padding-left: 18px; line-height: 1.9; }
+
+/* ПАЛЕЦ: поля формы заявки и переключатель вида.
+   Поля в .cell шли кеглем 15 px. Меньше 16 iOS сам приближает страницу,
+   когда поле получает фокус, и форма уезжает из-под пальца — на форме,
+   ради которой человек и пришёл. Переключатель «Списком / На карте»
+   был 32 px высотой; стал 40. Замерено на живом сайте при ширине 375. */
+@media (pointer: coarse), (max-width: 760px) {
+  .cell input, .cell select { font-size: 1rem; }
+  .views .view { padding-block: 9px; }
+}
