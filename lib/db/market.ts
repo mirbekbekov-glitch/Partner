@@ -67,6 +67,7 @@ export type SectionReport = {
 
 type Existing = {
   id: string;
+  deal_type: DealType;
   price_usd_minor: number | null;
   price_kgs_minor: number | null;
 };
@@ -75,6 +76,9 @@ type Existing = {
 function minorOf(value: number | null): number | null {
   return value === null ? null : Math.round(value * MINOR);
 }
+
+/** Причина в отчёте обхода для карточек, пропущенных из-за другой сделки. */
+export const OTHER_DEAL_REASON = 'записано раньше с другим видом сделки';
 
 /**
  * Запись карточек одного раздела.
@@ -89,9 +93,12 @@ export async function saveCards(
   city: string,
   cards: MarketCard[],
   bumpedAtOf: (card: MarketCard) => string | null,
-): Promise<{ added: number; updated: number; priceChanged: number; unknownKind: number }> {
+): Promise<{
+  added: number; updated: number; priceChanged: number; unknownKind: number;
+  otherDeal: number;
+}> {
   if (cards.length === 0) {
-    return { added: 0, updated: 0, priceChanged: 0, unknownKind: 0 };
+    return { added: 0, updated: 0, priceChanged: 0, unknownKind: 0, otherDeal: 0 };
   }
 
   const ids = cards.map((c) => c.sourceId);
@@ -101,7 +108,7 @@ export async function saveCards(
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     const rows = await all<Existing & { source_id: string }>(
-      `select id, source_id, price_usd_minor, price_kgs_minor
+      `select id, source_id, deal_type, price_usd_minor, price_kgs_minor
          from market_listings
         where source = ? and source_id in (${chunk.map(() => '?').join(', ')})`,
       HOUSE_KG,
@@ -116,6 +123,7 @@ export async function saveCards(
   let updated = 0;
   let priceChanged = 0;
   let unknownKind = 0;
+  let otherDeal = 0;
 
   for (const card of cards) {
     // Вид раздела важнее разобранного заголовка: в разделе он известен из
@@ -132,6 +140,24 @@ export async function saveCards(
     const usdMinor = minorOf(card.priceUsd);
     const kgsMinor = minorOf(card.priceKgs);
     const was = known.get(card.sourceId);
+
+    // Объявление уже записано с ДРУГИМ видом сделки — пропускаем, не
+    // трогая строку. Так было 12 декабря 2026: в глубине раздела «продажа
+    // квартир» попалось объявление, записанное раньше арендой. Обновление
+    // ставило ему пустой срок аренды при сделке «аренда», база отвергала
+    // это ограничением, и вся порция падала. Закладка при этом не
+    // сдвигалась, и расписание каждые четверть часа упиралось в ту же
+    // страницу — глубокое чтение встало целиком.
+    //
+    // Почему не перевести строку в новую сделку: цена, разобранная как
+    // продажа, и цена аренды в одной истории дали бы ложное «цена
+    // изменилась», а карточка аренды без срока с двумя валютами
+    // разбирается и как продажа — строка прыгала бы между сделками от
+    // обхода к обходу. Первая запись остаётся, расхождение видно в отчёте.
+    if (was && was.deal_type !== deal) {
+      otherDeal++;
+      continue;
+    }
 
     if (was) {
       updated++;
@@ -209,7 +235,7 @@ export async function saveCards(
     await batch(statements.slice(i, i + 100));
   }
 
-  return { added, updated, priceChanged, unknownKind };
+  return { added, updated, priceChanged, unknownKind, otherDeal };
 }
 
 /**
