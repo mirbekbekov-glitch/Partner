@@ -3528,3 +3528,38 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-content button.ghost[data-tone='info'] { --tone: var(--c-blue);   --tone-bg: var(--c-blue-bg); }
 .crm-content button.ghost[data-tone='calm'] { --tone: var(--c-steel);  --tone-bg: var(--c-steel-bg); }
 .crm-content button.ghost[data-tone='hand'] { --tone: var(--c-cyan);   --tone-bg: var(--c-cyan-bg); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   НЕ ШИРЕ ЭКРАНА
+
+   Три места раздвигали страницу на телефоне, и вместе со страницей
+   раздвигалась нижняя панель: вкладка «Ещё» уезжала за край.
+   Замерено на живом сайте при ширине 375.
+
+   Лента на дашборде — запись с длинной ссылкой (wa.me/…) не
+   переносилась: +18 px. Карточка объекта — форма «Завершить» стояла в
+   одну строку, список с кнопкой не помещались: +67 px; а список
+   контактов в «Связать с заявкой» растягивался по самой длинной
+   строке: +233 px.
+   ═══════════════════════════════════════════════════════════════════ */
+.digest > li { min-width: 0; }
+.digest-main { overflow-wrap: anywhere; }
+.finish-object { flex-wrap: wrap; max-width: 100%; }
+.finish-object select { flex: 1 1 10rem; min-width: 0; }
+.crm-content select { max-width: 100%; }
+
+/* ПАЛЕЦ: кнопки и поля кабинета. Кнопки были 28–35 px высотой, стали
+   не ниже 40. Ссылки-кнопки в тексте (.linklike) не тронуты — им высота
+   сломала бы строку. Кнопки на карточках доски тоже: там плотность
+   важнее, а этап меняют списком и ручкой. Поля — кеглем 16 px, чтобы
+   iOS не приближал страницу на фокусе. */
+@media (pointer: coarse), (max-width: 760px) {
+  .crm-content button:not(.linklike) { min-height: 40px; }
+  .crm-content .board-card button { min-height: 0; }
+  .crm-content .chip { padding-block: 9px; }
+  .crm-content select,
+  .crm-content textarea,
+  .crm-content input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']) {
+    font-size: 1rem;
+  }
+}
