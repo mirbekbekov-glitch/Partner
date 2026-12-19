@@ -9,8 +9,15 @@
  *
  * Так и было: колонке под карточкой давали translateY(-2px) «для
  * подъёма», и над родной колонкой карточка отлетала на сотни пикселей.
- * Проверка статическая: смотрит правила, чей селектор кончается доской
- * или колонкой.
+ *
+ * Вторая ловушка — анимация появления страницы. С fill-mode both или
+ * forwards она, отыграв, держит конечный кадр, и transform у страницы
+ * остаётся навсегда: карточка вставала правее и ниже курсора на ширину
+ * меню и высоту шапки. Поэтому у предков доски анимации не удерживают
+ * конечный кадр.
+ *
+ * Проверка статическая: смотрит правила, чей селектор кончается доской,
+ * колонкой или обёрткой страницы кабинета.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['app/cabinet/cabinet.css', 'app/globals.css'];
 
 /** Предки карточки на доске. */
-const ANCESTOR = /\.board(?:-col|-scroller)?(?:\[[^\]]*\]|:[\w-]+(?:\([^)]*\))?)*$/;
+const ANCESTOR = /\.(?:board(?:-col|-scroller)?|crm-(?:page|content|main|shell))(?:\[[^\]]*\]|:[\w-]+(?:\([^)]*\))?)*$/;
 /** Свойства, которые делают элемент точкой отсчёта для position: fixed. */
 const TRAPS = ['transform', 'translate', 'scale', 'rotate', 'filter', 'backdrop-filter',
   'perspective', 'contain', 'will-change'];
@@ -39,6 +46,11 @@ for (const file of FILES) {
       if (at < 0) continue;
       const prop = decl.slice(0, at).trim();
       const value = decl.slice(at + 1).trim();
+      if (/^animation(-fill-mode)?$/.test(prop) && /\b(both|forwards)\b/.test(value)) {
+        bad++;
+        console.error(`  НЕТ  ${file}: ${hit.join(', ')} { ${prop}: ${value} } — держит конечный кадр`);
+        continue;
+      }
       if (!TRAPS.includes(prop) || HARMLESS.test(value)) continue;
       bad++;
       console.error(`  НЕТ  ${file}: ${hit.join(', ')} { ${prop}: ${value} }`);
@@ -51,5 +63,5 @@ if (bad) {
   console.error('\nперетаскивание: карточка уедет от курсора');
   process.exit(1);
 }
-console.log(`  ok    у доски и колонок нет свойств, сбивающих position: fixed (${seen} правил)`);
+console.log(`  ok    у доски, колонок и страницы нет свойств, сбивающих position: fixed (${seen} правил)`);
 console.log('\nперетаскивание: сходится');
