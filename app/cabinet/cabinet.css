@@ -3563,3 +3563,12 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
     font-size: 1rem;
   }
 }
+
+/* ПАЛЕЦ: переключатели дашборда («Мои / Команда», «Неделя / Месяц /
+   Квартал»). Это ссылки, а не кнопки, и под общее правило для кнопок
+   не попали: остались 34 px. Стали 40. У выбранного своя рамка в 1 px,
+   поэтому поле на пиксель меньше — высота у всех одна. */
+@media (pointer: coarse), (max-width: 760px) {
+  .seg a { padding-block: 9px; }
+  .seg a[aria-current='page'] { padding-block: 8px; }
+}
