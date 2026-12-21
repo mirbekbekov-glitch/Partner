@@ -2467,3 +2467,52 @@ a.agent-row:hover { background: var(--sunk); }
 @media (pointer: coarse), (max-width: 760px) {
   .map-money a { min-width: 40px; min-height: 40px; }
 }
+
+/* ------------------------------------------------------------------
+   ПЛАВАЮЩАЯ КНОПКА WHATSAPP
+   Зелёный здесь не из палитры и не нарушает правило «красный — одно
+   действие»: это цвет самого мессенджера, по нему кнопку и узнают, не
+   читая. Красной она спорила бы с «Оставить заявку» — главным
+   действием каталога, — и человек выбирал бы между двумя одинаково
+   громкими призывами.
+   ------------------------------------------------------------------ */
+.wa-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 40; }
+.wa-bubble {
+  position: fixed; right: 20px; bottom: 20px; z-index: 40;
+  display: grid; place-items: center;
+  width: 56px; height: 56px; padding: 0;
+  border: 0; border-radius: var(--r-full);
+  background: #25D366; color: #fff;
+  box-shadow: var(--sh-md); cursor: pointer;
+}
+.wa-wrap .wa-bubble { position: static; }
+.wa-bubble:hover { background: #1FBA58; }
+.wa-bubble:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+
+/* Список открывается ВВЕРХ от кнопки: вниз ему некуда, кнопка и так
+   стоит у нижнего края окна. */
+.wa-list {
+  position: absolute; right: 0; bottom: 68px; width: max-content; max-width: 260px;
+  display: grid; gap: 2px; padding: 8px;
+  background: var(--panel); border: 1px solid var(--edge);
+  border-radius: var(--r-lg); box-shadow: var(--sh-md);
+}
+.wa-list-head {
+  margin: 0 0 4px; padding: 0 8px;
+  font-size: 0.8125rem; color: var(--muted);
+}
+.wa-list a {
+  display: grid; gap: 1px; padding: 8px;
+  border-radius: var(--r-md); color: var(--fg); text-decoration: none;
+}
+.wa-list a:hover { background: var(--sunk); }
+.wa-who { font-weight: 600; }
+.wa-num { font-size: 0.875rem; color: var(--muted); }
+
+/* На телефоне кнопка меньше и ближе к углу: там она соседствует с
+   системной полосой жестов, и 56 px перекрывали бы карточку. */
+@media (max-width: 640px) {
+  .wa-wrap, .wa-bubble { right: 14px; bottom: 14px; }
+  .wa-bubble { width: 48px; height: 48px; }
+  .wa-list { bottom: 60px; }
+}
