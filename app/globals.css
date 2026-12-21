@@ -2482,11 +2482,17 @@ a.agent-row:hover { background: var(--sunk); }
   display: grid; place-items: center;
   width: 56px; height: 56px; padding: 0;
   border: 0; border-radius: var(--r-full);
-  background: #25D366; color: #fff;
+  /* Знак тёмно-зелёный, а не белый.
+     Белый на #25D366 даёт 1.98 : 1 — так рисует сам мессенджер, и так
+     знак почти не виден: зелёный яркий, белое по нему плывёт. Тёмный
+     даёт 6.6 : 1, а заливка остаётся та самая, по которой кнопку узнают
+     не читая. Поймано проверкой контраста, и правится цвет, а не
+     порог. */
+  background: #25D366; color: #06372F;
   box-shadow: var(--sh-md); cursor: pointer;
 }
 .wa-wrap .wa-bubble { position: static; }
-.wa-bubble:hover { background: #1FBA58; }
+.wa-bubble:hover { background: #4BDE84; }
 .wa-bubble:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
 
 /* Список открывается ВВЕРХ от кнопки: вниз ему некуда, кнопка и так
