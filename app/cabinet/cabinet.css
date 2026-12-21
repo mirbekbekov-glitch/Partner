@@ -2092,34 +2092,20 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .seg a:hover { color: var(--fg); }
 .seg a[aria-current='page'] { background: var(--panel); color: var(--fg); box-shadow: var(--sh-sm); }
 
-.dash-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; }
+/* Воронка и «Требует внимания» — поровну: раньше слева стоял блок
+   комиссии и ему отдавали больше. */
+.dash-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
 .dash-kpi-label { color: var(--muted); font-size: 0.875rem; font-weight: 600; }
-.dash-fee-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin: 6px 0 14px; }
-.dash-fee-fact { font-size: 2.25rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.dash-fee-plan { color: var(--muted); }
 
 /* Шкала плана: факт поверх прогноза, черта — план. Концы скруглены
    только у самой шкалы: факт и прогноз — части одной полосы. */
-.dash-meter {
-  position: relative; height: 12px; border-radius: 999px;
-  background: var(--sunk); overflow: visible; margin-bottom: 10px;
-}
-.dash-meter-forecast, .dash-meter-fact {
-  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
-}
-.dash-meter-forecast { background: var(--dash-forecast); }
-.dash-meter-fact { background: var(--accent); }
-.dash-meter-plan {
-  position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
-  background: var(--fg); border-radius: 1px;
-}
+
 .dash-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8125rem; color: var(--muted); }
 .dash-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .sw.fact { background: var(--accent); }
 .sw.forecast { background: var(--dash-forecast); }
 .sw.plan { width: 2px; height: 12px; border-radius: 1px; background: var(--fg); }
-.dash-fee .key { margin: 12px 0 0; }
 
 .dash-attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dash-attn li {
@@ -2134,7 +2120,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-attn a:hover { text-decoration: underline; }
 .dash-calm { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok-fg); font-weight: 600; }
 
-.dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+/* auto-fit, а не четыре столбца: плиток стало пять («Новые звонки»),
+   и при любой ширине они делят ряд поровну, а не оставляют одну
+   сиротой на второй строке. */
+.dash-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
 .dash-kpi { display: flex; flex-direction: column; gap: 6px; }
 .dash-kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
 .dash-kpi-value { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -2193,29 +2182,15 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-table tr:last-child > * { border-bottom: 0; }
 .dash-table td.warn { background: none; padding: 8px 6px; color: var(--warn-fg); font-weight: 600; }
 
-.dash-deals { list-style: none; margin: 0; padding: 0; }
-.dash-deals li + li { border-top: 1px solid var(--line); }
-.dash-deals a {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center;
-  gap: 8px 16px; padding: 10px 4px; color: var(--fg); text-decoration: none;
-}
-.dash-deals a:hover { background: var(--sunk); }
-.dash-deal-main { display: flex; flex-direction: column; min-width: 0; }
-.dash-deal-main .key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dash-deal-fee { font-weight: 700; font-variant-numeric: tabular-nums; }
-
 @media (max-width: 1100px) {
-  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-top, .dash-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .dash-kpis { gap: 10px; }
   .dash .card { padding: 14px; }
-  .dash-fee-fact { font-size: 1.875rem; }
   .dash-kpi-value { font-size: 1.375rem; }
   .dash-spark, .dash-spark-empty { display: none; }
   .dash-funnel li { grid-template-columns: 7.5em minmax(0, 1fr) 4.5em; }
-  .dash-deals a { grid-template-columns: minmax(0, 1fr) auto; }
   .crm-topbar-date { font-size: 0.8125rem; }
 }
 
@@ -2855,8 +2830,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-bar-col { border-bottom-color: var(--line-ink); }
 
 /* Строка сделки «Ближе всего к закрытию» — разделитель виднее. */
-.dash-deals li + li { border-top-color: color-mix(in srgb, var(--fg) 18%, transparent); }
-
 
 /* ═══════════════════════════════════════════════════════════════════
    РАЗДЕЛЫ В РАМКЕ
@@ -2920,18 +2893,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* ── 1 и 4. Главный блок без заливки ─────────────────────
    Акцентная полоса в три пикселя вместо прямоугольника в пол-экрана:
    столько же внимания, в сто раз меньше краски. */
-.dash-fee { position: relative; overflow: hidden; }
-.dash-fee::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--accent);
-}
-.dash-fee-fact { font-size: 2.75rem; line-height: 1; }
-.dash-fee-row { margin: 10px 0 18px; }
+
 /* Шкала тоньше и в рамке: это полоса-показатель, а не поле ввода. */
-.dash-meter { height: 8px; border: 1px solid var(--line); background: var(--sunk); }
 
 /* ── 2. Важность — полосой слева ─────────────────────────
    Контур целиком в цвете спорил с текстом, заливка забирала строку
@@ -3439,7 +3402,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 
 .crm-shell .act-mentions { margin-top: 6px; }
 
-
 /* ------------------------------------------------------------------
    КОНТУРЫ КАРТОЧЕК
    Блоки кабинета — белая заливка на почти белом фоне, и держал их один
@@ -3459,6 +3421,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-shell .feeform .inline { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 .crm-shell .feeform input { max-width: 140px; }
 .crm-shell .feeform select { max-width: 90px; }
+
 
 /* ------------------------------------------------------------------
    РЯД ДЕЙСТВИЙ НА КАРТОЧКЕ: видимый контур
@@ -3579,3 +3542,34 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    столбцу сузиться — +18 px. «Threads»: адрес возврата в <code> — +36. */
 .dash-table tbody th { overflow-wrap: anywhere; }
 .crm-content code { overflow-wrap: anywhere; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: СВОДКА СЛЕВА, ЗАДАЧИ И ЛЕНТА СПРАВА
+
+   Правая колонка появляется только когда ей есть место: уже 1400 px
+   воронке и «Требует внимания» рядом с ней стало бы тесно.
+   На экране уже колонка уходит под сводку — порядок чтения тот же.
+   ═══════════════════════════════════════════════════════════════════ */
+.dash-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.dash-main, .dash-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.dash-main .card, .dash-side .card { margin-bottom: 0; }
+.dash-main .tiles, .dash-main .dash-sub-head, .dash-main .cab-digest, .dash-side .cab-digest { margin-top: 0; margin-bottom: 0; }
+@media (min-width: 1400px) {
+  .dash-shell { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
+}
+
+/* Ссылка действия под числом плитки: «Разобрать →». */
+.dash-kpi-link { align-self: flex-start; font-size: 0.875rem; font-weight: 700; }
+
+/* Таблица с рамкой у каждой ячейки. Обычная .dash-table делит только
+   строки; здесь столбцов пять и значения разного рода, без вертикалей
+   они сливались. */
+.dash-table-cells th, .dash-table-cells td {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.dash-table-cells tr:last-child > * { border-bottom: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); }
+.dash-table-cells thead th { background: var(--sunk); border-bottom: 2px solid var(--line-ink); }
+.dash-table-cells tbody th a { color: var(--fg); font-weight: 700; text-decoration: none; }
+.dash-table-cells tbody th a:hover { text-decoration: underline; }
+.dash-table-cells { min-width: 560px; }

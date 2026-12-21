@@ -10,6 +10,7 @@ import { Counter } from './Counter';
 import { AgentChart } from './AgentChart';
 import { telHref } from '@/lib/contact-links';
 import { dashboard, type DashMode, type DashPeriod } from '@/lib/db/dashboard';
+import { newCallsCount } from '@/lib/db/calls';
 import { Dashboard } from './Dashboard';
 
 export const metadata = { title: 'Дашборд' };
@@ -44,7 +45,7 @@ export default async function CabinetHome({
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
   // отрисовки.
-  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent] = await Promise.all([
+  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting] = await Promise.all([
     // Дашборд сверху: сколько заработано, что будет и что горит. Режим
     // «Команда» он проверяет сам и молча отдаёт «Мои» не-админу.
     // Сбой дашборда не должен отнимать у агента главную: списки ниже
@@ -66,6 +67,9 @@ export default async function CabinetHome({
     // Со страницей: leadFeed теперь отдаёт срез со счётчиком, а не массив.
     leadFeed('new', 1),
     recentActivity(),
+    // Плитка «Новые звонки» на дашборде. Сбой телефонии не должен
+    // ронять главную: без числа плитка просто не рисуется.
+    newCallsCount().catch(() => null),
   ]);
 
   // Отказ — обычный исход для не-админа, а не авария: ловим его и просто
@@ -92,41 +96,92 @@ export default async function CabinetHome({
   const matches = n?.matches ?? 0;
   const openDeals = n?.open_deals ?? 0;
 
-  return (
+  /* Правая колонка дашборда: что я должен и что уже сделано. Раньше оба
+     списка лежали внизу страницы, под графиками. */
+  const side = (
     <>
-      {/* Строки, которые раньше стояли отдельным списком над плитками,
-          теперь в блоке «Требует внимания» дашборда: два списка срочного
-          на одном экране спорили бы друг с другом. Просроченные задачи и
-          заявки без ответа дашборд считает сам. */}
-      {dash ? <Dashboard
-        d={dash}
-        extra={[
-          ...(leads.total ? [{
-            tone: 'bad' as const, href: '/cabinet/leads',
-            text: `${leads.total} ${plural(leads.total, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа`,
-          }] : []),
-          ...(needMandate ? [{
-            tone: 'warn' as const, href: '/cabinet/objects?state=draft',
-            // Публиковать их теперь можно — строка осталась потому, что
-            // объект без договора остаётся риском: условия с собственником
-            // не записаны, и спорить о комиссии будет нечем.
-            text: `${needMandate} ${plural(needMandate, 'объект без договора', 'объекта без договора', 'объектов без договора')}: условия не записаны`,
-          }] : []),
-          ...(verbalOld ? [{
-            tone: 'warn' as const, href: '/cabinet/objects',
-            // Работать по устной договорённости — нормально, и объект за это
-            // ничего не теряет. Но через месяц это уже не «пока не дошли
-            // руки»: либо бумага, либо решение работать без неё сознательно.
-            text: `${verbalOld} ${plural(verbalOld, 'договор держится', 'договора держатся', 'договоров держатся')} на устной договорённости дольше месяца`,
-          }] : []),
-        ]}
-      /> : (
-        <>
-          <h1>Дашборд</h1>
-          <p className="error">Сводку сейчас посчитать не удалось. Списки ниже работают.</p>
-        </>
-      )}
+      <section className="card cab-digest">
+        <div className="head">
+          <h2>Задачи</h2>
+          <Link className="key" href="/cabinet/activities">все задачи →</Link>
+        </div>
+        {tasksTotal === 0 ? (
+          <p className="key">
+            Незакрытых задач нет. Звонок, показ или задача записывается на
+            карточке объекта, потребности или сделки.
+          </p>
+        ) : (
+          <ul className="digest">
+            {tasks.map((a) => (
+              <li key={a.id}>
+                <div className="row">
+                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
+                  {a.overdue ? <span className="warn">просрочено</span> : null}
+                  {a.due_at ? <span className="key">срок {when(a.due_at)}</span> : null}
+                </div>
+                <div className="digest-main">
+                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
+                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
+                      {a.entity_title}
+                    </Link>
+                  ) : (
+                    <span>{a.entity_title ?? 'запись'}</span>
+                  )}
+                  {a.body ? <span className="key"> — {a.body}</span> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {tasksTotal > tasks.length ? (
+          <p className="key">и ещё {tasksTotal - tasks.length}</p>
+        ) : null}
+      </section>
 
+      <section className="card cab-digest">
+        {/* Ссылки «все задачи» здесь нет намеренно: она уже стоит в списке
+            дел выше и вела бы туда же. */}
+        <div className="head">
+          <h2>Последние действия</h2>
+        </div>
+        {recent.length === 0 ? (
+          <p className="key">
+            Закрытых записей пока нет. Здесь появится то, что вы отметили
+            выполненным, и заметки.
+          </p>
+        ) : (
+          <ul className="digest">
+            {recent.map((a) => (
+              <li key={a.id}>
+                <div className="row">
+                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
+                  {a.done ? (
+                    <span className="key">выполнено {when(a.done_at)}</span>
+                  ) : (
+                    <span className="key">записано {when(a.created_at)}</span>
+                  )}
+                </div>
+                <div className="digest-main">
+                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
+                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
+                      {a.entity_title}
+                    </Link>
+                  ) : (
+                    <span>{a.entity_title ?? 'запись'}</span>
+                  )}
+                  {a.body ? <span className="key"> — {a.body}</span> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+
+  /* То, что идёт под сводкой в основной колонке. */
+  const below = (
+    <>
       <div className="head dash-sub-head">
         <h2>Работа</h2>
         {/* Кнопки «Новый объект» и «Новая потребность» убраны: то же
@@ -175,45 +230,7 @@ export default async function CabinetHome({
           с которого нечего делать. Здесь три списка, за которыми он сюда и
           приходит: что он должен, что ему пришло и что он уже сделал.
           Каждый — выжимка; полный список за ссылкой. */}
-      <div className="grid2 cab-digest">
-        <section className="card">
-          <div className="head">
-            <h2>Задачи</h2>
-            <Link className="key" href="/cabinet/activities">все задачи →</Link>
-          </div>
-          {tasksTotal === 0 ? (
-            <p className="key">
-              Незакрытых задач нет. Звонок, показ или задача записывается на
-              карточке объекта, потребности или сделки.
-            </p>
-          ) : (
-            <ul className="digest">
-              {tasks.map((a) => (
-                <li key={a.id}>
-                  <div className="row">
-                    <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
-                    {a.overdue ? <span className="warn">просрочено</span> : null}
-                    {a.due_at ? <span className="key">срок {when(a.due_at)}</span> : null}
-                  </div>
-                  <div className="digest-main">
-                    {a.entity_title && ENTITY_PATH[a.entity_type] ? (
-                      <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
-                        {a.entity_title}
-                      </Link>
-                    ) : (
-                      <span>{a.entity_title ?? 'запись'}</span>
-                    )}
-                    {a.body ? <span className="key"> — {a.body}</span> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          {tasksTotal > tasks.length ? (
-            <p className="key">и ещё {tasksTotal - tasks.length}</p>
-          ) : null}
-        </section>
-
+      <div className="cab-digest">
         <section className="card">
           <div className="head">
             {/* «По объектам» в заголовке — не украшение: заявки клиентов на
@@ -274,45 +291,53 @@ export default async function CabinetHome({
           skipped={stats.skipped}
         />
       ) : null}
+    </>
+  );
 
-      <section className="card cab-digest">
-        {/* Ссылки «все задачи» здесь нет намеренно: она уже стоит в списке
-            дел выше и вела бы туда же. */}
-        <div className="head">
-          <h2>Последние действия</h2>
-        </div>
-        {recent.length === 0 ? (
-          <p className="key">
-            Закрытых записей пока нет. Здесь появится то, что вы отметили
-            выполненным, и заметки.
-          </p>
-        ) : (
-          <ul className="digest">
-            {recent.map((a) => (
-              <li key={a.id}>
-                <div className="row">
-                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
-                  {a.done ? (
-                    <span className="key">выполнено {when(a.done_at)}</span>
-                  ) : (
-                    <span className="key">записано {when(a.created_at)}</span>
-                  )}
-                </div>
-                <div className="digest-main">
-                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
-                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
-                      {a.entity_title}
-                    </Link>
-                  ) : (
-                    <span>{a.entity_title ?? 'запись'}</span>
-                  )}
-                  {a.body ? <span className="key"> — {a.body}</span> : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+  return (
+    <>
+      {/* Строки, которые раньше стояли отдельным списком над плитками,
+          теперь в блоке «Требует внимания» дашборда: два списка срочного
+          на одном экране спорили бы друг с другом. Просроченные задачи и
+          заявки без ответа дашборд считает сам. */}
+      {dash ? (
+        <Dashboard
+          d={dash}
+          newCalls={callsWaiting}
+          side={side}
+          extra={[
+            ...(leads.total ? [{
+              tone: 'bad' as const, href: '/cabinet/leads',
+              text: `${leads.total} ${plural(leads.total, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа`,
+            }] : []),
+            ...(needMandate ? [{
+              tone: 'warn' as const, href: '/cabinet/objects?state=draft',
+              // Публиковать их теперь можно — строка осталась потому, что
+              // объект без договора остаётся риском: условия с собственником
+              // не записаны, и спорить о комиссии будет нечем.
+              text: `${needMandate} ${plural(needMandate, 'объект без договора', 'объекта без договора', 'объектов без договора')}: условия не записаны`,
+            }] : []),
+            ...(verbalOld ? [{
+              tone: 'warn' as const, href: '/cabinet/objects',
+              // Работать по устной договорённости — нормально, и объект за это
+              // ничего не теряет. Но через месяц это уже не «пока не дошли
+              // руки»: либо бумага, либо решение работать без неё сознательно.
+              text: `${verbalOld} ${plural(verbalOld, 'договор держится', 'договора держатся', 'договоров держатся')} на устной договорённости дольше месяца`,
+            }] : []),
+          ]}
+        >
+          {below}
+        </Dashboard>
+      ) : (
+        <>
+          <h1>Дашборд</h1>
+          <p className="error">Сводку сейчас посчитать не удалось. Списки ниже работают.</p>
+          <div className="dash-shell">
+            <div className="dash-main">{below}</div>
+            <aside className="dash-side" aria-label="Задачи и лента">{side}</aside>
+          </div>
+        </>
+      )}
     </>
   );
 }
