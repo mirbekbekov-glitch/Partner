@@ -3718,3 +3718,12 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .dash-kpis { display: flex; flex-wrap: wrap; }
   .dash-kpis > * { flex: 1 1 170px; min-width: 0; }
 }
+
+/* На телефоне строки сводки, ставшие ссылками, — под палец: 40 px.
+   Строка воронки была 30 px, ссылка источника — 19: соседние строки
+   легко перепутать. */
+@media (pointer: coarse), (max-width: 760px) {
+  .crm-content a.dash-funnel-go { min-height: 40px; }
+  .dash-funnel:has(.dash-funnel-go) { gap: 2px; }
+  .dash-col .dash-table tbody th a { display: flex; align-items: center; min-height: 40px; }
+}
