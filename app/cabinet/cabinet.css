@@ -3559,7 +3559,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    ними — так на телефоне задачи идут сразу после сводки, а не в самом
    низу, и порядок Tab совпадает с тем, что видит глаз. */
 @media (min-width: 1400px) {
-  .dash-shell { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
+  /* Строки — auto и 1fr: колонка задач обычно выше обеих левых частей,
+     и лишнюю высоту сетка делила между строками поровну — между
+     сводкой и «остальным» открывалась дыра в 167 px. Теперь вся
+     лишняя высота уходит вниз, под «остальное». */
+  .dash-shell { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); grid-template-rows: auto 1fr; }
   .dash-main { grid-column: 1; grid-row: 1; }
   .dash-below { grid-column: 1; grid-row: 2; }
   .dash-side { grid-column: 2; grid-row: 1 / span 2; }
