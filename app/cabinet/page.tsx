@@ -333,8 +333,8 @@ export default async function CabinetHome({
           <h1>Дашборд</h1>
           <p className="error">Сводку сейчас посчитать не удалось. Списки ниже работают.</p>
           <div className="dash-shell">
-            <div className="dash-main">{below}</div>
             <aside className="dash-side" aria-label="Задачи и лента">{side}</aside>
+            <div className="dash-below">{below}</div>
           </div>
         </>
       )}
