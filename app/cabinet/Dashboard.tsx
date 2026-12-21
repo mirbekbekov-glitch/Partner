@@ -86,7 +86,7 @@ function initials(name: string): string {
  */
 function CallsCard({ n }: { n: number }) {
   return (
-    <div className="dash-kpi card">
+    <Link className="dash-kpi card" href="/cabinet/funnels?f=calls">
       <span className="dash-kpi-label">Новые звонки</span>
       <div className="dash-kpi-row">
         <span className="dash-kpi-value">{n}</span>
@@ -96,20 +96,35 @@ function CallsCard({ n }: { n: number }) {
           <span className="dash-delta down">
             {plural(n, 'ждёт', 'ждут', 'ждут')} разбора
           </span>
-          <Link className="dash-kpi-link" href="/cabinet/funnels?f=calls">Разобрать →</Link>
+          <span className="dash-kpi-link">Разобрать →</span>
         </>
       ) : (
         <span className="dash-delta">все разобраны</span>
       )}
-    </div>
+    </Link>
   );
 }
+
+/**
+ * Куда ведёт плитка: в раздел, где лежат записи, из которых сложилось
+ * число. Не точная выборка «за этот период» — у разделов свои фильтры, —
+ * а место, где с этим числом работают.
+ */
+const KPI_HREF: Record<Kpi['id'], string> = {
+  leads: '/cabinet/requests',
+  conversion: '/cabinet/funnels',
+  response: '/cabinet/requests',
+  closed: '/cabinet/deals',
+};
+
+/** То же для строк «Откуда приходят», в порядке, в котором их отдаёт база. */
+const SOURCE_HREF = ['/cabinet/requests', '/cabinet/leads', '/cabinet/funnels?f=calls'];
 
 function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   const good = k.delta === null || k.delta === 0 ? null
     : (k.delta > 0) !== k.lowerIsBetter;
   return (
-    <div className="dash-kpi card">
+    <Link className="dash-kpi card" href={KPI_HREF[k.id]}>
       <span className="dash-kpi-label">{k.label}</span>
       <div className="dash-kpi-row">
         <span className="dash-kpi-value">
@@ -128,7 +143,7 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
           </>
         )}
       </span>
-    </div>
+    </Link>
   );
 }
 
@@ -209,13 +224,15 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
                   читается тем же взглядом, что канбан. */}
               {d.funnel.map((f, i) => (
                 <li key={f.label} data-step={i}>
-                  <span className="dash-funnel-label">{f.label}</span>
-                  <span className="dash-funnel-track">
-                    <span style={{ width: `${Math.max(1, (f.n / first) * 100)}%` }} />
-                  </span>
-                  <span className="dash-funnel-n">
-                    {f.n}<small>{Math.round((f.n / first) * 100)}%</small>
-                  </span>
+                  <Link className="dash-funnel-go" href="/cabinet/funnels">
+                    <span className="dash-funnel-label">{f.label}</span>
+                    <span className="dash-funnel-track">
+                      <span style={{ width: `${Math.max(1, (f.n / first) * 100)}%` }} />
+                    </span>
+                    <span className="dash-funnel-n">
+                      {f.n}<small>{Math.round((f.n / first) * 100)}%</small>
+                    </span>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -384,9 +401,11 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
           </div>
           <table className="dash-table">
             <tbody>
-              {d.sources.map((s) => (
+              {d.sources.map((s, i) => (
                 <tr key={s.label}>
-                  <th scope="row">{s.label}</th>
+                  <th scope="row">
+                    {SOURCE_HREF[i] ? <Link href={SOURCE_HREF[i]}>{s.label}</Link> : s.label}
+                  </th>
                   <td>{s.n}</td>
                   <td className="key">
                     {s.deals === null ? '' : `${s.deals} ${plural(s.deals, 'дошла', 'дошли', 'дошли')} до сделки`}
