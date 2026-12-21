@@ -26,6 +26,8 @@ import {
   LayoutDashboard,
   Menu,
   MoreHorizontal,
+  Pin,
+  PinOff,
   MessageCircleQuestion,
   PhoneCall,
   Search,
@@ -63,6 +65,10 @@ import {
  * ИНСТРУМЕНТЫ — то, что отвечает на вопрос, а не хранит записи: кому
  * звонить, сколько это стоит, сколько у нас чего.
  *
+ * icon у раздела нужен свёрнутому меню: когда от него остаётся полоса
+ * значков, раздел показан одним своим значком, а не шестью значками
+ * пунктов — двадцать три значка подряд никто не различит.
+ *
  * hint — не украшение: два раздела назывались «Заявки» (в меню «По
  * объектам» вёл на страницу с заголовком «Заявки»), и по названию их было
  * не различить. Подсказка говорит, чем именно они отличаются.
@@ -70,6 +76,7 @@ import {
 const GROUPS = [
   {
     title: null,
+    icon: null,
     items: [
       { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true,
         hint: 'Комиссия, план, заявки и то, что требует внимания' },
@@ -77,6 +84,7 @@ const GROUPS = [
   },
   {
     title: 'Воронка',
+    icon: KanbanSquare,
     items: [
       // ПОРЯДОК — ПО ХОДУ ДНЯ, а не по строению данных. Агент начинает
       // с воронок: там новые звонки и доска спроса, то есть то, что
@@ -106,6 +114,7 @@ const GROUPS = [
   },
   {
     title: 'Входящее',
+    icon: Inbox,
     items: [
       { href: '/cabinet/leads', label: 'По объектам', icon: Activity,
         hint: 'Обращения с карточки конкретного объявления на сайте' },
@@ -115,6 +124,7 @@ const GROUPS = [
   },
   {
     title: 'Работа',
+    icon: CalendarCheck,
     items: [
       { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck,
         hint: 'Звонки и показы. Висят на объекте, потребности или сделке' },
@@ -126,6 +136,7 @@ const GROUPS = [
   },
   {
     title: 'Инструменты',
+    icon: Calculator,
     items: [
       { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall,
         hint: 'Кому из хозяев есть смысл звонить: висит давно и дешевеет' },
@@ -147,6 +158,7 @@ const GROUPS = [
  */
 const ADMIN_GROUP = {
   title: 'Администратор',
+  icon: UserCog,
   items: [
     { href: '/cabinet/admin/agents', label: 'Агенты', icon: UserCog,
       hint: 'Кто работает: доступ, роли, показатели' },
@@ -167,6 +179,10 @@ const ADMIN_GROUP = {
 
 /** Где человек хранит, какие разделы держит открытыми. */
 const OPEN_KEY = 'crm-nav-open';
+/** И закрепил ли он меню раскрытым. */
+const PIN_KEY = 'crm-nav-pinned';
+/** Уже этого меню считается свёрнутым до полосы значков. */
+const RAIL_MAX = 120;
 
 export function CabinetSidebar({
   fullName,
@@ -205,12 +221,53 @@ export function CabinetSidebar({
     }
   }, []);
 
+  /* МЕНЮ — ПОЛОСА ЗНАЧКОВ, раскрывается наведением или фокусом.
+   *
+   * Широкое меню забирало 264 px у каждой страницы кабинета, а нужно оно
+   * секунду — выбрать раздел. Теперь на широком экране от него остаётся
+   * полоса значков; полное меню выезжает ПОВЕРХ страницы, когда на
+   * полосу навели курсор или зашли клавишей Tab, и страница под ним не
+   * сдвигается. Само раскрытие — чистый CSS (:hover и :focus-within),
+   * состояния тут нет; см. cabinet.css, «Полоса значков».
+   *
+   * Закрепить — вернуть как было: меню стоит раскрытым и занимает свою
+   * колонку. Выбор запоминается. На телефоне всё по-прежнему: меню там
+   * выезжает по кнопке, и закреплять нечего. */
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    try { setPinned(window.localStorage.getItem(PIN_KEY) === '1'); } catch { /* см. ниже */ }
+  }, []);
+  const togglePin = () => {
+    setPinned((was) => {
+      try { window.localStorage.setItem(PIN_KEY, was ? '0' : '1'); } catch { /* см. ниже */ }
+      return !was;
+    });
+  };
+  const asideRef = useRef<HTMLElement>(null);
+  /** Было ли меню полосой в момент нажатия — см. onGroupClick. */
+  const wasRail = useRef(false);
+  const noteRail = () => {
+    wasRail.current = (asideRef.current?.offsetWidth ?? 999) < RAIL_MAX;
+  };
+
   const toggle = (title: string) => {
     setOpened((was) => {
       const next = { ...(was ?? {}), [title]: !(was ?? {})[title] };
       try { window.localStorage.setItem(OPEN_KEY, JSON.stringify(next)); } catch { /* см. выше */ }
       return next;
     });
+  };
+
+  /* Нажатие на значок раздела в свёрнутой полосе РАСКРЫВАЕТ раздел, а
+   * не переключает его. Пальцем на планшете наведения нет: первое
+   * касание и раскрывает меню (фокусом), и попадает по кнопке. Если бы
+   * оно переключало, раздел текущей страницы — открытый по умолчанию —
+   * захлопывался бы в тот же миг, когда меню выехало. */
+  const onGroupClick = (title: string, shown: boolean) => {
+    const rail = wasRail.current;
+    wasRail.current = false;
+    if (rail) { if (!shown) toggle(title); return; }
+    toggle(title);
   };
 
   const burgerRef = useRef<HTMLButtonElement>(null);
@@ -312,7 +369,8 @@ export function CabinetSidebar({
         </button>
       </nav>
 
-      <aside id="crm-sidebar" className="crm-sidebar" data-open={open ? 'true' : 'false'}>
+      <aside id="crm-sidebar" ref={asideRef} className="crm-sidebar"
+             data-open={open ? 'true' : 'false'} data-pinned={pinned ? 'true' : 'false'}>
         <div className="crm-side-head">
           {/* Логотип тот же, что в шапке сайта: файлы и пропорции не
               меняются, только высота под сайдбар. Подпись — для чтения с
@@ -321,6 +379,16 @@ export function CabinetSidebar({
             <Image src={logo} alt="" className="on-light" priority />
             <Image src={logoDark} alt="" className="on-dark" priority />
           </Link>
+          <button
+            type="button"
+            className="crm-pin"
+            aria-pressed={pinned}
+            title={pinned ? 'Свернуть меню до значков' : 'Закрепить меню раскрытым'}
+            aria-label={pinned ? 'Свернуть меню до значков' : 'Закрепить меню раскрытым'}
+            onClick={togglePin}
+          >
+            {pinned ? <PinOff size={16} aria-hidden="true" /> : <Pin size={16} aria-hidden="true" />}
+          </button>
           <button
             ref={closeRef}
             type="button"
@@ -371,8 +439,11 @@ export function CabinetSidebar({
                   className="crm-nav-sep"
                   aria-expanded={shown}
                   aria-controls={id}
-                  onClick={() => toggle(g.title)}
+                  title={g.title}
+                  onPointerDown={noteRail}
+                  onClick={() => onGroupClick(g.title, shown)}
                 >
+                  {g.icon ? <g.icon size={18} aria-hidden="true" className="crm-nav-gicon" /> : null}
                   <ChevronRight size={14} aria-hidden="true" className="crm-nav-chevron" />
                   <span>{g.title}</span>
                 </button>

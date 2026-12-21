@@ -3591,3 +3591,101 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-table-cells tbody th a { color: var(--fg); font-weight: 700; text-decoration: none; }
 .dash-table-cells tbody th a:hover { text-decoration: underline; }
 .dash-table-cells { min-width: 560px; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ПОЛОСА ЗНАЧКОВ
+
+   На широком экране меню свёрнуто до полосы в 68 px: по значку на
+   раздел. Полное меню выезжает поверх страницы по наведению или фокусу
+   и ничего под собой не сдвигает — колонка в сетке остаётся узкой, а
+   сам сайдбар просто становится шире своей колонки.
+
+   Раскрытие — на :hover и :focus-within, без скрипта: клавиша Tab,
+   зайдя в меню, раскрывает его так же, как курсор. Свёрнутые пункты
+   убраны через display: none, поэтому Tab по невидимому не ходит: он
+   встаёт на значок раздела, меню раскрывается, и следующий Tab уже
+   идёт по видимым пунктам.
+
+   Закреплённое меню (data-pinned='true') — прежнее, ни одно правило
+   ниже его не касается. Телефон (до 900 px) тоже: там своё меню.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-pin, .crm-nav-gicon { display: none; }
+.crm-pin {
+  width: 32px; height: 32px; flex: none;
+  align-items: center; justify-content: center;
+  border: 0; border-radius: var(--r-md);
+  background: none; color: var(--muted); cursor: pointer;
+}
+.crm-pin:hover { background: var(--crm-link-hover-bg); color: var(--fg); }
+.crm-pin[aria-pressed='true'] { color: var(--accent); }
+
+@media (min-width: 901px) {
+  .crm-pin { display: inline-flex; }
+  .crm-shell { --crm-rail-w: 68px; }
+  .crm-shell:has(> .crm-sidebar[data-pinned='false']) {
+    grid-template-columns: var(--crm-rail-w) minmax(0, 1fr);
+  }
+
+  /* Раскрытое по наведению: шире колонки, поверх страницы. Задержка в
+     80 мс — чтобы меню не выстреливало, когда курсор просто проходит
+     вдоль левого края к кнопке «назад» в браузере. */
+  .crm-sidebar[data-pinned='false'] {
+    z-index: 30;
+    width: var(--crm-side-w);
+    overflow-x: hidden;
+    white-space: nowrap;
+    box-shadow: var(--sh-lg);
+    transition: width .16s ease .08s, box-shadow .16s ease .08s;
+  }
+  .crm-sidebar[data-pinned='false'] .crm-me { white-space: normal; }
+  /* Пока меню выезжает, его содержимое уже стоит в полную ширину и
+     просто открывается из-под края. Иначе на время движения всё внутри
+     перевёрстывалось под узкую колонку, и имя в подвале на долю секунды
+     складывалось по букве в строку. */
+  .crm-sidebar[data-pinned='false']:is(:hover, :focus-within) > * {
+    min-width: calc(var(--crm-side-w) - 1px);
+  }
+
+  /* Свёрнутое: ни наведения, ни фокуса внутри. */
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) {
+    width: var(--crm-rail-w);
+    box-shadow: none;
+  }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) :is(
+    .crm-nav-items, .crm-nav-chevron, .crm-link > span, .crm-nav-sep > span,
+    .crm-link-out, .crm-side-foot .tag, .crm-side-foot form, .crm-pin) {
+    display: none;
+  }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-gicon { display: block; }
+
+  /* Логотип — те же файлы; от надписи остаётся знак: картинка не
+     сжимается, а обрезается по ширине знака. */
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-side-head {
+    justify-content: center; padding-left: 0; padding-right: 0;
+  }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-side-head .brand {
+    width: 27px; overflow: hidden;
+  }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-side-head .brand img { max-width: none; }
+
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) :is(.crm-nav, .crm-side-foot) {
+    padding-left: 12px; padding-right: 12px; gap: 4px; align-items: center;
+  }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-group { align-items: center; }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) :is(.crm-link, button.crm-nav-sep) {
+    width: 44px; height: 44px; margin: 0; padding: 0;
+    justify-content: center; border-radius: var(--r-md);
+  }
+  /* Раздел, в котором стоим, отмечен так же, как активный пункт: когда
+     пунктов не видно, след того, где находишься, держит значок раздела. */
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-group[data-here='true'] > .crm-nav-sep {
+    background: var(--crm-link-active-bg);
+    color: var(--crm-link-active-fg);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-group[data-here='true'] > .crm-nav-sep svg { color: var(--accent); }
+  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-sep::after { display: none; }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
+  .crm-sidebar[data-pinned='false'] { transition: none; }
+}
