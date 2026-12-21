@@ -1937,7 +1937,11 @@ a.agent-row:hover { background: var(--sunk); }
 .map-page { display: grid; grid-template-columns: 380px 1fr;
   height: calc(100dvh - var(--header-h)); min-height: 420px; }
 .map-canvas { height: 100%; width: 100%; background: var(--sunk); }
-.map-side { display: flex; flex-direction: column; min-height: 0;
+/* min-width: 0 — иначе один длинный адрес в списке (он в одну строку,
+   с многоточием) не даёт колонке сузиться: на телефоне страница карты
+   становилась шире экрана на 52 px. Замерено при ширине 375; то же
+   в сетке ниже — minmax(0, 1fr) вместо 1fr. */
+.map-side { display: flex; flex-direction: column; min-height: 0; min-width: 0;
   border-right: 1px solid var(--line); background: var(--bg); }
 .map-head { padding: 14px 16px; border-bottom: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 6px; }
@@ -2004,7 +2008,7 @@ a.agent-row:hover { background: var(--sunk); }
 @media (max-width: 860px) {
   /* На телефоне карта и список рядом не помещаются: карта сверху, под
      ней список. Половина экрана карте — чтобы она осталась картой. */
-  .map-page { grid-template-columns: 1fr; grid-template-rows: 55vh auto;
+  .map-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55vh auto;
     height: auto; }
   .map-side { border-right: 0; border-top: 1px solid var(--line); }
   .map-list { overflow: visible; }
