@@ -2457,3 +2457,9 @@ a.agent-row:hover { background: var(--sunk); }
   .cell input, .cell select { font-size: 1rem; }
   .views .view { padding-block: 9px; }
 }
+
+/* ПАЛЕЦ: переключатель валюты на карте («Цены в $ / с») был 26 px —
+   самая мелкая цель на публичном сайте. Стал 40. */
+@media (pointer: coarse), (max-width: 760px) {
+  .map-money a { min-width: 40px; min-height: 40px; }
+}

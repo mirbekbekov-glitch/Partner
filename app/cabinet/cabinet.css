@@ -3572,3 +3572,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .seg a { padding-block: 9px; }
   .seg a[aria-current='page'] { padding-block: 8px; }
 }
+
+/* НЕ ШИРЕ ЭКРАНА, админка. Два места, где страницу раздвигало одно
+   неразрывное слово, а с ней и нижнюю панель. Замерено при ширине 375.
+   «Агенты», планы: имя агента, записанное адресом почты, не давало
+   столбцу сузиться — +18 px. «Threads»: адрес возврата в <code> — +36. */
+.dash-table tbody th { overflow-wrap: anywhere; }
+.crm-content code { overflow-wrap: anywhere; }
