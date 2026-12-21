@@ -1,6 +1,7 @@
-import { AGENCY_NAME, AGENCY_PHONES, TELEGRAM_GROUP } from '@/lib/agency';
+import { AGENCY_NAME, AGENCY_PHONES, TELEGRAM_GROUP, agencyWhatsapp } from '@/lib/agency';
 import { placeName, t, type Lang } from '@/lib/i18n';
-import { catalogCities } from '@/lib/db/catalog';
+import { catalogAgents, catalogCities } from '@/lib/db/catalog';
+import { WhatsappBubble } from './WhatsappBubble';
 import { LANDINGS } from '@/lib/landings';
 
 /**
@@ -15,8 +16,17 @@ import { LANDINGS } from '@/lib/landings';
 export async function CatalogFooter({ lang }: { lang: Lang }) {
   const d = t(lang);
   const place = placeName(await catalogCities(), d);
+  /* Плавающая кнопка живёт здесь, а не на каждой из десяти страниц:
+     подвал уже стоит на всех публичных, и одно место крепления значит
+     одно место, где о ней можно забыть. Сама она position: fixed, так
+     что до подвала долистывать не нужно.
+
+     Запрос тот же, что у подвала по смыслу, и падение его не роняет:
+     без агентов кнопка просто не рисуется. */
+  const waLines = agencyWhatsapp(await catalogAgents().catch(() => []));
   return (
     <footer className="foot">
+      <WhatsappBubble lines={waLines} label={d.waBubble} pick={d.waPick} />
       <div className="foot-in wrap">
         <div>
           <h4>{AGENCY_NAME}</h4>

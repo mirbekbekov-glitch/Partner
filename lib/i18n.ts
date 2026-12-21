@@ -83,6 +83,8 @@ type Dict = {
   areaLabel: string; floorLabel: string; floorOf: string; zoneLabel: string; cityLabel: string;
   zoneSearch: string; zoneNone: string; regionLabel: string; otherPlaces: string;
   callAgent: string; writeWhatsapp: string; writeTelegram: string;
+  /** Подпись плавающей кнопки и заголовок списка номеров под ней. */
+  waBubble: string; waPick: string;
   tourTitle: string; tourFlag: string; retouched: string;
   confirmedPrice: string; notFound: string; notFoundLede: string; notFoundLedeObject: string; seeWhatIsThere: string;
   // Блок агента на странице объекта. Открыты ровно три поля: имя, стаж и
@@ -266,6 +268,7 @@ const ru: Dict = {
   zoneSearch: 'Поиск…', zoneNone: 'Такого района нет в списке',
   regionLabel: 'Регион', otherPlaces: 'Другие места',
   callAgent: 'Позвонить', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: 'Написать в WhatsApp', waPick: 'Кому написать',
   tourTitle: 'Виртуальный тур', tourFlag: 'тур',
   retouched: 'С части снимков убраны личные вещи жильцов. Сама квартира не изменена.',
   confirmedPrice: 'Агент подтвердил цену и доступность',
@@ -488,6 +491,7 @@ const ky: Dict = {
   zoneSearch: 'Издөө…', zoneNone: 'Мындай район тизмеде жок',
   regionLabel: 'Аймак', otherPlaces: 'Башка жерлер',
   callAgent: 'Чалуу', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: 'WhatsApp\'ка жазуу', waPick: 'Кимге жазасыз',
   tourTitle: 'Виртуалдык тур', tourFlag: 'тур',
   retouched: 'Айрым сүрөттөрдөн жашоочулардын буюмдары алынып салынган. Батирдин өзү өзгөртүлгөн эмес.',
   confirmedPrice: 'Агент бааны жана жеткиликтүүлүктү ырастады',
@@ -699,6 +703,7 @@ const en: Dict = {
   zoneSearch: 'Search…', zoneNone: 'No such district in the list',
   regionLabel: 'Region', otherPlaces: 'Other places',
   callAgent: 'Call', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: 'Message us on WhatsApp', waPick: 'Who to message',
   tourTitle: 'Virtual tour', tourFlag: 'tour',
   retouched: 'Personal belongings were removed from some photos. The flat itself is unchanged.',
   confirmedPrice: 'Agent confirmed the price and availability',
@@ -910,6 +915,7 @@ const zh: Dict = {
   zoneSearch: '搜索…', zoneNone: '列表中没有该区域',
   regionLabel: '地区', otherPlaces: '其他地方',
   callAgent: '拨打电话', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: '用 WhatsApp 联系我们', waPick: '联系谁',
   tourTitle: '全景看房', tourFlag: '全景',
   retouched: '部分照片已移除住户私人物品，房屋本身未作改动。',
   confirmedPrice: '经纪人已确认价格与可售状态',
