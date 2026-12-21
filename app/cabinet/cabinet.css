@@ -3708,3 +3708,13 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @media (max-width: 560px) {
   .crm-content a.dash-funnel-go { grid-template-columns: 7.5em minmax(0, 1fr) 4.5em; }
 }
+
+/* Плитки сводки не оставляют одиночку в углу. В сетке пятая плитка,
+   не поместившись в ряд, уходила на вторую строку и занимала там одну
+   колонку из четырёх — рядом пустота на три четверти ширины. Гибкий ряд
+   делит последнюю строку между теми, кто в ней оказался. На телефоне
+   остаётся сетка по две: там своё правило выше. */
+@media (min-width: 561px) {
+  .dash-kpis { display: flex; flex-wrap: wrap; }
+  .dash-kpis > * { flex: 1 1 170px; min-width: 0; }
+}
