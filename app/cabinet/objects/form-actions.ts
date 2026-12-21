@@ -21,6 +21,7 @@ import { attempt, explain } from '@/lib/db/report';
 import { describeObject, type DraftResult } from '@/lib/ai/describe';
 import { geocode, type Spot } from '@/lib/geocode';
 import { missingFields } from '@/lib/mhouse-feed';
+import { fromHouse } from '@/lib/db/house-import';
 
 /**
  * Исход действия с формой.
@@ -350,10 +351,18 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
         // он нужен ещё раз, потому что строку на карточке можно не
         // прочитать, а на кнопку нажимают глядя на кнопку. Без этого
         // объявление уходило на сайт и молча не уходило на площадку.
-        const gaps = missingFields(published);
-        if (gaps.length > 0) {
-          notice = `Опубликовано на сайте, но на house.kg не уйдёт:`
-            + ` не хватает ${gaps.join(', ')}.`;
+        // Привезённое с площадки спрашивается ПЕРВЫМ: пробелы у такой
+        // карточки тоже бывают, но закрывать их незачем — объявление на
+        // house.kg уже стоит, и назад оно не поедет в любом случае.
+        if (fromHouse(published.source)) {
+          notice = 'Опубликовано на сайте. На house.kg не уйдёт:'
+            + ' объявление привезено оттуда, и там оно уже есть.';
+        } else {
+          const gaps = missingFields(published);
+          if (gaps.length > 0) {
+            notice = `Опубликовано на сайте, но на house.kg не уйдёт:`
+              + ` не хватает ${gaps.join(', ')}.`;
+          }
         }
 
         waitUntil(

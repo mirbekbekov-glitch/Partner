@@ -16,6 +16,7 @@ import { captionsFrom } from '../photo-captions';
 import { PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
+import { fromHouse } from './house-import';
 import {
   judge, nearNote, type Criterion, type MatchObject,
   type Requirement as MatchRequirement,
@@ -399,6 +400,15 @@ export type ObjectListItem = {
    * Считает тот же missingFields, которым строится сам фид.
    */
   feed_gaps: string[];
+  /**
+   * Объявление привезено с house.kg и назад туда не уходит.
+   *
+   * Отдельно от feed_gaps, потому что это другое утверждение: пробелов в
+   * карточке может не быть вовсе, а на площадку объявление всё равно не
+   * поедет — оно там уже стоит. Заполнять агенту нечего, и говорить ему
+   * «не хватает» было бы неправдой.
+   */
+  on_house: boolean;
 };
 
 export type ObjectSource = 'mine' | 'org' | 'others' | 'all';
@@ -671,7 +681,8 @@ export async function objectList(query: {
 
   const rows = await all<
     Omit<ObjectListItem,
-      'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos' | 'feed_gaps'>
+      'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos'
+      | 'feed_gaps' | 'on_house'>
     // Поля площадки приходят из запроса ровно тем составом, который
     // спрашивает missingFields: ссылкой на FeedCandidate, а не копией
     // списка — копия разошлась бы с ним при первой же новой проверке.
@@ -680,6 +691,8 @@ export async function objectList(query: {
       price_minor: number; commission_rule: string | null; partner_rate: number | null;
       total_count: number;
       photos: string;
+      /** Откуда карточка: по нему видно привезённое с площадки. */
+      source: string | null;
     }
   >(
     `select o.id, o.kind, o.deal_type, ${addressColumn('o', exact)} as address,
@@ -724,6 +737,9 @@ export async function objectList(query: {
             o.floors_total, o.latitude, o.longitude, o.region,
             o.building_type, o.serie, o.land_area, o.rental_term,
             o.commercial_type, o.room_location, o.parking_type,
+            -- Источник: по нему строка говорит «уже на house.kg» вместо
+            -- перечня пробелов, которых агенту не закрыть.
+            o.source,
             (${editable.sql}) as can_edit,
             (select count(*) from leads l
               where l.object_id = o.id and l.status = 'new') as leads_new,
@@ -782,6 +798,9 @@ export async function objectList(query: {
     // которым карточка объекта показывает строку «Выгрузка». Снимки ему
     // нужны разобранными, а не строкой из D1.
     feed_gaps: missingFields({ ...r, photos: jsonArray<string>(r.photos) }),
+    // Привезённое с house.kg назад не выгружается — тем же признаком,
+    // которым его отсеивает сам фид.
+    on_house: fromHouse(r.source),
     })),
   };
 }
@@ -968,6 +987,8 @@ export async function objectCard(id: string) {
     // ОДНИМ правилом addressExact: это одна и та же тайна агентства, и
     // двух правил к ней быть не должно.
     private_note: string | null; address_exact: number;
+    /** Откуда карточка. По нему строка «Выгрузка» знает про дубль. */
+    source: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
             o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
@@ -982,6 +1003,7 @@ export async function objectCard(id: string) {
             o.house_number, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
             o.build_year, o.panoramas, o.photo_edits,
+            o.source,
             o.intake_stage, o.intake_lost_reason,
             (select case when ${visible.sql} then c.id end
                from object_ownerships ow

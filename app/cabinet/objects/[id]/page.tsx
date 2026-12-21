@@ -28,6 +28,7 @@ import { activityWhen } from '@/lib/activity-format';
 import { exportState } from '@/lib/db/feed-log';
 import { awayFromMarket } from '@/lib/market/valuation';
 import { missingFields } from '@/lib/mhouse-feed';
+import { fromHouse } from '@/lib/db/house-import';
 import { addressDoubt } from '@/lib/address-doubt';
 import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
@@ -614,7 +615,12 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         ) : null}
         <div className="factrow">
           <span className="key">Выгрузка</span>
-          {feedGaps.length === 0 ? (
+          {/* Привезённое с house.kg назад не уходит, и перечень пробелов
+              здесь был бы вредным советом: заполни агент их все, объявление
+              на площадку всё равно не поедет — оно там уже стоит. */}
+          {fromHouse(object.source) ? (
+            <span>объявление привезено с house.kg — назад не уходит, там оно уже есть</span>
+          ) : feedGaps.length === 0 ? (
             <span className="ok">объявление уйдёт на площадки</span>
           ) : (
             <span className="warn">не хватает: {feedGaps.join(', ')}</span>

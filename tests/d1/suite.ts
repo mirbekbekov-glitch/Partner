@@ -3621,6 +3621,40 @@ export default {
       withTerm.includes(rentNoTerm.id)
       && withTerm.includes('<rental-term>на долгий срок</rental-term>'));
 
+    // ПРИВЕЗЁННОЕ С ПЛОЩАДКИ НАЗАД НЕ УХОДИТ. Объявление, перенесённое
+    // импортом, на house.kg уже стоит: выгрузи его обратно — и у
+    // агентства будет две копии одного объявления. Решение владельца,
+    // 21.12.2026.
+    const broughtIn = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'Привезённая 4',
+      price_minor: 9_000_000, rooms: 2, area: 60, floor: 3, floors_total: 9,
+      latitude: 42.85, longitude: 74.61,
+      building_type: 'кирпичный', serie: 'элитка',
+      description: 'Перенесено с площадки', photos: ['/photos/i.jpg'],
+      source: HOUSE_SOURCE,
+    });
+    await createMandate({ object_id: broughtIn.id, kind: 'non_exclusive' });
+    await publishObject(broughtIn.id);
+
+    check('привезённое с house.kg в фид не уходит',
+      !(await mhouseXml('https://liberterra.kg')).includes(broughtIn.id));
+    // Пробелов у такой карточки нет — и в этом всё дело: по одному
+    // missingFields кабинет сказал бы «объявление уйдёт на площадки», а
+    // оно не уйдёт, и закрывать агенту нечего.
+    check('и дело не в пробелах: их нет',
+      missingFields({ ...broughtIn, photos: ['/photos/i.jpg'] }).length === 0,
+      JSON.stringify(missingFields({ ...broughtIn, photos: ['/photos/i.jpg'] })));
+    check('список говорит «уже на house.kg», а не «не хватает»',
+      (await objectList({ state: 'published' })).rows
+        .find((r) => r.id === broughtIn.id)?.on_house === true);
+    check('а заведённое руками остаётся в фиде',
+      (await mhouseXml('https://liberterra.kg')).includes(rentNoTerm.id));
+    // Убираем за собой совсем, а не в архив: дальше в наборе есть
+    // проверка переноса, и она ищет привезённую карточку запросом по
+    // источнику — чужая строка с тем же источником сбивает её с толку.
+    await withdrawObject(broughtIn.id);
+    await deleteObject(broughtIn.id);
+
     // Без контакта площадка не примет ни одного объявления: фид пустой.
     setEnv({ ...(env as unknown as Record<string, unknown>), FEED_PHONE: '' });
     const noAgent = await mhouseXml('https://liberterra.kg');

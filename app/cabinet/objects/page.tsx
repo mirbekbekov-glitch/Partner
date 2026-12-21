@@ -454,7 +454,11 @@ export default async function ObjectsList({
                         не хватает, видно в title и на карточке: в строку
                         списка перечень не влезает, а оборванный на
                         половине слова хуже отсутствующего. */}
-                    {o.publication_state === 'published' && o.feed_gaps.length > 0 ? (
+                    {o.publication_state === 'published' && o.on_house ? (
+                      <span className="tbl-note" title="Объявление привезено с house.kg: там оно уже стоит, и назад в выгрузку не идёт">
+                        уже на house.kg
+                      </span>
+                    ) : o.publication_state === 'published' && o.feed_gaps.length > 0 ? (
                       <span className="tbl-note">
                         <span className="warn" title={`Не хватает: ${o.feed_gaps.join(', ')}`}>
                           не уйдёт на house.kg

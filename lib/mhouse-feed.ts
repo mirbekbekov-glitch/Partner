@@ -14,10 +14,17 @@
  * отклонит, но отклонённое объявление в отчёте выглядит как ошибка
  * выгрузки, а пропущенное — как незаполненная карточка, чем оно и
  * является. Чего не хватает, видно в кабинете.
+ *
+ * ПРИВЕЗЁННОЕ С САМОЙ ПЛОЩАДКИ ТОЖЕ НЕ ВЫВОДИТСЯ. Объявления, перенесённые
+ * в кабинет импортом с house.kg, на house.kg уже стоят: выгрузи их назад —
+ * и у агентства появится вторая копия собственного объявления. Пробел в
+ * карточке тут ни при чём, и заполнять агенту нечего, поэтому признак
+ * отдельный от missingFields. Решение владельца, 21.12.2026.
  */
 import 'server-only';
 import { env } from 'cloudflare:workers';
 import { catalogPage, type CatalogItem } from './db/catalog';
+import { importedIds } from './db/house-import';
 import { normalizePhone } from './db/normalize';
 import {
   BUILDING_TYPE, CATEGORY, COMMERCIAL_TYPE, DEAL, DISTRICT, PARKING_TYPE,
@@ -280,9 +287,14 @@ export async function mhouseOffers(origin: string): Promise<{ xml: string; ids: 
   // Контакта нет — выгружать нечего: площадка не примет ни одного
   // объявления без телефона и имени.
   if (agent) {
+    // Что уже стоит на площадке — одним запросом до обхода витрины, а не
+    // на каждой странице: страниц бывает десятки, а ответ для всех один.
+    const imported = await importedIds();
     for (let page = 1; offers.length < MAX_OFFERS; page++) {
       const { items, total } = await catalogPage({ page, pageSize: PAGE, sort: 'fresh' });
       for (const item of items) {
+        // Привезённое с площадки назад не уходит — см. шапку модуля.
+        if (imported.has(item.id)) continue;
         const xml = offer(item, agent, origin);
         if (xml) {
           offers.push(xml);
