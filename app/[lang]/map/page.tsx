@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { catalogPoints, catalogRate } from '@/lib/db/catalog';
+import { catalogPoints, catalogRate, type CatalogDeal } from '@/lib/db/catalog';
 import { tileSource } from '@/lib/map-tiles';
 import { catalogHref, parseCatalogFilters, viewHref } from '@/lib/catalog-params';
 import { citiesOf } from '@/lib/geo';
@@ -55,7 +55,15 @@ export default async function MapPage({
   const { lang } = await params;
   const d = t(lang);
   const f = parseCatalogFilters(await searchParams);
-  const deal = f.deal ?? null;
+  /* Без выбора в ссылке — продажа, как в каталоге списком.
+   *
+   * Раньше карта без выбора показывала всё подряд, продажу с арендой, а
+   * пульт над ней в это же время подсвечивал «Купить» и считал только
+   * продажу: кнопка «Найти 8» стояла над списком «14 объектов». И при
+   * переходе «Списком → На карте» набор молча менялся. Теперь вкладка,
+   * счётчик и булавки говорят об одном и том же, а аренда открывается
+   * вкладкой «Снять». */
+  const deal: CatalogDeal = f.deal ?? 'sale';
 
   /* Валюта на карте — ОДНА, и по умолчанию доллар.
    *
@@ -102,7 +110,7 @@ export default async function MapPage({
   // Те же параметры уходят карте: она допишет к ним границы и позовёт
   // маршрут. Собираем здесь, чтобы карта не разбирала фильтры заново.
   const query = new URLSearchParams();
-  if (deal) query.set('deal', deal);
+  query.set('deal', deal);
   if (f.anyTerm && deal === 'rent') query.set('term', 'any');
   if (f.kind) query.set('kind', f.kind);
   if (f.region) query.set('region', f.region);
@@ -119,7 +127,7 @@ export default async function MapPage({
      перешедший с карты в список, не должен терять отбор. Карта ищет у
      себя — поэтому форма и вкладки ведут на карту, а не в каталог. */
   const { sharedCount, currencies, geo } = await consoleData(
-    lang, f, deal ?? 'sale', f.region && !f.city ? citiesOf(f.region) : null, failed,
+    lang, f, deal, f.region && !f.city ? citiesOf(f.region) : null, failed,
   );
 
   const mapHref = (next: typeof f) => {
@@ -139,7 +147,7 @@ export default async function MapPage({
             <Link className="view" href={viewHref(lang, f, 'list')}>{d.viewList}</Link>
             <span className="view on" aria-current="true">{d.viewMap}</span>
           </div>
-          <SearchConsole lang={lang} f={f} deal={deal ?? 'sale'} geo={geo}
+          <SearchConsole lang={lang} f={f} deal={deal} geo={geo}
                          currencies={currencies} money={money}
                          sharedCount={sharedCount}
                          action={`/${lang}/map`} hrefFor={mapHref} />
