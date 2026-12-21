@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, Clock, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import type { Dashboard as Data, DashMode, DashPeriod, Kpi } from '@/lib/db/dashboard';
@@ -72,6 +73,38 @@ function initials(name: string): string {
   return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 }
 
+/**
+ * Плитка «Новые звонки» — первая в ряду показателей.
+ *
+ * Стоит там, где раньше был блок комиссии: с комиссией на главной нечего
+ * делать, а неразобранный звонок — это человек, которому ещё не
+ * ответили. Число то же, что на вкладке «Новые звонки» в воронках, и
+ * считает его тот же запрос, так что разойтись они не могут.
+ *
+ * Сравнения с прошлым периодом у неё нет намеренно: это не итог за
+ * период, а очередь на сейчас.
+ */
+function CallsCard({ n }: { n: number }) {
+  return (
+    <div className="dash-kpi card">
+      <span className="dash-kpi-label">Новые звонки</span>
+      <div className="dash-kpi-row">
+        <span className="dash-kpi-value">{n}</span>
+      </div>
+      {n > 0 ? (
+        <>
+          <span className="dash-delta down">
+            {plural(n, 'ждёт', 'ждут', 'ждут')} разбора
+          </span>
+          <Link className="dash-kpi-link" href="/cabinet/funnels?f=calls">Разобрать →</Link>
+        </>
+      ) : (
+        <span className="dash-delta">все разобраны</span>
+      )}
+    </div>
+  );
+}
+
 function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   const good = k.delta === null || k.delta === 0 ? null
     : (k.delta > 0) !== k.lowerIsBetter;
@@ -99,21 +132,21 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   );
 }
 
-export function Dashboard({ d, extra }: {
+export function Dashboard({ d, extra, newCalls, side, children }: {
   d: Data;
   /** Строки «требует внимания», которые считает сама главная. */
   extra: Data['attention'];
+  /** Сколько номеров ждут разбора; null — посчитать не удалось, плитки нет. */
+  newCalls: number | null;
+  /** Правая колонка: задачи и лента. Их собирает главная. */
+  side: ReactNode;
+  /** Блоки главной, которые идут под сводкой в основной колонке. */
+  children?: ReactNode;
 }) {
   const attention = [...d.attention.filter((a) => a.tone === 'bad'), ...extra,
     ...d.attention.filter((a) => a.tone !== 'bad')];
-  const { fact, forecast, plan } = d.fee;
-  const scale = Math.max(plan ?? 0, forecast, fact, 1);
-  const pct = (n: number) => `${Math.min(100, (n / scale) * 100).toFixed(1)}%`;
-  const done = plan ? Math.round((fact / plan) * 100) : null;
-
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
-  const hasFee = fact > 0 || forecast > 0 || plan !== null;
   const first = d.funnel[0]?.n ?? 0;
 
   return (
@@ -141,121 +174,27 @@ export function Dashboard({ d, extra }: {
         </div>
       </div>
 
-      <div className="dash-top">
-        <section className="card dash-fee">
-          <span className="dash-kpi-label">
-            {d.mode === 'team' ? 'Комиссия команды' : 'Ваша комиссия'}, {d.periodLabel}
-          </span>
-          <div className="dash-fee-row">
-            <span className="dash-fee-fact">{usd(fact)}</span>
-            {plan !== null ? (
-              <span className="dash-fee-plan">из плана {usd(plan)} · {done}%</span>
-            ) : (
-              <span className="dash-fee-plan">
-                план не задан
-                {d.isAdmin ? <> · <Link href="/cabinet/admin/agents#plans">задать план</Link></> : null}
-              </span>
-            )}
-          </div>
-          {/* Пустая шкала и легенда с тремя нулями — не информация, а
-              помеха: серая полоса без заливки неотличима от скелетона
-              загрузки, и человек ждёт, что она вот-вот заполнится.
-              Пока нечего показывать, остаётся само число и объяснение
-              под ним. */}
-          {hasFee ? (
-            <>
-              <div className="dash-meter" role="img"
-                aria-label={`Факт ${usd(fact)}, прогноз ${usd(forecast)}${plan !== null ? `, план ${usd(plan)}` : ''}`}>
-                <span className="dash-meter-forecast" style={{ width: pct(forecast) }} />
-                <span className="dash-meter-fact" style={{ width: pct(fact) }} />
-                {plan !== null ? <span className="dash-meter-plan" style={{ left: pct(plan) }} /> : null}
-              </div>
-              <div className="dash-legend">
-                <span><i className="sw fact" />Закрыто {usd(fact)}</span>
-                <span><i className="sw forecast" />Прогноз ≈ {usd(forecast)}</span>
-                {plan !== null ? <span><i className="sw plan" />План {usd(plan)}</span> : null}
-              </div>
-            </>
-          ) : null}
-          <p className="key">
-            Прогноз — закрытое плюс открытые сделки с поправкой на этап. До закрытия комиссия
-            индикативна.
-            {d.fee.skipped ? ` ${d.fee.skipped} ${plural(d.fee.skipped, 'сделка в сомах не учтена', 'сделки в сомах не учтены', 'сделок в сомах не учтено')}: курс неизвестен.` : ''}
-          </p>
-        </section>
-
-        <section className="card dash-attn">
-          <div className="head">
-            <h2>Требует внимания</h2>
-            <p className="key">Просроченное и то, что держит работу</p>
-          </div>
-          {attention.length === 0 ? (
-            <p className="dash-calm"><CheckCircle2 size={18} aria-hidden /> Всё под контролем</p>
-          ) : (
-            <ul>
-              {attention.map((a, i) => (
-                <li key={i} className={a.tone}>
-                  {a.tone === 'bad' ? <AlertTriangle size={16} aria-hidden /> : <Clock size={16} aria-hidden />}
-                  <Link href={a.href}>{a.text}</Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
+      {/* Числа — во всю ширину, над обеими колонками. Внутри основной
+          колонки пять плиток сжимались до 146 px, и подписи
+          («Конверсия лид → сделка») ломались в четыре строки: проверено
+          на живых данных при ширине окна 1536. */}
       <div className="dash-kpis">
+        {newCalls === null ? null : <CallsCard n={newCalls} />}
         {d.kpis.map((k) => <KpiCard key={k.id} k={k} period={d.period} />)}
       </div>
 
-      <div className="dash-grid">
-        <section className="card">
-          <div className="head">
-            <h2>Комиссия по месяцам</h2>
-            {/* Легенда объясняет цвета столбцов. Нет столбцов — нечего
-                объяснять, и три образца цвета над пустой карточкой
-                только обещают график, которого не будет. */}
-            {anyMonths ? (
-              <span className="dash-legend">
-                <span><i className="sw fact" />Факт</span>
-                <span><i className="sw forecast" />Прогноз</span>
-                <span><i className="sw plan" />План</span>
-              </span>
-            ) : null}
-          </div>
-          {anyMonths ? (
-            <div className="dash-bars" role="table" aria-label="Комиссия по месяцам">
-              {d.months.map((m) => (
-                <div key={m.label} className={`dash-bar${m.current ? ' current' : ''}`} role="row"
-                  title={`${m.label}: факт ${usd(m.fact)}${m.forecast ? `, прогноз ≈ ${usd(m.forecast)}` : ''}${m.plan !== null ? `, план ${usd(m.plan)}` : ''}`}>
-                  <div className="dash-bar-col" role="cell">
-                    {m.current && (m.fact || m.forecast) ? (
-                      <span className="dash-bar-val">{usd(m.fact + m.forecast)}</span>
-                    ) : null}
-                    {m.fact + m.forecast > 0 ? (
-                      <span className="dash-bar-stack"
-                        style={{ height: `${((m.fact + m.forecast) / top) * 100}%` }}>
-                        {m.forecast ? <span className="dash-bar-forecast" style={{ flex: `${m.forecast} 1 0` }} /> : null}
-                        {m.fact ? <span className="dash-bar-fact" style={{ flex: `${m.fact} 1 0` }} /> : null}
-                      </span>
-                    ) : null}
-                    {m.plan !== null ? (
-                      <span className="dash-bar-plan" style={{ bottom: `${(m.plan / top) * 100}%` }} />
-                    ) : null}
-                  </div>
-                  <span className="dash-bar-label" role="rowheader">{m.label}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="key dash-empty">
-              Закрытых сделок за полгода пока нет. Когда сделка дойдёт до расчёта и закроется,
-              её комиссия появится здесь.
-            </p>
-          )}
-        </section>
+      {/* Сводка слева, задачи и лента справа. Раньше задачи и «Последние
+          действия» лежали внизу страницы, под графиками, и до них надо
+          было листать; это то, с чем агент работает весь день. На узком
+          экране колонка уходит под сводку — см. .dash-shell. */}
+      <div className="dash-shell">
+      <div className="dash-main">
 
-        <div className="dash-col">
+      {/* Воронка и «Требует внимания» — одной строкой сразу под числами:
+          где застревает и что горит. Блок комиссии с планом, стоявший
+          здесь, убран по решению владельца: комиссия осталась в
+          «Комиссии по месяцам» и в таблице сделок ниже. */}
+      <div className="dash-top">
         <section className="card">
           <div className="head">
             <h2>Воронка потребностей</h2>
@@ -284,31 +223,24 @@ export function Dashboard({ d, extra }: {
 
         </section>
 
-        {/* «Откуда приходят» отделено от воронки. Это разные вопросы:
-            воронка говорит, где застревают потребности, источники — откуда
-            они берутся. В одной карточке второй заголовок читался как
-            часть воронки, а в пустой период висел под строкой «новых
-            потребностей нет» и выглядел её продолжением. */}
-        <section className="card">
+        <section className="card dash-attn">
           <div className="head">
-            <h2>Откуда приходят</h2>
-            <p className="key">Источник потребности и доля дошедших до сделки</p>
+            <h2>Требует внимания</h2>
+            <p className="key">Просроченное и то, что держит работу</p>
           </div>
-          <table className="dash-table">
-            <tbody>
-              {d.sources.map((s) => (
-                <tr key={s.label}>
-                  <th scope="row">{s.label}</th>
-                  <td>{s.n}</td>
-                  <td className="key">
-                    {s.deals === null ? '' : `${s.deals} ${plural(s.deals, 'дошла', 'дошли', 'дошли')} до сделки`}
-                  </td>
-                </tr>
+          {attention.length === 0 ? (
+            <p className="dash-calm"><CheckCircle2 size={18} aria-hidden /> Всё под контролем</p>
+          ) : (
+            <ul>
+              {attention.map((a, i) => (
+                <li key={i} className={a.tone}>
+                  {a.tone === 'bad' ? <AlertTriangle size={16} aria-hidden /> : <Clock size={16} aria-hidden />}
+                  <Link href={a.href}>{a.text}</Link>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          )}
         </section>
-        </div>
       </div>
 
       {d.mode === 'team' ? (
@@ -360,26 +292,120 @@ export function Dashboard({ d, extra }: {
               Открытых сделок нет. Сделка начинается из подбора: потребность плюс объект.
             </p>
           ) : (
-            <ul className="dash-deals">
-              {d.nearest.map((x) => (
-                <li key={x.id}>
-                  <Link href={`/cabinet/deals/${x.id}`}>
-                    <span className="dash-deal-main">
-                      <strong>{x.client ?? 'Клиент не указан'}</strong>
-                      <span className="key">{x.address}</span>
-                    </span>
-                    <span className="tag" data-stage={x.stage}>{STAGE_RU[x.stage]}</span>
-                    <span className="dash-deal-fee">{x.share === null ? '—' : `≈ ${usd(x.share)}`}</span>
-                    <span className={`key${x.days >= 7 ? ' warn' : ''}`}>
-                      {x.days} {plural(x.days, 'день', 'дня', 'дней')} на этапе
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="dash-table-wrap">
+              {/* Таблица, а не список строк-ссылок: у строки пять значений
+                  разного рода, и глазу нужны столбцы, чтобы сравнивать
+                  комиссию с комиссией, а срок со сроком. Рамка у каждой
+                  ячейки — по просьбе владельца: без неё столбцы на
+                  светлом фоне сливались. Ссылка одна, на имени клиента. */}
+              <table className="dash-table dash-table-cells">
+                <thead>
+                  <tr><th>Клиент</th><th>Объект</th><th>Этап</th><th>Комиссия</th><th>На этапе</th></tr>
+                </thead>
+                <tbody>
+                  {d.nearest.map((x) => (
+                    <tr key={x.id}>
+                      <th scope="row">
+                        <Link href={`/cabinet/deals/${x.id}`}>{x.client ?? 'Клиент не указан'}</Link>
+                      </th>
+                      <td>{x.address}</td>
+                      <td><span className="tag" data-stage={x.stage}>{STAGE_RU[x.stage]}</span></td>
+                      <td>{x.share === null ? '—' : `≈ ${usd(x.share)}`}</td>
+                      <td className={x.days >= 7 ? 'warn' : ''}>
+                        {x.days} {plural(x.days, 'день', 'дня', 'дней')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       )}
+
+
+      <div className="dash-grid">
+        <section className="card">
+          <div className="head">
+            <h2>Комиссия по месяцам</h2>
+            {/* Легенда объясняет цвета столбцов. Нет столбцов — нечего
+                объяснять, и три образца цвета над пустой карточкой
+                только обещают график, которого не будет. */}
+            {anyMonths ? (
+              <span className="dash-legend">
+                <span><i className="sw fact" />Факт</span>
+                <span><i className="sw forecast" />Прогноз</span>
+                <span><i className="sw plan" />План</span>
+              </span>
+            ) : null}
+          </div>
+          {anyMonths ? (
+            <div className="dash-bars" role="table" aria-label="Комиссия по месяцам">
+              {d.months.map((m) => (
+                <div key={m.label} className={`dash-bar${m.current ? ' current' : ''}`} role="row"
+                  title={`${m.label}: факт ${usd(m.fact)}${m.forecast ? `, прогноз ≈ ${usd(m.forecast)}` : ''}${m.plan !== null ? `, план ${usd(m.plan)}` : ''}`}>
+                  <div className="dash-bar-col" role="cell">
+                    {m.current && (m.fact || m.forecast) ? (
+                      <span className="dash-bar-val">{usd(m.fact + m.forecast)}</span>
+                    ) : null}
+                    {m.fact + m.forecast > 0 ? (
+                      <span className="dash-bar-stack"
+                        style={{ height: `${((m.fact + m.forecast) / top) * 100}%` }}>
+                        {m.forecast ? <span className="dash-bar-forecast" style={{ flex: `${m.forecast} 1 0` }} /> : null}
+                        {m.fact ? <span className="dash-bar-fact" style={{ flex: `${m.fact} 1 0` }} /> : null}
+                      </span>
+                    ) : null}
+                    {m.plan !== null ? (
+                      <span className="dash-bar-plan" style={{ bottom: `${(m.plan / top) * 100}%` }} />
+                    ) : null}
+                  </div>
+                  <span className="dash-bar-label" role="rowheader">{m.label}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="key dash-empty">
+              Закрытых сделок за полгода пока нет. Когда сделка дойдёт до расчёта и закроется,
+              её комиссия появится здесь.
+            </p>
+          )}
+        </section>
+
+        <div className="dash-col">
+        {/* «Откуда приходят» отделено от воронки. Это разные вопросы:
+            воронка говорит, где застревают потребности, источники — откуда
+            они берутся. В одной карточке второй заголовок читался как
+            часть воронки, а в пустой период висел под строкой «новых
+            потребностей нет» и выглядел её продолжением. */}
+        <section className="card">
+          <div className="head">
+            <h2>Откуда приходят</h2>
+            <p className="key">Источник потребности и доля дошедших до сделки</p>
+          </div>
+          <table className="dash-table">
+            <tbody>
+              {d.sources.map((s) => (
+                <tr key={s.label}>
+                  <th scope="row">{s.label}</th>
+                  <td>{s.n}</td>
+                  <td className="key">
+                    {s.deals === null ? '' : `${s.deals} ${plural(s.deals, 'дошла', 'дошли', 'дошли')} до сделки`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        </div>
+      </div>
+
+      {children}
+      </div>
+
+      <aside className="dash-side" aria-label="Задачи и лента">
+        {side}
+      </aside>
+      </div>
     </div>
   );
 }
