@@ -399,12 +399,19 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
         </div>
       </div>
 
-      {children}
       </div>
 
+      {/* Порядок в разметке — сводка, задачи с лентой, остальное — и есть
+          порядок на телефоне: задачи не должны оказываться под графиками
+          и плитками. На широком экране колонка встаёт справа на всю
+          высоту сеткой, см. .dash-shell. */}
       <aside className="dash-side" aria-label="Задачи и лента">
         {side}
       </aside>
+
+      <div className="dash-below">
+        {children}
+      </div>
       </div>
     </div>
   );

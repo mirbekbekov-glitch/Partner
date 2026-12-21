@@ -3551,11 +3551,25 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    На экране уже колонка уходит под сводку — порядок чтения тот же.
    ═══════════════════════════════════════════════════════════════════ */
 .dash-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.dash-main, .dash-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.dash-main .card, .dash-side .card { margin-bottom: 0; }
-.dash-main .tiles, .dash-main .dash-sub-head, .dash-main .cab-digest, .dash-side .cab-digest { margin-top: 0; margin-bottom: 0; }
+.dash-main, .dash-side, .dash-below { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.dash-shell .card { margin-bottom: 0; }
+.dash-below .tiles, .dash-below .dash-sub-head, .dash-shell .cab-digest { margin-top: 0; margin-bottom: 0; }
+/* На широком экране колонка задач стоит справа и тянется на обе строки:
+   сводка и «остальное» слева одна под другой. В разметке она между
+   ними — так на телефоне задачи идут сразу после сводки, а не в самом
+   низу, и порядок Tab совпадает с тем, что видит глаз. */
 @media (min-width: 1400px) {
   .dash-shell { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
+  .dash-main { grid-column: 1; grid-row: 1; }
+  .dash-below { grid-column: 1; grid-row: 2; }
+  .dash-side { grid-column: 2; grid-row: 1 / span 2; }
+}
+/* Телефон: пять плиток по 170 px в ряд не встают, и auto-fit складывал
+   их в один столбец — пять экранов прокрутки до воронки. Две в ряд,
+   «Новые звонки» во всю ширину сверху. */
+@media (max-width: 560px) {
+  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-kpis > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 }
 
 /* Ссылка действия под числом плитки: «Разобрать →». */
