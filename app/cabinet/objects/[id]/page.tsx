@@ -641,7 +641,20 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         {exported ? (
           <div className="factrow">
             <span className="key">MHouse</span>
-            {exported.exportedAt && exported.status === 'exported' ? (
+            {/* Привезённое с площадки спрашивается ПЕРВЫМ, иначе строка
+                противоречит соседней. Отметка «в выгрузке с …» у таких
+                объектов осталась с тех пор, когда фид их ещё брал: она
+                верна как история и лжёт как нынешнее состояние. Снимать
+                её из базы не стали — это запись о том, что когда-то
+                случилось, а не утверждение о сегодня. */}
+            {fromHouse(object.source) ? (
+              <span className="tbl-note">
+                в выгрузку не уходит: привезено с house.kg
+                {exported.lastPullAt
+                  ? ` · фид забирали ${whenOrDash(exported.lastPullAt)}${puller(exported.lastPullAgent)}`
+                  : ''}
+              </span>
+            ) : exported.exportedAt && exported.status === 'exported' ? (
               <span>
                 в выгрузке с{' '}
                 {whenDate(exported.exportedAt)}
@@ -662,7 +675,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             )}
           </div>
         ) : null}
-        {exported?.exportedAt && exported.status === 'exported' ? (
+        {exported?.exportedAt && exported.status === 'exported'
+          && !fromHouse(object.source) ? (
           <p className="tbl-note" style={{ marginTop: 4 }}>
             Это значит «объект ушёл в файл и файл кто-то забрал», а не
             «объявление опубликовано»: публикацию подтверждает только сама
@@ -673,8 +687,10 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         {object.publication_state === 'published' && !inFeed(object.kind) ? (
           <p className="warn" style={{ marginTop: 8 }}>
             В выгрузку на Яндекс этот объект не попадает: формат для
-            коммерческой недвижимости пока не определён. На MHouse и на
-            сайте он показывается как обычно.
+            коммерческой недвижимости пока не определён.{' '}
+            {fromHouse(object.source)
+              ? 'На сайте он показывается как обычно.'
+              : 'На MHouse и на сайте он показывается как обычно.'}
           </p>
         ) : null}
         <div className="factrow">
