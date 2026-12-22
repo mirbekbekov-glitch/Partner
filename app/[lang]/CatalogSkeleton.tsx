@@ -26,7 +26,7 @@ const line = (width: CSSProperties['width'], height: number): CSSProperties => (
 
 export function CatalogSkeleton() {
   return (
-    <div className="home" aria-busy="true">
+    <div className="look" aria-busy="true">
       <p className="sr" role="status">Загрузка каталога…</p>
 
       {/* Первый экран: те же .hero/.hero-in/.hero-pic, чтобы высота совпала

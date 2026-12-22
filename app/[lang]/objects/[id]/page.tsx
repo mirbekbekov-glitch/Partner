@@ -187,7 +187,8 @@ export default async function PublicObject({
     // Страница про один объект, и повторения не возникает; зато человек,
     // пришедший по ссылке из переписки или с площадки, видит город сразу,
     // а не угадывает его по названию улицы.
-    [d.cityLabel, o.city],
+    // Кроме одного случая: город у объекта не заполнен.
+    ...(o.city.trim() ? [[d.cityLabel, o.city] as [string, string]] : []),
     ...(o.zone ? [[d.zoneLabel, o.zone] as [string, string]] : []),
     // Дата публикации в базе необязательна. Если её нет, показывается дата
     // актуальности: она есть всегда, и это ближайшее по смыслу.
@@ -203,7 +204,7 @@ export default async function PublicObject({
   ).replace(/</g, '\\u003c');
 
   return (
-    <>
+    <div className="look">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: schema }} />
       <CatalogHeader lang={lang} money={money} />
       {/* Счётчик просмотров. Отмечает интерес к объявлению, по которому
@@ -212,10 +213,11 @@ export default async function PublicObject({
       <div className="wrap">
         <Link className="back" href={`/${lang}`}>{d.toAll}</Link>
 
+        <Gallery slots={slots} />
+
         <div className="detail">
           <div>
-            <Gallery slots={slots} />
-
+            <section className="sheet">
             <div className="dhead">
               {/* Сохранить и поделиться — у заголовка, а не внизу
                   страницы: объявление пересылают и откладывают в первые
@@ -264,7 +266,16 @@ export default async function PublicObject({
                 перестал бы читаться. */}
             {o.retouched ? <p className="retouch">{d.retouched}</p> : null}
 
-            {/* Тур стоит ПОСЛЕ снимков и до характеристик: снимки
+            <dl className="specs">
+              {specs.map(([k, v]) => (
+                <div className="spec" key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>
+              ))}
+            </dl>
+
+            <p className="fresh"><i className="pulse" />{d.confirmedPrice} · {freshWordIn(lang, days)}</p>
+            </section>
+
+            {/* Тур стоит после цены и характеристик, до описания: снимки
                 решают, смотреть ли дальше, а тур — то, ради чего
                 остаются на странице. Нет панорам — нет и блока. */}
             {o.panoramas.length > 0 ? (
@@ -277,22 +288,14 @@ export default async function PublicObject({
               />
             ) : null}
 
-            <dl className="specs">
-              {specs.map(([k, v]) => (
-                <div className="spec" key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>
-              ))}
-            </dl>
-
             {/* Описание и адрес остаются на языке агента: машинный перевод
                 характеристик жилья врёт слишком дорого. */}
             {o.description ? (
-              <div className="desc">
+              <section className="desc sheet">
                 <h2>{d.about}</h2>
-                {o.description}
-              </div>
+                <div className="desc-text">{o.description}</div>
+              </section>
             ) : null}
-
-            <p className="fresh"><i className="pulse" />{d.confirmedPrice} · {freshWordIn(lang, days)}</p>
           </div>
 
           <div className="aside">
@@ -362,6 +365,6 @@ export default async function PublicObject({
           страница — там же, где человек понимает, что нужного не нашёл. */}
       <RequestPitch lang={lang} />
       <CatalogFooter lang={lang} />
-    </>
+    </div>
   );
 }

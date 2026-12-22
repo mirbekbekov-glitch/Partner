@@ -25,7 +25,7 @@ export function Gallery({ slots }: { slots: Slot[] }) {
     <div className="gal">
       <div className="pic">
         {main.photo
-          ? <Photo key={active} src={main.photo} fallback={main.facade} />
+          ? <Photo key={active} src={main.photo} fallback={main.facade} eager />
           : main.facade}
         {/* Подпись агента под снимком: то, что он сказал бы голосом на
             показе. Листать восемь одинаковых комнат и гадать, что

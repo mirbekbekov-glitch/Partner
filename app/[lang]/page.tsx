@@ -242,7 +242,7 @@ async function CatalogBody({
   const shownFresh = shown ? freshWordIn(lang, daysSince(shown.actual_at)) : '';
 
   return (
-    <div className="home">
+    <div className="look">
       {/* Разметка агентства: кто стоит за каталогом. Из неё поисковик и
           AI-поиск собирают карточку «Liberterra» — см. lib/agency-schema.ts. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(agencySchema()) }} />
