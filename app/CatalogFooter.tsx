@@ -3,6 +3,9 @@ import { placeName, t, type Lang } from '@/lib/i18n';
 import { catalogAgents, catalogCities } from '@/lib/db/catalog';
 import { WhatsappBubble } from './WhatsappBubble';
 import { LANDINGS } from '@/lib/landings';
+import Image from 'next/image';
+import logo from '../public/liberterra.png';
+import logoDark from '../public/liberterra-dark.png';
 
 /**
  * Подвал. Телефоны повторяются здесь намеренно: человек, долиставший
@@ -29,7 +32,10 @@ export async function CatalogFooter({ lang }: { lang: Lang }) {
       <WhatsappBubble lines={waLines} label={d.waBubble} pick={d.waPick} />
       <div className="foot-in wrap">
         <div>
-          <h4>{AGENCY_NAME}</h4>
+          <div className="brand">
+            <Image src={logo} alt={AGENCY_NAME} className="on-light" />
+            <Image src={logoDark} alt={AGENCY_NAME} className="on-dark" />
+          </div>
           <p className="fine">{d.agencyLine(place)}</p>
         </div>
         <div>

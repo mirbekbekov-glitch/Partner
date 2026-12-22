@@ -570,7 +570,7 @@ async function CatalogBody({
                           слово, которое ничего не различает. А когда
                           городов несколько, без него два одинаковых адреса
                           не различить вовсе. */}
-                      {manyCities ? <span className="fact">{o.city}</span> : null}
+                      {manyCities && o.city.trim() ? <span className="fact">{o.city}</span> : null}
                       {o.zone ? <span className="fact">{o.zone}</span> : null}
                       {o.rooms ? <span className="fact num">{o.rooms} {d.roomsShort}</span> : null}
                       {o.area ? <span className="fact num">{o.area} {d.sqm}</span> : null}
