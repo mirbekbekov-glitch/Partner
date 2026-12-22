@@ -94,8 +94,8 @@
   --hidden-fg: #6b6b76;
   --hidden-bg: #f0f0f3;
   /* Кольцо фокуса. Почти чёрное: 18 : 1 на фоне страницы и 16 : 1 на
-     утопленном блоке. На тёмных полосах (подвал, призыв к заявке) его
-     перекрывает белое — см. правило .foot :focus-visible ниже. */
+     утопленном блоке. На тёмных полосах (призыв к заявке) его
+     перекрывает белое — см. правило .pitch :focus-visible ниже. */
   --focus: #0E1116;
   /* --- Моушн-дизайн ------------------------------------------------------
      Единственный источник длительностей и кривых: правка здесь меняет все
@@ -244,7 +244,6 @@
 }
 /* Тёмные полосы остаются тёмными в обеих темах, и в светлой почти чёрное
    кольцо на них пропадает. Здесь оно белое. */
-.foot :focus-visible,
 .pitch :focus-visible,
 .callout :focus-visible { --focus: #FFFFFF; }
 
@@ -683,7 +682,8 @@ main:has(.auth) { max-width: none; padding: 0; }
    Распирает промежуток сама группа, а не отдельная пустая распорка:
    распорка и авто-отступ, стоявшие рядом, делили свободное место пополам
    и уводили ссылки к середине. */
-.nav-sections { display: flex; align-items: center; gap: 18px; margin-right: auto; }
+.nav-sections { display: flex; align-items: center; gap: 2px; margin-inline: 12px auto;
+  padding: 4px; background: var(--sunk); border-radius: 14px; }
 /* Отступ сверху и снизу — ради пальца: сам знак 26–34 px высотой, и без
    него ссылка на главную была бы ниже соседних кнопок.
 
@@ -704,9 +704,18 @@ main:has(.auth) { max-width: none; padding: 0; }
 :root[data-theme='dark'] .brand .on-dark { display: block; }
 /* Отступ сверху и снизу — ради пальца, а не ради вида: без него ссылка
    была 20 px высотой при соседях в 40. Ширину он не меняет. */
-.nav-link { color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;
-  white-space: nowrap; padding-block: 10px; transition: color .18s; }
-.nav-link:hover { color: var(--accent); }
+.nav-link { color: var(--fg); text-decoration: none; font-size: 0.9375rem; font-weight: 600;
+  white-space: nowrap; padding: 9px 16px; border-radius: 10px; transition: background .18s, color .18s; }
+.nav-link:hover { background: var(--panel); }
+/* Раздел, в котором стоишь, — тёмным, а не красным: красный на сайте
+   означает действие. */
+.nav-link[aria-current='page'] { background: var(--fg); color: var(--panel); }
+/* Шести разделам с избранным нужно 1310 точек, по-кыргызски 1510: ниже
+   строка распирала страницу. Там уходят купить, снять и посуточно — эти же
+   вкладки стоят в пульте поиска. */
+@media (max-width: 1439px) { .nav-link { padding-inline: 11px; } }
+@media (max-width: 1319px) { .nav-deal { display: none; } }
+@media (max-width: 1559px) { .nav:lang(ky) .nav-deal { display: none; } }
 /* Вход для агентов — КОНТУРНАЯ кнопка, не залитая.
    Залитый красный на сайте означает одно: действие, ради которого сюда
    пришёл клиент («Найти», «Оставить заявку»). Вход для агентов нужен
@@ -714,7 +723,7 @@ main:has(.auth) { max-width: none; padding: 0; }
    остального на первом экране — проверено снимком на 1366. Цвет остаётся
    фирменным, но заливка уходит конверсии клиента. */
 .enter { background: transparent; color: var(--fg); border: 1px solid var(--line);
-  border-radius: var(--r-full);
+  border-radius: 12px;
   padding: 10px 17px; font-weight: 600; font-size: 0.875rem; text-decoration: none;
   white-space: nowrap; transition: border-color .18s, color .18s, background .18s; }
 .enter:hover { border-color: var(--accent); color: var(--accent); background: var(--sunk); }
@@ -726,10 +735,10 @@ main:has(.auth) { max-width: none; padding: 0; }
    тонких линий. Ни то ни другое не отвлекает — оно лишь не даёт большому
    тёмному полю выглядеть пустым. */
 /* Зерно поверх тёмного: ровная заливка на большом поле читается как
-   дыра, а едва заметный шум даёт ей поверхность. Светлому герою это не
-   нужно — там поверхность и так видна. */
-.foot, .callout { position: relative; }
-.foot::before, .callout::before { content: ""; position: absolute; inset: 0;
+   дыра, а едва заметный шум даёт ей поверхность. Светлому герою и
+   подвалу это не нужно — там поверхность и так видна. */
+.callout { position: relative; }
+.callout::before { content: ""; position: absolute; inset: 0;
   pointer-events: none; opacity: .5; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E"); }
 /* Сетка линий — чертёжная подложка, намёк на план этажа. На светлом она
@@ -1434,15 +1443,22 @@ main:has(.auth) { max-width: none; padding: 0; }
 .callout a:hover { color: var(--accent-2); }
 
 /* --- Подвал ------------------------------------------------------------- */
-.foot { background: var(--ink); color: var(--on-ink-faint); }
-.foot-in { display: flex; flex-wrap: wrap; gap: 28px; justify-content: space-between;
+/* Светлый, как вся страница: тёмных полос внизу было две подряд — зов к
+   заявке и подвал, — и они слипались в одну. Тёмным остался зов. */
+.foot { background: var(--panel); color: var(--muted); border-top: 1px solid var(--line); }
+.foot-in { display: flex; flex-wrap: wrap; gap: 28px 40px; justify-content: space-between;
   padding-block: 40px 48px; }
-.foot h4 { color: var(--on-ink); font-size: 0.75rem; letter-spacing: .14em; text-transform: uppercase;
-  margin: 0 0 12px; font-weight: 700; }
-.foot a { color: #C9CDD4; text-decoration: none; display: block; padding: 3px 0; font-size: 0.9375rem;
-  font-weight: 600; transition: color .18s; }
-.foot a:hover { color: var(--accent-2); }
+.foot h4 { color: var(--fg); font-size: 0.9375rem; margin: 0 0 10px; font-weight: 700; }
+.foot a { color: var(--fg); text-decoration: none; display: block; padding: 4px 0; font-size: 0.9375rem;
+  font-weight: 500; transition: color .18s; }
+.foot a:hover { color: var(--accent); }
+.foot .brand { padding: 0; margin: 0 0 12px; }
+.foot .brand img { height: 30px; }
 .foot .fine { font-size: 0.8125rem; max-width: 34ch; line-height: 1.55; }
+/* Пять колонок в один ряд: потоком они рвались на два неровных. */
+@media (min-width: 1000px) {
+  .foot-in { display: grid; grid-auto-flow: column; grid-auto-columns: auto; }
+}
 
 /* Приманка для ботов: поле есть в разметке, но человек его не видит и не
    заполнит. Прятать через display:none нельзя — часть ботов такие поля
@@ -1491,7 +1507,7 @@ main:has(.auth) { max-width: none; padding: 0; }
 /* --- Выбор языка -------------------------------------------------------- */
 .lang { position: relative; }
 .lang-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--sunk);
-  color: var(--fg); border: 0; border-radius: var(--r-full); padding: 11px 12px;
+  color: var(--fg); border: 0; border-radius: 12px; padding: 11px 12px;
   font-size: 0.75rem; font-weight: 700; line-height: 1; font-family: var(--mono); cursor: pointer;
   transition: background .18s, color .18s; }
 .lang-btn:hover, .lang-btn[aria-expanded='true'] { background: var(--ink); color: #fff; }
@@ -1545,23 +1561,18 @@ main:has(.auth) { max-width: none; padding: 0; }
   .grid { grid-template-columns: 1fr; }
   .gal { grid-template-columns: 1fr; }
   .gal .side { grid-template-columns: 1fr 1fr; }
-  /* Шапка на телефоне держалась в ОДНУ строку, пока раздел был один.
-     С появлением «Агентов» элементов стало шесть, строка перестала
-     сходиться, и «Вход» падал на вторую строку ОДИН, прижатый влево —
-     это читалось как ошибка вёрстки, а не как замысел.
-     
-     Ответ не «ужать ещё», а признать две строки и сделать их осмысленными:
-     сверху знак и управление (тема, язык, вход), снизу разделы. Две
-     ссылки подряд читаются как строка навигации; одна кнопка в углу — нет.
-     И это выдерживает третий раздел, когда он появится. */
-  .nav-in { flex-wrap: wrap; row-gap: 10px; gap: 8px; }
-  .nav-link { font-size: 0.8125rem; }
-  /* Разделы — отдельной строкой целиком. order сам по себе не помог:
-     первая строка доедала один из разделов, и одинокой внизу оставалась
-     вторая ссылка. flex-basis: 100% заставляет обёртку занять всю
-     ширину, то есть начать новую строку. */
-  .nav-sections { display: flex; gap: 14px; align-items: center;
-    order: 5; flex-basis: 100%; }
+  /* Две строки, и обе со смыслом: сверху знак и управление, снизу
+     разделы и валюта. Валюта переехала вниз, потому что вместе с ней
+     верхняя строка не сходилась и «Вход» падал на третью один.
+     Разделы просят всю ширину без ста точек — на первую строку они не
+     влезают нигде, а валюта встаёт рядом с ними. */
+  .nav-in { flex-wrap: wrap; row-gap: 8px; gap: 8px; }
+  .nav-sections { order: 5; flex: 1 1 calc(100% - 110px); min-width: 0; margin-inline: 0;
+    /* С избранным кыргызская строка длиннее экрана: она прокручивается
+       пальцем, а не роняет валюту на третью строку. */
+    overflow-x: auto; scrollbar-width: none; }
+  .nav-link { flex: 1 0 auto; justify-content: center; text-align: center; font-size: 0.8125rem; padding-inline: 6px; }
+  .money-switch { order: 6; }
   /* Язык растягивает первую строку вправо, «Вход» встаёт за ним, а
      ссылки с order: 5 уходят под них. */
   .lang { margin-left: auto; }
@@ -1660,7 +1671,7 @@ main:has(.auth) { max-width: none; padding: 0; }
    пикселей, и строка по-прежнему сходится от 360 px; замерено. */
 .theme-btn { display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; background: var(--sunk); color: var(--fg); border: 0;
-  border-radius: var(--r-full); cursor: pointer; transition: background .18s, color .18s; }
+  border-radius: 12px; cursor: pointer; transition: background .18s, color .18s; }
 .theme-btn:hover { background: var(--ink); color: #fff; }
 
 /* Посадочная страница объекта (/chayka): разделы и списки с галочками.
@@ -1838,13 +1849,13 @@ a.agent-row:hover { background: var(--sunk); }
 .other-deal a:hover { text-decoration: underline; }
 
 /* Переключатель валюты: две кнопки в одной пилюле, как у языка. */
-.money-switch { display: inline-flex; border: 1px solid var(--line);
-  border-radius: var(--r-full); overflow: hidden; }
+.money-switch { display: inline-flex; background: var(--sunk); padding: 3px;
+  border-radius: 12px; }
 .money-switch button { border: 0; background: transparent; color: var(--muted);
   font: inherit; font-size: 0.8125rem; font-weight: 700; cursor: pointer;
-  padding: 7px 12px; transition: background .18s, color .18s; }
+  padding: 0 12px; min-height: 34px; border-radius: 9px; transition: background .18s, color .18s; }
 .money-switch button:hover { color: var(--fg); }
-.money-switch button.on { background: var(--sunk); color: var(--fg); }
+.money-switch button.on { background: var(--panel); color: var(--fg); }
 /* Цена из объявления рядом с пересчитанной. Мелко и приглушённо: это
    сноска к числу выше, а не второе число. */
 .price-orig { display: block; font-size: 0.8125rem; color: var(--muted);
@@ -2517,6 +2528,13 @@ a.agent-row:hover { background: var(--sunk); }
 
 /* На телефоне кнопка меньше и ближе к углу: там она соседствует с
    системной полосой жестов, и 56 px перекрывали бы карточку. */
+/* На широком экране кнопка целиком стоит в поле страницы: поле от 1200
+   не уже 54 px, кнопка с отступом — ровно 54. Прежние 76 заходили на
+   содержимое и задевали «Найти». */
+@media (min-width: 1200px) {
+  .wa-wrap, .wa-bubble { right: 6px; }
+  .wa-bubble { width: 48px; height: 48px; }
+}
 @media (max-width: 640px) {
   .wa-wrap, .wa-bubble { right: 14px; bottom: 14px; }
   .wa-bubble { width: 48px; height: 48px; }
@@ -2575,7 +2593,11 @@ a.agent-row:hover { background: var(--sunk); }
 .home .go-main { color: var(--accent-fg); }
 .home .hero-pic { position: relative; min-height: 520px; border-radius: 18px; overflow: hidden;
   background: var(--sunk); }
-.home .hero-pic > img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Снимок сдвинут к правому нижнему углу и чуть увеличен. В том углу стоит
+   наш знак — он виден целиком, — а лишние четыре процента уходят сверху и
+   слева: у снимков с телефона там бывает чёрная полоса. */
+.home .hero-pic > img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  object-position: 80% 50%; transform: scale(1.05); transform-origin: 100% 100%; }
 /* Рисунок лестницы в своей рамке: держать полосу страницы ему больше не
    нужно, и прятаться под пульт — тоже. */
 .home .hero-art { max-width: none; padding: 0; }

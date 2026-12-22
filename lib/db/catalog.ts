@@ -1012,11 +1012,15 @@ export async function catalogCurrencies(): Promise<string[]> {
  * Нужны фильтру, и по ним же он решает, показываться ли вовсе: пока
  * город один, выбор из одного пункта — лишняя деталь на экране. Поэтому
  * список, а не признак «есть ли города»: странице нужно и то и другое.
+ *
+ * Пустой город не город. У одного объекта поле не заполнили, и в списке
+ * «Город» появилась вторая строка с пустым значением: браузер выбирал её
+ * вместо «Любой», и поле стояло пустым.
  */
 export async function catalogCities(): Promise<string[]> {
   const rows = await all<{ city: string }>(
     `select distinct o.city as city from objects o
-      where o.publication_state = 'published'
+      where o.publication_state = 'published' and trim(o.city) <> ''
       order by o.city`,
   );
   return rows.map((r) => r.city);
