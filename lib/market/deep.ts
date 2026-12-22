@@ -81,6 +81,19 @@ export const SWEEP_PAUSE_HOURS = 24;
 /** Пауза между запросами к площадке. */
 const PAUSE_MS = 1000;
 
+/**
+ * Сколько времени порция может занять в частом прогоне.
+ *
+ * Двадцать пять страниц в обычный день читаются меньше чем за минуту.
+ * 22 декабря 2026 площадка отвечала по двадцать секунд и дольше, порция
+ * не укладывалась в пятнадцать минут прогона, и платформа обрывала её
+ * раньше, чем закладка успевала записаться: следующий прогон читал те
+ * же страницы заново. Шесть минут вместе с тремя на проверку исчезнувших
+ * оставляют прогону запас. После них новая страница не запрашивается,
+ * а закладка пишется как обычно — прочитанное не пропадает.
+ */
+export const DEEP_BUDGET_MS = 6 * 60_000;
+
 /** Первая страница, которую ночной обход уже не читает. */
 export const FIRST_DEEP_PAGE = 6;
 
@@ -226,7 +239,11 @@ export function pickDue(
  * Поэтому первая страница порции сверяется с отпечатком предыдущей — без
  * этой сверки закладка уехала бы за конец и перечитывала бы хвост вечно.
  */
-export async function crawlDeep(limitPages: number): Promise<DeepReport> {
+export async function crawlDeep(
+  limitPages: number,
+  budgetMs: number = DEEP_BUDGET_MS,
+): Promise<DeepReport> {
+  const deadline = Date.now() + budgetMs;
   const report: DeepReport = {
     section: null, fromPage: 0, pages: 0, cards: 0,
     added: 0, updated: 0, priceChanged: 0, swept: false, found: null,
@@ -254,6 +271,9 @@ export async function crawlDeep(limitPages: number): Promise<DeepReport> {
   let found: number | null = null;
 
   for (let i = 0; i < limitPages; i++) {
+    // Время порции вышло: закладка пишется ниже, раздел продолжится со
+    // следующей страницы в следующий прогон.
+    if (Date.now() >= deadline) break;
     await pause(PAUSE_MS);
 
     const html = await fetchSearchPage(searchUrl(section.path, section.town, page));

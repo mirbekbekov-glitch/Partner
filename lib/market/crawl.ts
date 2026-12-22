@@ -80,6 +80,29 @@ const PAGES_PER_SECTION = 5;
 const PAUSE_MS = 1000;
 
 /**
+ * Сколько времени обход разделов и дат публикации может занять за ночь.
+ *
+ * Суточный прогон делит пятнадцать минут на всё: напоминания, перенос
+ * каталога, курс, обход, Threads и проверку здоровья. В обычный день
+ * обход идёт около пяти минут. 22 декабря 2026 площадка отвечала по
+ * двадцать секунд и дольше, обход не кончился вовсе, и платформа
+ * оборвала прогон: Threads, заходы за фидом и проверка здоровья в тот
+ * день не запускались. После шести минут новые разделы и даты не
+ * начинаются; прочитанное к этому моменту записано.
+ */
+const CRAWL_BUDGET_MS = 6 * 60_000;
+
+/**
+ * Сколько ещё может занять проход по своим объявлениям сверх этого.
+ *
+ * Свои объявления важнее чужого рынка: по ним считается, что у агентства
+ * в работе. Поэтому они не отменяются, когда разделы съели своё время, а
+ * получают ещё две минуты — это четыре-пять страниц даже на медленной
+ * площадке.
+ */
+const DEALER_EXTRA_MS = 2 * 60_000;
+
+/**
  * Предел страниц в сводной выдаче продавца.
  *
  * Не порция, а защита от зацикливания: наших объявлений шестьдесят шесть
@@ -104,6 +127,8 @@ export type CrawlReport = {
   dealer: DealerReport;
   /** Площадка не ответила ни на один запрос — обход ничего не сделал. */
   unreachable: boolean;
+  /** Время обхода вышло раньше, чем прочитаны все разделы и даты. */
+  cutShort: boolean;
 };
 
 /** Итог прохода по нашим объявлениям. */
@@ -142,7 +167,7 @@ export type DealerReport = {
  * то есть четыре-пять страниц; читаем, пока выдача отдаёт карточки.
  * Предел всё же есть, но как защита от зацикливания, а не как порция.
  */
-async function crawlDealer(): Promise<DealerReport> {
+async function crawlDealer(deadline: number): Promise<DealerReport> {
   const report: DealerReport = {
     pages: 0, cards: 0, added: 0, updated: 0, priceChanged: 0,
     unknownKind: 0, skipped: {},
@@ -154,6 +179,7 @@ async function crawlDealer(): Promise<DealerReport> {
     const seen = new Set<string>();
 
     for (let page = 1; page <= DEALER_PAGE_LIMIT; page++) {
+      if (Date.now() >= deadline) break;
       await pause(PAUSE_MS);
 
       const html = await fetchSearchPage(
@@ -197,11 +223,12 @@ async function crawlDealer(): Promise<DealerReport> {
  * Идёт ПОСЛЕ обхода выдачи и только для тех, кто похож на собственника:
  * остальным эта дата не нужна, а трафик чужого сайта не бесплатный.
  */
-async function datePublications(limit: number): Promise<number> {
+async function datePublications(limit: number, deadline: number): Promise<number> {
   const queue = await ownersWithoutDate(limit);
   let dated = 0;
 
   for (const item of queue) {
+    if (Date.now() >= deadline) break;
     await pause(PAUSE_MS);
     const html = await fetchSearchPage(item.url);
     if (html === null) continue;
@@ -314,13 +341,26 @@ function bumpedOf(card: MarketCard): string | null {
 }
 
 /** Весь обход: все разделы по всем известным городам. */
-export async function crawlMarket(): Promise<CrawlReport> {
+export async function crawlMarket(
+  budgetMs: number = CRAWL_BUDGET_MS,
+): Promise<CrawlReport> {
   const startedAt = now();
   const sections: SectionReport[] = [];
+  const deadline = Date.now() + budgetMs;
+  let cutShort = false;
 
-  for (const [city, town] of Object.entries(TOWNS)) {
+  outer: for (const [city, town] of Object.entries(TOWNS)) {
     for (const section of SECTIONS) {
-      if (sections.length > 0) await pause(PAUSE_MS);
+      if (sections.length > 0) {
+        // Время вышло: непрочитанные разделы подождут следующей ночи.
+        // Пометки исчезнувших в них нет — она ставится только по
+        // прочитанному до конца разделу, так что пропуск ничего не портит.
+        if (Date.now() >= deadline) {
+          cutShort = true;
+          break outer;
+        }
+        await pause(PAUSE_MS);
+      }
       sections.push(
         await crawlSection(section.deal, section.kind, section.path, city, town, startedAt),
       );
@@ -330,11 +370,14 @@ export async function crawlMarket(): Promise<CrawlReport> {
   // Дата публикации — только если выдача вообще читалась. Когда
   // площадка лежит, незачем долбиться к ней ещё сорок раз подряд.
   const anyPages = sections.some((s) => s.pages > 0);
-  const dated = anyPages ? await datePublications(LISTINGS_PER_RUN) : 0;
+  const dated = anyPages && !cutShort
+    ? await datePublications(LISTINGS_PER_RUN, deadline)
+    : 0;
+  if (Date.now() >= deadline) cutShort = true;
 
   // Свои объявления — после рынка: порядок важен только тем, что
   // площадку не стоит звать двумя проходами одновременно.
-  const dealer = await crawlDealer();
+  const dealer = await crawlDealer(deadline + DEALER_EXTRA_MS);
 
   const size = await marketSize();
   return {
@@ -352,5 +395,6 @@ export async function crawlMarket(): Promise<CrawlReport> {
     // сменила адреса. Это отдельный ответ, а не «прогон прошёл, нашли 0»:
     // ноль по недоступности и ноль по пустому рынку лечатся по-разному.
     unreachable: sections.every((s) => s.pages === 0) && dealer.pages === 0,
+    cutShort,
   };
 }

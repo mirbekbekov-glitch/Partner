@@ -165,8 +165,9 @@ import { agentMonths } from '@/lib/db/stats';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
-  SECTIONS, TOWNS, bumpedAt, dealerUrl, foundCount, kindOf, listingVerdict,
-  parseListingPage, parsePrices, parseSearchPage, searchUrl, sellerOf, specsOf,
+  SECTIONS, TOWNS, bumpedAt, dealerUrl, fetchListingStatus, fetchSearchPage,
+  foundCount, kindOf, listingVerdict, parseListingPage, parsePrices,
+  parseSearchPage, searchUrl, sellerOf, specsOf,
 } from '@/lib/market/house-kg';
 import {
   confirmGone, estimate, markGone, marketLookalikes, marketSize, observedRate,
@@ -174,7 +175,7 @@ import {
   touchSeen,
 } from '@/lib/db/market';
 import { crawlSection } from '@/lib/market/crawl';
-import { STALE_DAYS } from '@/lib/market/gone';
+import { STALE_DAYS, verifyGone } from '@/lib/market/gone';
 import {
   FIRST_DEEP_PAGE, allSections, crawlDeep, depthLeft, pagesOf, pickDue,
   type Section,
@@ -6282,6 +6283,83 @@ export default {
     check('но внимание разделу зачтено — очередь идёт дальше',
       silentRow !== undefined && silentRow.readAt > '2026-12-03',
       `дата чтения ${silentRow?.readAt}`);
+
+    // Предел времени порции (22 декабря 2026 площадка отвечала по
+    // двадцать секунд, и порция не укладывалась в прогон). Каждая
+    // страница — свои объявления, чтобы конец раздела не наступил сам.
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const page = Number(String(input).match(/[?&]page=(\d+)/)?.[1] ?? '1');
+      return new Response(
+        houseKgPage
+          .replace(/\/details\/([^"?#]+)/g, `/details/b${page}-$1`)
+          .replaceAll('Бишкек', DEEP_CITY),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const resetCursor = () => db.prepare(
+      `update market_cursors set next_page = 40, last_ids = 'x', swept_at = null,
+              read_at = '2026-01-01T00:00:00Z'
+        where deal_type = ? and kind = ? and city = ?`,
+    ).bind(pickMe.deal, pickMe.kind, pickMe.city).run();
+
+    await resetCursor();
+    const deepNoTime = await crawlDeep(10, 0);
+    const noTimeRow = (await cursors()).find((c) => c.deal === pickMe.deal
+      && c.kind === pickMe.kind && c.city === pickMe.city);
+    check('вышедшее время порции не запрашивает ни страницы',
+      deepNoTime.pages === 0 && deepNoTime.swept === false
+      && noTimeRow?.nextPage === 40,
+      `страниц ${deepNoTime.pages}, закладка ${noTimeRow?.nextPage}`);
+
+    // Пауза между страницами — секунда, так что за полторы секунды
+    // успевает одна-две страницы из десяти, и закладка встаёт за ними.
+    await resetCursor();
+    const deepShort = await crawlDeep(10, 1500);
+    const shortRow = (await cursors()).find((c) => c.deal === pickMe.deal
+      && c.kind === pickMe.kind && c.city === pickMe.city);
+    check('порция останавливается по времени и сохраняет прочитанное',
+      deepShort.pages >= 1 && deepShort.pages < 10 && deepShort.swept === false
+      && shortRow?.nextPage === 40 + deepShort.pages,
+      `страниц ${deepShort.pages}, закладка ${shortRow?.nextPage}`);
+
+    // Предел ожидания ответа: каждый запрос к площадке идёт с сигналом
+    // отмены, иначе один зависший запрос держит весь прогон.
+    let searchSignal: unknown = null;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      searchSignal = init?.signal ?? null;
+      return new Response('', { status: 200 });
+    }) as typeof fetch;
+    await fetchSearchPage('https://www.house.kg/kupit-kvartiru');
+    check('страница выдачи запрашивается с пределом ожидания',
+      searchSignal instanceof AbortSignal, String(searchSignal));
+    let statusSignal: unknown = null;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      statusSignal = init?.signal ?? null;
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+    await fetchListingStatus('https://www.house.kg/details/1');
+    check('страница объявления запрашивается с пределом ожидания',
+      statusSignal instanceof AbortSignal, String(statusSignal));
+
+    // Сорванный ожиданием запрос — это молчание, а не авария.
+    globalThis.fetch = (async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }) as typeof fetch;
+    check('выдача по истечении ожидания даёт «молчит»',
+      (await fetchSearchPage('https://www.house.kg/kupit-kvartiru')) === null);
+    check('объявление по истечении ожидания даёт «неизвестно»',
+      (await fetchListingStatus('https://www.house.kg/details/1')) === 'unknown');
+
+    // Проверка исчезнувших с вышедшим временем не спрашивает никого.
+    let goneAsked = 0;
+    globalThis.fetch = (async () => {
+      goneAsked++;
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+    const goneNoTime = await verifyGone(12, 0);
+    check('проверка исчезнувших с вышедшим временем никого не спрашивает',
+      goneNoTime.asked === 0 && goneAsked === 0,
+      `спрошено ${goneNoTime.asked}, запросов ${goneAsked}`);
 
     globalThis.fetch = deepFetch;
     await db.prepare('delete from market_listings where city = ?').bind(DEEP_CITY).run();
