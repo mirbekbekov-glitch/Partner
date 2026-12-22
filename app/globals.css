@@ -2757,7 +2757,7 @@ a.agent-row:hover { background: var(--sunk); }
 /* Булавки — белые с тёмной ценой; красная только та, которую выбрали.
    Скопления тёмные: красных кругов на карте было больше, чем объектов. */
 .look .map-price > span { background: var(--panel); border-color: transparent; border-radius: 12px;
-  padding: 7px 12px; font-size: 0.875rem; box-shadow: 0 4px 14px -4px rgb(0 0 0 / .4); }
+  padding: 5px 10px; box-shadow: 0 4px 14px -4px rgb(0 0 0 / .4); }
 .look .map-price.on > span { background: var(--accent); color: var(--accent-fg); }
 .look .map-cluster > span { background: var(--pick-bg); color: var(--pick-fg); border-color: var(--panel); }
 @media (min-width: 1800px) { .look .map-page { max-width: calc(min(2100px, 94vw) - 36px); } }
@@ -2770,3 +2770,27 @@ a.agent-row:hover { background: var(--sunk); }
   .look .map-canvas { order: -1; }
 }
 @media (pointer: coarse), (max-width: 760px) { .look .map-money a { min-height: 40px; min-width: 44px; } }
+
+/* --- Заявка в новом виде -------------------------------------------------
+   Заголовок по центру прямо на фоне, без своей полосы, и форма карточкой
+   под ним. Выбранное в развилках тёмное: красным остаётся «Отправить». */
+.look .hero-slim { display: block; margin: 0; padding: 0; background: none; border-radius: 0; }
+.look .hero-slim .hero-in { padding-block: 48px 28px; gap: 14px; }
+.look .hero-slim h1 { font-size: clamp(32px, 4vw, 52px); max-width: 800px; }
+.look .reqconsole { margin: 0 auto 56px; padding: clamp(18px, 3vw, 36px); border-radius: 28px; }
+.look .seg legend { font-size: 0.875rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.look .seg label { min-height: 48px; box-sizing: border-box; border-color: transparent; border-radius: 12px;
+  background: var(--sunk); }
+.look .seg label:hover { border-color: var(--edge); }
+.look .seg label:has(input:checked) { background: var(--pick-bg); border-color: var(--pick-bg); color: var(--pick-fg); }
+.look .seg input { accent-color: var(--accent); }
+.look .reqform textarea { border-color: transparent; border-radius: 12px; background: var(--sunk); }
+.look .reqform textarea:focus { border-color: var(--accent); }
+.look .consent { border-radius: 14px; padding: 16px 18px; }
+.look .reqform .go { min-height: 56px; border-radius: 14px; padding: 0 36px; font-size: 1rem; }
+.look .sent-plate { border-radius: 18px; }
+@media (max-width: 680px) {
+  .look .hero-slim { padding: 0; }
+  .look .hero-slim .hero-in { padding: 28px 18px 20px; }
+  .look .reqconsole { border-radius: 22px; padding: 16px; }
+}
