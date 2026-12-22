@@ -16,7 +16,11 @@ import { useEffect, useRef, useState } from 'react';
  * вышло. Тогда показываем то же, что и у объекта без фото, — рисунок,
  * который передан сюда готовым.
  */
-export function Photo({ src, fallback }: { src: string; fallback: React.ReactNode }) {
+export function Photo({ src, fallback, eager }: {
+  src: string; fallback: React.ReactNode;
+  /** Снимок первого экрана: грузить сразу, а не когда до него долистают. */
+  eager?: boolean;
+}) {
   const ref = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState(false);
   // Появление из прозрачности после загрузки (п.6). Картинка из разметки
@@ -35,7 +39,8 @@ export function Photo({ src, fallback }: { src: string; fallback: React.ReactNod
 
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img ref={ref} src={src} alt="" loading="lazy"
+    <img ref={ref} src={src} alt="" loading={eager ? 'eager' : 'lazy'}
+         fetchPriority={eager ? 'high' : undefined}
          className={loaded ? 'ph loaded' : 'ph'}
          onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
   );

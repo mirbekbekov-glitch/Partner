@@ -11,7 +11,7 @@ import {
   firstPhoto, daysSince, moneySign, priceView,
   SORTS, publicMoney, type CatalogFilters,
 } from '@/lib/catalog-params';
-import { thumbOf } from '@/lib/photo-url';
+import { cardOf, isOwnPhoto } from '@/lib/photo-url';
 import { partnerOffers } from '@/lib/db/cobroke';
 import type { Money } from '@/lib/fx';
 import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '@/lib/i18n';
@@ -232,16 +232,25 @@ async function CatalogBody({
     fresh: d.sortFresh, cheap: d.sortCheap, big: d.sortBig,
   };
 
+  // Снимок первого экрана — настоящий объект из этой же выдачи, а не
+  // картинка для настроения: рядом с ним стоят его цена и дата проверки, и
+  // нажатие открывает его. Сначала ищем снимок из своего хранилища: он
+  // полного размера и не пропадёт вместе с чужим сайтом. Снимка нет ни у
+  // кого — на его месте остаётся рисунок лестницы.
+  const withPhoto = rows.filter((o) => firstPhoto(o.photos));
+  const shown = withPhoto.find((o) => isOwnPhoto(firstPhoto(o.photos)!)) ?? withPhoto[0] ?? null;
+  const shownFresh = shown ? freshWordIn(lang, daysSince(shown.actual_at)) : '';
+
   return (
-    <>
+    <div className="home">
       {/* Разметка агентства: кто стоит за каталогом. Из неё поисковик и
           AI-поиск собирают карточку «Liberterra» — см. lib/agency-schema.ts. */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(agencySchema()) }} />
       <CatalogHeader lang={lang} money={money} />
 
+      <div className="wrap">
       <section className="hero">
-        <HeroArt />
-        <div className="hero-in wrap">
+        <div className="hero-in">
           <span className="eyebrow">Liberterra · {placeName(cities, d)}</span>
           <h1>{d.heroTitle} <em>{d.heroEm}</em></h1>
 
@@ -298,7 +307,27 @@ async function CatalogBody({
             <p className="hero-note">{d.heroNote}</p>
           </div>
         </div>
+        <div className="hero-pic">
+          {shown ? (
+            <>
+              <Photo src={firstPhoto(shown.photos)!} fallback={<HeroArt />} eager />
+              <Link className="hero-obj" href={`/${lang}/objects/${shown.slug ?? shown.id}`}>
+                <b className="num">
+                  {priceView(lang, shown.price, shown.currency, money, rate).main}
+                  {shown.deal_type === 'rent' ? (
+                    <small>{deal === 'daily' ? d.perDay : d.perMonth}</small>
+                  ) : null}
+                </b>
+                <span>
+                  {shown.address}{shown.area ? `, ${shown.area} ${d.sqm}` : ''}
+                </span>
+                <span className="hero-ok"><Check />{d.confirmedBy} {shownFresh}</span>
+              </Link>
+            </>
+          ) : <HeroArt />}
+        </div>
       </section>
+      </div>
 
       {/* ЧЕМ ЭТА БАЗА ОТЛИЧАЕТСЯ ОТ ДОСКИ ОБЪЯВЛЕНИЙ — числами.
           «Проверенные объекты» в заголовке не отвечает на вопрос «кем и
@@ -441,11 +470,11 @@ async function CatalogBody({
             </div>
           ) : (
             rows.map((o, i) => {
-              // В списке — миниатюра. Карточка показывает снимок размером
+              // В списке — уменьшенный кадр. Карточка показывает снимок размером
               // с ладонь, а на странице каталога их десяток: полные
               // снимки стоили бы посетителю мегабайты за то, чего он не
               // увидит. На странице самого объекта берётся полный.
-              const photo = thumbOf(firstPhoto(o.photos) ?? '') || null;
+              const photo = cardOf(firstPhoto(o.photos) ?? '') || null;
               const days = daysSince(o.actual_at);
               const fresh = freshWordIn(lang, days);
               const facade = <Facade o={o} alt={d.drawingAlt} />;
@@ -571,6 +600,6 @@ async function CatalogBody({
       <RequestPitch lang={lang} />
 
       <CatalogFooter lang={lang} />
-    </>
+    </div>
   );
 }

@@ -26,14 +26,14 @@ const line = (width: CSSProperties['width'], height: number): CSSProperties => (
 
 export function CatalogSkeleton() {
   return (
-    <div aria-busy="true">
+    <div className="home" aria-busy="true">
       <p className="sr" role="status">Загрузка каталога…</p>
 
-      {/* Шапка: та же .hero/.hero-in, чтобы высота совпала с настоящей и
-          пульт поиска ниже не подпрыгнул (у .console отрицательный
-          margin-top — он наезжает на низ шапки). */}
+      {/* Первый экран: те же .hero/.hero-in/.hero-pic, чтобы высота совпала
+          с настоящей и пульт поиска ниже не подпрыгнул. */}
+      <div className="wrap">
       <section className="hero" aria-hidden="true">
-        <div className="hero-in wrap">
+        <div className="hero-in">
           <div className="skel skel-line" style={line(180, 12)} />
           <div className="skel" style={{ ...line('min(900px, 64vw)', 88), maxWidth: '100%', borderRadius: 10 }} />
           <div className="skel skel-line" style={{ ...line('min(48ch, 100%)', 16), marginTop: 4 }} />
@@ -46,7 +46,9 @@ export function CatalogSkeleton() {
             <div className="skel skel-line" style={line('min(46ch, 100%)', 14)} />
           </div>
         </div>
+        <div className="hero-pic"><div className="skel skel-pic" /></div>
       </section>
+      </div>
 
       <div className="wrap">
         {/* Пульт поиска */}
