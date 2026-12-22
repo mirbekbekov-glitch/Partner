@@ -2522,3 +2522,140 @@ a.agent-row:hover { background: var(--sunk); }
   .wa-bubble { width: 48px; height: 48px; }
   .wa-list { bottom: 60px; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ГЛАВНАЯ — новый вид (макет от 23.12.2026)
+
+   Светлый нейтральный фон, белые скруглённые карточки, фирменный красный
+   только на главном действии; выбранное — почти чёрным. Две красные вещи
+   рядом перестают быть главными обе.
+
+   Всё под .home: пульт, карточки и полоса заявки стоят и на других
+   страницах (карта, подборки, избранное), и те переедут своим шагом.
+   Цвета меняются токенами, поэтому правила ниже одни на обе темы.
+   ═══════════════════════════════════════════════════════════════════ */
+.home {
+  --bg: #F3F4F6; --panel: #FFFFFF; --sunk: #F3F4F6; --line: #DDE1E7; --edge: #C6CCD6;
+  --fg: #14161A; --muted: #5A606B; --chip-fg: #454B55; --ink: #0E1116;
+  --pick-bg: #14161A; --pick-fg: #FFFFFF;
+  /* Рисованный фасад вместо фото: тот же рисунок в холодных серых. */
+  --sky-1: #DCE4EA; --sky-2: #EBEEF2;
+  --wall: #C3C9D2; --wall-2: #D3D8DF; --wall-3: #B3BAC5; --wall-dark: #9AA3B0;
+  background: var(--bg); color: var(--fg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .home {
+    --bg: #131417; --panel: #1E2024; --sunk: #2A2D33; --line: #34383F; --edge: #474C55;
+    --fg: #ECEDEF; --muted: #A2A8B3; --chip-fg: #C5C9D1; --ink: #0B0C0E;
+    --pick-bg: #ECEDEF; --pick-fg: #14161A;
+    --sky-1: #2B3036; --sky-2: #23262B;
+    --wall: #454A53; --wall-2: #4E545E; --wall-3: #3C4149; --wall-dark: #34383F;
+  }
+}
+:root[data-theme='dark'] .home {
+  --bg: #131417; --panel: #1E2024; --sunk: #2A2D33; --line: #34383F; --edge: #474C55;
+  --fg: #ECEDEF; --muted: #A2A8B3; --chip-fg: #C5C9D1; --ink: #0B0C0E;
+  --pick-bg: #ECEDEF; --pick-fg: #14161A;
+  --sky-1: #2B3036; --sky-2: #23262B;
+  --wall: #454A53; --wall-2: #4E545E; --wall-3: #3C4149; --wall-dark: #34383F;
+}
+
+/* Первый экран: белая карточка, слева слова и действие, справа объект. */
+.home .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px;
+  margin-top: 20px; padding: 16px; background: var(--panel); border-radius: 28px; }
+.home .hero::after { display: none; }
+.home .hero-in { padding: clamp(20px, 3vw, 48px); justify-content: center; gap: 18px; }
+.home .hero h1 { max-width: none; font-size: clamp(32px, 3.7vw, 60px); line-height: 1.06; font-weight: 700; }
+.home .hero-go { margin-top: 6px; padding: 0; border: 0; gap: 14px; }
+.home .go-head { color: var(--fg); }
+.home .go-main, .home .go-side { min-height: 54px; padding: 0 26px; border-radius: 14px; }
+.home .go-side { background: var(--sunk); border-color: transparent; }
+/* В тёмной теме красный светлее, и белая подпись на нём бледнела: цвет
+   подписи берётся из пары к красному, как у «Найти». */
+.home .go-main { color: var(--accent-fg); }
+.home .hero-pic { position: relative; min-height: 520px; border-radius: 18px; overflow: hidden;
+  background: var(--sunk); }
+.home .hero-pic > img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Рисунок лестницы в своей рамке: держать полосу страницы ему больше не
+   нужно, и прятаться под пульт — тоже. */
+.home .hero-art { max-width: none; padding: 0; }
+.home .hero-art img { width: 100%; min-width: 0; height: 100%; object-position: center; transform: none; }
+.hero-obj { position: absolute; left: 16px; bottom: 16px; z-index: 1; max-width: calc(100% - 32px);
+  display: flex; flex-direction: column; gap: 3px; padding: 14px 18px; border-radius: 14px;
+  background: var(--panel); color: var(--fg); text-decoration: none; font-size: 0.875rem; }
+.hero-obj b { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; }
+.hero-obj small { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.hero-obj > span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-obj > .hero-ok { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--fg); }
+.hero-obj:hover b { color: var(--accent); }
+
+/* Пульт поиска: больше не наезжает на первый экран, а стоит под ним. */
+.home .console { margin-top: 16px; border: 0; border-radius: 24px; box-shadow: none; padding: 14px; }
+.home .tabs { padding: 0; gap: 4px; border: 0; }
+.home .tab { min-height: 44px; box-sizing: border-box; padding: 11px 18px; border-radius: 12px; }
+.home .tab[aria-current='true'] { background: var(--pick-bg); color: var(--pick-fg); }
+.home .tab[aria-current='true']::after { display: none; }
+.home .console .row { padding: 14px 0 12px; }
+.home .console .row.sub { padding: 0; }
+.home .console .more { padding: 0 0 4px; }
+.home .cell label, .home .pick-label { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.home .cell input:not([type='checkbox']), .home .cell select, .home .pick-btn {
+  min-height: 50px; border-radius: 12px; background: var(--sunk); border-color: transparent; }
+.home .cell:has(select)::after { bottom: 22px; }
+.home .cell input:focus, .home .cell select:focus { border-color: var(--accent); }
+/* Полей семь, и на ноутбуке кнопка одна падала на вторую строку: поля
+   просят меньше, а упавшая всё-таки кнопка занимает строку целиком. */
+.home .console .row > .cell { flex-basis: 118px; }
+.home .console .row > .cell.wide { flex-basis: 170px; }
+.home .console .go { flex: 1 0 auto; min-height: 50px; border-radius: 12px; padding-inline: 28px; font-size: 1rem; }
+
+/* Отбор и порядок: выбранное тёмным, красный остаётся за «Найти». */
+.home .zone, .home .sort { min-height: 40px; display: inline-flex; align-items: center; gap: 6px;
+  box-sizing: border-box; border-color: transparent; border-radius: 12px; font-size: 0.875rem; }
+.home .zone[aria-current='true'], .home .sort[aria-current='true'] {
+  background: var(--pick-bg); border-color: var(--pick-bg); color: var(--pick-fg); }
+.home .views { border-color: transparent; border-radius: 12px; }
+.home .views .view { padding-block: 10px; text-decoration: none; }
+.home .views .view.on { background: var(--pick-bg); color: var(--pick-fg); }
+.home .strip { padding-top: 48px; }
+.home .strip h2 { font-size: clamp(1.625rem, 2.6vw, 2.375rem); font-weight: 700; letter-spacing: -.025em; }
+
+/* Карточка объекта: снимок в рамке из белого, цена крупно. */
+.home .item { padding: 10px; border-color: transparent; border-radius: 22px; }
+.home .item:hover { border-color: transparent; }
+.home .item .stair, .home .pic::after { display: none; }
+/* Снимок отступил от края карточки на 10 px — сердечко отступает с ним. */
+.home .fav-float { top: 20px; right: 20px; }
+.home .none-card { border-color: transparent; border-radius: 22px; }
+.home .pic { aspect-ratio: 4 / 3; border-radius: 14px; }
+.home .info { padding: 16px 8px 8px; }
+.home .price { font-size: 1.625rem; font-weight: 700; }
+.home .ok-mark { font-size: 0.8125rem; color: var(--fg); }
+.home .fact { font-size: 0.8125rem; border-radius: 8px; }
+/* Тип сделки говорит, что это за раздел, и кричать ему незачем. */
+.home .flag.deal { background: rgba(14, 17, 22, .82); color: #FFFFFF; }
+
+/* Полоса заявки — карточкой в той же колонке, а не во весь экран. */
+.home .pitch { max-width: calc(min(1680px, 94vw) - 36px); margin: 0 auto 56px; border-radius: 28px; }
+.home .pitch-in { max-width: none; padding: clamp(24px, 4.4vw, 64px); }
+.home .pitch-go { min-height: 54px; border-radius: 14px; box-sizing: border-box; }
+.home .steps li, .home .steps li:nth-child(2), .home .steps li:nth-child(3) { margin-left: 0; }
+
+@media (min-width: 1800px) { .home .pitch { max-width: calc(min(2100px, 94vw) - 36px); } }
+@media (max-width: 1199px) { .home .pitch { max-width: none; margin-inline: 18px; } }
+@media (max-width: 900px) {
+  .home .hero { grid-template-columns: minmax(0, 1fr); }
+  .home .hero-pic { min-height: 0; aspect-ratio: 16 / 10; }
+}
+@media (max-width: 680px) {
+  .home .hero { padding: 8px; border-radius: 24px; margin-top: 12px; gap: 0; }
+  .home .hero-in { padding: 20px 12px 14px; }
+  /* Снимок первым: на телефоне он и есть первое впечатление. */
+  .home .hero-pic { order: -1; aspect-ratio: 3 / 2; border-radius: 17px; }
+  /* Снимок здесь в ладонь: на нём остаются цена и дата проверки, иначе
+     подпись закрывала сам дом. Адрес есть в карточке ниже. */
+  .home .hero-obj { left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 8px 12px; gap: 0; font-size: 0.8125rem; }
+  .home .hero-obj b { font-size: 1.0625rem; }
+  .home .hero-obj > span:not(.hero-ok) { display: none; }
+  .home .console { border-radius: 20px; padding: 10px; }
+}

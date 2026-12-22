@@ -55,6 +55,20 @@ function foreignThumb(url: string): string {
   return url;
 }
 
+/**
+ * Кадр для карточки каталога: крупнее миниатюры, мельче полного.
+ *
+ * Карточка шириной 330–650 точек, а миниатюра house.kg — 240×180: на
+ * витрине она растягивалась втрое и выходила мутной. 640×480 у того же
+ * хранилища есть (проверено на всех объектах витрины 23.12.2026) и весит
+ * в разы меньше полного. Своя миниатюра и так 640 точек по ширине.
+ */
+export function cardOf(url: string): string {
+  const small = thumbOf(url);
+  if (isOwnPhoto(url)) return small;
+  return small.replace(HOUSE_THUMB, '_640x480').replace(/([?&]sz=)w240\b/i, '$1w640');
+}
+
 /** Миниатюра снимка — или он сам, если миниатюры быть не может. */
 export function thumbOf(url: string): string {
   if (!isOwnPhoto(url)) return foreignThumb(url);
