@@ -1942,9 +1942,10 @@ a.agent-row:hover { background: var(--sunk); }
 /* Высота шапки. Отдельной переменной, потому что карта обязана занять
    ровно остаток экрана: промахнись на десять пикселей — и под картой
    появится полоса прокрутки, которой на этой странице быть не должно.
-   Значение — из самой шапки: 40 px кнопка + 9 px отступ сверху и снизу
-   + 1 px черта. Меняется шапка — меняется здесь, и это видно в рецензии. */
-:root { --header-h: 59px; }
+   Значение — из самой шапки: 52 px группа разделов + 9 px отступ сверху
+   и снизу + 1 px черта. Меняется шапка — меняется здесь, и это видно в
+   рецензии. */
+:root { --header-h: 71px; }
 .map-page { display: grid; grid-template-columns: 380px 1fr;
   height: calc(100dvh - var(--header-h)); min-height: 420px; }
 .map-canvas { height: 100%; width: 100%; background: var(--sunk); }
@@ -2734,3 +2735,38 @@ a.agent-row:hover { background: var(--sunk); }
   .sheet, .look .tour, .look .desc { border-radius: 20px; margin-bottom: 12px; }
   .look .spec { flex-basis: 120px; padding: 12px 14px; }
 }
+
+/* --- Карта в новом виде --------------------------------------------------
+   Пульт карточкой, под ним карта со списком — вторая карточка в той же
+   колонке, а не полоса от края до края. */
+.look .map-console { padding-block: 16px 0; }
+.look .map-console > .views { background: var(--panel); }
+.look .map-console .console { margin-top: 12px; }
+.look .map-page { max-width: calc(min(1680px, 94vw) - 36px); margin: 16px auto 24px; overflow: hidden;
+  background: var(--panel); border-radius: 24px; }
+.look .map-side { background: var(--panel); }
+.look .map-head { padding: 18px 20px; gap: 8px; }
+.look .map-head b { font-size: 1.375rem; font-weight: 700; letter-spacing: -.02em; }
+.look .map-card { padding: 14px 20px; }
+.look .map-card .price { font-size: 1.1875rem; }
+.look .map-card .addr { font-size: 0.9375rem; font-weight: 600; }
+.look .map-money a { min-height: 34px; min-width: 38px; border-color: transparent; border-radius: 10px;
+  background: var(--sunk); box-sizing: border-box; }
+.look .map-money a.on { background: var(--pick-bg); color: var(--pick-fg); }
+.look .map-money a:hover:not(.on) { color: var(--fg); border-color: var(--edge); }
+/* Булавки — белые с тёмной ценой; красная только та, которую выбрали.
+   Скопления тёмные: красных кругов на карте было больше, чем объектов. */
+.look .map-price > span { background: var(--panel); border-color: transparent; border-radius: 12px;
+  padding: 7px 12px; font-size: 0.875rem; box-shadow: 0 4px 14px -4px rgb(0 0 0 / .4); }
+.look .map-price.on > span { background: var(--accent); color: var(--accent-fg); }
+.look .map-cluster > span { background: var(--pick-bg); color: var(--pick-fg); border-color: var(--panel); }
+@media (min-width: 1800px) { .look .map-page { max-width: calc(min(2100px, 94vw) - 36px); } }
+@media (max-width: 1199px) { .look .map-page { max-width: none; margin-inline: 18px; } }
+/* На телефоне карта сверху, список под ней. Так и задумывалось, но строки
+   сетки перебивало правило страницы с пультом, а в разметке список стоит
+   первым: карта оказывалась под всем списком, и до неё не долистывали. */
+@media (max-width: 860px) {
+  .look .map-page { border-radius: 20px; min-height: 0; grid-template-rows: 55vh auto; }
+  .look .map-canvas { order: -1; }
+}
+@media (pointer: coarse), (max-width: 760px) { .look .map-money a { min-height: 40px; min-width: 44px; } }

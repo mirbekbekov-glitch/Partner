@@ -139,7 +139,7 @@ export default async function MapPage({
   };
 
   return (
-    <>
+    <div className="look">
       <CatalogHeader lang={lang} />
       {failed ? null : (
         <div className="wrap map-console">
@@ -167,6 +167,6 @@ export default async function MapPage({
           tiles={tileSource()}
         />
       )}
-    </>
+    </div>
   );
 }
