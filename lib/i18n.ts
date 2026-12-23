@@ -131,6 +131,9 @@ type Dict = {
   // app/layout.tsx ('%s — Liberterra'). Если вписать бренд сюда, во вкладке
   // и в выдаче он удвоится.
   siteTitle: string; siteDescription: string; drawingAlt: string;
+  /* Просмотр снимков на весь экран. */
+  shotsAll: (n: number) => string; shotOpen: (i: number) => string;
+  shotPrev: string; shotNext: string; shotClose: string; shotsLabel: string;
   // Полоса «оставьте заявку» на главной
   pitchEyebrow: string; pitchTitle: string; pitchLede: string; pitchButton: string;
   pitchStep1: string; pitchStep1Note: string;
@@ -319,6 +322,9 @@ const ru: Dict = {
   siteTitle: 'Недвижимость в Бишкеке: аренда и продажа',
   siteDescription: 'Liberterra: квартиры, дома и коммерческая недвижимость в Бишкеке.',
   drawingAlt: 'Рисунок вместо фотографии',
+  shotsAll: (n) => `Все фото: ${n}`,
+  shotOpen: (i) => `Открыть фото ${i}`,
+  shotPrev: 'Предыдущее фото', shotNext: 'Следующее фото', shotClose: 'Закрыть', shotsLabel: 'Фотографии объекта',
   forAgentsShort: 'Вход',
   city: 'Бишкек',
   tabBuy: 'Купить', tabRent: 'Снять',
@@ -532,6 +538,9 @@ const ky: Dict = {
   siteTitle: 'Бишкектеги кыймылсыз мүлк: ижара жана сатуу',
   siteDescription: 'Liberterra: Бишкектеги батирлер, үйлөр жана коммерциялык мүлк.',
   drawingAlt: 'Сүрөттүн ордуна тартылган сүрөт',
+  shotsAll: (n) => `Бардык сүрөттөр: ${n}`,
+  shotOpen: (i) => `${i}-сүрөттү ачуу`,
+  shotPrev: 'Мурунку сүрөт', shotNext: 'Кийинки сүрөт', shotClose: 'Жабуу', shotsLabel: 'Объекттин сүрөттөрү',
   forAgentsShort: 'Кирүү',
   city: 'Бишкек',
   tabBuy: 'Сатып алуу', tabRent: 'Ижарага алуу',
@@ -744,6 +753,9 @@ const en: Dict = {
   siteTitle: 'Real estate in Bishkek: for sale and for rent',
   siteDescription: 'Liberterra: flats, houses and commercial property in Bishkek.',
   drawingAlt: 'Drawing shown instead of a photo',
+  shotsAll: (n) => `All photos: ${n}`,
+  shotOpen: (i) => `Open photo ${i}`,
+  shotPrev: 'Previous photo', shotNext: 'Next photo', shotClose: 'Close', shotsLabel: 'Property photos',
   forAgentsShort: 'Log in',
   city: 'Bishkek',
   tabBuy: 'Buy', tabRent: 'Rent',
@@ -956,6 +968,9 @@ const zh: Dict = {
   siteTitle: '比什凯克房产：出售与出租',
   siteDescription: 'Liberterra：比什凯克的公寓、住宅与商业地产。',
   drawingAlt: '以插图代替照片',
+  shotsAll: (n) => `全部照片：${n}`,
+  shotOpen: (i) => `打开第 ${i} 张照片`,
+  shotPrev: '上一张', shotNext: '下一张', shotClose: '关闭', shotsLabel: '房源照片',
   forAgentsShort: '登录',
   city: '比什凯克',
   tabBuy: '购买', tabRent: '租赁',

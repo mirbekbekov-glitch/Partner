@@ -179,6 +179,10 @@ export default async function PublicObject({
     caption: photos[i] ? o.photo_captions[photos[i]!] ?? null : null,
   }));
 
+  // Все снимки — для просмотра на весь экран. В сетке три, и до
+  // четвёртого раньше было не добраться вовсе.
+  const shots = photos.map((src) => ({ src, caption: o.photo_captions[src] ?? null }));
+
   const specs: [string, string][] = [
     ...(o.rooms ? [[d.roomsLabel, String(o.rooms)] as [string, string]] : []),
     ...(o.area ? [[d.areaLabel, `${o.area} ${d.sqm}`] as [string, string]] : []),
@@ -213,7 +217,7 @@ export default async function PublicObject({
       <div className="wrap">
         <Link className="back" href={`/${lang}`}>{d.toAll}</Link>
 
-        <Gallery slots={slots} />
+        <Gallery lang={lang} slots={slots} shots={shots} />
 
         <div className="detail">
           <div>
