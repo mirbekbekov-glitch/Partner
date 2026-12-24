@@ -4,6 +4,7 @@ import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { activeMandateId } from './objects';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
+import { partnerTerms } from './partner-terms';
 
 /**
  * Мандаты — вторая половина инварианта 1.
@@ -34,8 +35,10 @@ export type MandateRow = {
   valid_to: string | null;
   start_price_minor: number;
   commission_rule: string | null;
-  /** Процент от сделки, обещанный партнёру. Пусто — половина комиссии. */
+  /** Процент от сделки, обещанный партнёру. */
   partner_rate: number | null;
+  /** Или сумма в валюте объекта. Пусты оба — условие не названо. */
+  partner_fee_minor: number | null;
   listing_agent_id: string;
   contract_confirmed: number;
   document_url: string | null;
@@ -95,8 +98,10 @@ export type NewMandate = {
   contract_confirmed?: boolean;
   document_url?: string | null;
   commission_rule?: string | null;
-  /** Процент от сделки, обещанный партнёру. Пусто — половина комиссии. */
+  /** Процент от сделки, обещанный партнёру. */
   partner_rate?: number | null;
+  /** Или сумма. Названы оба — действует сумма. */
+  partner_fee_minor?: number | null;
 };
 
 /**
@@ -117,25 +122,6 @@ export type NewMandate = {
  * кто и когда завёл мандат, — и обратим: админ расторгает. Запрет же ломает
  * честный случай каждый раз.
  */
-/**
- * Процент партнёра из формы: от 0 до 100, дробный — или пусто.
- *
- * Дробный обязателен: 0,5 % при продаже — обычное условие, и в целых
- * процентах его не записать.
- *
- * Ноль разрешён и означает именно ноль: «клиентов ищу сам, делиться не
- * готов». Это честный ответ, и прятать его нельзя — иначе агент напишет
- * «1» и партнёр потратит время на звонок впустую.
- */
-function partnerRateValue(value: number | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  if (!Number.isFinite(value) || value < 0 || value > 100) {
-    throw new Invalid('Комиссия партнёру — процент от 0 до 100');
-  }
-  // Сотые доли процента рынку не нужны, а в базе дают длинный хвост.
-  return Math.round(value * 10) / 10;
-}
-
 export async function createMandate(input: NewMandate): Promise<MandateRow> {
   const agent = await requireAgent();
 
@@ -161,18 +147,18 @@ export async function createMandate(input: NewMandate): Promise<MandateRow> {
   const startPrice = input.start_price_minor ?? object.price_minor;
   if (!(startPrice > 0)) throw new Invalid('Цена по договору должна быть больше нуля');
 
-  const rate = partnerRateValue(input.partner_rate);
+  const partner = partnerTerms(input.partner_rate, input.partner_fee_minor, object.price_minor);
 
   await batch([
     stmt(
       `insert into mandates (id, object_id, kind, valid_from, valid_to,
                              start_price_minor, commission_rule, partner_rate,
-                             listing_agent_id,
+                             partner_fee_minor, listing_agent_id,
                              contract_confirmed, document_url, status,
                              created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
       id, input.object_id, input.kind, today(), input.valid_to ?? null,
-      startPrice, input.commission_rule ?? null, rate, agent.id,
+      startPrice, input.commission_rule ?? null, partner.rate, partner.fee, agent.id,
       flag(input.contract_confirmed ?? false),
       (input.document_url ?? '').trim() || null, at, at,
     ),
@@ -241,7 +227,10 @@ export async function terminateMandate(
  */
 export async function setMandateTerms(
   mandateId: string,
-  terms: { commission_rule?: string | null; partner_rate?: number | null },
+  terms: {
+    commission_rule?: string | null;
+    partner_rate?: number | null; partner_fee_minor?: number | null;
+  },
 ): Promise<MandateRow> {
   const agent = await requireAgent();
 
@@ -256,20 +245,27 @@ export async function setMandateTerms(
     throw new Forbidden('Условия комиссии меняет listing-агент договора или админ');
   }
 
-  const rate = partnerRateValue(terms.partner_rate);
+  const object = await one<{ price_minor: number }>(
+    'select price_minor from objects where id = ?', mandate.object_id,
+  );
+  if (!object) throw new NotFound('Объект не найден');
+
+  const partner = partnerTerms(terms.partner_rate, terms.partner_fee_minor, object.price_minor);
   const at = now();
 
   await batch([
     stmt(
-      `update mandates set commission_rule = ?, partner_rate = ?, updated_at = ?
+      `update mandates set commission_rule = ?, partner_rate = ?,
+                           partner_fee_minor = ?, updated_at = ?
         where id = ? and status = 'active'`,
-      terms.commission_rule ?? null, rate, at, mandateId,
+      terms.commission_rule ?? null, partner.rate, partner.fee, at, mandateId,
     ),
     // В журнал — что изменилось, а не новое состояние целиком: по этой
     // записи потом объясняют клиенту, почему доля стала другой.
     auditStmt('mandates', mandateId, 'update', agent.id, {
       commission_rule: { from: mandate.commission_rule, to: terms.commission_rule ?? null },
-      partner_rate: { from: mandate.partner_rate ?? null, to: rate },
+      partner_rate: { from: mandate.partner_rate ?? null, to: partner.rate },
+      partner_fee_minor: { from: mandate.partner_fee_minor ?? null, to: partner.fee },
     }),
   ]);
 

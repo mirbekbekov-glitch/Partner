@@ -42,6 +42,8 @@ type Props = {
     /** Нынешний процент комиссии. Пусто — работает базовое правило. */
     commission_percent: number | null;
     partner_rate: number | null;
+    /** Сумма партнёру в основных единицах валюты объекта. */
+    partner_fee: number | null;
   } | null;
 };
 
@@ -126,7 +128,8 @@ export function MandateForm({ objectId, dealType, price, currency, mandate }: Pr
           </div>
 
           <PartnerRate dealType={dealType} price={price} currency={currency}
-                       defaultValue={dec(mandate?.partner_rate)} />
+                       defaultValue={dec(mandate?.partner_rate)}
+                       defaultFee={dec(mandate?.partner_fee)} />
 
           <div className="field s4">
             <label className="key" htmlFor="document_url">Ссылка на документ</label>
@@ -145,7 +148,7 @@ export function MandateForm({ objectId, dealType, price, currency, mandate }: Pr
           </button>
 
           <p className="key">
-            Пусто — базовое правило и половина комиссии. Ноль значит ноль.
+            Пустая комиссия — базовое правило: {rent ? 'половина месяца' : '2 % от цены'}.
           </p>
           {state.error ? <p className="warn">{state.error}</p> : null}
         </form>

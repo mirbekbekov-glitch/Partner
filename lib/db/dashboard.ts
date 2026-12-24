@@ -169,7 +169,7 @@ type ClosedRow = {
 type OpenRow = {
   id: string; status: OpenStatus; la: string; ca: string; created_at: string;
   deal_type: 'rent' | 'sale'; price_minor: number; cur: string;
-  commission_rule: string | null; partner_rate: number | null; final_price_minor: number | null;
+  commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null; final_price_minor: number | null;
   address: string; client: string | null; moved_at: string | null;
 };
 
@@ -225,7 +225,7 @@ export async function dashboard(
       all<OpenRow>(
         `select d.id, d.status, d.listing_agent_id as la, d.closing_agent_id as ca,
                 d.created_at, o.deal_type, o.price_minor, o.currency as cur,
-                m.commission_rule, m.partner_rate, d.final_price_minor, o.address,
+                m.commission_rule, m.partner_rate, m.partner_fee_minor, d.final_price_minor, o.address,
                 -- Имя клиента — по тому же правилу видимости, что в списке
                 -- сделок (инвариант 4): участник сделки ещё не владелец контакта.
                 case when ${visible.sql} then c.name end as client,
@@ -349,7 +349,7 @@ export async function dashboard(
   const openDeals: Array<DashDeal & { weighted: number }> = open.map((d) => {
     const price = d.final_price_minor ?? d.price_minor;
     const total = commissionTotal(d.deal_type, price, parseRule(d.commission_rule));
-    const sh = commissionShares(total, { priceMinor: price, rate: d.partner_rate });
+    const sh = commissionShares(total, { priceMinor: price, rate: d.partner_rate, fee: d.partner_fee_minor });
     const usd = toUsd(shareOf(d.la, d.ca, sh.listing, sh.closing), d.cur);
     const moved = Date.parse(d.moved_at ?? d.created_at);
     return {

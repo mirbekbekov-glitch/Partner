@@ -1,7 +1,7 @@
 import 'server-only';
 import { all } from './sql';
 import { currentAgent } from './session';
-import { commissionShares, commissionTotal, parseRule } from './commission';
+import { commissionShares, commissionTotal, parseRule, partnerNamed } from './commission';
 import { fromMinor } from './money';
 
 /**
@@ -32,9 +32,11 @@ import { fromMinor } from './money';
  * бы верить обоим.
  */
 export type PartnerOffer = {
-  /** Процент от сделки. Пусто — условие не названо, и это половина комиссии. */
+  /** Назвал ли агент условие. Нет — витрина говорит «не указано», а не обещает за него. */
+  named: boolean;
+  /** Процент от сделки. Пусто — названа сумма или не названо ничего. */
   rate: number | null;
-  /** Сколько это в деньгах объекта. */
+  /** Сколько это в деньгах объекта. Пусто — условие не названо. */
   amount: number | null;
   currency: string;
 };
@@ -59,10 +61,10 @@ export async function partnerOffers(
       price_minor: number;
       currency: string;
       commission_rule: string | null;
-      partner_rate: number | null;
+      partner_rate: number | null; partner_fee_minor: number | null;
     }>(
       `select o.id, o.deal_type, o.price_minor, o.currency,
-              m.commission_rule, m.partner_rate
+              m.commission_rule, m.partner_rate, m.partner_fee_minor
          from objects o
          join mandates m on m.object_id = o.id and m.status = 'active'
         where o.id in (${part.map(() => '?').join(', ')})`,
@@ -72,11 +74,12 @@ export async function partnerOffers(
     for (const r of rows) {
       const total = commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule));
       const { closing } = commissionShares(total, {
-        priceMinor: r.price_minor, rate: r.partner_rate,
+        priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor,
       });
       found.set(r.id, {
+        named: partnerNamed(r),
         rate: r.partner_rate,
-        amount: fromMinor(closing),
+        amount: partnerNamed(r) ? fromMinor(closing) : null,
         currency: r.currency,
       });
     }
