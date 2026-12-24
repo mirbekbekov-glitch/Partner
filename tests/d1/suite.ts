@@ -5264,6 +5264,12 @@ export default {
     check('чужая ссылка миниатюры не получает',
       thumbOf('https://чужой.хостинг/1.jpg') === 'https://чужой.хостинг/1.jpg'
       && !isOwnPhoto('https://чужой.хостинг/1.jpg'));
+    // Номер объекта с house.kg не шестнадцатеричный, снимок всё равно наш.
+    const hk = '/photos/objects/hk-20693456a7b0c37ac7aa6-22336938/2400bad0-1c6d-4e28-9ed7-06880636b3a5.webp';
+    check('снимок объекта, пришедшего с house.kg, узнаётся как свой',
+      isOwnPhoto(hk) && thumbOf(hk) === `${hk}@thumb.webp`
+      && photoKey(hk) === hk.slice('/photos/'.length)
+      && !isOwnPhoto('/photos/objects/../2400bad0.webp'));
 
     // Чужие хранилища, которые умеют отдавать мелкий кадр, — просим их об
     // этом адресом. Список объектов тянул 7,5 МБ снимков ради картинок

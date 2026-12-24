@@ -89,7 +89,7 @@ export function photoUrl(key: string): string {
 
 /** Обратно: из пути в ключ. Чужие пути не принимаются. */
 export function photoKey(url: string): string | null {
-  const match = /^\/photos\/(objects\/[0-9a-f-]+\/[0-9a-f-]+\.[a-z]+)$/i.exec(url.trim());
+  const match = /^\/photos\/(objects\/[\w-]+\/[0-9a-f-]+\.[a-z]+)$/i.exec(url.trim());
   return match ? match[1] : null;
 }
 
