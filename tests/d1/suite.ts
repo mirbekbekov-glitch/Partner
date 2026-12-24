@@ -3252,16 +3252,35 @@ export default {
       check('валюта — валюта объекта', mine.get(flat.id)?.currency === 'KGS');
       check('без договора доли нет: делить нечего', !mine.has(noDeal.id));
 
-      // Условие не названо — половина комиссии: аренда, комиссия 50 000.
+      // Условие не названо: аренда, комиссия 50 000.
       const half = await createObject({
         kind: 'flat', deal_type: 'rent', address: 'Соброкеридж, половина',
         price_minor: 100_000_00, currency: 'KGS',
       });
       await createMandate({ object_id: half.id, kind: 'non_exclusive' });
       const halfOffer = (await partnerOffers([half.id])).get(half.id);
-      check('процент не назван — половина комиссии, 25 000',
-        halfOffer?.rate === null && halfOffer?.amount === 25_000,
+      check('условие не названо — витрина не обещает половину за агента',
+        halfOffer?.named === false && halfOffer.amount === null,
         JSON.stringify(halfOffer ?? null));
+
+      // Условие суммой: от цены не зависит и вытесняет процент.
+      const halfMandate = (await activeMandateOf(half.id))!;
+      await setMandateTerms(halfMandate.id, { partner_rate: 10, partner_fee_minor: 7_000_00 });
+      const feeOffer = (await partnerOffers([half.id])).get(half.id);
+      check('названа сумма — она и показана, процент не хранится',
+        feeOffer?.named === true && feeOffer.rate === null && feeOffer.amount === 7_000,
+        JSON.stringify(feeOffer ?? null));
+      const feeShares = commissionShares(50_000_00,
+        { priceMinor: 100_000_00, rate: null, fee: 7_000_00 });
+      check('в расчёте сделки партнёру уходит сумма, остальное нам',
+        feeShares.closing === 7_000_00 && feeShares.listing === 43_000_00);
+      await throws('сумма больше цены не принимается',
+        () => setMandateTerms(halfMandate.id, { partner_fee_minor: 100_001_00 }), Invalid);
+      await throws('сумма, которую не прочесть, — отказ, а не «пусто»',
+        () => setMandateTerms(halfMandate.id, { partner_fee_minor: Number.NaN }), Invalid);
+      await updateObject(half.id, { currency: 'USD' });
+      check('сменилась валюта — сумма снята: 7000 сомов не стали долларами',
+        (await partnerOffers([half.id])).get(half.id)?.named === false);
 
       // Главное условие: клиенту этих денег не видно.
       resetCookies();
@@ -5449,31 +5468,31 @@ export default {
     // долей нашей комиссии: «отдаю 1 % с продажи» — это и есть то, как
     // условие звучит на рынке.
     const price = 55_000_000;
-    const onePercent = commissionShares(total, { priceMinor: price, rate: 1 });
+    const onePercent = commissionShares(total, { priceMinor: price, rate: 1, fee: null });
     check('партнёру — названный процент от цены',
       onePercent.closing === 550_000, `вышло ${onePercent.closing}`);
     check('остальное ведущему агенту, и итог сходится',
       (onePercent.listing ?? 0) + (onePercent.closing ?? 0) === onePercent.total);
 
-    const halfPercent = commissionShares(total, { priceMinor: price, rate: 0.5 });
+    const halfPercent = commissionShares(total, { priceMinor: price, rate: 0.5, fee: null });
     check('дробный процент считается, а не округляется до целого',
       halfPercent.closing === 275_000, `вышло ${halfPercent.closing}`);
 
-    const none = commissionShares(total, { priceMinor: price, rate: 0 });
+    const none = commissionShares(total, { priceMinor: price, rate: 0, fee: null });
     check('ноль значит ноль, а не умолчание',
       none.closing === 0 && none.listing === total);
 
     // Обещано больше, чем берём сами: итогом становится обещанное, и у
     // ведущего агента ноль. Отрицательная доля прятала бы ошибку в
     // условиях за арифметикой.
-    const tooMuch = commissionShares(total, { priceMinor: price, rate: 3 });
+    const tooMuch = commissionShares(total, { priceMinor: price, rate: 3, fee: null });
     check('обещанное сверх своей комиссии не даёт отрицательной доли',
       tooMuch.closing === 1_650_000 && tooMuch.listing === 0
       && tooMuch.total === 1_650_000,
       `${tooMuch.listing}/${tooMuch.closing}/${tooMuch.total}`);
 
     check('процент не назван — прежнее правило, пополам',
-      commissionShares(total, { priceMinor: price, rate: null }).closing
+      commissionShares(total, { priceMinor: price, rate: null, fee: null }).closing
         === commissionShares(total).closing);
 
     const odd = commissionTotal('rent', 30_001);
@@ -7151,8 +7170,11 @@ export default {
       JSON.stringify(flats.map((o) => o.id)));
 
     const withMandate = flats.find((o) => o.id === 'pick-flat-1');
-    check('у объекта с мандатом считается комиссия и доля партнёра',
-      withMandate?.commission_total !== null && withMandate?.partner_amount !== null,
+    // Условие партнёру в этом договоре не названо: комиссию считаем, а
+    // долю за ведущего агента не обещаем.
+    check('у объекта с мандатом считается комиссия, а неназванная доля не выдумана',
+      withMandate !== undefined && withMandate.commission_total !== null
+      && withMandate.partner_amount === null,
       JSON.stringify({ c: withMandate?.commission_total, p: withMandate?.partner_amount }));
 
     check('подбор берёт ВЕСЬ пул, а не только свои объекты',

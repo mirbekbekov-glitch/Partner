@@ -33,6 +33,7 @@ import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
 import { ObjectActions } from '../ObjectActions';
+import { partnerWords } from '@/lib/partner-label';
 import { MandateForm } from '../MandateForm';
 import { TourEditor } from '../TourEditor';
 import { PhotoEditor } from '../PhotoEditor';
@@ -553,11 +554,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             mandate: mandate ? {
               kind: mandate.kind === 'exclusive' ? 'exclusive' : 'non_exclusive',
               confirmed: Boolean(mandate.contract_confirmed),
-              partner: mandate.partner_rate !== null
-                ? `${String(mandate.partner_rate).replace('.', ',')}%`
-                  + (mandate.partner_amount !== null
-                    ? ` · ${money(mandate.partner_amount, object.currency)}` : '')
-                : 'половина комиссии',
+              partner: partnerWords(mandate, object.currency),
             } : null,
             views: viewsTotal(views),
           }).map((part) => (
@@ -692,12 +689,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               <span>{money(mandate.commission_total, object.currency)}</span>
               <span className="key">партнёру</span>
               <span>
-                {mandate.partner_rate !== null
-                  ? `${String(mandate.partner_rate).replace('.', ',')}%`
-                  : 'половина комиссии'}
-                {mandate.partner_amount !== null
-                  ? ` · ${money(mandate.partner_amount, object.currency)}`
-                  : ''}
+                {partnerWords(mandate, object.currency)
+                  ?? <span className="warn">не указано</span>}
               </span>
             </>
           ) : (
@@ -725,6 +718,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               contract_confirmed: mandate.contract_confirmed === 1,
               commission_percent: mandate.commission_percent,
               partner_rate: mandate.partner_rate,
+              partner_fee: mandate.partner_fee_minor === null
+                ? null : mandate.partner_fee_minor / 100,
             } : null}
           />
         ) : null}

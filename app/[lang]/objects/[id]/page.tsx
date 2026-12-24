@@ -11,6 +11,7 @@ import { agencyLines } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
 import { partnerOffers } from '@/lib/db/cobroke';
+import { partnerLabel } from '@/lib/partner-label';
 import { FavButton } from '../../../FavButton';
 import { ShareButton } from '../../../ShareButton';
 import { CatalogHeader } from '../../../CatalogHeader';
@@ -254,12 +255,7 @@ export default async function PublicObject({
                   вошедший агент (см. lib/db/cobroke.ts). */}
               {offer ? (
                 <p className="cobroke" title={d.partnerOnlyAgents}>
-                  {offer.rate !== null
-                    ? d.partnerShare(String(offer.rate).replace('.', ','))
-                    : d.partnerHalf}
-                  {offer.amount !== null
-                    ? ` · ${publicMoney(lang, offer.amount, offer.currency)}`
-                    : ''}
+                  {partnerLabel(lang, offer)}
                 </p>
               ) : null}
             </div>

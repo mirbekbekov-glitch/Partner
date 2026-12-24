@@ -257,7 +257,8 @@ function Card({
         Комиссия {money(item.commission_total, item.currency)}
         {item.partner_amount !== null
           ? ` · приведёте клиента — ваша доля ${money(item.partner_amount, item.currency)}`
-          : ''}
+          // Договора нет — и условию взяться неоткуда: молчим.
+          : item.commission_total !== null ? ' · доля партнёру не указана' : ''}
         {item.responsible_name ? ` · ведёт ${item.responsible_name}` : ''}
         {item.responsible_org_name ? ` (${item.responsible_org_name})` : ''}
       </p>

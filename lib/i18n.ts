@@ -98,7 +98,7 @@ type Dict = {
   agentNotFound: string; toAgents: string; agentOf: string;
   agentOpen: string; agentNoObjects: string;
   // Соброкеридж: видно только вошедшему агенту
-  partnerShare: (rate: string) => string; partnerHalf: string;
+  partnerShare: (rate: string) => string; partnerFee: (sum: string) => string; partnerUnset: string;
   partnerOnlyAgents: string;
   // Заявка
   viewObject: string; leadNote: string; yourName: string; phone: string;
@@ -295,7 +295,8 @@ const ru: Dict = {
       : 'объектов'} в каталоге`,
   agentNotFound: 'Такого агента на сайте нет',
   toAgents: '← Все агенты', agentOf: 'Объекты агента',
-  partnerShare: (rate) => `партнёру ${rate}%`, partnerHalf: 'партнёру половина комиссии',
+  partnerShare: (rate) => `партнёру ${rate}%`,
+  partnerFee: (sum) => `партнёру ${sum}`, partnerUnset: 'партнёру: не указано',
   partnerOnlyAgents: 'Соброкеридж. Видно только агентам, вошедшим в кабинет',
   agentOpen: 'Смотреть объекты →', agentNoObjects: 'Опубликованных объектов пока нет. Позвоните агенту — он расскажет, что есть в работе.',
   notFound: 'Страница не найдена',
@@ -511,7 +512,8 @@ const ky: Dict = {
   agentObjects: (n) => `каталогдо ${n} объект`,
   agentNotFound: 'Мындай агент сайтта жок',
   toAgents: '← Бардык агенттер', agentOf: 'Агенттин объекттери',
-  partnerShare: (rate) => `өнөктөшкө ${rate}%`, partnerHalf: 'өнөктөшкө комиссиянын жарымы',
+  partnerShare: (rate) => `өнөктөшкө ${rate}%`,
+  partnerFee: (sum) => `өнөктөшкө ${sum}`, partnerUnset: 'өнөктөшкө: көрсөтүлгөн эмес',
   partnerOnlyAgents: 'Соброкеридж. Кабинетке кирген агенттерге гана көрүнөт',
   agentOpen: 'Объекттерди көрүү →', agentNoObjects: 'Азырынча жарыяланган объект жок. Агентке чалыңыз — иштеги варианттарды айтып берет.',
   notFound: 'Барак табылган жок',
@@ -726,7 +728,8 @@ const en: Dict = {
   agentObjects: (n) => `${n} ${n === 1 ? 'listing' : 'listings'} in the catalogue`,
   agentNotFound: 'No such agent on this site',
   toAgents: '← All agents', agentOf: 'Listings of this agent',
-  partnerShare: (rate) => `to the partner ${rate}%`, partnerHalf: 'half the commission to the partner',
+  partnerShare: (rate) => `to the partner ${rate}%`,
+  partnerFee: (sum) => `to the partner ${sum}`, partnerUnset: 'partner fee: not specified',
   partnerOnlyAgents: 'Co-brokerage. Visible only to signed-in agents',
   agentOpen: 'See listings →', agentNoObjects: 'No published listings yet. Call the agent to hear what is in progress.',
   notFound: 'Page not found',
@@ -941,7 +944,8 @@ const zh: Dict = {
   agentObjects: (n) => `目录中有 ${n} 套房源`,
   agentNotFound: '本站没有这位经纪人',
   toAgents: '← 全部经纪人', agentOf: '该经纪人的房源',
-  partnerShare: (rate) => `给合作方 ${rate}%`, partnerHalf: '给合作方一半佣金',
+  partnerShare: (rate) => `给合作方 ${rate}%`,
+  partnerFee: (sum) => `给合作方 ${sum}`, partnerUnset: '合作佣金：未注明',
   partnerOnlyAgents: '联合经纪。仅登录的经纪人可见',
   agentOpen: '查看房源 →', agentNoObjects: '暂无已发布的房源。请致电经纪人了解在售情况。',
   notFound: '页面未找到',

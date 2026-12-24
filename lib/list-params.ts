@@ -170,7 +170,7 @@ export function pageHref(base: string, f: Filters, page: number) {
  * Неизвестный код печатается как есть: выдумать знак валюты, которой не
  * знаешь, хуже, чем показать её код.
  */
-const CURRENCY: Record<string, string> = {
+export const CURRENCY: Record<string, string> = {
   KGS: 'сом',
   USD: '$',
   EUR: '€',

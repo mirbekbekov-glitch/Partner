@@ -184,14 +184,15 @@ async function saveOwnPhone(formData: FormData): Promise<string | null> {
  * Два числа, которые агент называет словами: сколько он берёт с объекта
  * и сколько отдаёт тому, кто приведёт покупателя. Первое пусто —
  * работает базовое правило (2 % при продаже, половина месяца при
- * аренде). Второе пусто — половина, обычай рынка.
+ * аренде). Второе — процентом или суммой, как договорились; пусто —
+ * условие не названо, и витрина так и скажет.
  *
  * Процент при аренде считается от МЕСЯЧНОЙ платы, и это другая величина
  * справочника (months_share), а не процент цены: цена у аренды и есть
  * месячная плата, но правило должно называться тем, что оно значит.
  */
 function commissionFields(formData: FormData, deal: string): {
-  rule: string | null; rate: number | null;
+  rule: string | null; rate: number | null; fee: number | null;
 } {
   const percent = num(formData.get('commission_percent'));
   const rule = percent === null ? null : JSON.stringify(
@@ -206,7 +207,12 @@ function commissionFields(formData: FormData, deal: string): {
   const rateRaw = str(formData.get('partner_rate'));
   const rate = rateRaw === null ? null : num(formData.get('partner_rate'));
 
-  return { rule, rate };
+  // Сумма, которую не удалось прочесть, — это NaN, а не «пусто»: слой
+  // доступа откажет словами, вместо того чтобы молча стереть условие.
+  const feeRaw = str(formData.get('partner_fee'));
+  const fee = feeRaw === null ? null : (toMinor(feeRaw) ?? Number.NaN);
+
+  return { rule, rate, fee };
 }
 
 export async function createObject(formData: FormData): Promise<FormResult> {
@@ -248,6 +254,7 @@ export async function createObject(formData: FormData): Promise<FormResult> {
       mandate_start_price_minor: money(formData.get('mandate_start_price')),
       mandate_commission_rule: commission.rule,
       mandate_partner_rate: commission.rate,
+      mandate_partner_fee_minor: commission.fee,
       contract_confirmed: formData.get('contract_confirmed') === 'on',
       document_url: str(formData.get('document_url')),
     });
@@ -407,6 +414,7 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
       document_url: str(formData.get('document_url')),
       commission_rule: commission.rule,
       partner_rate: commission.rate,
+      partner_fee_minor: commission.fee,
     }));
   } else if (what === 'contract_terms') {
     // Сам договор: вид, срок, документ и подтверждение. Раньше это
@@ -426,10 +434,12 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
       // Комиссия едет своим вызовом и своей записью в журнале: это другое
       // условие и другой вопрос к договору. Кнопка «Подтвердить» полей
       // комиссии не присылает вовсе — тогда её и не трогаем.
-      if (formData.has('commission_percent') || formData.has('partner_rate')) {
+      if (formData.has('commission_percent') || formData.has('partner_rate')
+          || formData.has('partner_fee')) {
         const commission = commissionFields(formData, str(formData.get('deal_type')) ?? 'sale');
         await setMandateTerms(mandateId, {
           commission_rule: commission.rule, partner_rate: commission.rate,
+          partner_fee_minor: commission.fee,
         });
       }
     });
@@ -440,7 +450,10 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
     const commission = commissionFields(formData, deal);
     error = await attempt(() => setMandateTerms(
       String(formData.get('mandate_id') ?? ''),
-      { commission_rule: commission.rule, partner_rate: commission.rate },
+      {
+        commission_rule: commission.rule, partner_rate: commission.rate,
+        partner_fee_minor: commission.fee,
+      },
     ));
   } else if (what === 'terminate_mandate') {
     error = await attempt(() => terminateMandate(

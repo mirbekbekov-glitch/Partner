@@ -482,7 +482,7 @@ export default async function ObjectsList({
                       <span className="nowrap">
                         {o.partner_rate !== null
                           ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
-                          : 'партнёру половина'}
+                          : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру: не указано'}
                       </span>
                       {o.partner_amount !== null ? (
                         <span className="nowrap">

@@ -3,7 +3,7 @@ import { isStubName } from '@/lib/call-name';
 import { all, holders, jsonArray, one } from './sql';
 import { requireAgent } from './session';
 import { fromMinor } from './money';
-import { commissionShares, commissionTotal, parseRule, partnerAmount } from './commission';
+import { commissionShares, partnerNamed, commissionTotal, parseRule, partnerAmount } from './commission';
 import { panoramasFrom } from './panoramas';
 import { editsFrom } from './photo-edits';
 import {
@@ -386,10 +386,12 @@ export type ObjectListItem = {
   commission_total: number | null;
   can_edit: boolean;
   leads_new: number;
-  /** Сколько получит агент, который приведёт покупателя. */
+  /** Сколько получит агент, который приведёт покупателя. Пусто — условие не названо. */
   partner_amount: number | null;
-  /** Названный процент от сделки. Пусто — половина комиссии, по старому правилу. */
+  /** Названный процент от сделки. */
   partner_rate: number | null;
+  /** Или названная сумма. Пусты оба — условие не названо. */
+  partner_fee_minor: number | null;
   /**
    * Чего не хватает объявлению для house.kg. Пусто — уйдёт.
    *
@@ -677,7 +679,7 @@ export async function objectList(query: {
     // списка — копия разошлась бы с ним при первой же новой проверке.
     & Omit<FeedCandidate, 'photos'> & {
       can_edit: number; contract_confirmed: number | null;
-      price_minor: number; commission_rule: string | null; partner_rate: number | null;
+      price_minor: number; commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
       total_count: number;
       photos: string;
     }
@@ -688,7 +690,7 @@ export async function objectList(query: {
             o.publication_state, o.withdrawn_reason, o.published_at, o.actual_at, o.created_at,
             m.id as mandate_id,
             coalesce(m.contract_confirmed, 0) as contract_confirmed,
-            m.listing_agent_id, m.commission_rule, m.partner_rate,
+            m.listing_agent_id, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             la.full_name as listing_agent_name,
             org.name as organization_name,
             ra.full_name as responsible_name,
@@ -773,11 +775,12 @@ export async function objectList(query: {
     ),
     // Комиссия партнёру — то, ради чего в список заглядывает чужой
     // агент: она решает, звонить ему по этому объекту или нет.
-    partner_amount: fromMinor(commissionShares(
+    partner_amount: !partnerNamed(r) ? null : fromMinor(commissionShares(
       commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
-      { priceMinor: r.price_minor, rate: r.partner_rate },
+      { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor },
     ).closing),
     partner_rate: r.partner_rate,
+    partner_fee_minor: r.partner_fee_minor,
     // Пробелы для house.kg — тем же missingFields, которым строится фид и
     // которым карточка объекта показывает строку «Выгрузка». Снимки ему
     // нужны разобранными, а не строкой из D1.
@@ -1073,12 +1076,12 @@ export async function activeMandateOf(objectId: string) {
   const row = await one<{
     id: string; kind: string; contract_confirmed: number; valid_to: string | null;
     document_url: string | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_id: string | null;
     price_minor: number; deal_type: 'rent' | 'sale'; currency: string;
   }>(
     `select m.id, m.kind, m.contract_confirmed, m.valid_to, m.document_url,
-            m.commission_rule, m.partner_rate, m.listing_agent_id,
+            m.commission_rule, m.partner_rate, m.partner_fee_minor, m.listing_agent_id,
             o.price_minor, o.deal_type, o.currency
        from mandates m
        join objects o on o.id = m.object_id
@@ -1090,7 +1093,7 @@ export async function activeMandateOf(objectId: string) {
   // Комиссия считается от ТЕКУЩЕЙ цены: записывать её некуда — объект
   // ещё не продан, и записанная сумма означала бы, что деньги поделены.
   const base = commissionTotal(row.deal_type, row.price_minor, parseRule(row.commission_rule));
-  const shares = commissionShares(base, { priceMinor: row.price_minor, rate: row.partner_rate });
+  const shares = commissionShares(base, { priceMinor: row.price_minor, rate: row.partner_rate, fee: row.partner_fee_minor });
 
   // Процент комиссии для формы: в колонке лежит правило, а человек
   // вводит процент. При аренде правило хранит долю месяца (0.5), а
@@ -1106,7 +1109,7 @@ export async function activeMandateOf(objectId: string) {
     // Итог — тот, что сходится с долями: обещано партнёру больше нашей
     // комиссии, и итогом становится обещанное.
     commission_total: fromMinor(shares.total),
-    partner_amount: fromMinor(shares.closing),
+    partner_amount: partnerNamed(row) ? fromMinor(shares.closing) : null,
     commission_percent,
   };
 }
@@ -1130,7 +1133,7 @@ export async function objectMatches(objectId: string) {
     deal_type: 'rent' | 'sale'; budget_min: number | null; budget_max: number | null;
     zones: string; rooms_wanted: string; requirement_status: string;
     client_name: string | null; price_minor: number; commission_rule: string | null;
-    partner_rate: number | null;
+    partner_rate: number | null; partner_fee_minor: number | null;
     deal_id: string | null; deal_status: string | null;
     deal_total: number | null; deal_listing: number | null; deal_closing: number | null;
     can_lead: number;
@@ -1144,7 +1147,7 @@ export async function objectMatches(objectId: string) {
             r.zones, r.rooms as rooms_wanted, r.status as requirement_status,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
-            o.price_minor, m.commission_rule, m.partner_rate,
+            o.price_minor, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             d.id as deal_id, d.status as deal_status,
             d.commission_total_minor as deal_total,
             d.listing_share_minor as deal_listing,
@@ -1169,7 +1172,7 @@ export async function objectMatches(objectId: string) {
       : commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule));
     const shares = fixed
       ? { listing: r.deal_listing, closing: r.deal_closing }
-      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate });
+      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor });
 
     return {
       ...r,
@@ -1623,7 +1626,7 @@ export async function requirementMatches(requirementId: string) {
     price: number; price_minor: number; currency: string;
     publication_state: string; actual_at: string; deal_type: 'rent' | 'sale';
     mandate_id: string | null; contract_confirmed: number | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_name: string | null;
     owner_name: string | null; deal_id: string | null; deal_status: string | null;
     deal_total: number | null; deal_listing: number | null; deal_closing: number | null;
@@ -1634,7 +1637,7 @@ export async function requirementMatches(requirementId: string) {
             o.address, o.zone, o.rooms, o.area, o.floor,
             o.price_minor / 100.0 as price, o.price_minor, o.currency,
             o.publication_state, o.actual_at, o.deal_type,
-            m.id as mandate_id, m.contract_confirmed, m.commission_rule, m.partner_rate,
+            m.id as mandate_id, m.contract_confirmed, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             la.full_name as listing_agent_name,
             (select case when ${visible.sql} then c.name end
                from object_ownerships oo join contacts c on c.id = oo.contact_id
@@ -1663,7 +1666,7 @@ export async function requirementMatches(requirementId: string) {
       : commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule));
     const shares = fixed
       ? { listing: r.deal_listing, closing: r.deal_closing }
-      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate });
+      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor });
 
     return {
       ...r,
@@ -2118,7 +2121,7 @@ export async function dealList(
     failure_reason: string | null;
     commission_total_minor: number | null;
     listing_share_minor: number | null; closing_share_minor: number | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_name: string | null; closing_agent_name: string | null;
     client_name: string | null; can_act: number;
     created_at: string; closed_at: string | null; moved_at: string | null;
@@ -2127,7 +2130,7 @@ export async function dealList(
             (select max(a.at) from audit_log a
               where a.entity_type = 'deals' and a.entity_id = d.id
                 and json_extract(a.diff, '$.status') is not null) as moved_at,
-            d.final_price_minor, o.price_minor, o.currency, m.commission_rule, m.partner_rate,
+            d.final_price_minor, o.price_minor, o.currency, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             d.failure_reason,
             d.commission_total_minor, d.listing_share_minor, d.closing_share_minor,
             la.full_name as listing_agent_name,
@@ -2166,7 +2169,7 @@ export async function dealList(
                         parseRule(r.commission_rule));
     const shares = fixed
       ? { listing: r.listing_share_minor, closing: r.closing_share_minor }
-      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate });
+      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor });
 
     return {
       id: r.id,
@@ -2213,7 +2216,7 @@ export async function dealCard(id: string) {
     object_id: string; requirement_id: string; match_id: string; mandate_id: string;
     address: string; deal_type: 'rent' | 'sale'; zone: string | null;
     rooms: number | null; object_price_minor: number; currency: string;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_name: string | null; closing_agent_name: string | null;
     commission_total_minor: number | null; listing_share_minor: number | null;
     closing_share_minor: number | null;
@@ -2224,7 +2227,7 @@ export async function dealCard(id: string) {
     `select d.id, d.status, d.created_at, d.closed_at, d.final_price_minor,
             d.failure_reason, d.object_id, d.requirement_id, d.match_id,
             d.mandate_id, o.address, o.deal_type, o.zone, o.rooms,
-            o.price_minor as object_price_minor, o.currency, m.commission_rule, m.partner_rate,
+            o.price_minor as object_price_minor, o.currency, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             la.full_name as listing_agent_name,
             ca.full_name as closing_agent_name,
             d.commission_total_minor, d.listing_share_minor, d.closing_share_minor,
@@ -2266,7 +2269,7 @@ export async function dealCard(id: string) {
   const shares = fixed
     ? { listing: row.listing_share_minor, closing: row.closing_share_minor }
     : commissionShares(total, {
-      priceMinor: row.final_price_minor ?? row.object_price_minor, rate: row.partner_rate,
+      priceMinor: row.final_price_minor ?? row.object_price_minor, rate: row.partner_rate, fee: row.partner_fee_minor,
     });
 
   return {
@@ -2746,7 +2749,7 @@ export type PickItem = {
   responsible_org_name: string | null;
   /** Комиссия по правилу мандата от текущей цены. Индикативна. */
   commission_total: number | null;
-  /** Сколько получит агент, который приведёт покупателя. */
+  /** Сколько получит агент, который приведёт покупателя. Пусто — условие не названо. */
   partner_amount: number | null;
 };
 
@@ -2804,7 +2807,7 @@ export async function pickCandidates(
     price: number; price_minor: number; currency: string; photos: string;
     responsible_name: string | null; responsible_org_name: string | null;
     keeper_id: string | null; keeper_org: string | null; keeper_org_ok: number | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
   }>(
     `select o.id, o.deal_type, o.kind, o.address, o.landmark, o.zone, o.city,
             o.rooms, o.area, o.floor,
@@ -2815,7 +2818,7 @@ export async function pickCandidates(
             ra.id as keeper_id, ra.organization_id as keeper_org,
             ra.org_confirmed as keeper_org_ok,
             org.name as responsible_org_name,
-            m.commission_rule, m.partner_rate
+            m.commission_rule, m.partner_rate, m.partner_fee_minor
        from objects o
        left join mandates m on m.object_id = o.id and m.status = 'active'
        left join agents ra on ra.id = ${responsible}
@@ -2843,9 +2846,9 @@ export async function pickCandidates(
     commission_total: fromMinor(
       commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
     ),
-    partner_amount: fromMinor(commissionShares(
+    partner_amount: !partnerNamed(r) ? null : fromMinor(commissionShares(
       commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
-      { priceMinor: r.price_minor, rate: r.partner_rate },
+      { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor },
     ).closing),
   }));
 }

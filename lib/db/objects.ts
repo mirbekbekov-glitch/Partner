@@ -10,6 +10,7 @@ import { objectSlug } from '../slug';
 import { publicPlace } from '../address';
 import { isIntakeStage, isWithdrawReason, type IntakeStage } from '../object-state';
 import { deleteAllPhotos } from './photos';
+import { partnerTerms } from './partner-terms';
 
 /**
  * Объекты — инварианты 1 и 5.
@@ -226,6 +227,7 @@ export type NewObject = {
   mandate_commission_rule?: string | null;
   /** Процент от сделки, обещанный партнёру. Пусто — половина комиссии. */
   mandate_partner_rate?: number | null;
+  mandate_partner_fee_minor?: number | null;
   contract_confirmed?: boolean;
   document_url?: string | null;
 };
@@ -329,18 +331,21 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
 
   if (input.mandate_kind) {
     const mandateId = newId();
+    const partner = partnerTerms(
+      input.mandate_partner_rate, input.mandate_partner_fee_minor, input.price_minor,
+    );
     writes.push(stmt(
       `insert into mandates (id, object_id, kind, valid_from, valid_to,
                              start_price_minor, commission_rule, partner_rate,
-                             listing_agent_id,
+                             partner_fee_minor, listing_agent_id,
                              contract_confirmed, document_url, status,
                              created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
       mandateId, id, input.mandate_kind, at.slice(0, 10),
       input.mandate_valid_to ?? null,
       input.mandate_start_price_minor ?? input.price_minor,
       input.mandate_commission_rule ?? null,
-      input.mandate_partner_rate ?? null,
+      partner.rate, partner.fee,
       agent.id, flag(input.contract_confirmed ?? false),
       blank(input.document_url), at, at,
     ));
@@ -535,6 +540,15 @@ export async function updateObject(id: string, patch: ObjectPatch): Promise<Obje
       `update objects set ${columns.map((c) => `${c} = ?`).join(', ')} where id = ?`,
       ...values, id,
     ),
+    // Сумма партнёру записана в валюте объекта. Сменилась валюта — «500»
+    // долларов стали бы «500» сомами, то есть обещанием, которого агент не
+    // давал. Условие снимается, и агент называет его заново.
+    ...(next.currency !== undefined && next.currency !== before.currency
+      ? [stmt(
+        `update mandates set partner_fee_minor = null, updated_at = ?
+          where object_id = ? and status = 'active' and partner_fee_minor is not null`,
+        at, id,
+      )] : []),
     auditStmt('objects', id, 'update', agent.id,
       diffOf(before as unknown as Record<string, unknown>, next)),
   ]);
