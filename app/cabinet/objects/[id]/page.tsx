@@ -118,11 +118,15 @@ const zonesOf = (v: string | null): string[] => {
  *
  * «Mozilla/5.0 AppleWebKit…» — это обычный браузер, и так и сказано:
  * строка с движком и версией агенту не сообщала ничего.
+ * Робот пишет имя в середине («…compatible; Claude-User/1.0; …»), и
+ * обрезка по началу прятала именно его.
  */
 const puller = (agent: string | null) => {
   const name = agent?.trim();
   if (!name) return '';
-  if (/^Mozilla\/5\.0/.test(name) && !/bot|crawler|spider|compatible/i.test(name)) {
+  const robot = /compatible;\s*([^;/)]+)/i.exec(name)?.[1]?.trim();
+  if (robot) return ` (${robot})`;
+  if (/^Mozilla\/5\.0/.test(name) && !/bot|crawler|spider/i.test(name)) {
     return ' (через браузер)';
   }
   return ` (${name.length > 40 ? `${name.slice(0, 39)}…` : name})`;

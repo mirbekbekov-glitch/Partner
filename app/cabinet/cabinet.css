@@ -3755,3 +3755,5 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-content .shots-list li { width: calc(50% - 6px); }
   .crm-content .shots-list img { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 }
+/* Метка-ответ в абзаце — по ширине слов, а не полосой через карточку. */
+.crm-content .card > p.ok { width: fit-content; }
