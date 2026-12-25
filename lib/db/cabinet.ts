@@ -1366,6 +1366,8 @@ export async function requirementList(query: {
   mine?: boolean;
   /** Кто ведёт заявку. */
   agentId?: string | null;
+  /** Чьи потребности: клиент, а не его имя — тёзок в базе тысячи. */
+  contactId?: string | null;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;
@@ -1481,6 +1483,7 @@ export async function requirementList(query: {
 
   if (query.mine) where.push('r.agent_id = ?1');
   if (query.agentId) { where.push(`r.agent_id = ${mark()}`); params.push(query.agentId); }
+  if (query.contactId) { where.push(`r.contact_id = ${mark()}`); params.push(query.contactId); }
 
   const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
     zones: string; rooms: string; kinds: string; mine: number; total_count: number;

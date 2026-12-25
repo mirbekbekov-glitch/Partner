@@ -41,8 +41,9 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       contactObjects(id),
       // Все потребности этого клиента, а не одна страница: карточка
       // показывает их целиком.
-      requirementList({ perPage: 200 })
-        .then((p) => p.rows.filter((r) => r.client_name === contact.name)),
+      // По самому клиенту: отбор по имени из двухсот последних смешивал
+      // тёзок и терял старые потребности.
+      requirementList({ contactId: id, perPage: 200 }).then((p) => p.rows),
       activityFeed('contact', id),
       approvedColleagues(),
       // Кандидаты в дубликаты — только среди своих записей: объединять
