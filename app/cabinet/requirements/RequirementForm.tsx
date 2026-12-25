@@ -1,13 +1,33 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { startTransition, useActionState, useState } from 'react';
 import { ObjectPick } from './ObjectPick';
+import { RoomChips, ZoneChips } from './ZoneChips';
 import { isStubName } from '@/lib/call-name';
 import type { FormResult } from './form-actions';
 import {
-  COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES,
+  COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES, splitRequirementText,
 } from '@/lib/request-labels';
+import { phoneText } from '@/lib/contact-links';
+
+/** «50000» → «50 000»: лишний ноль виден глазом. Непонятное не трогаем. */
+const spaced = (v: string) => {
+  const s = v.replace(/\s/g, '');
+  const m = /^(\d+)([.,]\d+)?$/.exec(s);
+  return m ? m[1].replace(/\B(?=(\d{3})+$)/g, ' ') + (m[2] ?? '') : v;
+};
+
+/* Не число — браузер скажет об этом у самого поля. Раньше «50к»
+   сохранялось пустым, и агент об этом не узнавал. */
+const NUMBER = { pattern: '[\\d\\s]+([.,]\\d{1,2})?', title: 'Только число, например 50 000' };
+
+/** К полю, которого не хватает: по середине экрана, а не под полосой. */
+const goTo = (id: string) => {
+  const el = document.getElementById(id);
+  (el?.closest('.field') ?? el)?.scrollIntoView({ block: 'center' });
+  el?.focus({ preventScroll: true });
+};
 
 export type RequirementDraft = {
   id?: string;
@@ -72,6 +92,42 @@ export function RequirementForm({
   // ищет» пришлось бы держать открытыми у того, кто ищет квартиру.
   const [kinds, setKinds] = useState<string[]>(draft?.kinds ?? []);
   const commercial = kinds.includes('commercial');
+  const [deal, setDeal] = useState(draft?.deal_type ?? 'sale');
+  const [status, setStatus] = useState(draft?.status ?? 'new');
+  const [zones, setZones] = useState<string[]>(draft?.zones ?? []);
+  const start = (v: number | null | undefined) => (v == null ? '' : spaced(String(v)));
+  const [nums, setNums] = useState({
+    budget_min: start(draft?.budget_min), budget_max: start(draft?.budget_max),
+    area_min: start(draft?.area_min), area_max: start(draft?.area_max),
+  });
+  const number = (name: keyof typeof nums) => ({
+    name,
+    type: 'text',
+    inputMode: 'decimal' as const,
+    ...NUMBER,
+    value: nums[name],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+      setNums((p) => ({ ...p, [name]: e.target.value })),
+    onBlur: () => setNums((p) => ({ ...p, [name]: spaced(p[name]) })),
+  });
+
+  /* СПРАВКА О ПЕРЕНОСЕ — не слова клиента, и править её незачем: она
+     показана строкой под полем. Не тронутый текст уходит ровно тем, каким
+     пришёл: по нему заявка сверяется с Битриксом. */
+  const whole = draft?.requirements_text ?? '';
+  const { wish: firstWish, source } = splitRequirementText(whole);
+  const [wish, setWish] = useState(firstWish);
+  const words = wish === firstWish ? whole : [wish.trim(), source].filter(Boolean).join('\n\n');
+
+  // Те же четыре условия, что названы в карточке: по ним ищет подбор.
+  const needed: [string, string, boolean][] = [
+    ['тип', 'kinds', kinds.length > 0],
+    ['бюджет', 'budget_min', Boolean(nums.budget_min.trim() || nums.budget_max.trim())],
+    ['площадь', 'area_min', Boolean(nums.area_min.trim() || nums.area_max.trim())],
+    ['район', 'zones', zones.length > 0],
+  ];
+  const missing = needed.filter(([, , ok]) => !ok);
+  const ended = status === 'lost' || status === 'closed';
 
   // Имени нет: либо контакт завёл разбор звонка и человек ещё не
   // назвался, либо запись приехала импортом без имени — таких в базе
@@ -92,10 +148,18 @@ export function RequirementForm({
   );
 
   return (
-    <form action={formAction}>
+    /* Отправляем сами: после ответа React сбрасывает форму к начальным
+       значениям, и отказ «верхняя граница ниже нижней» стирал всё, что
+       агент успел набрать. */
+    <form action={formAction} className="req-form" onSubmit={(e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      startTransition(() => formAction(fd));
+    }}>
       {draft?.id ? <input type="hidden" name="id" value={draft.id} /> : null}
 
       <div className="form-wide">
+      <div className="req-col">
 
       {/* КЛИЕНТ ПЕРВЫМ: сперва кто, потом что он ищет.
 
@@ -133,8 +197,8 @@ export function RequirementForm({
           <h3>Клиент</h3>
           <p className="key sec-hint">
             {unnamed
-              ? 'Имени пока нет — запись завелась без него. Впишите имя: оно встанет во все его заявки и в карточку контакта. Номер остаётся как есть.'
-              : 'Имя одно на все его заявки: исправленное здесь, оно меняется и в карточке контакта, и в списках.'}
+              ? 'Имени пока нет. Впишите — оно встанет во все его заявки.'
+              : 'Имя меняется сразу во всех его заявках.'}
           </p>
           <div className="field">
             <label className="key" htmlFor="client_name">Имя</label>
@@ -166,14 +230,13 @@ export function RequirementForm({
               страницы стёр бы набранное. */}
           {draft?.client_phone ? (
             <p className="key">
-              Телефон: {draft.client_phone} — он у клиента, а не у этой
-              заявки.{' '}
+              {phoneText(draft.client_phone) ?? draft.client_phone}
               {clientHref ? (
                 <>
+                  {' · '}
                   <Link href={clientHref} target="_blank" rel="noreferrer">
                     Карточка клиента ↗
                   </Link>
-                  {': номера, почта, остальные его заявки.'}
                 </>
               ) : null}
             </p>
@@ -181,17 +244,27 @@ export function RequirementForm({
         </section>
       ) : null}
 
-      <section className="form-sec" data-sec="search">
+      <section className="form-sec">
         <h3>Что ищет</h3>
-        <p className="key sec-hint">С этого начинается разговор.</p>
 
+        {/* В ПРАВКЕ — СЛОВОМ. Выбор здесь стоял и раньше, но сервер его не
+            принимал: у покупки и аренды разные воронки. Агент переключал,
+            сохранял и не узнавал, что ничего не изменилось. */}
         <div className="field">
-          <label className="key" htmlFor="deal_type">Сделка</label>
-          <select id="deal_type" name="deal_type" required
-                  defaultValue={draft?.deal_type ?? 'sale'}>
-            <option value="sale">купить</option>
-            <option value="rent">снять</option>
-          </select>
+          <span className="key" id="deal_type">Сделка</span>
+          {mode === 'edit' ? (
+            <p className="req-deal">{deal === 'sale' ? 'Купить' : 'Снять'}</p>
+          ) : (
+            <div className="choices" role="radiogroup" aria-labelledby="deal_type">
+              {[['sale', 'купить'], ['rent', 'снять']].map(([v, t]) => (
+                <label key={v} className="choice">
+                  <input type="radio" name="deal_type" value={v}
+                         checked={deal === v} onChange={() => setDeal(v)} />
+                  <span>{t}</span>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Объявление идёт перед типом: разговор начинается с «звоню по
@@ -205,9 +278,10 @@ export function RequirementForm({
         <fieldset className="field">
           <legend className="key">Тип недвижимости</legend>
           <div className="choices">
-            {KINDS.map(([code, label]) => (
+            {KINDS.map(([code, label], i) => (
               <label key={code} className="choice">
                 <input type="checkbox" name="kinds" value={code}
+                       id={i === 0 ? 'kinds' : undefined}
                        checked={kinds.includes(code)}
                        onChange={(e) => setKinds((prev) => (
                          e.target.checked
@@ -219,7 +293,7 @@ export function RequirementForm({
             ))}
           </div>
           <p className="key" style={{ marginTop: 8 }}>
-            Ничего не отмечено — подойдёт любой тип.
+            Можно отметить несколько.
           </p>
         </fieldset>
       </section>
@@ -237,79 +311,15 @@ export function RequirementForm({
           «цветочный магазин» и «кофейня навынос» в список не уложить, а
           искать потом будут именно этими словами — они уходят в
           search_text вместе с подписями отмеченного. */}
-
-      <section className="form-sec" data-sec="money">
-        <h3>Деньги и место</h3>
-        <p className="key sec-hint">По этим числам подбор и отсекает лишнее.</p>
-
-        {/* Бюджет одним полем с двумя границами и валютой: слово
-            «бюджет» стояло три раза подряд над тремя полями. */}
-        <fieldset className="field">
-          <legend className="key">Бюджет</legend>
-          <div className="range">
-            <input id="budget_min" name="budget_min" type="text" inputMode="decimal"
-                   aria-label="Бюджет от" placeholder="от"
-                   defaultValue={draft?.budget_min ?? ''} />
-            <span className="dash" aria-hidden="true">—</span>
-            <input name="budget_max" type="text" inputMode="decimal"
-                   aria-label="Бюджет до" placeholder="до"
-                   defaultValue={draft?.budget_max ?? ''} />
-            {/* Валюта здесь, а не в общих настройках: она относится к этим
-                двум числам и ни к чему больше. Цена объекта живёт со своей
-                валютой, подбор сводит обе курсом. */}
-            <select name="budget_currency" aria-label="Валюта бюджета"
-                    defaultValue={draft?.budget_currency ?? 'USD'}>
-              <option value="USD">$</option>
-              <option value="KGS">сом</option>
-            </select>
-          </div>
-        </fieldset>
-
-        <fieldset className="field">
-          <legend className="key">Площадь, м²</legend>
-          <div className="range">
-            <input id="area_min" name="area_min" type="text" inputMode="decimal"
-                   aria-label="Площадь от" placeholder="от"
-                   defaultValue={draft?.area_min ?? ''} />
-            <span className="dash" aria-hidden="true">—</span>
-            <input name="area_max" type="text" inputMode="decimal"
-                   aria-label="Площадь до" placeholder="до"
-                   defaultValue={draft?.area_max ?? ''} />
-          </div>
-        </fieldset>
-
-        <div className="field">
-          <label className="key" htmlFor="zones">Зоны</label>
-          <input id="zones" name="zones" type="text"
-                 defaultValue={(draft?.zones ?? []).join(', ')} placeholder="Центр, Юг" />
-          <p className="key">Через запятую.</p>
-        </div>
-
-        <div className="field">
-          <label className="key" htmlFor="rooms">Комнат</label>
-          <input id="rooms" name="rooms" type="text"
-                 defaultValue={(draft?.rooms ?? []).join(', ')} placeholder="2, 3" />
-          <p className="key">Через запятую.</p>
-        </div>
-      </section>
-
       {commercial ? (
-        /* РЯД ЦЕЛИКОМ: тут две решётки по полтора десятка фишек, и в
-           трети ширины слова в них переносились бы по слогам. */
-        <section className="form-sec span-all">
+        <section className="form-sec">
           <h3>Под какое дело</h3>
-          <p className="key sec-hint">
-            Цветочному нужны витрина, первый этаж и вода, кафе — вытяжка и
-            мощность. Раньше это держали в голове, и через месяц, когда
-            появлялось помещение, вспомнить, кому оно подходит, было не по чему.
-          </p>
-
           <div className="field">
             <label className="key" htmlFor="activity">Вид деятельности</label>
             <input id="activity" name="activity" type="text"
                    defaultValue={draft?.activity ?? ''}
                    placeholder="Цветочный магазин" />
-            <p className="key">Словами клиента. По ним помещение потом и находят.</p>
+            <p className="key">Словами клиента: по ним помещение потом находят.</p>
           </div>
 
           <fieldset className="field">
@@ -324,7 +334,7 @@ export function RequirementForm({
               ))}
             </div>
             <p className="key" style={{ marginTop: 8 }}>
-              Отмечайте всё, что подойдёт: объект ищется по этим видам.
+              Отметьте всё, что подойдёт.
             </p>
           </fieldset>
 
@@ -339,19 +349,53 @@ export function RequirementForm({
                 </label>
               ))}
             </div>
-            <p className="key" style={{ marginTop: 8 }}>
-              Из-за этого чаще всего отказываются, уже приехав смотреть.
-            </p>
           </fieldset>
         </section>
       ) : null}
+      </div>
 
-      <section className="form-sec" data-sec="details">
+      <div className="req-col">
+      <section className="form-sec">
+        <h3>Деньги и место</h3>
+
+        {/* Бюджет одним полем с двумя границами и валютой: слово
+            «бюджет» стояло три раза подряд над тремя полями. */}
+        <fieldset className="field">
+          <legend className="key">{deal === 'rent' ? 'Бюджет в месяц' : 'Бюджет'}</legend>
+          <div className="range">
+            <input id="budget_min" {...number('budget_min')}
+                   aria-label="Бюджет от" placeholder="от" />
+            <span className="dash" aria-hidden="true">—</span>
+            <input {...number('budget_max')}
+                   aria-label="Бюджет до" placeholder="до" />
+            {/* Валюта здесь, а не в общих настройках: она относится к этим
+                двум числам и ни к чему больше. Цена объекта живёт со своей
+                валютой, подбор сводит обе курсом. */}
+            <select name="budget_currency" aria-label="Валюта бюджета"
+                    defaultValue={draft?.budget_currency ?? 'USD'}>
+              <option value="USD">$</option>
+              <option value="KGS">сом</option>
+            </select>
+          </div>
+        </fieldset>
+
+        <fieldset className="field">
+          <legend className="key">Площадь, м²</legend>
+          <div className="range">
+            <input id="area_min" {...number('area_min')}
+                   aria-label="Площадь от" placeholder="от" />
+            <span className="dash" aria-hidden="true">—</span>
+            <input {...number('area_max')}
+                   aria-label="Площадь до" placeholder="до" />
+          </div>
+        </fieldset>
+
+        <ZoneChips value={zones} onChange={setZones} />
+        <RoomChips initial={draft?.rooms ?? []} />
+      </section>
+
+      <section className="form-sec">
         <h3>Подробности</h3>
-        <p className="key sec-hint">
-          То, что не отсекает объекты, но решает дело при показе.
-        </p>
-
         <div className="field">
           <label className="key" htmlFor="purpose">Для чего</label>
           <select id="purpose" name="purpose" defaultValue={draft?.purpose ?? ''}>
@@ -360,7 +404,6 @@ export function RequirementForm({
               <option key={p} value={p}>{PURPOSE_LABEL[p]}</option>
             ))}
           </select>
-          <p className="key">Под сдачу и для себя подбирают разное.</p>
         </div>
 
         <div className="field">
@@ -371,44 +414,45 @@ export function RequirementForm({
 
         <div className="field">
           <label className="key" htmlFor="requirements_text">Требования словами</label>
-          <textarea id="requirements_text" name="requirements_text" rows={4}
-                    defaultValue={draft?.requirements_text ?? ''}
+          <input type="hidden" name="requirements_text" value={words} />
+          <textarea id="requirements_text" rows={4}
+                    value={wish} onChange={(e) => setWish(e.target.value)}
                     placeholder="Не первый и не последний этаж, своя парковка" />
+          {source ? <p className="key">{source}</p> : null}
         </div>
       </section>
 
       {/* СОСТОЯНИЕ — своим разделом и только в правке: при заведении
           потребность всегда новая, и выбор из пяти там лишний. */}
       {mode === 'edit' ? (
-        <section className="form-sec" data-sec="state">
+        <section className="form-sec">
           <h3>Состояние</h3>
-          <p className="key sec-hint">
-            То же, что на полосе этапов в карточке.
-          </p>
           <div className="field">
             <label className="key" htmlFor="status">Статус</label>
-            <select id="status" name="status" defaultValue={draft?.status ?? 'new'}>
+            <select id="status" name="status" value={status}
+                    onChange={(e) => setStatus(e.target.value)}>
               {STATUSES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
               {draft?.status === 'in_deal' ? (
                 <option value="in_deal">в сделке</option>
               ) : null}
             </select>
             <p className="key">
-              «В сделке» ставится созданием сделки из подбора, вручную — нет.
+              «В сделке» появится само, когда создадите сделку из подбора.
             </p>
           </div>
-          <div className="field">
-            <label className="key" htmlFor="closed_reason">Причина</label>
-            <input id="closed_reason" name="closed_reason" type="text"
-                   defaultValue={draft?.closed_reason ?? ''}
-                   placeholder="Дорого" />
-            <p className="key">
-              Для проигранной. «Дорого» и «сняли в другом месте» — разные разговоры.
-            </p>
-          </div>
+          {/* Причина нужна законченной. У живой заявки поле спрятано, но
+              записанное раньше уходит как было, а не стирается. */}
+          {ended ? (
+            <div className="field">
+              <label className="key" htmlFor="closed_reason">Причина</label>
+              <input id="closed_reason" name="closed_reason" type="text"
+                     defaultValue={draft?.closed_reason ?? ''}
+                     placeholder="Дорого, сняли в другом месте" />
+            </div>
+          ) : <input type="hidden" name="closed_reason" value={draft?.closed_reason ?? ''} />}
         </section>
       ) : null}
-
+      </div>
       </div>
 
       {/* ПОЛОСА КНОПОК ВНЕ СЕТКИ. Внутри неё липкость не работает так, как
@@ -423,6 +467,21 @@ export function RequirementForm({
           отмена
         </Link>
         {state.error ? <p className="error">{state.error}</p> : null}
+        {/* ЧЕГО НЕ ХВАТАЕТ — рядом с «Сохранить» и нажатием ведёт к полю.
+            Не запрет: клиент ещё не всё сказал, а сохранить надо сейчас. */}
+        <p className="req-need">
+          {missing.length === 0 ? 'Для подбора всё заполнено' : (
+            <>
+              Для подбора не хватает:{' '}
+              {missing.map(([label, id], i) => (
+                <span key={id}>
+                  {i ? ', ' : ''}
+                  <button type="button" className="linklike" onClick={() => goTo(id)}>{label}</button>
+                </span>
+              ))}
+            </>
+          )}
+        </p>
       </div>
     </form>
   );

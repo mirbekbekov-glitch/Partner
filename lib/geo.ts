@@ -164,5 +164,9 @@ export function zoneKey(s: string): string {
 /** Подходит ли район под набранное. */
 export function zoneMatch(zone: string, query: string): boolean {
   const q = zoneKey(query);
-  return q === '' || zoneKey(zone).includes(q);
+  if (q === '' || zoneKey(zone).includes(q)) return true;
+  // Слово ещё не дописано: «12 мик» — уже не «12», но ещё не «12 мкр»,
+  // и подсказка пропадала на полуслове.
+  const raw = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s\-–—.,]/g, '');
+  return raw(zone).includes(raw(query));
 }
