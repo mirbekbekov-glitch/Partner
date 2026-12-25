@@ -99,6 +99,7 @@ type Dict = {
   agentOpen: string; agentNoObjects: string;
   // Соброкеридж: видно только вошедшему агенту
   partnerShare: (rate: string) => string; partnerFee: (sum: string) => string; partnerUnset: string; partnerNone: string;
+  descMore: string; descLess: string;
   partnerOnlyAgents: string;
   // Заявка
   viewObject: string; leadNote: string; yourName: string; phone: string;
@@ -298,6 +299,7 @@ const ru: Dict = {
   partnerShare: (rate) => `партнёру ${rate}%`,
   partnerFee: (sum) => `партнёру ${sum}`, partnerUnset: 'партнёру: не указано',
   partnerNone: 'комиссией не делится',
+  descMore: 'Показать полностью', descLess: 'Свернуть',
   partnerOnlyAgents: 'Соброкеридж. Видно только агентам, вошедшим в кабинет',
   agentOpen: 'Смотреть объекты →', agentNoObjects: 'Опубликованных объектов пока нет. Позвоните агенту — он расскажет, что есть в работе.',
   notFound: 'Страница не найдена',
@@ -516,6 +518,7 @@ const ky: Dict = {
   partnerShare: (rate) => `өнөктөшкө ${rate}%`,
   partnerFee: (sum) => `өнөктөшкө ${sum}`, partnerUnset: 'өнөктөшкө: көрсөтүлгөн эмес',
   partnerNone: 'комиссия бөлүшүлбөйт',
+  descMore: 'Толук көрсөтүү', descLess: 'Жыйуу',
   partnerOnlyAgents: 'Соброкеридж. Кабинетке кирген агенттерге гана көрүнөт',
   agentOpen: 'Объекттерди көрүү →', agentNoObjects: 'Азырынча жарыяланган объект жок. Агентке чалыңыз — иштеги варианттарды айтып берет.',
   notFound: 'Барак табылган жок',
@@ -733,6 +736,7 @@ const en: Dict = {
   partnerShare: (rate) => `to the partner ${rate}%`,
   partnerFee: (sum) => `to the partner ${sum}`, partnerUnset: 'partner fee: not specified',
   partnerNone: 'commission not shared',
+  descMore: 'Show full description', descLess: 'Show less',
   partnerOnlyAgents: 'Co-brokerage. Visible only to signed-in agents',
   agentOpen: 'See listings →', agentNoObjects: 'No published listings yet. Call the agent to hear what is in progress.',
   notFound: 'Page not found',
@@ -950,6 +954,7 @@ const zh: Dict = {
   partnerShare: (rate) => `给合作方 ${rate}%`,
   partnerFee: (sum) => `给合作方 ${sum}`, partnerUnset: '合作佣金：未注明',
   partnerNone: '不分佣金',
+  descMore: '显示全部', descLess: '收起',
   partnerOnlyAgents: '联合经纪。仅登录的经纪人可见',
   agentOpen: '查看房源 →', agentNoObjects: '暂无已发布的房源。请致电经纪人了解在售情况。',
   notFound: '页面未找到',
