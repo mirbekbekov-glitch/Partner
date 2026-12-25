@@ -139,7 +139,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
               <div className="row">
                 <Link href={`/cabinet/requirements/${r.id}`}>
                   <strong>
-                    {money(r.budget_min)} – {money(r.budget_max)}
+                    {money(r.budget_min, r.budget_currency)} – {money(r.budget_max, r.budget_currency)}
                   </strong>
                 </Link>
                 <span className="tag">{REQ_STATUS_RU[r.status] ?? r.status}</span>
