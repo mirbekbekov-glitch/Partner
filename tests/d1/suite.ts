@@ -972,6 +972,25 @@ export default {
       !(await requirementList({ q: 'поисковый' })).rows.some((r) => r.id === searchNeed.id));
     await loginAs(db, anna);
 
+    /* Номер бывает и в самом тексте заявки: так сделку назвала АТС. Из
+       этого списка живут доска, таблица и выгрузка. */
+    const textNeed = await createRequirement({
+      deal_type: 'rent', contact_id: searchNeed.contact_id,
+      requirements_text: 'витражная мастерская, +996 555 313 233 - Входящий звонок',
+    });
+    const textSeen = async () => (await requirementList({ q: 'витражная' })).rows
+      .find((r) => r.id === textNeed.id)?.requirements_text ?? '';
+    check('своему агенту номер в тексте заявки виден',
+      (await textSeen()).includes('+996 555 313 233'));
+    await loginAs(db, boris);
+    const textHidden = await textSeen();
+    check('чужому номер в тексте скрыт, а слова клиента остаются',
+      textHidden.includes('витражная') && textHidden.includes('номер скрыт')
+        && !/313.?233/.test(textHidden), textHidden);
+    await loginAs(db, anna);
+    check('в самой записи номер цел: скрыт он только при показе',
+      (await requirementCard(textNeed.id))?.requirements_text?.includes('+996 555 313 233') === true);
+
     /* Карточка объекта и инвариант 4. В списке собственник чужого
        объекта был скрыт, а карточка отдавала его имя любому, кто её
        открыл: щелчок по строке обходил запрет. */

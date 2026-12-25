@@ -21,6 +21,7 @@ import {
   type Requirement as MatchRequirement,
 } from '../match/requirement';
 import { usdRate } from './fx';
+import { maskPhones } from '../requirement-title';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -1541,6 +1542,11 @@ export async function requirementList(query: {
     total: rows[0]?.total_count ?? 0,
     rows: rows.map((r) => ({
       ...r,
+      /* НОМЕР ВНУТРИ ТЕКСТА — за тем же условием, что имя и телефон
+         (инвариант 4). Здесь, а не на экранах: отсюда берут доска,
+         список и выгрузка, а доска ещё и уходит строками в браузер. */
+      requirements_text: r.client_name === null && r.requirements_text
+        ? maskPhones(r.requirements_text) : r.requirements_text,
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
       kinds: jsonArray<string>(r.kinds),
