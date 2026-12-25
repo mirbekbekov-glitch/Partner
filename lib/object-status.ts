@@ -1,3 +1,5 @@
+import { plural } from './plural';
+
 /** Условие партнёру — ноль. Без слова «партнёру»: фраза закончена сама. */
 export const NO_SHARE = 'комиссией не делится';
 
@@ -106,7 +108,7 @@ export function statusParts(f: StatusFacts, now = Date.now()): StatusPart[] {
   // 6. Просмотры — в конце и только когда есть: ноль у объявления,
   //    которое висит неделю, говорит о счётчике, а не об объекте.
   if (f.views > 0) {
-    parts.push({ text: `${f.views} просмотров за неделю`, tone: 'plain' });
+    parts.push({ text: `${f.views} ${plural(f.views, 'просмотр', 'просмотра', 'просмотров')} за неделю`, tone: 'plain' });
   }
 
   return parts;

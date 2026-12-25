@@ -2808,51 +2808,62 @@ a.agent-row:hover { background: var(--sunk); }
 
 /* --- Снимки на весь экран ------------------------------------------------
    Тёмный фон в обеих темах: на светлом снимок терялся бы, а рядом с ним
-   смотреть больше не на что. Высоту делят строки: счётчик, снимок,
+   смотреть больше не на что. Имя длинное нарочно: просто .shots в
+   кабинете уже занято редактором снимков, и этот чёрный лист на весь
+   экран лёг на него — раздел «Обработка снимков» стал чёрным и
+   распирал карточку вбок. Высоту делят строки: счётчик, снимок,
    подпись, лента миниатюр. */
-.shots { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+.fullshots { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #0B0C0E; color: #fff; overflow: hidden; }
-.shots[open] { display: flex; flex-direction: column; }
-.shots::backdrop { background: #0B0C0E; }
-.shots-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; flex: none;
+.fullshots[open] { display: flex; flex-direction: column; }
+.fullshots::backdrop { background: #0B0C0E; }
+.fullshots-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; flex: none;
   font-size: 0.9375rem; font-weight: 600; }
-.shots-btn { width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0;
+.fullshots-btn { width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0;
   border-radius: 14px; background: #2A2D33; color: #fff; cursor: pointer; }
-.shots-btn:hover:not(:disabled) { background: #474C55; }
-.shots-btn:disabled { opacity: .35; cursor: default; }
-.shots-mid { position: relative; flex: 1 1 0; min-height: 0; }
-.shots-track { display: flex; height: 100%; overflow: auto hidden; scroll-snap-type: x mandatory;
+.fullshots-btn:hover:not(:disabled) { background: #474C55; }
+.fullshots-btn:disabled { opacity: .35; cursor: default; }
+.fullshots-mid { position: relative; flex: 1 1 0; min-height: 0; }
+.fullshots-track { display: flex; height: 100%; overflow: auto hidden; scroll-snap-type: x mandatory;
   scrollbar-width: none; overscroll-behavior: contain; }
-.shots-one { flex: 0 0 100%; min-width: 0; height: 100%; box-sizing: border-box; padding: 0 84px;
+.fullshots-one { flex: 0 0 100%; min-width: 0; height: 100%; box-sizing: border-box; padding: 0 84px;
   display: flex; align-items: center; justify-content: center;
   scroll-snap-align: center; scroll-snap-stop: always; }
-.shots-one img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
-.shots-one svg { width: min(100%, 720px); height: auto; border-radius: 8px; }
-.shots-prev, .shots-next { position: absolute; top: calc(50% - 24px); }
-.shots-prev { left: 18px; }
-.shots-next { right: 18px; }
-.shots-cap { flex: none; margin: 0; padding: 12px 16px 0; text-align: center; font-size: 0.9375rem; line-height: 1.5; }
-.shots-strip { position: relative; flex: none; display: flex; gap: 8px; padding: 14px 16px 18px;
+.fullshots-one img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.fullshots-one svg { width: min(100%, 720px); height: auto; border-radius: 8px; }
+.fullshots-prev, .fullshots-next { position: absolute; top: calc(50% - 24px); }
+.fullshots-prev { left: 18px; }
+.fullshots-next { right: 18px; }
+.fullshots-cap { flex: none; margin: 0; padding: 12px 16px 0; text-align: center; font-size: 0.9375rem; line-height: 1.5; }
+.fullshots-strip { position: relative; flex: none; display: flex; gap: 8px; padding: 14px 16px 18px;
   overflow-x: auto; scrollbar-width: none; }
-.shots-strip::before, .shots-strip::after { content: ''; margin: auto; }
-.shots-strip button { flex: 0 0 auto; width: 84px; height: 60px; padding: 0; border: 2px solid transparent;
+.fullshots-strip::before, .fullshots-strip::after { content: ''; margin: auto; }
+.fullshots-strip button { flex: 0 0 auto; width: 84px; height: 60px; padding: 0; border: 2px solid transparent;
   border-radius: 10px; overflow: hidden; background: #2A2D33; cursor: pointer; opacity: .55; }
-.shots-strip button:hover { opacity: .85; }
-.shots-strip button[aria-current='true'] { border-color: #fff; opacity: 1; }
-.shots-strip img, .shots-strip svg { width: 100%; height: 100%; object-fit: cover; display: block; }
-.shots :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.fullshots-strip button:hover { opacity: .85; }
+.fullshots-strip button[aria-current='true'] { border-color: #fff; opacity: 1; }
+.fullshots-strip img, .fullshots-strip svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fullshots :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* На телефоне листают пальцем: стрелки ушли бы поверх снимка. */
 @media (max-width: 680px) {
-  .shots-one { padding: 0; }
-  .shots-one img { border-radius: 0; }
-  .shots-prev, .shots-next { display: none; }
-  .shots-strip button { width: 64px; height: 48px; }
+  .fullshots-one { padding: 0; }
+  .fullshots-one img { border-radius: 0; }
+  .fullshots-prev, .fullshots-next { display: none; }
+  .fullshots-strip button { width: 64px; height: 48px; }
 }
 /* Телефон боком: высоты мало, вся она — снимку. Счётчик и крестик ложатся
    на поля по бокам, лента уходит: листают пальцем или стрелками. */
 @media (max-height: 480px) {
-  .shots-top { position: absolute; inset: 0 0 auto; z-index: 1; pointer-events: none; }
-  .shots-top button { pointer-events: auto; }
-  .shots-strip { display: none; }
-  .shots-cap { padding: 6px 84px; }
+  .fullshots-top { position: absolute; inset: 0 0 auto; z-index: 1; pointer-events: none; }
+  .fullshots-top button { pointer-events: auto; }
+  .fullshots-strip { display: none; }
+  .fullshots-cap { padding: 6px 84px; }
 }
+
+/* Длинное описание: начало и кнопка. На телефоне между ценой и заявкой
+   лежало пять экранов текста, и до формы не долистывали. */
+.desc-cut { max-height: 19em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+.desc-more { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer;
+  background: var(--sunk); color: var(--fg); font: inherit; font-size: 0.9375rem; font-weight: 600; }
+.desc-more:hover { color: var(--accent); }

@@ -22,6 +22,7 @@ import { AgentFace } from '../../../AgentFace';
 import { LeadForm } from '../../../LeadForm';
 import { ContactRow } from '../../../ContactRow';
 import { Tour360 } from '../../../Tour360';
+import { Description } from './Description';
 import { Gallery } from './Gallery';
 import { ViewCounter } from './ViewCounter';
 
@@ -186,7 +187,9 @@ export default async function PublicObject({
 
   const specs: [string, string][] = [
     ...(o.rooms ? [[d.roomsLabel, String(o.rooms)] as [string, string]] : []),
-    ...(o.area ? [[d.areaLabel, `${o.area} ${d.sqm}`] as [string, string]] : []),
+    // Дробь по-русски и по-кыргызски пишется через запятую.
+    ...(o.area ? [[d.areaLabel, `${lang === 'ru' || lang === 'ky'
+      ? String(o.area).replace('.', ',') : o.area} ${d.sqm}`] as [string, string]] : []),
     ...(o.floor ? [[d.floorLabel, `${o.floor}${o.floors_total ? ` ${d.floorOf} ${o.floors_total}` : ''}`] as [string, string]] : []),
     // Город здесь показывается ВСЕГДА, в отличие от карточки в списке.
     // Страница про один объект, и повторения не возникает; зато человек,
@@ -293,7 +296,7 @@ export default async function PublicObject({
             {o.description ? (
               <section className="desc sheet">
                 <h2>{d.about}</h2>
-                <div className="desc-text">{o.description}</div>
+                <Description lang={lang} text={o.description} />
               </section>
             ) : null}
           </div>

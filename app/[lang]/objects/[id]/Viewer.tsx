@@ -62,27 +62,27 @@ export function Viewer({ lang, shots, start, fallback, onClose }: {
   };
 
   return (
-    <dialog ref={dialog} className="shots" aria-label={d.shotsLabel} onClose={onClose}
+    <dialog ref={dialog} className="fullshots" aria-label={d.shotsLabel} onClose={onClose}
             onKeyDown={(e) => {
               if (e.key === 'ArrowRight') { e.preventDefault(); go(at + 1); }
               if (e.key === 'ArrowLeft') { e.preventDefault(); go(at - 1); }
             }}>
-      <div className="shots-top">
+      <div className="fullshots-top">
         <span className="num" aria-live="polite">{at + 1} / {shots.length}</span>
-        <button type="button" className="shots-btn" aria-label={d.shotClose}
+        <button type="button" className="fullshots-btn" aria-label={d.shotClose}
                 onClick={() => dialog.current?.close()}>
           <X size={22} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="shots-mid">
-        <div ref={track} className="shots-track" onScroll={(e) => {
+      <div className="fullshots-mid">
+        <div ref={track} className="fullshots-track" onScroll={(e) => {
           const tr = e.currentTarget;
           if (tr.clientWidth) setAt(Math.round(tr.scrollLeft / tr.clientWidth));
         }}>
           {shots.map((s, i) => (
             // Мимо снимка — закрыть: так устроен любой просмотр картинок.
-            <div key={s.src} className="shots-one" onClick={(e) => {
+            <div key={s.src} className="fullshots-one" onClick={(e) => {
               if (e.target === e.currentTarget) dialog.current?.close();
             }}>
               <Photo src={s.src} fallback={fallback} eager={i === start} />
@@ -91,11 +91,11 @@ export function Viewer({ lang, shots, start, fallback, onClose }: {
         </div>
         {many ? (
           <>
-            <button type="button" className="shots-btn shots-prev" aria-label={d.shotPrev}
+            <button type="button" className="fullshots-btn fullshots-prev" aria-label={d.shotPrev}
                     disabled={at === 0} onClick={() => go(at - 1)}>
               <ChevronLeft size={26} aria-hidden="true" />
             </button>
-            <button type="button" className="shots-btn shots-next" aria-label={d.shotNext}
+            <button type="button" className="fullshots-btn fullshots-next" aria-label={d.shotNext}
                     disabled={at === shots.length - 1} onClick={() => go(at + 1)}>
               <ChevronRight size={26} aria-hidden="true" />
             </button>
@@ -103,10 +103,10 @@ export function Viewer({ lang, shots, start, fallback, onClose }: {
         ) : null}
       </div>
 
-      {shots[at]?.caption ? <p className="shots-cap">{shots[at]!.caption}</p> : null}
+      {shots[at]?.caption ? <p className="fullshots-cap">{shots[at]!.caption}</p> : null}
 
       {many ? (
-        <div ref={strip} className="shots-strip">
+        <div ref={strip} className="fullshots-strip">
           {shots.map((s, i) => (
             <button key={s.src} type="button" aria-label={d.shotOpen(i + 1)}
                     aria-current={i === at ? 'true' : undefined} onClick={() => go(i)}>

@@ -34,6 +34,7 @@ import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
 import { ObjectActions } from '../ObjectActions';
 import { partnerWords } from '@/lib/partner-label';
+import { CURRENCY } from '@/lib/list-params';
 import { MandateForm } from '../MandateForm';
 import { TourEditor } from '../TourEditor';
 import { PhotoEditor } from '../PhotoEditor';
@@ -94,7 +95,7 @@ const ROLE_RU: Record<string, string> = {
 };
 
 const money = (v: number | null, c = 'USD') =>
-  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
+  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${CURRENCY[c] ?? c}`;
 
 /** Зоны потребности лежат JSON-строкой: в базе нет типа массива. */
 const zonesOf = (v: string | null): string[] => {
@@ -114,10 +115,16 @@ const zonesOf = (v: string | null): string[] => {
  * браузера рубится в любом месте без потери смысла.
  *
  * Имени нет — и скобок нет: пустые скобки читались бы как поломка.
+ *
+ * «Mozilla/5.0 AppleWebKit…» — это обычный браузер, и так и сказано:
+ * строка с движком и версией агенту не сообщала ничего.
  */
 const puller = (agent: string | null) => {
   const name = agent?.trim();
   if (!name) return '';
+  if (/^Mozilla\/5\.0/.test(name) && !/bot|crawler|spider|compatible/i.test(name)) {
+    return ' (через браузер)';
+  }
   return ` (${name.length > 40 ? `${name.slice(0, 39)}…` : name})`;
 };
 
@@ -322,7 +329,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   //
   // Только заполненное: прочерк на месте этажа выглядел бы как данные.
   const objectFacts = [
-    { label: 'Площадь', value: object.area ? `${object.area} м²` : '' },
+    { label: 'Площадь', value: object.area ? `${String(object.area).replace('.', ',')} м²` : '' },
     { label: 'Комнат', value: object.rooms ? String(object.rooms) : '' },
     { label: 'Этаж', value: object.floor
       ? `${object.floor}${object.floors_total ? ` из ${object.floors_total}` : ''}` : '' },
@@ -337,7 +344,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // кому он не положен.
   const extraFacts = [
     { label: 'Вид', value: object.subkind ?? '' },
-    { label: 'Участок', value: object.land_area ? `${object.land_area} сот.` : '' },
+    { label: 'Участок', value: object.land_area ? `${String(object.land_area).replace('.', ',')} сот.` : '' },
     { label: 'Год постройки', value: object.build_year ? String(object.build_year) : '' },
     { label: 'Тип дома', value: object.building_type ?? '' },
     { label: 'Серия', value: object.serie ?? '' },
@@ -732,7 +739,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           и расторгают договор. Снимать с публикации ради правки не нужно —
           изменения уходят в каталог сразу. */}
       {canEdit === true ? (
-        <div className="actions" style={{ marginBottom: 4 }}>
+        <div className="actions" style={{ marginTop: 16, marginBottom: 4 }}>
           {/* Контуром фирменного: заливка красным занята кнопкой
               «Создать» в шапке. «Редактировать» — главное действие
               карточки, и контур даёт ему цвет действия, не ставя на
@@ -807,26 +814,28 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             уходит. Кнопка рядом, потому что первое желание при
             несогласии с числом — пересчитать. */}
         {marketAt ? (
-          <p className="key">
-            Посчитано {activityWhen(marketAt)}.{' '}
-            <form action={recountMarket} style={{ display: 'inline' }}>
+          <div className="key market-at">
+            <span>Посчитано {activityWhen(marketAt)}</span>
+            <form action={recountMarket}>
               <input type="hidden" name="id" value={object.id} />
               <button type="submit" className="ghost">пересчитать</button>
             </form>
-          </p>
+          </div>
         ) : (
           /* Рынок ещё не считали. Раньше он считался прямо здесь, и
              агент ждал секунд десять, глядя на пустую страницу. Теперь
              считает расписание, а пока — прямая речь: видно, что это
              не поломка, и видно, что делать, если нужно сейчас. */
-          <p className="key">
-            Рынок по этому объекту ещё не считали — расписание досчитает
-            в течение часа.{' '}
-            <form action={recountMarket} style={{ display: 'inline' }}>
+          <div className="key market-at">
+            <span>
+              Рынок по этому объекту ещё не считали — расписание досчитает
+              в течение часа.
+            </span>
+            <form action={recountMarket}>
               <input type="hidden" name="id" value={object.id} />
               <button type="submit" className="ghost">посчитать сейчас</button>
             </form>
-          </p>
+          </div>
         )}
 
         {/* ПРЕДЛОЖЕНИЕ ПО ЦЕНЕ — первым, причины под ним.
@@ -902,7 +911,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               : <strong>{away > 0 ? `на ${away}% выше рынка` : `на ${-away}% ниже рынка`}</strong>}
             {' '}— по {priced.valuation.basis.count} похожим объявлениям house.kg,
             середина {money(priced.valuation.midMinor / 100, object.currency)} —{' '}
-            <Link className="crm-link" href={`/cabinet/assistant?deal=${object.deal_type}&kind=${object.kind}&city=${encodeURIComponent(object.city)}&rooms=${object.rooms ?? ''}&area=${object.area ?? ''}&cur=${object.currency}${object.zone ? `&zone=${encodeURIComponent(object.zone)}` : ''}`}>
+            <Link href={`/cabinet/assistant?deal=${object.deal_type}&kind=${object.kind}&city=${encodeURIComponent(object.city)}&rooms=${object.rooms ?? ''}&area=${object.area ?? ''}&cur=${object.currency}${object.zone ? `&zone=${encodeURIComponent(object.zone)}` : ''}`}>
               смотреть весь расчёт
             </Link>.
           </p>

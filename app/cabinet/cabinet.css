@@ -999,7 +999,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Строка с необратимым действием: отделена от ряда обычных действий,
    чтобы «Удалить» не читалось их продолжением. Подпись рядом, а не под
    кнопкой — иначе её прочтут уже после нажатия. */
-.danger-row { margin-top: 18px; padding-top: 14px;
+.danger-row { margin-top: 18px; margin-bottom: 24px; padding-top: 14px;
   border-top: 1px solid var(--line); align-items: baseline; }
 .danger-row .key { flex: 1 1 260px; }
 
@@ -1227,9 +1227,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .stage-wrap { margin: 4px 0 20px; }
 .stage-bar { display: flex; gap: 4px; list-style: none; padding: 0; margin: 0; flex-wrap: wrap; }
 .stage-bar[data-busy] { opacity: .6; }
-.stage-bar li { flex: 1 1 0; min-width: 120px; }
+.stage-bar li { flex: 1 1 0; min-width: 120px; display: flex; }
 .stage-bar li > * {
-  display: block; width: 100%; text-align: center; padding: 10px 12px;
+  /* Одной высоты: «Устная договорённость» в две строки торчала вниз. */
+  display: flex; align-items: center; justify-content: center; width: 100%; text-align: center; padding: 10px 12px;
   font-size: .85rem; font-weight: 600; border: 0; border-radius: 6px;
   background: var(--sunk); color: var(--muted); font-family: inherit;
 }
@@ -3061,7 +3062,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Значения строки идут одним потоком во второй колонке: их бывает
    несколько — метка, дата, пояснение. */
 .factrow > :not(.key):first-of-type ~ * { grid-column: 2; }
-.factrow > :not(.key) { grid-column: 2; }
+.factrow > :not(.key) { grid-column: 2; justify-self: start; }
 .factrow > .key { grid-column: 1; }
 
 /* Сводка одной фразой: части — одинаковыми метками, а не вперемешку
@@ -3726,4 +3727,31 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-content a.dash-funnel-go { min-height: 40px; }
   .dash-funnel:has(.dash-funnel-go) { gap: 2px; }
   .dash-col .dash-table tbody th a { display: flex; align-items: center; min-height: 40px; }
+}
+
+/* КАРТОЧКА ОБЪЕКТА, мелочи.
+   «Посчитано … пересчитать»: форма жила внутри абзаца, чего разметка не
+   допускает, — браузер разрывал абзац, и страница собиралась дважды. */
+.market-at { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; }
+
+/* Палец: раскрывашки, телефон и выбор в карточке были 22–38 px. */
+@media (pointer: coarse), (max-width: 760px) {
+  .obj-more > summary, .obj-panel summary,
+  .crm-content details.terms > summary { min-height: 40px; display: flex; align-items: center; gap: 6px; }
+  /* Здесь стрелка браузерная, и flex её убрал бы. */
+  .fits > summary { padding-block: 8px; }
+  .crm-content select, .crm-content .actions .btn, .people li > .btn { min-height: 40px; }
+  .crm-content .actions .btn, .people li > .btn { display: inline-flex; align-items: center; }
+  .fits-list li { margin: 0; }
+  .fits-list a { display: inline-block; padding: 9px 0; }
+}
+/* Четыре коротких факта столбцом занимали пол-экрана телефона. */
+@media (max-width: 560px) {
+  .crm-content .facts { grid-template-columns: 1fr 1fr; }
+  /* Одна колонка в сетке, а значения просились во вторую: она возникала
+     сама и уезжала к правому краю, у каждой строки на своё место. */
+  .crm-content .factrow { grid-template-columns: 5.5rem minmax(0, 1fr); }
+  /* Снимки по два в ряд: столбцом их листали пять экранов. */
+  .crm-content .shots-list li { width: calc(50% - 6px); }
+  .crm-content .shots-list img { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 }
