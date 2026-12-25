@@ -972,6 +972,28 @@ export default {
       !(await requirementList({ q: 'поисковый' })).rows.some((r) => r.id === searchNeed.id));
     await loginAs(db, anna);
 
+    /* Номер уже в базе. Раньше отказывал индекс, и агент читал «Не
+       получилось» — без причины и без подсказки. */
+    const samePhone = async () => {
+      try {
+        await createRequirement({
+          deal_type: 'rent', client_name: 'Второй Такой Же', client_phone: '+996 555 10 20 35',
+        });
+        return 'завелась';
+      } catch (e) { return (e as Error).message; }
+    };
+    const ownAnswer = await samePhone();
+    check('занятый номер: своему агенту названо, чей он',
+      ownAnswer.includes('уже записан') && ownAnswer.includes('Гульназ'), ownAnswer);
+    await loginAs(db, boris);
+    const foreignAnswer = await samePhone();
+    check('занятый номер: чужому имя клиента не названо',
+      foreignAnswer.includes('уже есть у коллеги') && !foreignAnswer.includes('Гульназ'),
+      foreignAnswer);
+    await loginAs(db, anna);
+    check('и второй клиент не завёлся',
+      (await requirementList({ q: 'Второй Такой Же' })).rows.length === 0);
+
     /* Номер бывает и в самом тексте заявки: так сделку назвала АТС. Из
        этого списка живут доска, таблица и выгрузка. */
     const textNeed = await createRequirement({
