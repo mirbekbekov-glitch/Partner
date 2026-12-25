@@ -226,6 +226,7 @@ import { priceAdvice } from '@/lib/price-advice';
 import { catalogKindCounts, catalogTrust, trustWorthShowing } from '@/lib/db/catalog';
 import { viewHref } from '@/lib/catalog-params';
 import { statusParts } from '@/lib/object-status';
+import { partnerLabel, partnerWords } from '@/lib/partner-label';
 import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
@@ -3270,6 +3271,19 @@ export default {
       check('названа сумма — она и показана, процент не хранится',
         feeOffer?.named === true && feeOffer.rate === null && feeOffer.amount === 7_000,
         JSON.stringify(feeOffer ?? null));
+      // Ноль — это ответ, а не сбой; и с пустым полем он не путается.
+      for (const terms of [{ partner_rate: 0 }, { partner_fee_minor: 0 }]) {
+        await setMandateTerms(halfMandate.id, terms);
+        const none = (await partnerOffers([half.id])).get(half.id)!;
+        check(`ноль сказан словами: ${Object.keys(terms)[0]}`,
+          partnerLabel('ru', none) === 'комиссией не делится'
+          && partnerWords({ partner_rate: none.rate, partner_amount: none.amount }, 'KGS')
+            === 'комиссией не делится', JSON.stringify(none));
+      }
+      check('не названо — по-прежнему «не указано», а не ноль',
+        partnerLabel('ru', { named: false, rate: null, amount: null, currency: 'KGS' })
+          === 'партнёру: не указано');
+      await setMandateTerms(halfMandate.id, { partner_fee_minor: 7_000_00 });
       const feeShares = commissionShares(50_000_00,
         { priceMinor: 100_000_00, rate: null, fee: 7_000_00 });
       check('в расчёте сделки партнёру уходит сумма, остальное нам',
