@@ -3785,9 +3785,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    рядом с длинным «Что ищет» оставлял под собой дыру в пол-экрана. */
 /* Набор полей по умолчанию не ужимается уже содержимого: ряд «от — до»
    распирал форму до 690 px на экране в 390. */
-.req-form .form-wide { grid-template-columns: minmax(0, 1fr); }
-.req-form fieldset { min-width: 0; }
-@media (min-width: 1100px) { .req-form .form-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.crm-content .form-wide { grid-template-columns: minmax(0, 1fr); }
+.crm-content .form-sec fieldset { min-width: 0; }
+@media (min-width: 1100px) { .crm-content .form-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .req-col { display: grid; gap: 14px; align-content: start; grid-template-columns: minmax(0, 1fr); }
 /* Все поля одной ширины: 340, 400 и во всю строку подряд читались как
    разная важность, а важность у них одна. */
@@ -3811,5 +3811,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Полоса — над нижними вкладками (52 + 8 отступов + черта): у самого
    края экрана они закрывали «Сохранить». */
 @media (max-width: 900px) {
-  .crm-content .req-form .form-bar { bottom: calc(61px + env(safe-area-inset-bottom)); }
+  .crm-content .form-bar { bottom: calc(61px + env(safe-area-inset-bottom)); }
+}
+/* Фотографии в форме объекта: снимок, подпись и три кнопки одной строкой
+   не помещаются, и «убрать» уезжала за край телефона. */
+@media (max-width: 760px) {
+  .crm-content .photolist li { flex-wrap: wrap; }
+  .crm-content .photolist .photo-caption { flex: 1 1 100%; max-width: none; }
 }

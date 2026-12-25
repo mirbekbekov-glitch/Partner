@@ -3,7 +3,7 @@ import { batch, jsonArray, newId, now, one, stmt, toJson } from './sql';
 import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
-import { updateContact } from './contacts';
+import { requireFreePhone, updateContact } from './contacts';
 import { Forbidden, Invalid, NotFound } from './errors';
 import {
   cleanCodes, COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL,
@@ -196,6 +196,7 @@ export async function createRequirement(
 
   // Новый клиент достаётся тому, кто его привёл: на этом держится инвариант 4.
   if (!contactId && clientName) {
+    if (input.client_phone?.trim()) await requireFreePhone(input.client_phone.trim());
     contactId = newId();
     const roles = input.deal_type === 'rent' ? ['tenant'] : ['buyer'];
 

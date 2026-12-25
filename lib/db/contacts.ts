@@ -136,6 +136,24 @@ export type NewContact = {
   source?: string | null;
 };
 
+/**
+ * Номер ещё ни за кем не записан — иначе отказ с причиной.
+ *
+ * Общая для всех, кто заводит человека вместе с номером: потребность
+ * заводила его сама, без проверки, и агент вместо причины видел
+ * «Не получилось», потому что отказывал уже индекс базы.
+ */
+export async function requireFreePhone(phone: string): Promise<void> {
+  const existing = await findContactByPhone(phone);
+  if (!existing.found) return;
+  // Говорим ровно столько, сколько открывает инвариант 4.
+  throw new Conflict(
+    existing.visible
+      ? `Такой номер уже записан за контактом «${existing.name}»`
+      : `Такой номер уже есть у коллеги${existing.owner_name ? ': ' + existing.owner_name : ''}`,
+  );
+}
+
 export async function createContact(input: NewContact): Promise<ContactView> {
   const agent = await requireAgent();
 
@@ -144,15 +162,7 @@ export async function createContact(input: NewContact): Promise<ContactView> {
 
   const phone = (input.phone ?? '').trim();
   if (phone) {
-    const existing = await findContactByPhone(phone);
-    if (existing.found) {
-      // Говорим ровно столько, сколько открывает инвариант 4.
-      throw new Conflict(
-        existing.visible
-          ? `Такой номер уже записан за контактом «${existing.name}»`
-          : `Такой номер уже есть у коллеги${existing.owner_name ? ': ' + existing.owner_name : ''}`,
-      );
-    }
+    await requireFreePhone(phone);
   }
 
   const id = newId();
