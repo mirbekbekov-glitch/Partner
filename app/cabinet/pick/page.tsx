@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { NO_SHARE } from '@/lib/object-status';
 import { requireAgent } from '@/lib/db/session';
 import { cabinetRate, pickCandidates } from '@/lib/db/cabinet';
 import { parseQuery } from '@/lib/ai/parse-query';
@@ -255,7 +256,7 @@ function Card({
         {/* Доля партнёра — то, ради чего агент и смотрит чужой объект:
             она решает, стоит ли вести клиента именно сюда. */}
         Комиссия {money(item.commission_total, item.currency)}
-        {item.partner_amount !== null
+        {item.partner_amount === 0 ? ` · ${NO_SHARE}` : item.partner_amount !== null
           ? ` · приведёте клиента — ваша доля ${money(item.partner_amount, item.currency)}`
           // Договора нет — и условию взяться неоткуда: молчим.
           : item.commission_total !== null ? ' · доля партнёру не указана' : ''}

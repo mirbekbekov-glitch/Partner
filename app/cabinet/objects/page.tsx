@@ -1,3 +1,5 @@
+import { NO_SHARE } from '@/lib/object-status';
+import { partnerZero } from '@/lib/partner-label';
 import { whenDate } from '@/lib/when';
 import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
@@ -480,11 +482,13 @@ export default async function ObjectsList({
                         не переносится. */}
                     <span className="tbl-sub tbl-partner">
                       <span className="nowrap">
-                        {o.partner_rate !== null
+                        {partnerZero(o.partner_rate, o.partner_amount) ? NO_SHARE
+                          : o.partner_rate !== null
                           ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
                           : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру: не указано'}
                       </span>
-                      {o.partner_amount !== null ? (
+                      {o.partner_amount !== null
+                        && !partnerZero(o.partner_rate, o.partner_amount) ? (
                         <span className="nowrap">
                           {money(o.partner_amount, o.currency)}
                         </span>
