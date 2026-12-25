@@ -1004,6 +1004,17 @@ export default {
     check('чужого закрытого клиента по ссылке не подставить',
       foreignNeed === 'Клиент не найден' && (await knownClient(annaClient)) === null, foreignNeed);
     await loginAs(db, anna);
+    /* Тёзка: в его карточке — только его потребности. */
+    const twin = await createRequirement({
+      deal_type: 'rent', client_name: 'Гульназ', client_phone: '0555 41 42 43',
+    });
+    const twinNeeds = (await requirementList({ contactId: twin.contact_id })).rows;
+    const annaNeeds = (await requirementList({ contactId: annaClient, perPage: 200 })).rows;
+    check('карточка клиента не смешивает тёзок',
+      twinNeeds.length === 1 && twinNeeds[0].id === twin.id
+        && annaNeeds.some((r) => r.id === secondNeed.id)
+        && annaNeeds.every((r) => r.id !== twin.id));
+    await mergeContacts(annaClient, twin.contact_id);
     check('и второй клиент не завёлся',
       (await requirementList({ q: 'Второй Такой Же' })).rows.length === 0);
 
