@@ -9,8 +9,11 @@ import {
 import { objectList } from '@/lib/db/cabinet';
 import { toMinor } from '@/lib/db/money';
 import { attempt, explain } from '@/lib/db/report';
+import { Conflict } from '@/lib/db/errors';
+import { knownClient, type KnownClient } from '@/lib/db/contacts';
 
-export type FormResult = { error: string | null };
+/** `client` — чей номер занят: форма предложит записать потребность на него. */
+export type FormResult = { error: string | null; client?: KnownClient | null };
 
 const num = (v: FormDataEntryValue | null) => {
   // Пробелы долой, как у денег: «1 200» молча становилось пустым.
@@ -81,7 +84,10 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
     });
     id = created.id;
   } catch (e) {
-    return { error: explain(e) };
+    return {
+      error: explain(e),
+      client: e instanceof Conflict ? await knownClient(e.contactId).catch(() => null) : null,
+    };
   }
 
   revalidatePath('/cabinet/requirements');

@@ -6,6 +6,7 @@ import { ObjectPick } from './ObjectPick';
 import { RoomChips, ZoneChips } from './ZoneChips';
 import { isStubName } from '@/lib/call-name';
 import type { FormResult } from './form-actions';
+import type { KnownClient } from '@/lib/db/contacts';
 import {
   COMMERCIAL_KINDS, KIND_LABEL, NEEDS, PURPOSE_LABEL, PURPOSES, splitRequirementText,
 } from '@/lib/request-labels';
@@ -81,12 +82,16 @@ export function RequirementForm({
   action,
   draft,
   mode,
+  client: given = null,
 }: {
   action: (fd: FormData) => Promise<FormResult>;
   /** Partial: форму открывают и с одним проставленным полем — объектом. */
   draft?: Partial<RequirementDraft>;
   mode: 'create' | 'edit';
+  /** Клиент, который уже есть в базе: его не вводят, а показывают. */
+  client?: KnownClient | null;
 }) {
+  const [client, setClient] = useState<KnownClient | null>(given);
   // Коммерческий блок показывается по отметке «коммерческая», поэтому
   // отметки живут в состоянии, а не только в DOM: иначе поля «под что
   // ищет» пришлось бы держать открытыми у того, кто ищет квартиру.
@@ -169,7 +174,27 @@ export function RequirementForm({
           перезванивает, узнаёт, что это Гульназ, открывает правку — а
           назвать её негде: раздел показывался только при заведении, и
           приходилось идти искать карточку контакта. */}
-      {mode === 'create' ? (
+      {mode === 'create' && client ? (
+        <section className="form-sec">
+          <h3>Клиент</h3>
+          <input type="hidden" name="contact_id" value={client.id} />
+          <p className="req-deal">
+            {isStubName(client.name) ? 'Без имени' : client.name}
+          </p>
+          <p className="key">
+            {client.phone ? <>{phoneText(client.phone) ?? client.phone}{' · '}</> : null}
+            <Link href={`/cabinet/contacts/${client.id}`} target="_blank" rel="noreferrer">
+              Карточка клиента ↗
+            </Link>
+            {' · '}
+            <button type="button" className="linklike" onClick={() => setClient(null)}>
+              другой клиент
+            </button>
+          </p>
+        </section>
+      ) : null}
+
+      {mode === 'create' && !client ? (
         <section className="form-sec">
           <h3>Клиент</h3>
           <p className="key sec-hint">
@@ -186,8 +211,8 @@ export function RequirementForm({
                    autoComplete="off" placeholder="+996 700 00 00 00" />
           </div>
           <p className="key" style={{ marginTop: 10 }}>
-            Если клиент уже есть в базе — не заводите второго: один человек, одна
-            запись. Заведите ему вторую потребность с его карточки.
+            Клиент уже есть в базе? Впишите его телефон: форма узнает его и
+            предложит записать потребность на него.
           </p>
         </section>
       ) : null}
@@ -466,7 +491,26 @@ export function RequirementForm({
               href={draft?.id ? `/cabinet/requirements/${draft.id}` : '/cabinet/requirements'}>
           отмена
         </Link>
-        {state.error ? <p className="error">{state.error}</p> : null}
+        {/* Номер занят открытым клиентом — предлагаем записать на него, не
+            теряя набранного. Выбрали — отказ больше ни о чём не говорит. */}
+        {state.error && !(state.client && client) ? (
+          <p className="error">
+            {state.error}
+            {state.client ? (
+              <>
+                {'. '}
+                <button type="button" className="linklike"
+                        onClick={() => setClient(state.client ?? null)}>
+                  Записать на этого клиента
+                </button>
+                {' · '}
+                <Link href={`/cabinet/contacts/${state.client.id}`} target="_blank" rel="noreferrer">
+                  Карточка ↗
+                </Link>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         {/* ЧЕГО НЕ ХВАТАЕТ — рядом с «Сохранить» и нажатием ведёт к полю.
             Не запрет: клиент ещё не всё сказал, а сохранить надо сейчас. */}
         <p className="req-need">

@@ -151,6 +151,7 @@ import {
   indicativeCommission, setDealStatus,
 } from '@/lib/db/deals';
 import {
+  knownClient,
   addPhone, contactPhones, createContact, findContactByPhone,
   addObjectContact, mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
   updateContact,
@@ -990,6 +991,18 @@ export default {
     check('занятый номер: чужому имя клиента не названо',
       foreignAnswer.includes('уже есть у коллеги') && !foreignAnswer.includes('Гульназ'),
       foreignAnswer);
+    await loginAs(db, anna);
+    const annaClient = searchNeed.contact_id;
+    const secondNeed = await createRequirement({ deal_type: 'sale', contact_id: annaClient });
+    check('знакомому клиенту вторая потребность заводится',
+      secondNeed.contact_id === annaClient && (await knownClient(annaClient))?.name === 'Гульназ');
+    await loginAs(db, boris);
+    let foreignNeed = 'завелась';
+    try {
+      await createRequirement({ deal_type: 'sale', contact_id: annaClient });
+    } catch (e) { foreignNeed = (e as Error).message; }
+    check('чужого закрытого клиента по ссылке не подставить',
+      foreignNeed === 'Клиент не найден' && (await knownClient(annaClient)) === null, foreignNeed);
     await loginAs(db, anna);
     check('и второй клиент не завёлся',
       (await requirementList({ q: 'Второй Такой Же' })).rows.length === 0);
