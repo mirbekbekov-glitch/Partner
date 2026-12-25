@@ -13,13 +13,16 @@ import { attempt, explain } from '@/lib/db/report';
 export type FormResult = { error: string | null };
 
 const num = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim().replace(',', '.');
+  // Пробелы долой, как у денег: «1 200» молча становилось пустым.
+  const s = String(v ?? '').replace(/\s/g, '').replace(',', '.');
   if (s === '') return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };
 const str = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim();
+  // Форма шлёт переводы строк по-своему (\r\n): без замены нетронутый
+  // текст при каждом сохранении считался бы изменённым.
+  const s = String(v ?? '').replace(/\r\n/g, '\n').trim();
   return s === '' ? null : s;
 };
 
