@@ -1227,10 +1227,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .stage-wrap { margin: 4px 0 20px; }
 .stage-bar { display: flex; gap: 4px; list-style: none; padding: 0; margin: 0; flex-wrap: wrap; }
 .stage-bar[data-busy] { opacity: .6; }
-.stage-bar li { flex: 1 1 0; min-width: 120px; display: flex; }
+.stage-bar li { flex: 1 1 0; min-width: min-content; display: flex; }
 .stage-bar li > * {
   /* Одной высоты: «Устная договорённость» в две строки торчала вниз. */
-  display: flex; align-items: center; justify-content: center; width: 100%; text-align: center; padding: 10px 12px;
+  display: flex; align-items: center; justify-content: center; width: 100%; text-align: center; padding: 10px 8px;
   font-size: .85rem; font-weight: 600; border: 0; border-radius: 6px;
   background: var(--sunk); color: var(--muted); font-family: inherit;
 }
@@ -3757,3 +3757,26 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 /* Метка-ответ в абзаце — по ширине слов, а не полосой через карточку. */
 .crm-content .card > p.ok { width: fit-content; }
+
+/* КАРТОЧКА ПОТРЕБНОСТИ. Заголовок и «Редактировать» одной строкой:
+   кнопка стояла своим рядом и отодвигала этапы вниз. */
+.req-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 14px; }
+.req-top > div { min-width: 0; }
+.req-top .req-wish { margin: 0; font-size: clamp(1.35rem, 2vw, 1.75rem); overflow-wrap: anywhere; }
+.req-top > .btn { flex: none; }
+@media (max-width: 560px) { .req-top { flex-direction: column; } }
+.req-from { margin: 0 0 12px; }
+.obj-facts + .req-gaps { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.req-gaps p { margin: 0 0 6px; }
+.req-gaps a { font-weight: 600; }
+/* Две колонки: в четырёх «коммерческая» налезала на соседа, а бюджет
+   ломался на три строки. */
+.obj-facts.req-params { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.req-params dd { overflow-wrap: anywhere; }
+.req-track { margin: 0; }
+.crm-content .obj-panel .req-client-name { margin: 0 0 10px; }
+.crm-content .card > h2:first-child { margin-top: 0; }
+@media (pointer: coarse), (max-width: 760px) {
+  .crm-content .req-top > .btn, .crm-content .writelinks .btn { min-height: 40px; display: inline-flex; align-items: center; }
+  .req-gaps a { display: inline-block; padding: 9px 0; }
+}
