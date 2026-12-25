@@ -129,7 +129,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       {(requirements ?? []).length === 0 ? (
         <p className="empty">
           Потребностей нет.{' '}
-          <Link href="/cabinet/requirements/new">завести потребность →</Link>
+          <Link href={`/cabinet/requirements/new?contact=${id}`}>завести потребность →</Link>
         </p>
       ) : (
         <>
@@ -150,7 +150,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
           {/* У одного человека их может быть несколько одновременно —
               это прямо в модели, поэтому ссылка стоит и когда они уже есть. */}
           <p className="key">
-            <Link href="/cabinet/requirements/new">добавить ещё потребность →</Link>
+            <Link href={`/cabinet/requirements/new?contact=${id}`}>добавить ещё потребность →</Link>
           </p>
         </>
       )}

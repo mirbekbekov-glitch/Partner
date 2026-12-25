@@ -42,7 +42,8 @@ export class Invalid extends Error {
 /** Действие ломает инвариант: публикация без мандата, сделка без подбора. */
 export class Conflict extends Error {
   readonly code = 'CONFLICT' as const;
-  constructor(message: string) {
+  /** `contactId` — с кем столкнулись. Только если контакт агенту открыт. */
+  constructor(message: string, readonly contactId: string | null = null) {
     super(message);
     this.name = 'Conflict';
   }

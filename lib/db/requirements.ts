@@ -3,7 +3,7 @@ import { batch, jsonArray, newId, now, one, stmt, toJson } from './sql';
 import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
-import { requireFreePhone, updateContact } from './contacts';
+import { knownClient, requireFreePhone, updateContact } from './contacts';
 import { Forbidden, Invalid, NotFound } from './errors';
 import {
   cleanCodes, COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL,
@@ -193,6 +193,12 @@ export async function createRequirement(
 
   let contactId = input.contact_id ?? null;
   const clientName = (input.client_name ?? '').trim();
+
+  // Клиент из базы — только открытый этому агенту: id приходит из формы,
+  // а потребность на чужого клиента обошла бы инвариант 4.
+  if (contactId && !(await knownClient(contactId))) {
+    throw new NotFound('Клиент не найден');
+  }
 
   // Новый клиент достаётся тому, кто его привёл: на этом держится инвариант 4.
   if (!contactId && clientName) {
