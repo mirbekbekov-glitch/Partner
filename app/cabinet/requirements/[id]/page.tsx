@@ -23,7 +23,7 @@ import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
-  COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
+  COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
   PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
@@ -215,19 +215,20 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       </Link>
       </header>
 
+      {requirement.status === 'in_deal' ? (
+        <p className="key" style={{ margin: '0 0 8px' }}>
+          По этой потребности идёт сделка — дальше этап ставит она.
+        </p>
+      ) : null}
       <StageBar
         stages={[
           ...DEMAND_STAGES[requirement.deal_type].map((s) => ({
             key: s.key, title: s.title, movable: true,
           })),
-          // «В сделке» ставит создание сделки из подбора (инвариант 2):
-          // щелчок по нему оставил бы заявку в сделке без сделки.
-          // Название — из общего списка, а не написанное здесь: именно
-          // так доска с карточкой однажды и разошлись.
-          ...DEMAND_LOCKED.filter((s) => s.key === 'in_deal').map((s) => ({
-            key: s.key, title: s.title, movable: false,
-            hint: 'Этот этап ставит сделка, созданная из подбора',
-          })),
+          // «В сделке» на полосе нет, как нет и на доске: щелчком он не
+          // ставился, и агент видел ячейку, которую не нажать. Статус
+          // остался — его ставит создание сделки (инвариант 2), и о нём
+          // говорит подпись над полосой.
           // А исходы ставятся щелчком: причина у каждого своя и зашита в
           // название, спрашивать нечего. Подтверждения нет намеренно —
           // щелчок отменяется таким же щелчком обратно, а лишнее окно на
