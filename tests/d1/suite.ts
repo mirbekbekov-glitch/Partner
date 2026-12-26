@@ -133,7 +133,7 @@ import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, activityFeed, cabinetCounters, contactCard, contactDuplicates,
   contactList, contactObjects,
-  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
+  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList, objectMatches,
   objectTally, taskStrip,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
@@ -2014,6 +2014,9 @@ export default {
 
     await loginAs(db, anna);
     const match = await createMatch(forSale.id, need.id);
+    check('подбор в карточке объекта знает валюту бюджета',
+      (await objectMatches(forSale.id)).find((m) => m.match_id === match.id)?.budget_currency
+        === (await requirementCard(need.id))?.budget_currency);
     check('инв.3: closing-агент берётся из потребности, а не из того, кто нажал',
       match.closing_agent_id === boris,
       `вышло ${match.closing_agent_id === anna ? 'Анна' : match.closing_agent_id}`);
