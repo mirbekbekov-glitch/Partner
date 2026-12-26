@@ -1132,6 +1132,7 @@ export async function objectMatches(objectId: string) {
     match_status: string; showing_at: string | null;
     rejection_reason: string | null; closing_agent_name: string | null;
     deal_type: 'rent' | 'sale'; budget_min: number | null; budget_max: number | null;
+    budget_currency: string;
     zones: string; rooms_wanted: string; requirement_status: string;
     client_name: string | null; price_minor: number; commission_rule: string | null;
     partner_rate: number | null; partner_fee_minor: number | null;
@@ -1144,7 +1145,7 @@ export async function objectMatches(objectId: string) {
             ca.full_name as closing_agent_name,
             r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms as rooms_wanted, r.status as requirement_status,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
@@ -1205,13 +1206,13 @@ export async function openRequirements(dealType?: string | null) {
      исключения для выпадающего списка. */
   return all<{
     id: string; deal_type: string; budget_min: number | null;
-    budget_max: number | null; zones: string; kinds: string;
+    budget_max: number | null; budget_currency: string; zones: string; kinds: string;
     area_min: number | null; area_max: number | null;
     client_name: string | null;
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.kinds, r.area_min, r.area_max,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name

@@ -230,7 +230,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
        пустоты. */
     .map((r) => {
       const budget = r.budget_min != null || r.budget_max != null
-        ? `${money(r.budget_min, object.currency)} – ${money(r.budget_max, object.currency)}`
+        ? `${money(r.budget_min, r.budget_currency)} – ${money(r.budget_max, r.budget_currency)}`
         : null;
       const kinds = zonesOf(r.kinds)
         .map((k) => KIND_LABEL[k] ?? k).join(', ');
@@ -1029,7 +1029,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               <ContactCell name={m.client_name} />
               <span className="key">бюджет</span>
               <span>
-                {money(m.budget_min)} – {money(m.budget_max)}
+                {/* Бюджет — в валюте клиента, комиссия ниже — в валюте объекта. */}
+                {money(m.budget_min, m.budget_currency)} – {money(m.budget_max, m.budget_currency)}
               </span>
               {m.rooms_wanted?.length ? (
                 <>
@@ -1045,7 +1046,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               <span>{whenOrDash(m.showing_at)}</span>
               <span className="key">комиссия</span>
               <span>
-                {money(m.commission_total)}
+                {money(m.commission_total, object.currency)}
                 {m.deal_status !== 'closed' ? ' (индикативно)' : ''}
               </span>
               {m.deal_id ? (
