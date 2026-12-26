@@ -446,7 +446,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
               <span>{whenOrDash(m.showing_at)}</span>
               <span className="key">комиссия</span>
               <span>
-                {money(m.commission_total)}
+                {money(m.commission_total, m.currency)}
                 {m.deal_status !== 'closed' ? ' (индикативно)' : ''}
               </span>
               <span className="key">актуально на</span>
