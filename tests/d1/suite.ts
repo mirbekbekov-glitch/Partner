@@ -6918,6 +6918,52 @@ export default {
       JSON.stringify(nameless));
 
     // -----------------------------------------------------------------
+    // Объявление, записанное арендой, попалось в разделе продажи
+    // -----------------------------------------------------------------
+    //
+    // 12 декабря 2026 глубокое чтение встало на сутки: в глубине раздела
+    // «продажа квартир» попалось объявление, записанное раньше арендой.
+    // Запись ставила ему пустой срок аренды, база отвергала это, падала
+    // вся порция, и закладка не сдвигалась. Теперь такая карточка
+    // пропускается, а строка остаётся, какой была.
+
+    const rentCard = {
+      sourceId: 'сделка-1', url: 'https://www.house.kg/details/сделка-1',
+      rooms: 1, area: 38, floor: 4, floorsTotal: 9,
+      priceUsd: 450, priceKgs: 39_000, period: 'month' as const,
+      address: 'Проверочная 1', city: 'Проверочный город',
+      sellerKind: 'unknown' as const, sellerName: null,
+      views: 5, favorites: 0, bumped: false, bumpedText: null,
+      marketNote: null, kind: 'flat' as const,
+    };
+    await saveCards('rent', 'flat', 'Проверочный город', [rentCard], () => null);
+
+    let otherDealSaved: Awaited<ReturnType<typeof saveCards>> | null = null;
+    let otherDealError = '';
+    try {
+      otherDealSaved = await saveCards('sale', 'flat', 'Проверочный город', [{
+        ...rentCard, priceUsd: 45_000, priceKgs: 3_900_000, period: null,
+      }], () => null);
+    } catch (e) {
+      otherDealError = e instanceof Error ? e.message : String(e);
+    }
+    check('карточка другой сделки не роняет запись',
+      otherDealError === '' && otherDealSaved?.otherDeal === 1
+        && otherDealSaved.updated === 0 && otherDealSaved.added === 0,
+      otherDealError || JSON.stringify(otherDealSaved));
+
+    const otherDealRow = await db.prepare(
+      `select deal_type, rent_period, price_usd_minor from market_listings
+        where source_id = ?`,
+    ).bind('сделка-1').first<{
+      deal_type: string; rent_period: string | null; price_usd_minor: number;
+    }>();
+    check('строка другой сделки остаётся прежней',
+      otherDealRow?.deal_type === 'rent' && otherDealRow.rent_period === 'month'
+        && otherDealRow.price_usd_minor === 45_000,
+      JSON.stringify(otherDealRow));
+
+    // -----------------------------------------------------------------
     // Перенос своих объявлений с house.kg в кабинет
     // -----------------------------------------------------------------
     //
