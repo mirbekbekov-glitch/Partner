@@ -5108,6 +5108,13 @@ export default {
 
     check('объекты контакта видны владельцу записи',
       (await contactObjects(annaContact.id)).length === 1);
+    const ownedRow = (await contactObjects(annaContact.id))[0]!;
+    const ownedCard = await objectCard(ownedRow.object_id);
+    const ownedMandate = await activeMandateOf(ownedRow.object_id);
+    check('объект в карточке клиента назван своей сделкой и своим договором',
+      ownedRow.deal_type === ownedCard?.deal_type
+        && ownedRow.active_mandate_id === (ownedMandate?.id ?? null),
+      `${ownedRow.deal_type} / ${ownedRow.active_mandate_id}`);
     await loginAs(db, vera);
     check('объекты чужого контакта не видны',
       (await contactObjects(annaContact.id)).length === 0);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import { phoneText } from '@/lib/contact-links';
 import { addPhone, removePhone, type ContactResult } from './actions';
 
 export type Phone = { id: string; phone: string; label: string | null; is_primary: boolean };
@@ -32,18 +33,13 @@ export function Phones({
 
   return (
     <>
-      <h2>Телефоны</h2>
       <p className="key">
-        Видны вам, участникам активной сделки по объекту этого контакта и
-        администратору. Другим агентам — нет.
+        Номера видите вы, участники сделки по его объекту и администратор.
       </p>
 
-      {phones.length === 0 ? (
-        <p className="empty">Телефонов нет.</p>
-      ) : (
-        phones.map((p) => (
+      {phones.map((p) => (
           <div className="row" key={p.id} style={{ marginBottom: 6 }}>
-            <strong>{p.phone}</strong>
+            <strong>{phoneText(p.phone) ?? p.phone}</strong>
             {p.is_primary ? <span className="key">основной</span> : null}
             {p.label ? <span className="key">{p.label}</span> : null}
             {canEdit ? (
@@ -60,8 +56,7 @@ export function Phones({
               </form>
             ) : null}
           </div>
-        ))
-      )}
+      ))}
       {delState.error ? <p className="error">{delState.error}</p> : null}
 
       {canEdit ? (
