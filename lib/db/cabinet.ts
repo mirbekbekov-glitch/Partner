@@ -279,20 +279,31 @@ export async function contactObjects(contactId: string) {
   const me = await asker();
   const visible = contactVisible('c', me.id, me.admin);
 
-  return all<{
+  // Сделка и договор — из самой базы. Их здесь не было, страница приводила
+  // тип силой, и у каждого собственника любой объект был подписан
+  // «аренда, нет договора».
+  const rows = await all<{
     object_id: string; ownership_role: string; share: number | null;
-    address: string; price: number; currency: string; publication_state: string;
+    address: string; deal_type: string; price: number; currency: string;
+    publication_state: string; withdrawn_reason: string | null;
+    active_mandate_id: string | null; confirmed: number | null;
   }>(
     `select oo.object_id, oo.role as ownership_role, oo.share,
-            o.address, o.price_minor / 100.0 as price, o.currency,
-            o.publication_state
+            o.address, o.deal_type, o.price_minor / 100.0 as price, o.currency,
+            o.publication_state, o.withdrawn_reason,
+            m.id as active_mandate_id, m.contract_confirmed as confirmed
        from object_ownerships oo
        join objects o on o.id = oo.object_id
        join contacts c on c.id = oo.contact_id
+       left join mandates m on m.object_id = o.id and m.status = 'active'
       where oo.contact_id = ?2 and ${visible.sql}
       order by o.created_at desc`,
     me.id, contactId,
   );
+
+  return rows.map(({ confirmed, ...r }) => ({
+    ...r, contract_confirmed: confirmed === null ? null : confirmed === 1,
+  }));
 }
 
 /**
