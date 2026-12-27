@@ -172,13 +172,13 @@ export function PhotoUpload({
                 value={captions[p.url] ?? ''}
                 onChange={(e) => caption(p.url, e.target.value)}
               />
-              <button type="button" onClick={() => makeCover(i)} disabled={i === 0}>
-                обложка
+              <button type="button" className="ghost" onClick={() => makeCover(i)} disabled={i === 0}>
+                на обложку
               </button>
-              <button type="button" onClick={() => moveUp(i)} disabled={i === 0}>
+              <button type="button" className="ghost" onClick={() => moveUp(i)} disabled={i === 0}>
                 вверх
               </button>
-              <button type="button" onClick={() => remove(i)}>убрать</button>
+              <button type="button" className="ghost" onClick={() => remove(i)}>убрать</button>
             </li>
           ))}
         </ul>
@@ -186,28 +186,30 @@ export function PhotoUpload({
 
       {objectId ? (
         <>
-          <input
-            ref={input}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/avif"
-            multiple
-            disabled={busy}
-            onChange={(e) => e.target.files && upload(e.target.files)}
-          />
+          {/* Кнопка своя: родная подписана на языке браузера — «Choose
+              Files. No file chosen» посреди русской формы. */}
+          <label className="filepick" data-busy={busy ? 'true' : undefined}>
+            <input
+              ref={input}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/avif"
+              multiple
+              disabled={busy}
+              onChange={(e) => e.target.files && upload(e.target.files)}
+            />
+            <span>{busy ? 'Загружаем…' : 'Добавить снимки'}</span>
+          </label>
           <p className="key">
             {busy
               ? (stage ?? 'Загружаем…')
-              : 'JPEG, PNG, WebP или AVIF. Снимки сжимаются в браузере — '
-                + 'отправлять полный файл с телефона не нужно. '
-                + 'Первый снимок — обложка в каталоге.'}
+              : 'Можно сразу несколько. Первый снимок — обложка в каталоге.'}
           </p>
         </>
       ) : (
         <p className="key">
           {/* Без слова «снимки»: оно стоит заголовком раздела прямо над
               этой строкой, и подсказка повторяла бы его сама себе. */}
-          Загружаются после сохранения: файлу нужен объект, к которому
-          он относится. Сохраните карточку и вернитесь к редактированию.
+          Добавите сразу после сохранения, через «Редактировать».
         </p>
       )}
 
@@ -240,6 +242,7 @@ function LinkAdder({ onAdd }: { onAdd: (url: string) => void }) {
       />
       <button
         type="button"
+        className="ghost"
         onClick={() => {
           const url = value.trim();
           if (/^https?:\/\//i.test(url)) { onAdd(url); setValue(''); }
