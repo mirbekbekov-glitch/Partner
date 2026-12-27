@@ -83,7 +83,7 @@ export function MandateForm({ objectId, dealType, price, currency, mandate }: Pr
           <input type="hidden" name="what" value="contract_terms" />
           <input type="hidden" name="mandate_id" value={mandate.id} />
           <input type="hidden" name="contract_confirmed" value="on" />
-          <button type="submit" disabled={confirming}>
+          <button type="submit" className="ghost" disabled={confirming}>
             {confirming ? 'Подтверждаем…' : 'Подтвердить договор'}
           </button>
         </form>
