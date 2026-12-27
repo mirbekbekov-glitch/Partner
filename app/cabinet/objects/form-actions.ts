@@ -37,13 +37,16 @@ export type { DraftResult };
 
 /** Пустое поле формы — это «не задано», а не 0 и не пустая строка. */
 const num = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim().replace(',', '.');
+  // Пробелы долой, как у денег: «1 200» молча становилось пустым.
+  const s = String(v ?? '').replace(/\s/g, '').replace(',', '.');
   if (s === '') return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };
 const str = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim();
+  // Форма шлёт переводы строк по-своему (\r\n): без замены нетронутое
+  // описание при каждом сохранении считалось бы изменённым.
+  const s = String(v ?? '').replace(/\r\n/g, '\n').trim();
   return s === '' ? null : s;
 };
 
