@@ -216,7 +216,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       .filter((name): name is string => Boolean(name)),
   )];
 
-
   const rows = matches;
   const alreadyMatched = new Set(rows.map((r) => r.requirement_id));
 
@@ -322,6 +321,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       ? `Объект потерян${object.intake_lost_reason ? `: ${object.intake_lost_reason}` : ''}`
       : null;
 
+  const state = stateLabel(object.publication_state, object.withdrawn_reason,
+    object.deal_type as 'rent' | 'sale');
+
   // Пустые строки между фразами схлопываются: с ними описание с house.kg
   // занимало вдвое больше места, чем текста в нём.
   const desc = (object.description ?? '').replace(/\n\s*\n+/g, '\n').trim();
@@ -367,7 +369,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       {/* ШАПКА. Что за объект, сколько стоит и в каком он состоянии —
           тремя строками, а не третью экрана. Цена стоит рядом с
           названием: она важна, но это не второй заголовок. */}
-      <header className="obj-head">
+      <header className="obj-head req-top">
+        <div>
         <p className="req-eyebrow">
           {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'}
           {' · '}
@@ -382,6 +385,14 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             {object.deal_type === 'rent' ? <span className="obj-per"> в месяц</span> : null}
           </p>
         </div>
+        </div>
+        {/* Самое частое действие — в шапке, как у потребности: ниже
+            публикации и договора его искали на третьем экране. */}
+        {canEdit === true ? (
+          <Link className="btn ink" href={`/cabinet/objects/${object.id}/edit`}>
+            Редактировать
+          </Link>
+        ) : null}
       </header>
 
       <StageBar
@@ -393,6 +404,31 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         action={moveObjectStage}
         canMove={canEdit === true}
       />
+
+      {/* СОСТОЯНИЕ ОДНОЙ СТРОКОЙ, сразу под этапами. Карточку открывают
+          чаще не чтобы править, а чтобы решить, можно ли предлагать этот
+          объект прямо сейчас. Публикация не повторяется: она стоит меткой
+          над названием. */}
+      <p className="statusline">
+        {statusParts({
+          published: object.publication_state === 'published',
+          stateLabel: stateLabel(object.publication_state, object.withdrawn_reason,
+            object.deal_type as 'rent' | 'sale'),
+          publishedAt: object.published_at,
+          actualAt: object.actual_at,
+          feedGaps,
+          mandate: mandate ? {
+            kind: mandate.kind === 'exclusive' ? 'exclusive' : 'non_exclusive',
+            confirmed: Boolean(mandate.contract_confirmed),
+            partner: partnerWords(mandate, object.currency),
+          } : null,
+          views: viewsTotal(views),
+        }).filter((part) => part.text !== state).map((part) => (
+          <span key={part.text} className={part.tone === 'plain' ? undefined : part.tone}>
+            {part.text}
+          </span>
+        ))}
+      </p>
 
       {/* ДВЕ КОЛОНКИ, как в карточке Битрикса: слева то, что за объект и
           кто за ним стоит, справа — что с ним делали и что сделать
@@ -498,6 +534,20 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                   && object.created_by_name !== object.responsible_name
                   ? ` · завёл ${object.created_by_name}` : ''}
               </p>
+              {/* Передать — рядом с тем, кто ведёт, как у потребности.
+                  Ниже удаления его не находили, а объекты с house.kg
+                  падают на того, кто их завёл, и передают такие чаще
+                  всего. */}
+              {canEdit === true ? (
+                <TransferForm
+                  action={transferObject}
+                  idField="object_id"
+                  idValue={object.id}
+                  colleagues={(colleagues ?? []) as Colleague[]}
+                  what="объект"
+                  warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
+                />
+              ) : null}
             </div>
           </section>
 
@@ -545,63 +595,25 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           половина внутри: одинаковые по сути куски выглядели разными
           сущностями. */}
       <div className="card">
-        <div className="head">
-          <h2>Публикация и договор</h2>
-          <p className="key">Где объект виден и на чём держатся условия</p>
-        </div>
-        {/* СОСТОЯНИЕ ОДНОЙ ФРАЗОЙ. Ниже те же факты по отдельности —
-            они нужны, когда что-то правят. Но открывают карточку чаще
-            не чтобы править, а чтобы решить: можно ли предлагать этот
-            объект прямо сейчас. Складывать ответ из восьми полей в
-            голове агент был вынужден каждый раз заново. */}
-        <p className="statusline">
-          {statusParts({
-            published: object.publication_state === 'published',
-            stateLabel: stateLabel(object.publication_state, object.withdrawn_reason,
-              object.deal_type as 'rent' | 'sale'),
-            publishedAt: object.published_at,
-            actualAt: object.actual_at,
-            feedGaps,
-            mandate: mandate ? {
-              kind: mandate.kind === 'exclusive' ? 'exclusive' : 'non_exclusive',
-              confirmed: Boolean(mandate.contract_confirmed),
-              partner: partnerWords(mandate, object.currency),
-            } : null,
-            views: viewsTotal(views),
-          }).map((part) => (
-            // Точка-разделитель убрана: части стали метками, и между
-            // ними стоит пробел сетки, а не знак препинания.
-            <span key={part.text} className={part.tone === 'plain' ? undefined : part.tone}>
-              {part.text}
-            </span>
-          ))}
-        </p>
+        <div className="obj-duo">
+        <section>
+        <h2>Публикация</h2>
 
-        {/* Четыре факта полосой: подпись сверху, значение снизу. В одну
-            строку они шли вперемешку — подпись, значение, подпись,
-            значение, — и глазу приходилось разбирать, где кончается одна
-            пара и начинается следующая. */}
-        <dl className="facts">
-          <div>
-            <dt>Публикация</dt>
-            <dd><span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span></dd>
-          </div>
-          <div>
-            <dt>Опубликован</dt>
-            <dd>{whenOrDash(object.published_at)}</dd>
-          </div>
-          <div>
-            <dt>Актуально на</dt>
-            <dd>{whenOrDash(object.actual_at)}</dd>
-          </div>
-          {/* Просмотры считаются с 9 декабря и задним числом не
-              добираются: у давних объявлений здесь ноль, и это не
-              поломка. */}
-          <div>
-            <dt>Просмотры за неделю</dt>
-            <dd>{viewsTotal(views)}</dd>
-          </div>
-        </dl>
+        <div className="factrow">
+          <span className="key">На сайте</span>
+          <span>{state}{object.published_at ? ` с ${whenDate(object.published_at)}` : ''}</span>
+        </div>
+        <div className="factrow">
+          <span className="key">Актуально на</span>
+          <span>{whenOrDash(object.actual_at)}</span>
+        </div>
+        {/* Просмотры считаются с 9 декабря и задним числом не
+            добираются: у давних объявлений здесь ноль, и это не
+            поломка. */}
+        <div className="factrow">
+          <span className="key">Просмотры</span>
+          <span>{viewsTotal(views)} за неделю</span>
+        </div>
         {/* Выгрузка на площадки. Две разные причины не доехать, и обе
             должны быть видны тому, кто может их закрыть: вид объекта,
             который яндексовский фид не берёт, и незаполненные поля, без
@@ -612,7 +624,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             Повторять их списки здесь значило бы однажды написать «не
             попадает» о том, что уже попадает. */}
         {doubt.length > 0 ? (
-          <div className="row" style={{ marginTop: 8 }}>
+          <div className="factrow">
             <span className="key">Адрес</span>
             <span className="warn">
               в описании названы другие улицы: {doubt.join(', ')} — проверьте,
@@ -621,11 +633,19 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           </div>
         ) : null}
         <div className="factrow">
-          <span className="key">Выгрузка</span>
+          <span className="key">Площадки</span>
           {feedGaps.length === 0 ? (
-            <span className="ok">объявление уйдёт на площадки</span>
+            <span>всё заполнено</span>
           ) : (
-            <span className="warn">не хватает: {feedGaps.join(', ')}</span>
+            <span className="warn">
+              не хватает: {feedGaps.join(', ')}
+              {canEdit === true ? (
+                <>
+                  {' · '}
+                  <Link href={`/cabinet/objects/${object.id}/edit`}>заполнить</Link>
+                </>
+              ) : null}
+            </span>
           )}
         </div>
         {/* Что произошло с выгрузкой на самом деле. Строка выше говорит,
@@ -658,145 +678,120 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </span>
             ) : (
               <span className="tbl-note">
-                фид ещё ни разу никто не забирал — ссылку площадке,
-                возможно, не передавали
+                файл ещё никто не забирал: возможно, ссылку не передавали
               </span>
             )}
           </div>
         ) : null}
         {exported?.exportedAt && exported.status === 'exported' ? (
           <p className="tbl-note" style={{ marginTop: 4 }}>
-            Это значит «объект ушёл в файл и файл кто-то забрал», а не
-            «объявление опубликовано»: публикацию подтверждает только сама
-            площадка, а она нам ничего не сообщает. Забравший назван так,
-            как назвался сам, — проверить это мы не можем.
+            Файл забрали, но вышло ли объявление, знает только площадка.
           </p>
         ) : null}
         {object.publication_state === 'published' && !inFeed(object.kind) ? (
-          <p className="warn" style={{ marginTop: 8 }}>
-            В выгрузку на Яндекс этот объект не попадает: формат для
-            коммерческой недвижимости пока не определён. На MHouse и на
-            сайте он показывается как обычно.
-          </p>
+          <div className="factrow">
+            <span className="key">Яндекс</span>
+            <span className="tbl-note">коммерческую недвижимость пока не выгружаем</span>
+          </div>
         ) : null}
+        {canEdit === true ? (
+          <ObjectActions
+            part="publication"
+            objectId={object.id}
+            dealType={object.deal_type as 'rent' | 'sale'}
+            publicationState={object.publication_state}
+            activeMandateId={mandate?.id ?? null}
+            canEdit={canEdit === true}
+            holders={holders}
+            feedGaps={feedGaps}
+          />
+        ) : null}
+        </section>
+
+        <section>
+        <h2>Договор</h2>
         <div className="factrow">
-          <span className="key">Договор</span>
+          <span className="key">Условия</span>
           {mandate ? (
             <>
-              <span className="tag">{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}</span>
+              <span>{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}
+                {mandate.valid_to ? ` до ${whenDate(mandate.valid_to)}` : ''}</span>
               {!mandate.contract_confirmed ? (
                 <span className="warn">устно, без бумаги</span>
               ) : null}
-              {mandate.valid_to ? (
-                <>
-                  <span className="key">до</span>
-                  <span>{whenDate(mandate.valid_to)}</span>
-                </>
-              ) : null}
-              {/* Комиссия и доля партнёра — условие, ради которого
-                  коллега и открывает чужую карточку. Суммы индикативны:
-                  считаются от текущей цены, а не от цены сделки. */}
-              <span className="key">комиссия</span>
-              <span>{money(mandate.commission_total, object.currency)}</span>
-              <span className="key">партнёру</span>
-              <span>
-                {partnerWords(mandate, object.currency)
-                  ?? <span className="warn">не указано</span>}
-              </span>
             </>
           ) : (
-            // «не заключён», а не «договора нет»: подпись строки уже сказала
-            // слово «Договор», и вместе они читались как «Договор договора
-            // нет».
             <span className="warn">не заключён</span>
           )}
         </div>
+        {/* Комиссия и доля партнёра — условие, ради которого коллега и
+            открывает чужую карточку. Суммы индикативны: считаются от
+            текущей цены, а не от цены сделки. */}
+        {mandate ? (
+          <>
+            <div className="factrow">
+              <span className="key">Комиссия</span>
+              <span>{money(mandate.commission_total, object.currency)}</span>
+            </div>
+            <div className="factrow">
+              <span className="key">Партнёру</span>
+              {partnerWords(mandate, object.currency)
+                ? <span>{partnerWords(mandate, object.currency)}</span>
+                : <span className="warn">не указано</span>}
+            </div>
+          </>
+        ) : null}
         {/* Договор — формой прямо здесь, под строкой о нём: заключение,
             условия и подтверждение. Их называют один раз и иногда
             уточняют, а ради уточнения незачем расторгать договор и
             заключать заново. */}
         {canEdit === true ? (
-          <MandateForm
+          <>
+            <MandateForm
+              objectId={object.id}
+              dealType={object.deal_type as 'rent' | 'sale'}
+              price={object.price}
+              currency={object.currency}
+              mandate={mandate ? {
+                id: mandate.id,
+                kind: mandate.kind,
+                valid_to: mandate.valid_to,
+                document_url: mandate.document_url,
+                contract_confirmed: mandate.contract_confirmed === 1,
+                commission_percent: mandate.commission_percent,
+                partner_rate: mandate.partner_rate,
+                partner_fee: mandate.partner_fee_minor === null
+                  ? null : mandate.partner_fee_minor / 100,
+              } : null}
+            />
+            <ObjectActions
+              part="mandate"
+              objectId={object.id}
+              dealType={object.deal_type as 'rent' | 'sale'}
+              publicationState={object.publication_state}
+              activeMandateId={mandate?.id ?? null}
+              canEdit={canEdit === true}
+              holders={holders}
+              feedGaps={feedGaps}
+            />
+          </>
+        ) : null}
+        </section>
+        </div>
+        {/* Кому правка закрыта — один раз на оба раздела: к кому идти. */}
+        {canEdit === true ? null : (
+          <ObjectActions
+            part="publication"
             objectId={object.id}
             dealType={object.deal_type as 'rent' | 'sale'}
-            price={object.price}
-            currency={object.currency}
-            mandate={mandate ? {
-              id: mandate.id,
-              kind: mandate.kind,
-              valid_to: mandate.valid_to,
-              document_url: mandate.document_url,
-              contract_confirmed: mandate.contract_confirmed === 1,
-              commission_percent: mandate.commission_percent,
-              partner_rate: mandate.partner_rate,
-              partner_fee: mandate.partner_fee_minor === null
-                ? null : mandate.partner_fee_minor / 100,
-            } : null}
+            publicationState={object.publication_state}
+            activeMandateId={mandate?.id ?? null}
+            canEdit={false}
+            holders={holders}
+            feedGaps={feedGaps}
           />
-        ) : null}
+        )}
       </div>
-
-      {/* Правка стоит ПЕРВОЙ и кнопкой, а не строчной ссылкой под рядом
-          действий. Так было раньше, и владелец, глядя на свою же карточку,
-          спросил, как отредактировать объявление: самое частое действие
-          пряталось под тремя кнопками, две из которых снимают с публикации
-          и расторгают договор. Снимать с публикации ради правки не нужно —
-          изменения уходят в каталог сразу. */}
-      {canEdit === true ? (
-        <div className="actions" style={{ marginTop: 16, marginBottom: 4 }}>
-          {/* Контуром фирменного: заливка красным занята кнопкой
-              «Создать» в шапке. «Редактировать» — главное действие
-              карточки, и контур даёт ему цвет действия, не ставя на
-              экран второй красный прямоугольник. */}
-          <Link className="btn ink" href={`/cabinet/objects/${object.id}/edit`}>
-            Редактировать
-          </Link>
-        </div>
-      ) : null}
-
-      <ObjectActions
-        objectId={object.id}
-        dealType={object.deal_type as 'rent' | 'sale'}
-        publicationState={object.publication_state}
-        activeMandateId={mandate?.id ?? null}
-        canEdit={canEdit === true}
-        holders={holders}
-        feedGaps={feedGaps}
-      />
-
-      {/* ПЕРЕДАТЬ КОЛЛЕГЕ — в том же ряду, что остальные действия.
-          Стояло ниже удаления, через строку, и его не находили: ряд
-          действий кончался «Подтвердить актуальность», дальше шла
-          красная строка про удаление, и всё, что после неё, читалось
-          как хвост страницы. А объект, выгруженный с house.kg, падает
-          на того, кто его завёл, и передают такие чаще всего. */}
-      {canEdit === true ? (
-        <div className="actions" style={{ marginTop: 8 }}>
-          <TransferForm
-            action={transferObject}
-            idField="object_id"
-            idValue={object.id}
-            colleagues={(colleagues ?? []) as Colleague[]}
-            what="объект"
-            warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
-          />
-        </div>
-      ) : null}
-
-      {/* Удаление — отдельной строкой под остальными действиями и только
-          админу. Внизу и в стороне намеренно: это не продолжение ряда
-          «Опубликовать — Завершить», а выход из него. */}
-      {isAdmin ? (
-        <div className="actions danger-row">
-          <DeleteObject objectId={object.id} address={object.address} />
-          <span className="key">
-            Удаляет объект насовсем. Ушедший с рынка объект лучше завершить —
-            он останется в завершённых.
-          </span>
-        </div>
-      ) : null}
-
-
 
       {/* ПРОВЕРКА ПО ПЛОЩАДКАМ.
           Ради неё и собирался индекс рынка. «Проверен» — обещание, и
@@ -892,8 +887,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                       {r.client_name ?? 'заявка'}
                     </Link>
                     {r.budget_max ? (
-                      <span className="mono"> · до {r.budget_max.toLocaleString('ru-RU')}
-                        {' '}{r.budget_currency}</span>
+                      <span className="mono"> · до {money(r.budget_max, r.budget_currency)}</span>
                     ) : <span className="hint"> · бюджет не назван</span>}
                   </li>
                 ))}
@@ -978,21 +972,16 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       {/* Обработка снимков: свет и стирание лишнего. Блок для того, кто
           отвечает за объект, — он же и отвечает за то, что стёр. */}
       {canEdit === true && object.photos.length > 0 ? (
-        <>
-          <div className="card">
-            <div className="head">
-              <h2>Обработка снимков</h2>
-              <p className="key">Свет и стирание лишнего на фотографиях</p>
-            </div>
-            <PhotoEditor
+        <details className="card obj-fold">
+          <summary>Обработка снимков — свет и стирание лишнего</summary>
+          <PhotoEditor
               objectId={object.id}
               photos={object.photos.map((url) => ({
                 url,
                 edit: object.edits.find((e) => e.url === url),
               }))}
             />
-          </div>
-        </>
+        </details>
       ) : null}
 
       {/* Переходы между комнатами: расставляет их агент, и только он
@@ -1093,6 +1082,18 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           Завести потребность по звонку с этого объявления →
         </Link>
       </p>
+
+      {/* Удаление — отдельной строкой в самом низу страницы и
+          только админу: это не продолжение действий, а выход из них. */}
+      {isAdmin ? (
+        <div className="actions danger-row">
+          <DeleteObject objectId={object.id} address={object.address} />
+          <span className="key">
+            Удаляет объект насовсем. Ушедший с рынка объект лучше завершить —
+            он останется в завершённых.
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

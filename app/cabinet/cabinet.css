@@ -3843,3 +3843,30 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @media (max-width: 760px) {
   .crm-content .photolist button { min-height: 40px; }
 }
+
+/* КАРТОЧКА ОБЪЕКТА. Публикация и договор — рядом: два разных вопроса,
+   и у каждого свои кнопки. */
+.obj-duo { display: grid; gap: 24px 40px; grid-template-columns: minmax(0, 1fr); }
+.obj-duo > section { min-width: 0; }
+.crm-content .obj-duo h2 { margin: 0 0 12px; }
+.obj-duo .actions { margin-top: 14px; }
+@media (min-width: 1000px) { .obj-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.obj-page > .statusline { margin: 12px 0 16px; }
+/* «Обратите внимание» — красной точкой, а не жёлтой плашкой: плашек на
+   карточке набиралось семь, и глаз переставал их различать. */
+.obj-page > .statusline .warn,
+.obj-page > .card .warn,
+.obj-page .obj-panel .warn {
+  color: var(--fg); background: none; border-color: var(--line); font-weight: 500;
+}
+.obj-page > .card .warn, .obj-page .obj-panel .warn { padding-inline: 0; font-size: inherit; }
+.obj-page .req-client-name .warn { font-size: 1rem; }
+.obj-page > .statusline > span { border-color: var(--line); font-weight: 500; }
+.obj-page > .statusline .warn::before,
+.obj-page > .card .warn::before,
+.obj-page .obj-panel .warn::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px;
+  border-radius: 50%; background: var(--accent); vertical-align: middle;
+}
+.obj-fold > summary { cursor: pointer; font-weight: 600; }
+.obj-fold[open] > summary { margin-bottom: 14px; }

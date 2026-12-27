@@ -47,7 +47,7 @@ export function AddPerson({
             <option value="contact_person">контактное лицо</option>
           </select>
         </label>
-        <button type="submit" disabled={pending}>
+        <button type="submit" className="ghost" disabled={pending}>
           {pending ? 'Сохраняю…' : 'Добавить'}
         </button>
         {state.error ? <p className="warn">{state.error}</p> : null}
