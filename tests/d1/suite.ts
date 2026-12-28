@@ -180,7 +180,7 @@ import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/e
 import { sendGroupMessage } from '@/lib/db/notify';
 import { agentMonths } from '@/lib/db/stats';
 import { weekRace } from '@/lib/db/week-race';
-import { champions, standings } from '@/lib/race';
+import { champions, onFire, standings } from '@/lib/race';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -9957,6 +9957,10 @@ export default {
       check('полное равенство — чемпионов двое, без очков — никого',
         champions(standings([s('а', 0, 1, 0), s('б', 0, 0, 2), s('в', 0, 0, 1)])).length === 2
         && champions(standings([s('а', 0, 0, 0)])).length === 0);
+      const mixed = standings([s('звонарь', 0, 5, 9), s('сделка', 1, 0, 1), s('тихий', 0, 0, 0)]);
+      check('сделка выводит вперёд, а огонь остаётся у того, кто больше звонит',
+        mixed[0].id === 'сделка' && onFire(mixed) === 'звонарь'
+        && onFire(standings([s('а', 1, 0, 0)])) === null);
       check('при равных очках выше тот, у кого сделка',
         standings([s('а', 0, 15, 0), s('б', 1, 0, 0)])[0].id === 'б');
     }

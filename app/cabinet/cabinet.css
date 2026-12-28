@@ -4225,7 +4225,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 
 /* ── Дашборд: «Гонка недели» ────────────────────────────────
    Сцена тёмная в обеих темах, поэтому цвета здесь свои, а не общие.
-   Золото и огонь — только у чемпиона и первого места: это единственное
+   Золото — у чемпиона, первого места и огня за звонки: это единственное
    место кабинета, где цвет награждает, а не предупреждает. */
 .race-stage {
   --gold: #FFC83D; --fire: #FF7A1A; --lit: #F4F1EA; --dim: #B5AFA5;
@@ -4278,7 +4278,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   content: ''; position: absolute; inset: -14px; border-radius: 50%;
   background: radial-gradient(closest-side, rgba(244, 241, 234, .2), transparent);
 }
-.race-list > li[data-first] .race-runner::before { background: radial-gradient(closest-side, rgba(255, 160, 40, .42), transparent); }
+.race-list > li[data-nitro] .race-runner::before { background: radial-gradient(closest-side, rgba(60, 160, 255, .38), transparent); }
+.race-list > li[data-fire] .race-runner::before { background: radial-gradient(closest-side, rgba(255, 160, 40, .42), transparent); }
 
 .runner { position: relative; display: block; overflow: visible; fill: none; stroke: var(--lit); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
 .runner .glow { stroke-width: 10; stroke-opacity: .2; }
@@ -4286,8 +4287,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .runner .rf-face { stroke-width: 2.6; }
 .runner .rf-band { stroke: #6FB7FF; stroke-width: 3.6; }
 .runner .rf-tail { stroke-width: 2.8; }
-.race-list > li[data-first] .runner { stroke: var(--gold); }
-.race-list > li[data-first] .rf-band { stroke: #FF5A36; }
+/* Цвет бегуна — чем он берёт: звонками — золотой и в огне, сделкой —
+   ледяной. Есть и то и другое — огонь поверх азота. */
+.race-list > li[data-nitro] .runner { stroke: #C4ECFF; }
+.race-list > li[data-fire] .runner { stroke: var(--gold); }
+.race-list > li[data-fire] .rf-band { stroke: #FF5A36; }
 .runner .rf-far { opacity: .6; }
 .rf-body { transform-origin: 44px 97px; animation: rf-bob calc(var(--step) / 2) ease-in-out infinite alternate; }
 .rf-thigh { transform-origin: 44px 60px; animation: rf-thigh var(--step) linear infinite; }
@@ -4300,7 +4304,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .race-trail .f1 { opacity: .85; }
 .race-trail .f2 { --len: .58; animation-duration: .34s; }
 /* Азот — у закрывших сделку на этой неделе. Синий, чтобы не спорил с
-   огнём ведущего: у ведущего со сделкой горит и то и другое. */
+   огнём за звонки: у кого есть и то и другое, горит и то и другое. */
 .race-nitro {
   display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 9px;
   border-radius: 999px; background: #0C3A5C; color: #9BE1FF; font-size: 0.8125rem; font-weight: 700;

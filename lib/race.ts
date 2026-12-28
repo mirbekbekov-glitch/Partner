@@ -55,3 +55,16 @@ export function bestIn(runners: Runner[], what: 'deals' | 'taken' | 'made'): str
   const who = runners.filter((r) => r[what] === top);
   return top > 0 && who.length === 1 ? who[0].id : null;
 }
+
+/**
+ * Кто горит: у кого больше всех звонков, принятых и сделанных вместе.
+ *
+ * Отдельно от первого места намеренно. Вперёд выводит сделка, и без
+ * этого тот, кто всю неделю на телефоне, терял бы огонь из-за одного
+ * чужого закрытия. При равенстве горит стоящий выше — костёр один.
+ */
+export function onFire(runners: Runner[]): string | null {
+  const calls = (r: Runner) => r.taken + r.made;
+  const top = Math.max(0, ...runners.map(calls));
+  return top > 0 ? runners.find((r) => calls(r) === top)?.id ?? null : null;
+}
