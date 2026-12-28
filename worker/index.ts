@@ -17,6 +17,7 @@ import handler from 'vinext/server/fetch-handler';
 import { anchorFor, type Anchor } from '@/lib/db/anchor';
 import { withSession } from '@/lib/db/sql';
 import { buildFile } from '@/lib/db/static-files';
+import { withSecurity } from '@/lib/security-headers';
 
 /**
  * Имя cookie с закладкой D1.
@@ -90,37 +91,41 @@ const ARCHIVE = '*/5 * * * *';
    очередь на старте задерживает именно то, что должно прийти вовремя. */
 const MORNING = '4 3 * * *';
 
+/**
+ * Запрос человека — в сессии D1, чтобы читать с ближней реплики, но
+ * никогда не показывать данные старше того, что человек уже видел.
+ */
+async function answer(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  // Прямо из хранилища: обработчик vinext файлов сборки не отдаёт.
+  if (path.startsWith('/_next/static/')) {
+    return buildFile(request, (env as { ASSETS: Fetcher }).ASSETS);
+  }
+  if (isAsset(path)) return handler.fetch(request, env, ctx);
+
+  const had = cookie(request, BOOKMARK);
+  const { value: response, bookmark } = await withSession<Response>(
+    anchorOf(request, had),
+    async () => (await handler.fetch(request, env, ctx)) as Response,
+  );
+
+  // Закладка не сдвинулась — незачем и трогать ответ.
+  if (!bookmark || bookmark === had) return response;
+
+  /* Заголовки ответа бывают неизменяемыми (так приходит всё, что Worker
+     получил по сети), поэтому пересобираем ответ вокруг того же тела. */
+  const out = new Response(response.body, response);
+  out.headers.append(
+    'set-cookie',
+    `${BOOKMARK}=${encodeURIComponent(bookmark)}; Path=/; Max-Age=${BOOKMARK_TTL}`
+    + '; HttpOnly; Secure; SameSite=Lax',
+  );
+  return out;
+}
+
 export default {
-  /**
-   * Запрос человека — в сессии D1, чтобы читать с ближней реплики, но
-   * никогда не показывать данные старше того, что человек уже видел.
-   */
   async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
-    const path = new URL(request.url).pathname;
-    // Прямо из хранилища: обработчик vinext файлов сборки не отдаёт.
-    if (path.startsWith('/_next/static/')) {
-      return buildFile(request, (env as { ASSETS: Fetcher }).ASSETS);
-    }
-    if (isAsset(path)) return handler.fetch(request, env, ctx);
-
-    const had = cookie(request, BOOKMARK);
-    const { value: response, bookmark } = await withSession<Response>(
-      anchorOf(request, had),
-      async () => (await handler.fetch(request, env, ctx)) as Response,
-    );
-
-    // Закладка не сдвинулась — незачем и трогать ответ.
-    if (!bookmark || bookmark === had) return response;
-
-    /* Заголовки ответа бывают неизменяемыми (так приходит всё, что Worker
-       получил по сети), поэтому пересобираем ответ вокруг того же тела. */
-    const out = new Response(response.body, response);
-    out.headers.append(
-      'set-cookie',
-      `${BOOKMARK}=${encodeURIComponent(bookmark)}; Path=/; Max-Age=${BOOKMARK_TTL}`
-      + '; HttpOnly; Secure; SameSite=Lax',
-    );
-    return out;
+    return withSecurity(await answer(request, env, ctx));
   },
 
   async scheduled(
