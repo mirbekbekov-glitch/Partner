@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { isLang } from '@/lib/i18n';
+import { HtmlLang } from '../HtmlLang';
 
 /**
  * Проверка языка в адресе.
@@ -18,5 +19,5 @@ export default async function LangLayout({
 }) {
   const { lang } = await params;
   if (!isLang(lang)) notFound();
-  return children;
+  return <><HtmlLang lang={lang} />{children}</>;
 }
