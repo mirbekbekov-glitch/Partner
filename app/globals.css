@@ -270,6 +270,11 @@
    сохраняются, а чиненное поштучно разъезжается при первой же правке. */
 html { font-size: clamp(16px, 13.6px + 0.32vw, 20px); }
 
+/* В Manrope нет буквы «ң»: браузер брал её из системного шрифта, и в
+   заголовке «Батириңиз канча турат?» одна буква была чужой. Onest близок по
+   рисунку, и кыргызские буквы в нём есть все. */
+html:lang(ky) { --font: "Onest", "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
 body {
   margin: 0;
   background: var(--bg);
@@ -1541,6 +1546,17 @@ main:has(.auth) { max-width: none; padding: 0; }
   .grid { grid-template-columns: repeat(2, 1fr); }
   .detail { grid-template-columns: 1fr; }
   .aside { position: static; }
+}
+/* Шапка в две строки уже с планшета: с «Оценкой» одна строка не сходится
+   до 900 px, а по-кыргызски с избранным до 1060, и «Вход» уезжал за край. */
+@media (max-width: 1079px) {
+  /* Шапка выше — всё, что прячется под неё, отступает дальше. */
+  .aside { top: 142px; }
+  .nav-in { flex-wrap: wrap; row-gap: 8px; }
+  .nav-sections { order: 5; flex: 1 1 calc(100% - 140px); min-width: 0; margin-inline: 0; }
+  .nav-link { flex: 1 0 auto; justify-content: center; text-align: center; }
+  .money-switch { order: 6; }
+  .lang { margin-left: auto; }
 }
 @media (max-width: 680px) {
   .hero-in { padding-block: 44px 108px; }
@@ -2979,6 +2995,7 @@ a.agent-row:hover { background: var(--sunk); }
 
 /* --- Оценка квартиры ------------------------------------------------------ */
 .es-out { outline: none; scroll-margin-top: 90px; }
+@media (max-width: 1079px) { .es-out { scroll-margin-top: 138px; } }
 .es-out:not(:empty) { display: grid; gap: 14px; margin-top: 26px; }
 .es-card { padding: clamp(18px, 3vw, 28px); border: 1px solid var(--edge); border-radius: 22px; }
 .es-card h2 { margin: 0; font-size: 1.375rem; letter-spacing: -.02em; }
