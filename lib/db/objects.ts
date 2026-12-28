@@ -109,7 +109,10 @@ export async function getObject(id: string): Promise<ObjectView | null> {
  *
  * — published_at фиксируется при ПЕРВОМ переходе в published и дальше
  *   неизменен; повторная публикация после снятия сохраняет первую дату;
- * — actual_at поднимается, если изменились цена или фото;
+ * — actual_at поднимается, если изменились цена или фото — или объект
+ *   ВЫШЕЛ НА ВИТРИНУ: публикуют то, что в силе. Без этого объект,
+ *   пролежавший месяц в черновиках, в день публикации показывал клиенту
+ *   «подтверждено 24 дня назад», а на завтра бот требовал подтвердить;
  * — иначе actual_at разрешено двигать только вперёд и не в будущее — это
  *   путь «подтвердить актуальность».
  */
@@ -120,17 +123,15 @@ export function stampTimestamps(
 ): { published_at: string | null; actual_at: string } {
   const state = after.publication_state ?? before.publication_state;
 
-  const published_at =
-    state === 'published' && before.publication_state !== 'published'
-      ? before.published_at ?? at
-      : before.published_at;
+  const goesLive = state === 'published' && before.publication_state !== 'published';
+  const published_at = goesLive ? before.published_at ?? at : before.published_at;
 
   const priceChanged = after.price_minor !== undefined
     && after.price_minor !== before.price_minor;
   const photosChanged = after.photos !== undefined
     && after.photos !== before.photos;
 
-  if (priceChanged || photosChanged) {
+  if (priceChanged || photosChanged || goesLive) {
     return { published_at, actual_at: at };
   }
 
@@ -674,11 +675,11 @@ export async function publishObject(id: string): Promise<ObjectView> {
       // Публикация снимает причину снятия: объект снова на рынке, и
       // «продано собственником» на опубликованном объекте читалось бы
       // как ошибка. История перехода остаётся в журнале.
-      `update objects set publication_state = 'published', published_at = ?,
+      `update objects set publication_state = 'published', published_at = ?, actual_at = ?,
                           slug = coalesce(slug, ?),
                           withdrawn_reason = null, withdrawn_at = null,
                           updated_at = ? where id = ?`,
-      stamps.published_at, slug, at, id,
+      stamps.published_at, stamps.actual_at, slug, at, id,
     ),
     auditStmt('objects', id, 'update', agent.id, {
       publication_state: { from: before.publication_state, to: 'published' },

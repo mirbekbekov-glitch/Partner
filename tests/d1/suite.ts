@@ -44,7 +44,7 @@ import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
   confirmActual, createObject, deleteObject, getObject, publishObject, restoreObject,
-  setObjectIntakeStage, setObjectNote, updateObject, withdrawObject,
+  setObjectIntakeStage, setObjectNote, stampTimestamps, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
   createMandate, expireMandates, setMandateContract, setMandateTerms,
@@ -141,7 +141,10 @@ import {
 } from '@/lib/db/telegram';
 import { POST as telegramWebhook } from '@/app/api/telegram/webhook/route';
 import { supportAdminIds } from '@/lib/db/support';
-import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import {
+  PER_LETTER, actualButton, actualFrom, actualityLetters, confirmFromBot,
+  hideUnconfirmed, markActualityNudged, staleObjects,
+} from '@/lib/db/actuality';
 import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
   applicationGaps, decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
@@ -10186,9 +10189,43 @@ export default {
     const staleIds = overdue.map((row) => row.object_id);
     check('подтверждённое на днях напоминания не получает', !staleIds.includes(fresh));
     check('пролежавшее больше недели — получает', staleIds.includes(aged));
-    check('в напоминании есть адрес и ссылка на карточку',
-      Boolean(overdue.find((row) => row.object_id === aged
-        && row.body.includes('Проверочная 7') && row.body.includes(aged))));
+    {
+      const mine = overdue.filter((row) => row.telegram_id === 555000222);
+      const letters = actualityLetters([
+        ...mine, ...mine.map((row) => ({ ...row, telegram_id: 1 })),
+        ...Array.from({ length: PER_LETTER }, (_, i) => ({ ...mine[0], object_id: `o${i}` })),
+      ]);
+      check('агенту одно письмо, длинный список делится, чужое не подмешивается',
+        letters.length === 3 && letters.filter((l) => l.telegram_id === 1).length === 1
+        && letters.every((l) => l.object_ids.length <= PER_LETTER && l.body.length < 4000),
+        JSON.stringify(letters.map((l) => [l.telegram_id, l.object_ids.length, l.body.length])));
+      check('в письме адрес, сделка, цена и кнопка на каждый объект',
+        /Проверочная 7, продажа, 10\s000/.test(letters[0].body)
+        && letters[0].buttons.length === letters[0].object_ids.length, letters[0].body);
+      check('кнопка помнит объект и укладывается в предел Telegram',
+        actualFrom(actualButton(aged)) === aged && actualButton(aged).length <= 64
+        && actualFrom('actual:') === null && actualFrom('agent:approve:x') === null);
+
+      const other = await seedAgent(db, 'not-keeper');
+      await db.prepare('update agents set telegram_id = ? where id = ?').bind(555000223, other).run();
+      await throws('чужой объект кнопкой не подтвердить', () => confirmFromBot(555000223, aged), Forbidden);
+      await throws('посторонний Telegram не подтверждает', () => confirmFromBot(999, aged), Forbidden);
+      const pressed = await addObjectRow(ago(9), keeper);
+      await markActualityNudged(pressed);
+      check('кнопка называет подтверждённый адрес',
+        await confirmFromBot(555000222, pressed) === 'Проверочная 7');
+      await db.prepare('update objects set actuality_nudged_at = ? where id = ?').bind(ago(8), pressed).run();
+      check('подтверждённое кнопкой не снимается',
+        !(await hideUnconfirmed()).some((row) => row.object_id === pressed));
+      const moved = stampTimestamps(
+        { publication_state: 'draft', published_at: null, actual_at: ago(24), price_minor: 1, photos: '[]' },
+        { publication_state: 'published' }, iso());
+      check('публикация считается подтверждением', moved.actual_at === moved.published_at);
+      const again = stampTimestamps(
+        { publication_state: 'published', published_at: ago(20), actual_at: ago(9), price_minor: 1, photos: '[]' },
+        { publication_state: 'published' }, iso());
+      check('а повторное сохранение опубликованного — нет', again.actual_at !== iso() && again.actual_at < ago(8));
+    }
 
     await markActualityNudged(aged);
     check('второй раз за тот же период не напоминают',
