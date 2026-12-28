@@ -1905,6 +1905,13 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Имена коллег в «Чьи» длинные и растянули бы поле на полстроки. */
 .need-filters > .fld select { max-width: 270px; }
 .need-more { flex: 1 0 100%; margin: 2px 0 0; }
+/* Ноутбук: поля ужимаются, а не переносятся. С широким меню кнопка
+   «Фильтр» уходила на вторую строку. */
+@media (min-width: 761px) and (max-width: 1400px) {
+  .need-filters > .fld:first-of-type { flex-basis: 150px; min-width: 0; }
+  .need-filters > .fld:first-of-type input { width: 100%; min-width: 0; }
+  .need-filters > .fld select { max-width: 160px; }
+}
 .need-more > summary { max-width: 100%; flex-wrap: wrap; row-gap: 3px; border-radius: 20px; }
 /* Перечень условий, а не ошибка: красным жирным он читался как она. */
 .need-more .filters-on { color: var(--fg); font-weight: 400; }
