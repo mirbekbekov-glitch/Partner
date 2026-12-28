@@ -859,6 +859,20 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @media (min-width: 701px) {
   .task-table td:nth-child(2) { min-width: 0; }
   .task-table td:nth-child(3) { min-width: 230px; }
+  /* Список растягивался под самое длинное имя и уводил кнопки за край. */
+  .task-table .hand-over select { width: 150px; }
+}
+/* Узкий ноутбук: поджимаем адрес и кнопки, чтобы «удалить» не уходило за край. */
+@media (min-width: 701px) and (max-width: 1300px) {
+  .task-table :is(th, td):first-child { min-width: 150px; }
+  .task-table td:nth-child(3) { min-width: 200px; }
+  .crm-shell.crm-shell .crm-content .task-table .actions button { padding-inline: 11px; font-size: 0.9375rem; }
+  .task-table .hand-over select { width: 128px; }
+}
+/* На телефоне список занимает остаток строки, а не длину самого длинного имени. */
+@media (max-width: 700px) {
+  .task-table .hand-over { display: flex; width: 100%; }
+  .task-table .hand-over select { flex: 1; min-width: 0; width: 0; }
 }
 .tbl-thumb { display: block; width: 64px; height: 48px; border-radius: var(--r-md);
   overflow: hidden; background: var(--sunk); border: 1px solid var(--line); }
