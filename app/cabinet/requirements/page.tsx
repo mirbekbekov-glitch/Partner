@@ -4,9 +4,8 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
-import {
-  GAP_FILTER, PAGE_SIZE, parseFilters, exportHref, money, day, type Filters,
-} from '@/lib/list-params';
+import { GAP_FILTER, PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import { hiddenPicks } from '@/lib/filter-words';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
@@ -64,29 +63,6 @@ function wantOf(r: RequirementListItem) {
   };
 }
 
-/** Что включено в свёрнутой части фильтров — словами, для её кнопки. */
-function hiddenPicks(f: Filters): string[] {
-  const span = (lo: number | null, hi: number | null, unit: string) => [
-    lo != null ? `от ${lo.toLocaleString('ru-RU')}` : '',
-    hi != null ? `до ${hi.toLocaleString('ru-RU')}` : '',
-    unit,
-  ].filter(Boolean).join(' ');
-  const kind = KIND_FILTER.find((k) => k.key === f.kind);
-  const sort = f.sort ?? 'updated';
-  return [
-    f.budgetFrom != null || f.budgetTo != null
-      ? `бюджет ${span(f.budgetFrom, f.budgetTo, f.cur === 'USD' ? '$' : 'сом')}` : '',
-    f.areaFrom != null || f.areaTo != null
-      ? `площадь ${span(f.areaFrom, f.areaTo, 'м²')}` : '',
-    f.rooms != null ? `комнат: ${f.rooms}` : '',
-    kind ? `тип: ${kind.label}` : '',
-    f.zone ?? '',
-    // Порядок «как всегда» не называем: он ничего не меняет.
-    SORTS[sort] && (sort !== 'updated' || f.dir === 'asc')
-      ? `по ${SORTS[sort].replace(/^по /, '')} ${f.dir === 'asc' ? '↑' : '↓'}` : '',
-  ].filter(Boolean);
-}
-
 export default async function RequirementsList({
   searchParams,
 }: {
@@ -110,7 +86,7 @@ export default async function RequirementsList({
   }
 
   const count = total;
-  const hidden = hiddenPicks(f);
+  const hidden = hiddenPicks(f, { money: 'бюджет', sorts: SORTS, usual: 'updated' });
 
   // Срок не назван ни у одной строки — столбец прочерков не нужен. Когда по
   // нему сортируют, он остаётся: иначе пропал бы и сам порядок.
