@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { KIND_FILTER } from '@/lib/request-labels';
 import { objectQuery } from '@/lib/object-query';
+import { hiddenPicks } from '@/lib/filter-words';
 import { RowLink } from '../RowLink';
 import {
   objectList, objectTally, STALE_DAYS, type ObjectListItem,
@@ -28,6 +29,16 @@ export const metadata = { title: 'Объекты' };
 
 const BASE = '/cabinet/objects';
 const CLOSED = '/cabinet/closed';
+
+/** Порядок списка: ключ в адресе и подпись в поле. */
+const SORTS: Record<string, string> = {
+  actual: 'актуальности',
+  created: 'дате заведения',
+  price: 'цене',
+  area: 'площади',
+  matches: 'числу подборов',
+  address: 'адресу',
+};
 
 
 /**
@@ -97,17 +108,7 @@ export default async function ObjectsList({
 
   const count = total;
 
-  // Сколько условий задано — для подписи на свёрнутом фильтре и для
-  // решения, раскрывать ли его сразу.
-  //
-  // Валюта сюда НЕ идёт: сама по себе она ничего не отбирает, у неё
-  // всегда есть значение, и, посчитай мы её, фильтр оказывался бы
-  // «включён» на чистой странице.
-  const picks = [
-    f.q, f.state, f.deal, f.zone, f.kind, f.src,
-    f.budgetFrom, f.budgetTo, f.areaFrom, f.areaTo, f.rooms,
-    f.stale ? '1' : null,
-  ].filter((v) => v !== null && v !== undefined && v !== '').length;
+  const hidden = hiddenPicks(f, { money: 'цена', sorts: SORTS, usual: 'actual' });
 
   const staleHref = f.stale ? BASE : `${BASE}?stale=1`;
 
@@ -156,28 +157,9 @@ export default async function ObjectsList({
           фильтров превращается в набор слов без признака, по какому
           полю каждое. Поэтому и в списках первый пункт теперь просто
           «любая»: что именно любое, сказано подписью. */}
-      {/* ФИЛЬТР СВЁРНУТ, ПОКА ИМ НЕ ПОЛЬЗУЮТСЯ.
-          Девять полей в четыре ряда стояли раскрытыми всегда, и таблица
-          начиналась на середине первого экрана. Но приходят сюда смотреть
-          объекты, а не настраивать отбор: раскрытая форма отнимала место
-          у того, ради чего страницу открыли.
-
-          Раскрыт, когда хоть одно условие задано, — иначе человек видел
-          бы урезанный список и не видел причины. Сводка под формой
-          показывает, что отобрано, в обоих положениях.
-
-          <details> вместо своего раскрывателя: работает без скриптов,
-          открывается с клавиатуры и читается голосом как положено. */}
-      <details className="filters-fold" open={picks > 0}>
-        <summary>
-          Фильтр
-          {picks > 0 ? (
-            <span className="filters-on">
-              {picks} {plural(picks, 'условие', 'условия', 'условий')}
-            </span>
-          ) : null}
-        </summary>
-      <form className="filters" method="get">
+      {/* noValidate: браузер не отправит форму с негодным числом в свёрнутой
+          части и не скажет почему. Негодное число отбросит parseFilters. */}
+      <form className="filters need-filters" method="get" noValidate>
         {/* Адрес и собственник одним полем: объект ищут и по улице, и по
             имени хозяина, и по его номеру. */}
         <label className="fld">
@@ -188,51 +170,6 @@ export default async function ObjectsList({
             placeholder="Токомбаева, Руслан, 0555…"
             defaultValue={f.q ?? ''}
           />
-        </label>
-        <label className="fld">
-          <span>Цена от</span>
-          <input name="bmin" type="number" min="0" step="any"
-            defaultValue={f.budgetFrom ?? ''} />
-        </label>
-        <label className="fld">
-          <span>до</span>
-          <input name="bmax" type="number" min="0" step="any"
-            defaultValue={f.budgetTo ?? ''} />
-        </label>
-        <label className="fld">
-          <span>Валюта цены</span>
-          <select name="cur" defaultValue={f.cur}>
-            <option value="KGS">сом</option>
-            <option value="USD">$</option>
-          </select>
-        </label>
-        <label className="fld">
-          <span>Площадь от, м²</span>
-          <input name="amin" type="number" min="0" step="any"
-            defaultValue={f.areaFrom ?? ''} />
-        </label>
-        <label className="fld">
-          <span>до, м²</span>
-          <input name="amax" type="number" min="0" step="any"
-            defaultValue={f.areaTo ?? ''} />
-        </label>
-        <label className="fld">
-          <span>Комнат</span>
-          <input name="rooms" type="number" min="0" step="1"
-            defaultValue={f.rooms ?? ''} />
-        </label>
-        {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
-            значение в базе: спрашивают именно так. «Не указан» —
-            отдельный пункт, потому что вида нет у многих записей, и
-            без него любой выбранный вид молча прятал бы их. */}
-        <label className="fld">
-          <span>Тип недвижимости</span>
-          <select name="kind" defaultValue={f.kind ?? ''}>
-            <option value="">любой</option>
-            {KIND_FILTER.map((k) => (
-              <option key={k.key} value={k.key}>{k.label}</option>
-            ))}
-          </select>
         </label>
         <label className="fld">
           <span>Сделка</span>
@@ -255,14 +192,10 @@ export default async function ObjectsList({
           </select>
         </label>
         <label className="fld">
-          <span>Район</span>
-          <ZoneFilter value={f.zone} />
-        </label>
-        <label className="fld">
-          <span>Источник</span>
+          <span>Чьи</span>
           <select name="src" defaultValue={f.src ?? ''}>
-            <option value="">любой</option>
-            <option value="me">мои объекты</option>
+            <option value="">все</option>
+            <option value="me">только мои</option>
             {me?.organization_id ? <option value="org">моего агентства</option> : null}
             <option value="other">других агентств</option>
             {(colleagues ?? [])
@@ -272,38 +205,98 @@ export default async function ObjectsList({
               ))}
           </select>
         </label>
-        {/* Сортировка переживает фильтрацию: форма отправляется методом
-            get, и всё, чего в ней нет, из адреса пропадает. */}
-        {/* ПОРЯДОК — видимым полем, как в потребностях. Щелчок по
-            заголовку остался: оба способа пишут одни и те же два
-            параметра в адрес. Скрытыми полями их держать уже нельзя —
-            значение жило бы в двух местах сразу. */}
-        <label className="fld">
-          <span>Сортировать по</span>
-          <select name="sort" defaultValue={f.sort ?? 'actual'}>
-            <option value="actual">актуальности</option>
-            <option value="created">дате заведения</option>
-            <option value="price">цене</option>
-            <option value="area">площади</option>
-            <option value="matches">числу подборов</option>
-            <option value="address">адресу</option>
-          </select>
-        </label>
-        <label className="fld">
-          <span>Порядок</span>
-          <select name="dir" defaultValue={f.dir}>
-            <option value="desc">по убыванию: сначала новые</option>
-            <option value="asc">по возрастанию: сначала старые</option>
-          </select>
-        </label>
         <button type="submit" className="ghost">Фильтр</button>
+        {/* «Давно не подтверждали» приходит ссылкой над списком. Поля у
+            него нет, но отбор внутри него терять его не должен. */}
+        {f.stale ? <input type="hidden" name="stale" value="1" /> : null}
         {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null || f.kind ? (
+          || f.rooms != null || f.kind || f.stale ? (
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
+        {/* ОСТАЛЬНОЕ СВЁРНУТО. Раньше сворачивалось всё, вместе с поиском,
+            а после отбора всё раскрывалось и сдвигало список вниз.
+            Включённое названо на самой кнопке. */}
+        <details className="filters-fold need-more">
+          <summary>
+            Ещё фильтры
+            {hidden.length ? <span className="filters-on">{hidden.join(' · ')}</span> : null}
+          </summary>
+          <div className="need-grid">
+            <label className="fld">
+              <span>Цена от</span>
+              <input name="bmin" type="number" min="0" step="any"
+                defaultValue={f.budgetFrom ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Цена до</span>
+              <input name="bmax" type="number" min="0" step="any"
+                defaultValue={f.budgetTo ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Валюта цены</span>
+              <select name="cur" defaultValue={f.cur}>
+                <option value="KGS">сом</option>
+                <option value="USD">$</option>
+              </select>
+            </label>
+            <label className="fld">
+              <span>Площадь от, м²</span>
+              <input name="amin" type="number" min="0" step="any"
+                defaultValue={f.areaFrom ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Площадь до, м²</span>
+              <input name="amax" type="number" min="0" step="any"
+                defaultValue={f.areaTo ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Комнат</span>
+              <input name="rooms" type="number" min="0" step="1"
+                defaultValue={f.rooms ?? ''} />
+            </label>
+            {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
+                значение в базе: спрашивают именно так. «Не указан» —
+                отдельный пункт, потому что вида нет у многих записей, и
+                без него любой выбранный вид молча прятал бы их. */}
+            <label className="fld">
+              <span>Тип</span>
+              <select name="kind" defaultValue={f.kind ?? ''}>
+                <option value="">любой</option>
+                {KIND_FILTER.map((k) => (
+                  <option key={k.key} value={k.key}>{k.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="fld">
+              <span>Район</span>
+              <ZoneFilter value={f.zone} />
+            </label>
+            {/* Сортировка переживает фильтрацию: форма отправляется методом
+                get, и всё, чего в ней нет, из адреса пропадает. */}
+            {/* ПОРЯДОК — видимым полем, как в потребностях. Щелчок по
+                заголовку остался: оба способа пишут одни и те же два
+                параметра в адрес. Скрытыми полями их держать уже нельзя —
+                значение жило бы в двух местах сразу. */}
+            <label className="fld">
+              <span>Сортировать по</span>
+              <select name="sort" defaultValue={f.sort ?? 'actual'}>
+                {Object.entries(SORTS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label className="fld need-wide">
+              <span>Порядок</span>
+              <select name="dir" defaultValue={f.dir}>
+                <option value="desc">по убыванию: сначала новые</option>
+                <option value="asc">по возрастанию: сначала старые</option>
+              </select>
+            </label>
+            <button type="submit" className="ghost">Показать</button>
+          </div>
+        </details>
       </form>
-      </details>
 
       {/* Сводка ПОД фильтром, а не в заголовке: она описывает то, что
           отобрано этой формой, и стоять должна там, где человек только

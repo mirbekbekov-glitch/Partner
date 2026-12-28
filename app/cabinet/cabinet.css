@@ -1891,15 +1891,15 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   font-variant-numeric: tabular-nums;
 }
 
-.filters-fold > .filters { margin-top: 12px; }
-
 @media (prefers-reduced-motion: reduce) {
   .filters-fold > summary::before { transition: none; }
 }
 
-/* ── Фильтры потребностей: главное строкой, остальное свёрнуто ── */
+/* ── Фильтры объектов и потребностей: главное строкой, остальное свёрнуто ── */
 .need-filters > .fld { flex: 0 1 auto; }
 .need-filters > .fld:first-of-type { flex: 1 1 220px; }
+/* Имена коллег в «Чьи» длинные и растянули бы поле на полстроки. */
+.need-filters > .fld select { max-width: 270px; }
 .need-more { flex: 1 0 100%; margin: 2px 0 0; }
 .need-more > summary { max-width: 100%; flex-wrap: wrap; row-gap: 3px; border-radius: 20px; }
 /* Перечень условий, а не ошибка: красным жирным он читался как она. */
@@ -1921,7 +1921,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   /* Поиск во всю ширину, четыре выбора — по два в ряд. */
   .need-filters > .fld { flex: 1 1 calc(50% - 4px); }
   .need-filters > .fld:first-of-type { flex-basis: 100%; }
-  .filters.need-filters .fld :is(input, select) { width: 100%; min-width: 0; }
+  .filters.need-filters .fld :is(input, select) { width: 100%; min-width: 0; max-width: none; }
   .need-grid { grid-template-columns: 1fr 1fr; }
 }
 
