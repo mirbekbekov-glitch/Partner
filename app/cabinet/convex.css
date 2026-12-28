@@ -393,3 +393,30 @@
 /* Бледность задана стрелке «откроется в новой вкладке» в меню; ссылкам
    в тексте с тем же классом она мешала читаться. */
 .crm-shell.crm-shell .crm-content .crm-link-out { opacity: 1; }
+
+/* ── Цвет дашборда: красного меньше ──
+   Красный предупреждает, поэтому на дашборде он остаётся срочному и
+   кнопке «Создать». Плитка залита своим цветом. Переключатели оба
+   зелёные: разный цвет рядом читался как светофор. */
+.crm-shell.crm-shell .crm-content a.dash-kpi {
+  border-color: color-mix(in srgb, var(--hue) 30%, var(--panel));
+  background: linear-gradient(180deg, var(--hue-bg), color-mix(in srgb, var(--hue-bg) 45%, var(--panel)));
+}
+.crm-shell.crm-shell .crm-content a.dash-kpi:hover { border-color: var(--hue); }
+.crm-shell.crm-shell .dash-kpi .nav-mark { background: var(--hue); color: var(--panel); }
+.crm-shell.crm-shell .crm-content a.dash-kpi .dash-kpi-link,
+.crm-shell.crm-shell .dash-kpi .dash-delta.wait { color: var(--hue); }
+.crm-shell.crm-shell .crm-content .dash-switches .seg a[aria-current='page'] {
+  color: var(--panel); border-color: var(--hue); background: var(--hue);
+}
+
+/* Правая колонка: значок того, к чему относится запись. */
+.digest > .digest-row { flex-direction: row; gap: 12px; }
+.digest-row > div { min-width: 0; }
+.digest-row > .nav-mark { width: 34px; height: 34px; border-radius: 11px; }
+.crm-shell.crm-shell .digest-row a { color: var(--hue); font-weight: 600; }
+.digest-say { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; font-size: 0.8125rem; color: var(--muted); }
+
+/* Нижние вкладки телефона — теми же цветами, что разделы меню. */
+.crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'],
+.crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'] svg { color: var(--hue); }

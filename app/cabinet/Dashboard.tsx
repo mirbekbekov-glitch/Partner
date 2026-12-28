@@ -99,7 +99,7 @@ function CallsCard({ n }: { n: number }) {
       </div>
       {n > 0 ? (
         <>
-          <span className="dash-delta down">
+          <span className="dash-delta wait">
             {plural(n, 'ждёт', 'ждут', 'ждут')} разбора
           </span>
           <span className="dash-kpi-link">Разобрать →</span>
@@ -198,12 +198,12 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
         </div>
         <div className="dash-switches">
           {d.isAdmin ? (
-            <nav className="seg" aria-label="Чьи цифры">
+            <nav className="seg" aria-label="Чьи цифры" data-hue="green">
               <Link href={href('mine', d.period)} aria-current={d.mode === 'mine' ? 'page' : undefined}>Мои</Link>
               <Link href={href('team', d.period)} aria-current={d.mode === 'team' ? 'page' : undefined}>Команда</Link>
             </nav>
           ) : null}
-          <nav className="seg" aria-label="Период">
+          <nav className="seg" aria-label="Период" data-hue="green">
             {PERIODS.map((p) => (
               <Link key={p.id} href={href(d.mode, p.id)}
                 aria-current={d.period === p.id ? 'page' : undefined}>{p.label}</Link>

@@ -12,16 +12,9 @@ import { telHref } from '@/lib/contact-links';
 import { dashboard, type DashMode, type DashPeriod } from '@/lib/db/dashboard';
 import { newCallsCount } from '@/lib/db/calls';
 import { Dashboard } from './Dashboard';
+import { DigestRow } from './DigestRow';
 
 export const metadata = { title: 'Дашборд' };
-
-/* Куда ведёт запись. Тот же набор, что на странице задач: контакт, подбор
-   и мандат ссылкой не открываются и там. */
-const ENTITY_PATH: Record<string, string> = {
-  object: 'objects',
-  requirement: 'requirements',
-  deal: 'deals',
-};
 
 const LEAD_STATUS_RU: Record<string, string> = {
   new: 'новая', in_work: 'в работе', done: 'отработана', spam: 'спам',
@@ -112,23 +105,11 @@ export default async function CabinetHome({
         ) : (
           <ul className="digest">
             {tasks.map((a) => (
-              <li key={a.id}>
-                <div className="row">
-                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
-                  {a.overdue ? <span className="warn">просрочено</span> : null}
-                  {a.due_at ? <span className="key">срок {when(a.due_at)}</span> : null}
-                </div>
-                <div className="digest-main">
-                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
-                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
-                      {a.entity_title}
-                    </Link>
-                  ) : (
-                    <span>{a.entity_title ?? 'запись'}</span>
-                  )}
-                  {a.body ? <span className="key"> — {a.body}</span> : null}
-                </div>
-              </li>
+              <DigestRow key={a.id} type={a.entity_type} id={a.entity_id} title={a.entity_title} body={a.body}>
+                <span>{KIND_RU[a.kind] ?? a.kind}</span>
+                {a.overdue ? <span className="warn">просрочено</span> : null}
+                {a.due_at ? <span>срок {when(a.due_at)}</span> : null}
+              </DigestRow>
             ))}
           </ul>
         )}
@@ -151,26 +132,10 @@ export default async function CabinetHome({
         ) : (
           <ul className="digest">
             {recent.map((a) => (
-              <li key={a.id}>
-                <div className="row">
-                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
-                  {a.done ? (
-                    <span className="key">выполнено {when(a.done_at)}</span>
-                  ) : (
-                    <span className="key">записано {when(a.created_at)}</span>
-                  )}
-                </div>
-                <div className="digest-main">
-                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
-                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
-                      {a.entity_title}
-                    </Link>
-                  ) : (
-                    <span>{a.entity_title ?? 'запись'}</span>
-                  )}
-                  {a.body ? <span className="key"> — {a.body}</span> : null}
-                </div>
-              </li>
+              <DigestRow key={a.id} type={a.entity_type} id={a.entity_id} title={a.entity_title} body={a.body}>
+                <span>{KIND_RU[a.kind] ?? a.kind}</span>
+                <span>{a.done ? `выполнено ${when(a.done_at)}` : `записано ${when(a.created_at)}`}</span>
+              </DigestRow>
             ))}
           </ul>
         )}

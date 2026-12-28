@@ -87,7 +87,8 @@ const GROUPS = [
     title: null,
     icon: LayoutDashboard,
     short: 'Дашборд',
-    hue: 'rose',
+    // Не красный: сразу под красным логотипом он читался как тревога.
+    hue: 'cyan',
     items: [
       { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true,
         hint: 'Комиссия, план, заявки и то, что требует внимания' },
@@ -180,7 +181,7 @@ const ADMIN_GROUP = {
   icon: ShieldCheck,
   // Полное слово в плитку не входит, а перенос посреди него не читается.
   short: 'Админ',
-  hue: 'cyan',
+  hue: 'steel',
   items: [
     { href: '/cabinet/admin/agents', label: 'Агенты', icon: UserCog,
       hint: 'Кто работает: доступ, роли, показатели' },
@@ -363,14 +364,14 @@ export function CabinetSidebar({
           большого пальца, а не до бургера в верхнем углу. */}
       <nav className="crm-tabs" aria-label="Быстрые разделы">
         {[
-          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true },
+          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true, hue: 'cyan' },
           // Внизу экрана место дорогое: вместо пустых сделок — воронки,
           // с которых начинается день.
-          { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare },
-          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
-          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
+          { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare, hue: 'blue' },
+          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox, hue: 'amber' },
+          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck, hue: 'green' },
         ].map((t) => (
-          <Link key={t.href} href={t.href} className="crm-tab"
+          <Link key={t.href} href={t.href} className="crm-tab" data-hue={t.hue}
                 aria-current={isActive(t.href, t.exact) ? 'page' : undefined}>
             <t.icon size={20} aria-hidden="true" />
             <span>{t.label}</span>
@@ -461,7 +462,7 @@ export function CabinetSidebar({
                 >
                   <span className="nav-mark"><g.icon size={20} aria-hidden="true" /></span>
                   <span className="crm-nav-name">{title}</span>
-                  {badge?.n ? <span className="nav-badge" title={badge.say}>{badge.n}</span> : null}
+                  {badge?.n ? <span className="nav-badge" data-late={title === 'Работа' || undefined} title={badge.say}>{badge.n}</span> : null}
                   <ChevronRight size={16} aria-hidden="true" className="crm-nav-chevron" />
                 </button>
                 <div id={id} className="crm-nav-items" hidden={!shown}>{items}</div>
