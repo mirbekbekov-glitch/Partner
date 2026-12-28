@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
-import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import { GAP_FILTER, PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
@@ -74,6 +74,7 @@ export default async function RequirementsList({
       kinds: kindsOf(f.kind),
       budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
       areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
+      gap: f.gap, mine: f.src === 'me',
       sort: f.sort, dir: f.dir, page: f.page,
     }));
   } catch (e) {
@@ -184,6 +185,24 @@ export default async function RequirementsList({
           <span>Район</span>
           <ZoneFilter value={f.zone} />
         </label>
+        {/* По этим агент и садится за телефон: открыл свои без бюджета —
+            обзвонил подряд. */}
+        <label className="fld">
+          <span>Не заполнено</span>
+          <select name="gap" defaultValue={f.gap ?? ''}>
+            <option value="">неважно</option>
+            {Object.entries(GAP_FILTER).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <label className="fld">
+          <span>Чьи</span>
+          <select name="src" defaultValue={f.src === 'me' ? 'me' : ''}>
+            <option value="">все</option>
+            <option value="me">только мои</option>
+          </select>
+        </label>
         {/* ПОРЯДОК — видимым полем, а не только щелчком по заголовку.
             Щелчок по заголовку остался и работает как раньше: это те же
             два параметра в адресе, и оба способа показывают одно и то
@@ -222,10 +241,16 @@ export default async function RequirementsList({
         ) : null}
         {f.deal || f.status || f.stage || f.zone || f.q || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null || f.kind ? (
+          || f.rooms != null || f.kind || f.gap || f.src === 'me' ? (
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
         ) : null}
       </form>
+
+      {f.gap && !f.status && !f.stage ? (
+        <p className="tbl-note">
+          Без закрытых и проигранных. Нужны они — выберите статус.
+        </p>
+      ) : null}
 
       {f.sort === 'budget' ? (
         <p className="tbl-note">
@@ -240,7 +265,7 @@ export default async function RequirementsList({
           {total === 0 && !f.deal && !f.status && !f.stage && !f.zone && !f.q
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
-            && !f.kind
+            && !f.kind && !f.gap && f.src !== 'me'
             ? <>Потребностей пока нет. <Link href="/cabinet/requirements/new">Завести первую</Link>.</>
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>

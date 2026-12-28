@@ -1375,6 +1375,8 @@ export async function requirementList(query: {
   areaFrom?: number | null;
   areaTo?: number | null;
   rooms?: number | null;
+  /** Чего не записано: any, budget, zone, area, kind. */
+  gap?: string | null;
   mine?: boolean;
   /** Кто ведёт заявку. */
   agentId?: string | null;
@@ -1491,6 +1493,22 @@ export async function requirementList(query: {
   if (query.rooms != null) {
     where.push(`exists (select 1 from json_each(r.rooms) je where je.value = ${mark()})`);
     params.push(query.rooms);
+  }
+
+  /* НЕ ЗАПОЛНЕНО. Правило то же, что пишет «не хватает» на карточке и
+     доске (missingTerms). Закрытые и проигранные не показываем, пока их
+     не назвали статусом: дозаполнять их никто не станет, а их четыре
+     тысячи против тысячи живых. */
+  if (query.gap) {
+    const no: Record<string, string> = {
+      budget: '(r.budget_min_minor is null and r.budget_max_minor is null)',
+      zone: `coalesce(r.zones, '[]') = '[]'`,
+      area: '(r.area_min is null and r.area_max is null)',
+      kind: `coalesce(r.kinds, '[]') = '[]'`,
+    };
+    const one = no[query.gap];
+    where.push(one ?? `(${Object.values(no).join(' or ')})`);
+    if (!query.status && !query.stage) where.push(`r.status not in ('closed', 'lost')`);
   }
 
   if (query.mine) where.push('r.agent_id = ?1');
