@@ -76,6 +76,8 @@ type Dict = {
   back: string; forward: string;
   // Карточка
   perMonth: string; confirmedBy: string;
+  /** Подпись цены за метр и имя помещения, у которого не заполнен адрес. */
+  perMeter: string; commercialPlace: string;
   today: string; yesterday: string; daysAgo: (n: number) => string;
   objectsCount: (n: number) => string;
   // Страница объекта
@@ -253,7 +255,7 @@ const ru: Dict = {
   emptyAskGo: 'Описать, что ищете',
   emptyTab: 'В этой вкладке пока ничего нет.',
   moneySwitch: 'Валюта',
-  priceFromAd: 'в объявлении',
+  priceFromAd: 'в объявлении', perMeter: 'Цена за м²', commercialPlace: 'коммерческое помещение',
   rateNote: (date) => `Пересчёт по курсу Нацбанка на ${date}`,
   waText: (address, price, url) =>
     `Добрый день! Пишу с сайта Liberterra по объекту: ${address}, ${price}.\n`
@@ -482,7 +484,7 @@ const ky: Dict = {
   emptyAskGo: 'Эмне издеп жатканыңызды жазыңыз',
   emptyTab: 'Бул бетте азырынча эч нерсе жок.',
   moneySwitch: 'Валюта',
-  priceFromAd: 'жарнамада',
+  priceFromAd: 'жарнамада', perMeter: '1 м² баасы', commercialPlace: 'коммерциялык жай',
   rateNote: (date) => `Улуттук банктын ${date} курсу боюнча эсептелди`,
   waText: (address, price, url) =>
     `Кутмандуу küнüңüз! Liberterra сайтынан объект боюнча жазып жатам: ${address}, ${price}.\n`
@@ -700,7 +702,7 @@ const en: Dict = {
   emptyAskGo: 'Tell us what you need',
   emptyTab: 'Nothing in this tab yet.',
   moneySwitch: 'Currency',
-  priceFromAd: 'as listed',
+  priceFromAd: 'as listed', perMeter: 'Price per m²', commercialPlace: 'commercial space',
   rateNote: (date) => `Converted at the National Bank rate of ${date}`,
   waText: (address, price, url) =>
     `Hello! I am writing from the Liberterra website about: ${address}, ${price}.\n`
@@ -918,7 +920,7 @@ const zh: Dict = {
   emptyAskGo: '告诉我们您的需求',
   emptyTab: '此标签页暂时没有房源。',
   moneySwitch: '货币',
-  priceFromAd: '广告中价格',
+  priceFromAd: '广告中价格', perMeter: '每平方米价格', commercialPlace: '商业用房',
   rateNote: (date) => `按吉尔吉斯国家银行 ${date} 汇率换算`,
   waText: (address, price, url) =>
     `您好！我从 Liberterra 网站看到这套房源：${address}，${price}。\n`

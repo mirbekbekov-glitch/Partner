@@ -2867,3 +2867,106 @@ a.agent-row:hover { background: var(--sunk); }
 .desc-more { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer;
   background: var(--sunk); color: var(--fg); font: inherit; font-size: 0.9375rem; font-weight: 600; }
 .desc-more:hover { color: var(--accent); }
+
+/* --- Страница объекта: цвет и контуры ------------------------------------
+   Лист и карточки обведены: белое на почти белом держалось одним
+   скруглением. Цвет помогает найти нужную цифру, красный остаётся
+   одному действию — «Оставить заявку». */
+.objpage {
+  --o-blue: #1D5FB4;   --o-blue-bg: #E8F1FC;
+  --o-cyan: #0E6E85;   --o-cyan-bg: #E0F2F7;
+  --o-violet: #6340C0; --o-violet-bg: #EFEAFC;
+  --o-amber: #8A5300;  --o-amber-bg: #FFF4E2;
+  --o-green: #15796A;  --o-green-bg: #E2F4F0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .objpage {
+    --o-blue: #8DB8F0;   --o-blue-bg: #16263C;
+    --o-cyan: #6AC7DC;   --o-cyan-bg: #0E2C36;
+    --o-violet: #B4A2F2; --o-violet-bg: #221D3A;
+    --o-amber: #F0C070;  --o-amber-bg: #2F250F;
+    --o-green: #4FBA9B;  --o-green-bg: #16302A;
+  }
+}
+:root[data-theme='dark'] .objpage {
+  --o-blue: #8DB8F0;   --o-blue-bg: #16263C;
+  --o-cyan: #6AC7DC;   --o-cyan-bg: #0E2C36;
+  --o-violet: #B4A2F2; --o-violet-bg: #221D3A;
+  --o-amber: #F0C070;  --o-amber-bg: #2F250F;
+  --o-green: #4FBA9B;  --o-green-bg: #16302A;
+}
+.objpage [data-hue='blue']   { --hue: var(--o-blue);   --hue-bg: var(--o-blue-bg); }
+.objpage [data-hue='cyan']   { --hue: var(--o-cyan);   --hue-bg: var(--o-cyan-bg); }
+.objpage [data-hue='violet'] { --hue: var(--o-violet); --hue-bg: var(--o-violet-bg); }
+.objpage [data-hue='amber']  { --hue: var(--o-amber);  --hue-bg: var(--o-amber-bg); }
+.objpage [data-hue='green']  { --hue: var(--o-green);  --hue-bg: var(--o-green-bg); }
+
+.objpage :is(.sheet, .tour, .panel-card, .agent-card, .callout) { border: 1px solid var(--edge); }
+.ohead-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.objpage .dhead-act { float: none; margin: 0; }
+.objpage :is(.fav, .share-btn) { border: 1px solid var(--edge); background: var(--panel); }
+.ohead-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.otag { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 13px; border-radius: 999px;
+  background: var(--hue-bg, var(--sunk)); color: var(--hue, var(--chip-fg)); font-size: 0.875rem; font-weight: 700; }
+.ohead h1 { margin: 0; font-size: clamp(26px, 3vw, 42px); line-height: 1.12; font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.ohead-where { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--muted); font-size: 1rem; }
+.ohead-where svg { flex: none; }
+
+/* Цена и подтверждение одной полосой: раньше справа от цены было пусто, а
+   подтверждение, ради которого цене верят, лежало под характеристиками. */
+.oprice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px;
+  margin-top: 22px; padding: 18px 22px; border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--o-green) 38%, var(--panel)); background: var(--o-green-bg); }
+.oprice .price-big { margin: 0; line-height: 1.1; }
+.oprice .price-big small { white-space: nowrap; }
+.oprice .price-orig { margin-top: 6px; }
+.oprice .cobroke { margin: 10px 0 0; }
+.ofresh { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--o-green); font-size: 0.9375rem; font-weight: 700; line-height: 1.35; }
+.ofresh svg { flex: none; }
+.ofresh small { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 500; }
+
+/* Ряд с переносом, а не сетка: сколько фактов у объекта, заранее не знает
+   никто, и последние плитки растягиваются на оставшееся место. */
+.ospecs { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; }
+.ospec { flex: 1 1 190px; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--hue) 34%, var(--panel)); border-radius: 18px; }
+.ospec > svg { flex: none; box-sizing: border-box; width: 46px; height: 46px; padding: 11px; border-radius: 14px;
+  background: var(--hue-bg); color: var(--hue); }
+.ospec dt { font-size: 0.875rem; color: var(--muted); }
+.ospec dd { margin: 2px 0 0; font-size: 1.1875rem; font-weight: 700; line-height: 1.25; }
+
+/* Колонка с формой выше обычного экрана: прилипнув, она держала «Оставить
+   заявку» за нижним краем, пока не долистаешь страницу до конца. */
+@media (max-height: 1199px) { .objpage .aside { position: static; } }
+
+/* Агент: две кнопки во всю ширину карточки. */
+.objpage .avatar { flex-basis: 60px; width: 60px; height: 60px; }
+.objpage .agent-row b { font-size: 1.1875rem; }
+.objpage .contact-num { font-size: 1.25rem; font-family: inherit; font-variant-numeric: tabular-nums; }
+.objpage .contact-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.objpage .contact-btn { justify-content: center; }
+/* Красная кнопка в колонке одна — «Оставить заявку». */
+.objpage .contact-btn.is-call { background: var(--pick-bg); border-color: var(--pick-bg); color: var(--pick-fg); }
+.objpage .panel-card :is(input, textarea) { border-color: var(--edge); }
+/* Остальные номера — запасной путь, и тёмной плашкой они кричали громче
+   и агента, и формы. */
+.objpage .callout { background: var(--panel); color: var(--fg); }
+.objpage .callout::before { display: none; }
+.objpage .callout b { font-size: 1.0625rem; }
+.objpage .callout .mini { color: var(--muted); }
+.objpage .callout a.mono { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+  color: var(--fg); font-family: inherit; font-variant-numeric: tabular-nums; }
+.objpage .callout a:hover { color: var(--accent); }
+.objpage .callout :focus-visible { --focus: var(--accent); }
+@media (max-width: 680px) {
+  .oprice { padding: 16px; margin-top: 18px; border-radius: 16px; }
+  .ospecs { gap: 8px; }
+  .ospec { flex-basis: 128px; gap: 9px; padding: 11px 10px; border-radius: 16px; }
+  .ospec > svg { width: 32px; height: 32px; padding: 7px; border-radius: 10px; }
+  .ospec dt { font-size: 0.8125rem; }
+  .ospec dd { font-size: 1rem; letter-spacing: -.01em; }
+  /* Подпись прячется кеглем: для диктора имя у кнопки остаётся. */
+  .ohead-top { flex-wrap: nowrap; }
+  .objpage .share-btn { width: 40px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+  .objpage .agent-card, .objpage .panel-card, .objpage .callout { padding: 18px; border-radius: 20px; }
+}
