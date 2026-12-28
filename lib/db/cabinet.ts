@@ -200,6 +200,8 @@ export async function contactList(
   page?: number | null,
   role?: string | null,
   perPage?: number | null,
+  /** mine — кого привёл я; open — у кого есть потребность в работе. */
+  only: { mine?: boolean; open?: boolean } = {},
 ): Promise<Page<ContactListItem>> {
   const me = await asker();
   const visible = contactVisible('c', me.id, me.admin);
@@ -233,6 +235,13 @@ export async function contactList(
   if (role?.trim()) {
     filter += ` and c.roles like ?${params.length + 1}`;
     params.push(`%"${role.trim()}"%`);
+  }
+
+  if (only.mine) filter += ' and c.owner_agent_id = ?1';
+  // То же условие, что у числа «в работе» в строке списка.
+  if (only.open) {
+    filter += ` and exists (select 1 from requirements r where r.contact_id = c.id
+                 and r.status not in ('closed', 'lost'))`;
   }
 
   const rows = await all<Omit<ContactListItem, 'roles' | 'mine'> & {

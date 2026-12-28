@@ -69,6 +69,8 @@ export type Filters = {
   rooms: number | null;
   /** Чего не записано у потребности: см. GAP_FILTER. */
   gap: string | null;
+  /** Контакты: только те, у кого есть потребность в работе. */
+  open: boolean;
   page: number;
 };
 
@@ -149,6 +151,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     areaTo: num(one('amax')),
     rooms: num(one('rooms')),
     gap: pick(one('gap'), Object.keys(GAP_FILTER)),
+    open: one('open') === '1',
     src: one('src')?.trim() || null,
     // Срез «давно не подтверждали» живёт в адресе, как и всё остальное:
     // список с ним пересылают коллеге и открывают из закладки.
@@ -176,6 +179,7 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.areaTo != null) p.set('amax', String(f.areaTo));
   if (f.rooms != null) p.set('rooms', String(f.rooms));
   if (f.gap) p.set('gap', f.gap);
+  if (f.open) p.set('open', '1');
   if (f.src) p.set('src', f.src);
   if (f.role) p.set('role', f.role);
   if (f.tab) p.set('tab', f.tab);

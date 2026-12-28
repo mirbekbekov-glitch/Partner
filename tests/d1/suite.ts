@@ -1258,6 +1258,20 @@ export default {
     await createContact({ name: 'абрамов Клиент', phone: '0555 10 20 38' });
     await createContact({ name: 'Яковлев Клиент', phone: '0555 10 20 39' });
 
+    // «Только мои» и «есть в работе»: тот же счёт, что в строках списка.
+    const everyone = (await contactList(null, null, 'desc', 1, null, 5000)).rows;
+    const contactIds = (l: Array<{ id: string }>) => l.map((c) => c.id).sort().join();
+    const picks = async (only: { mine?: boolean; open?: boolean }) =>
+      contactIds((await contactList(null, null, 'desc', 1, null, 5000, only)).rows);
+    check('отбор контактов «только мои» и «есть в работе» совпадает со строками',
+      await picks({ mine: true }) === contactIds(everyone.filter((c) => c.mine))
+        && await picks({ open: true }) === contactIds(everyone.filter((c) => c.open_requirements > 0))
+        && await picks({ mine: true, open: true })
+          === contactIds(everyone.filter((c) => c.mine && c.open_requirements > 0)),
+      `ВСЕГО/МОИ/В РАБОТЕ ${everyone.length}/${everyone.filter((c) => c.mine).length}/${everyone.filter((c) => c.open_requirements > 0).length}`);
+    check('отбор контактов держится при листании и в CSV',
+      pageHref('/x', parseFilters({ src: 'me', open: '1' }), 2) === '/x?open=1&src=me&page=2');
+
     const order = (await contactList(null, 'name', 'asc')).rows.map((c) => c.name);
     const abramov = order.indexOf('абрамов Клиент');
     const yakovlev = order.indexOf('Яковлев Клиент');
@@ -2644,6 +2658,14 @@ export default {
     // Админ может всё это, и последнего админа не разжаловать.
     await db.prepare(`update agents set role = 'admin' where id = ?`).bind(anna).run();
     await loginAs(db, anna);
+    // Администратор видит всех, поэтому «только мои» обязано отсечь чужих.
+    const adminAll = (await contactList(null, null, 'desc', 1, null, 5000)).rows;
+    const adminMine = (await contactList(null, null, 'desc', 1, null, 5000, { mine: true })).rows;
+    check('«только мои» у администратора отсекает чужие контакты',
+      adminMine.length > 0 && adminMine.length < adminAll.length
+        && adminMine.every((c) => c.mine)
+        && adminMine.length === adminAll.filter((c) => c.mine).length,
+      `${adminMine.length}/${adminAll.length}`);
     const approved = await approveAgent(newcomer.id);
     check('админ одобряет агента', approved.status === 'approved');
 
