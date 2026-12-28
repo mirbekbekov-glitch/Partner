@@ -4,6 +4,7 @@ import type { WeekRace as Data } from '@/lib/db/week-race';
 import { bestIn, champions, onFire, POINTS } from '@/lib/race';
 import { plural } from '@/lib/plural';
 import { nameShort } from '@/lib/person-name';
+import { RunnerToy, SitterToy } from './RaceToys';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
   'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -80,7 +81,7 @@ export function WeekRace({ r }: { r: Data }) {
                   <b>{a.points}</b>
                 </div>
                 <div className="race-lane" aria-hidden>
-                  <span className="race-runner">{fire ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></span>
+                  <RunnerToy>{fire ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></RunnerToy>
                   <span className="race-ground"><span /></span>
                 </div>
                 <div className="race-facts">
@@ -109,7 +110,7 @@ export function WeekRace({ r }: { r: Data }) {
             <ul>
               {bench.map((a, i) => (
                 <li key={a.id} style={{ '--i': i } as CSSProperties}>
-                  <SitterFigure />
+                  <SitterToy><SitterFigure /></SitterToy>
                   <span>
                     {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
@@ -187,24 +188,30 @@ function SitterFigure() {
           упадёт в рот. Поэтому голова запрокинута к ветке. */}
       <path className="st-twig" d="M78 -27Q66 -30 56 -23" />
       <path className="st-leaf" d="M66 -28Q70 -19 61 -17Q59 -24 66 -28Z" />
-      <g className="st-apple">
+      <path className="seat" d="M6 58H70M14 58V80M62 58V80" />
+      <g className="st-man">
+        {line('M32 52H50V72H57')}
+        {line('M32 52L48 54')}
+        <g className="st-body">
+          {line('M35 30L32 52')}
+          {line('M35 34L40 46L50 49')}
+          <g className="st-head" transform="rotate(-38 38 17)">
+            <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
+            <path className="rf-face" d="M42 17h4M42 22.5h3" />
+            <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
+          </g>
+        </g>
+        <g className="st-leg">{line('M48 54L46 73L53 74')}</g>
+        {/* За фигуру берутся где угодно, а не только за линию. */}
+        <rect className="st-hit" x="22" y="4" width="38" height="72" />
+      </g>
+      {/* Яблоко — поверх человечка: его проносят у него перед носом. */}
+      <g className="st-pull"><g className="st-fall"><g className="st-apple">
+        <circle className="st-hit" cx="55" cy="-8" r="17" />
         <path className="st-twig" d="M56 -23L55 -15" />
         <path className="st-red" d="M55 -14C50 -18 43 -15 44 -8C45 -1 50 2 55 0C60 2 65 -1 66 -8C67 -15 60 -18 55 -14Z" />
         <path className="st-shine" d="M48 -10Q48 -6 50 -4" />
-      </g>
-      <path className="seat" d="M6 58H70M14 58V80M62 58V80" />
-      {line('M32 52H50V72H57')}
-      {line('M32 52L48 54')}
-      <g className="st-body">
-        {line('M35 30L32 52')}
-        {line('M35 34L40 46L50 49')}
-        <g transform="rotate(-38 38 17)">
-          <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
-          <path className="rf-face" d="M42 17h4M42 22.5h3" />
-          <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
-        </g>
-      </g>
-      <g className="st-leg">{line('M48 54L46 73L53 74')}</g>
+      </g></g></g>
     </svg>
   );
 }
