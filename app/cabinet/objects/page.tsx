@@ -12,7 +12,7 @@ import {
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
-import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import { PAGE_SIZE, pageHref, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { stateLabel } from '@/lib/object-state';
@@ -159,7 +159,10 @@ export default async function ObjectsList({
           «любая»: что именно любое, сказано подписью. */}
       {/* noValidate: браузер не отправит форму с негодным числом в свёрнутой
           части и не скажет почему. Негодное число отбросит parseFilters. */}
-      <form className="filters need-filters" method="get" noValidate>
+      {/* key: «сбросить» меняет адрес без перезагрузки, а выбранное в списках
+          браузер держит сам. Без новой формы следующий «Фильтр» молча
+          применял старые условия. */}
+      <form key={pageHref('', f, 1)} className="filters need-filters" method="get" noValidate>
         {/* Адрес и собственник одним полем: объект ищут и по улице, и по
             имени хозяина, и по его номеру. */}
         <label className="fld">

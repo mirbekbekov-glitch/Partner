@@ -1649,7 +1649,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   gap: 10px;
   flex-wrap: wrap;
 
-  margin: -24px calc(var(--crm-gap) * -1) 20px;
+  /* Сверху без отступа в минус: над полосой теперь стоит шапка с
+     «Создать», и полоса срезала кнопке низ. */
+  margin: 0 calc(var(--crm-gap) * -1) 20px;
   padding: 10px var(--crm-gap);
 
   background: var(--panel);
@@ -1719,7 +1721,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* На узком экране сверху уже стоит прилипшая кнопка меню. Полоса
    встаёт под ней, а не поверх: иначе она закрывала бы выход из меню. */
 @media (max-width: 900px) {
-  .crm-strip { position: static; margin-top: -16px; }
+  .crm-strip { position: static; }
   .crm-strip-item { max-width: 100%; }
 }
 
@@ -4043,10 +4045,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 @media (max-width: 760px) {
   .inbox-intro { display: none; }
-  .inbox-table .inbox-phone { display: inline-block; padding: 4px 0; }
+  :is(.inbox-table, .people-table) .inbox-phone { display: inline-block; padding: 4px 0; }
   .inbox-table td + td { margin-top: 6px; }
-  .inbox-table .inbox-call { display: flex; gap: 8px; margin-top: 4px; }
-  .crm-content .inbox-table .inbox-call .btn {
+  :is(.inbox-table, .people-table) .inbox-call { display: flex; gap: 8px; margin-top: 4px; }
+  .crm-content :is(.inbox-table, .people-table) .inbox-call .btn {
     flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
   }
   .inbox-table .inbox-do .actions form:only-child, .inbox-table .inbox-do .actions form:only-child button { width: 100%; }
@@ -4058,4 +4060,24 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .inbox-tabs + .bulk-bar .bulk-all { flex-basis: 100%; }
   .inbox-tabs + .bulk-bar select { flex: 1 1 0; min-width: 0; }
   .inbox-tabs + .bulk-bar .btn { flex: 0 0 auto; }
+}
+
+/* КОНТАКТЫ */
+.people-phone { display: block; width: fit-content; }
+.people-table .num { font-family: inherit; font-variant-numeric: tabular-nums; }
+@media (min-width: 761px) {
+  .people-table td:first-child { min-width: 230px; }
+}
+/* Окно в пол-экрана: плотнее, иначе «Источник» уезжал за край. */
+@media (min-width: 761px) and (max-width: 1150px) {
+  .crm-content .people-table { font-size: .9375rem; }
+  .crm-content .people-table :is(th, td) { padding-inline: 5px; }
+  .crm-content .people-table thead th { font-size: .6875rem; letter-spacing: 0; }
+  .people-table td:first-child { min-width: 150px; }
+  .people-table .th-arrow:empty { display: none; }
+}
+@media (max-width: 760px) {
+  /* Пустое и нулевое молчит: на экран помещался один контакт. */
+  .people-table td[data-zero] { display: none; }
+  .people-table .people-phone { display: block; }
 }
