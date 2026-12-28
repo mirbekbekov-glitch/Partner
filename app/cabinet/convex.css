@@ -276,6 +276,24 @@
   box-shadow: var(--cx-key);
 }
 
+/* На телефоне вкладки воронок — одна строка, листается вбок. Край, за
+   которым есть ещё вкладки, тает; куда именно — ставит TabStrip. */
+@media (max-width: 680px) {
+  .crm-shell.crm-shell .crm-content .tabstrip {
+    flex-wrap: nowrap;
+    overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .crm-shell.crm-shell .crm-content .tabstrip::-webkit-scrollbar { display: none; }
+  .crm-shell.crm-shell .crm-content .tabstrip .tab {
+    flex: none; white-space: nowrap;
+    min-height: 44px; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tabstrip[data-more='right'] { mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+  .tabstrip[data-more='left'] { mask-image: linear-gradient(270deg, #000 calc(100% - 44px), transparent); }
+  .tabstrip[data-more='both'] { mask-image: linear-gradient(90deg, transparent, #000 44px calc(100% - 44px), transparent); }
+}
+
 /* ── Доски: колонка — жёлоб, карточка в нём лежит ──
    Ни filter, ни transform на колонку не ставить: карточку тащат как
    position: fixed, и колонка стала бы для неё точкой отсчёта.
