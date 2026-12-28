@@ -36,13 +36,14 @@
   --cx-shade: rgba(62, 56, 49, .42);
   --cx-inner: rgba(62, 56, 49, .13);
 
-  /* ВЫБРАНО — фирменным красным: вкладка, фишка, переключатель. Зелёный
-     остаётся состоянию («опубликован», «готово») и WhatsApp: пока им же
-     красили выбранную вкладку, она читалась как «всё в порядке». */
-  /* Чуть к цвету текста: чистый красный на подложке давал 4,4 : 1. */
-  --cx-pick-fg: color-mix(in srgb, var(--accent) 86%, var(--fg));
-  --cx-pick-edge: var(--accent);
-  --cx-pick-bg: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  /* ВЫБРАНО — зелёным: вкладка, фишка, переключатель. Красный здесь
+     читался предупреждением. Заливка плотная, поэтому с бледными метками
+     состояния («опубликован», «готово») выбранное не спутать. */
+  --cx-pick-fg: var(--panel);
+  --cx-pick-edge: var(--c-green);
+  --cx-pick-bg: var(--c-green);
+  /* Галочка белая в обеих темах, а --c-green в тёмной светлый. */
+  --cx-pick-box: var(--c-green);
 
   --cx-ok-a: #BBDDC9;    --cx-ok-b: #92BFA3;    --cx-ok-fg: #17382A;
   --cx-wait-a: #EADDB8;  --cx-wait-b: #D2BF90;  --cx-wait-fg: #4A3C1C;
@@ -75,6 +76,7 @@
   --cx-shine: rgba(255, 255, 255, .11);
   --cx-shade: rgba(0, 0, 0, .85);
   --cx-inner: rgba(0, 0, 0, .55);
+  --cx-pick-box: #2A8A70;
   }
 }
 :root[data-theme='dark'] .crm-shell.crm-shell {
@@ -93,6 +95,7 @@
   --cx-shine: rgba(255, 255, 255, .11);
   --cx-shade: rgba(0, 0, 0, .85);
   --cx-inner: rgba(0, 0, 0, .55);
+  --cx-pick-box: #2A8A70;
 }
 
 /* ── Выпуклое: карточки и записи ── */
@@ -330,7 +333,7 @@
 }
 .crm-shell.crm-shell .crm-content .board-col[data-over='true'] {
   border-color: var(--cx-pick-edge);
-  background: color-mix(in srgb, var(--accent) 7%, var(--sunk));
+  background: color-mix(in srgb, var(--c-green) 9%, var(--sunk));
 }
 .crm-shell.crm-shell .crm-content .board-card {
   border-color: var(--edge);
@@ -365,16 +368,23 @@
   box-shadow: var(--cx-key);
 }
 .crm-shell.crm-shell .crm-content .chip { color: var(--fg); }
-.crm-shell.crm-shell .crm-content :is(.chip[aria-current], .chip-on, .choice:has(input:checked)) {
+.crm-shell.crm-shell .crm-content :is(.chip[aria-current], .chip-on) {
   color: var(--cx-pick-fg); border-color: var(--cx-pick-edge);
   background: var(--cx-pick-bg);
 }
+/* В форме отмечают по пять фишек сразу: сплошной зелёный забил бы её,
+   и отмеченное уже показывает галочка. */
+.crm-shell.crm-shell .crm-content .choice:has(input:checked) {
+  color: var(--c-green); border-color: var(--cx-pick-edge);
+  background: color-mix(in srgb, var(--c-green) 10%, var(--panel));
+}
+.crm-shell.crm-shell .crm-content :is(input[type='checkbox'], input[type='radio']) { accent-color: var(--cx-pick-box); }
 /* Счётчик не нажимают — он утоплен. */
 .crm-shell.crm-shell .crm-content .counter { box-shadow: var(--cx-press); }
 .crm-shell.crm-shell .crm-content .counter.warn, .crm-shell.crm-shell .crm-content .counter.warn b { color: var(--cx-wait-fg); }
 .crm-shell.crm-shell .crm-content .counter.warn { background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b)); }
 .crm-shell.crm-shell .crm-content .choice:has(input:checked)::before {
-  border-color: var(--accent); background-color: var(--accent);
+  border-color: var(--cx-pick-box); background-color: var(--cx-pick-box);
 }
 
 /* На телефоне таблица распадается на карточки: выпуклой становится
