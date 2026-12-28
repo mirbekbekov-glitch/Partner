@@ -199,6 +199,16 @@ export function regionOf(city: string, region: string | null): string | null {
   return city.trim() === 'Бишкек' ? 'Чуйская область / Бишкек' : null;
 }
 
+/**
+ * Город в том виде, в каком его знает площадка: сёла там с «с.».
+ * У нас приставки нет — с ней одно село стояло в поиске двумя городами.
+ */
+const VILLAGES = new Set(['Бостери', 'Кош-Коль', 'Сары-Ой', 'Чон-Сары-Ой']);
+
+export function townOf(city: string): string {
+  return VILLAGES.has(city.trim()) ? `с. ${city.trim()}` : city;
+}
+
 /** Значение из списка — или ничего. Чужое значение площадка не примет. */
 export function fromList(list: readonly string[], value: string | null): string | null {
   if (!value) return null;

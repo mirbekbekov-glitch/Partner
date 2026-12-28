@@ -12,7 +12,7 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
-import { placePick } from '@/lib/market/bishkek-places';
+import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
 import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
@@ -101,6 +101,7 @@ import { sameStreet, streetAliases } from '@/lib/street-renames';
 import { OSM_TILES, pickTiles } from '@/lib/map-tiles';
 import {
   COMMERCIAL_TYPE, RENTAL_TERM, commercialCode, mhouseCommercial, mhouseTerm,
+  townOf,
 } from '@/lib/mhouse';
 import { refreshRates, usdRate } from '@/lib/db/fx';
 import { GET as exportContacts } from '@/app/cabinet/contacts/export/route';
@@ -135,7 +136,7 @@ import {
 } from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
-import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
+import { cityOf, citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
 } from '@/lib/db/telegram';
@@ -7535,7 +7536,7 @@ export default {
     const movedRow = await db.prepare(
       `select id, kind, deal_type, address, city, rooms, area, floor, floors_total,
               price_minor, currency, description, photos, latitude, longitude,
-              region, source, publication_state, published_at
+              region, source, publication_state, published_at, zone, search_text
          from objects where source = ?`,
     ).bind(HOUSE_SOURCE).first<Record<string, unknown>>();
 
@@ -7567,6 +7568,19 @@ export default {
     // выгрузка. Без него объявление в фид не идёт.
     check('регион выведен из города',
       movedRow?.region === 'Чуйская область / Бишкек', String(movedRow?.region));
+    check('район заполнен по коду места и находится поиском',
+      movedRow?.zone === 'Азия Молл' && String(movedRow?.search_text).includes('азия молл'),
+      JSON.stringify([movedRow?.zone, movedRow?.search_text]));
+    check('названия мест — те же, что в фильтре',
+      [10, 16, 205, 11, 66, 44, 35, 23, 145, 53, null, 99999].map(zoneOfPlace).join('|')
+        === '12 микрорайон|Кок-Жар|Кок-Жар|Асанбай|Нижний Джал|Верхний Джал|Аламедин-1|Достук|Магистраль|Рабочий городок||',
+      [10, 16, 205, 11, 66, 44, 35, 23, 145, 53, null, 99999].map(zoneOfPlace).join('|'));
+    check('село приводится к одному написанию, незнакомое остаётся как есть',
+      cityOf('с. Бостери') === 'Бостери' && cityOf('', 'с. Кош-Коль') === 'Кош-Коль'
+      && cityOf('Бишкек', 'с. Бостери') === 'Бишкек' && cityOf('с. Неведомое') === 'с. Неведомое'
+      && cityOf('', 'Чужая 1') === '');
+    check('а на площадку село уходит её словами',
+      townOf('Сары-Ой') === 'с. Сары-Ой' && townOf('Бишкек') === 'Бишкек');
 
     // ПОВТОРНЫЙ ПРОГОН НЕ ПРАВИТ ПЕРЕНЕСЁННОЕ. Карточка принадлежит
     // агентству: агент уточнит адрес и перезалил снимки, и ночное

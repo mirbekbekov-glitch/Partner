@@ -23,7 +23,7 @@ import { commercialFor, missingFields, roomsValue, termFor } from './feed-gaps';
 import {
   BUILDING_TYPE, CATEGORY, COMMERCIAL_TYPE, DEAL, DISTRICT, PARKING_TYPE,
   REGION, RENTAL_TERM, ROOM_LOCATION, SERIE, fromList, mhouseCommercial,
-  mhouseTerm, regionOf,
+  mhouseTerm, regionOf, townOf,
 } from './mhouse';
 
 // Правило живёт отдельно (lib/feed-gaps.ts): его считает и форма в
@@ -107,7 +107,7 @@ function offer(item: CatalogItem, agent: string, origin: string): string {
     + tag('url', `${origin}/ru/objects/${item.id}`)
     + '    <location>\n'
     + tag('region', region, 6)
-    + tag('town', item.city, 6)
+    + tag('town', townOf(item.city), 6)
     + tag('district', fromList(DISTRICT, item.district), 6)
     // Микрорайон площадки — это наш район: «Асанбай», «6 микрорайон».
     // Отдельного поля в карточке нет намеренно. Пока оно было, агент

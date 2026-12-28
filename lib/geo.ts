@@ -80,6 +80,7 @@ export const GEO: Region[] = [
     cities: [
       { name: 'Чолпон-Ата' }, { name: 'Каракол' }, { name: 'Балыкчы' },
       { name: 'Бостери' }, { name: 'Тамчы' }, { name: 'Кара-Ой' },
+      { name: 'Сары-Ой' }, { name: 'Чон-Сары-Ой' }, { name: 'Кош-Коль' },
     ],
   },
   {
@@ -159,6 +160,19 @@ export function zoneKey(s: string): string {
     .replace(/ё/g, 'е')
     .replace(/микрорайон|мкрн|мкр|м-н|мн\b/g, 'мкр')
     .replace(/[\s\-–—.,]/g, '');
+}
+
+/**
+ * Город по нашему словарю из того, как его пишет house.kg.
+ *
+ * Там «с. Бостери», у нас «Бостери», и в поиске это были два города. А у
+ * части объявлений город пуст, и село стоит в адресе. Незнакомое село
+ * остаётся как написано: угадывать область по названию нельзя.
+ */
+export function cityOf(city: string, address?: string | null): string {
+  const bare = (s: string) => s.trim().replace(/^с\.\s*/i, '');
+  const known = bare(city) || bare(address ?? '');
+  return regionOf(known) ? known : city.trim();
 }
 
 /** Подходит ли район под набранное. */
