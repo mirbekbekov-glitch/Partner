@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { Handshake, PhoneIncoming, PhoneOutgoing, Trophy, Zap } from 'lucide-react';
 import type { WeekRace as Data } from '@/lib/db/week-race';
-import { bestIn, champions, POINTS } from '@/lib/race';
+import { bestIn, champions, onFire, POINTS } from '@/lib/race';
 import { plural } from '@/lib/plural';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
@@ -22,6 +22,7 @@ export function WeekRace({ r }: { r: Data }) {
   const bench = r.now.filter((a) => a.points === 0);
   const top = Math.max(1, ...rows.map((a) => a.points));
   const started = rows.length > 0;
+  const burning = onFire(r.now);
   const best = {
     deals: bestIn(r.now, 'deals'), taken: bestIn(r.now, 'taken'), made: bestIn(r.now, 'made'),
   };
@@ -57,11 +58,13 @@ export function WeekRace({ r }: { r: Data }) {
           {rows.map((a) => {
             const share = a.points / top;
             const first = a.place === 1;
+            const fire = a.id === burning;
             // Сделка на этой неделе — азот: шаг вдвое быстрее, до её конца.
             const nitro = a.deals > 0;
             const step = (1.05 - share * 0.5) / (nitro ? 2 : 1);
             return (
-              <li key={a.id} data-first={first ? '' : undefined}
+              <li key={a.id} data-first={first ? '' : undefined} data-fire={fire ? '' : undefined}
+                data-nitro={nitro ? '' : undefined}
                 /* --at — где бежит, --step — как быстро: ведущий делает
                    шаг за 0,55 с, отстающий заметно ленивее. */
                 style={{ '--at': share.toFixed(3), '--step': `${step.toFixed(2)}s` } as CSSProperties}>
@@ -79,7 +82,7 @@ export function WeekRace({ r }: { r: Data }) {
                   <b>{a.points}</b>
                 </div>
                 <div className="race-lane" aria-hidden>
-                  <span className="race-runner">{first ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></span>
+                  <span className="race-runner">{fire ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></span>
                   <span className="race-ground"><span /></span>
                 </div>
                 <div className="race-facts">
@@ -122,8 +125,8 @@ export function WeekRace({ r }: { r: Data }) {
 
       <p className="key race-rule">
         Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
-        Один номер считается один раз за неделю. Закрытая сделка включает азот:
-        до конца недели бежишь вдвое быстрее.
+        Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
+        Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
       </p>
     </section>
   );
@@ -202,7 +205,7 @@ function Badge() {
   );
 }
 
-/** Огонь за спиной ведущего: языки от плеч до пят, каждый в своём ритме. */
+/** Огонь за спиной у того, у кого больше всех звонков: языки от плеч до пят, каждый в своём ритме. */
 function Trail() {
   const tongue = 'M62 0C44-9 26 6 0-2 20 10 42 11 62 9Z';
   return (
