@@ -3911,3 +3911,17 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 /* Чего не хватает — тише условий, но своей строкой. */
 .board-gap { color: var(--muted); }
+
+/* ОТКАЗ СОХРАНЕНИЯ — рамкой и своей строкой. Серая строчка рядом с
+   «отмена» осталась незамеченной 16 декабря, и объект пропал. */
+.crm-shell .save-failed {
+  flex: 1 0 100%;
+  order: -1;
+  margin: 0 0 4px;
+  padding: 10px 12px;
+  color: var(--error-fg);
+  background: color-mix(in srgb, var(--error-fg) 8%, var(--panel));
+  border: 1px solid var(--error-fg);
+  border-radius: 8px;
+  font-weight: 600;
+}

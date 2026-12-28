@@ -25,6 +25,8 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
 import { bishkekDay, dailyDigests, markDigestSent } from '@/lib/db/digest';
 import { dashboard } from '@/lib/db/dashboard';
+import { lostConnection } from '@/lib/db/errors';
+import { explain } from '@/lib/db/report';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
@@ -7501,6 +7503,70 @@ export default {
       check('после сессии чтение идёт прежним путём',
         (await one<{ name: string }>('select name from districts where id = ?', mark))
           ?.name === 'Сессионный');
+    }
+
+    /* --- обрыв связи при сохранении объекта --------------------------
+     *
+     * Привязка подменяется обёрткой, которая рвёт связь в нужном месте:
+     * до записи или после неё, когда база записала, но ответ потерялся.
+     */
+    {
+      await loginAs(db, anna);
+      const real = env.DB;
+      const cut = () => new Error('D1_ERROR: Network connection lost.');
+      const broken = (over: Partial<Record<'batch' | 'prepare', unknown>>) => setEnv({
+        ...(env as unknown as Record<string, unknown>),
+        DB: {
+          prepare: (q: string) => real.prepare(q),
+          batch: (w: D1PreparedStatement[]) => real.batch(w),
+          ...over,
+        },
+      });
+      const heal = () => setEnv(env as unknown as Record<string, unknown>);
+      const draftOf = (id: string) => ({
+        id, kind: 'flat' as const, deal_type: 'sale' as const, address: 'Обрывная 1',
+        price_minor: 5_000_000, currency: 'USD',
+        owner_name: `Хозяин ${id.slice(0, 8)}`, owner_phone: null,
+      });
+      const count = async (id: string) => (await real.prepare(
+        'select (select count(*) from objects where id = ?1) as o,'
+        + ' (select count(*) from contacts where name = ?2) as c',
+      ).bind(id, `Хозяин ${id.slice(0, 8)}`).first<{ o: number; c: number }>())!;
+
+      const after = newId();
+      broken({ batch: async (w: D1PreparedStatement[]) => { await real.batch(w); throw cut(); } });
+      const survived = await createObject(draftOf(after)).catch(() => null);
+      heal();
+      check('ответ потерялся после записи — объект признан сохранённым',
+        survived?.id === after);
+
+      const before = newId();
+      broken({ batch: async () => { throw cut(); } });
+      const failed = await createObject(draftOf(before)).then(() => null, (e: unknown) => e);
+      heal();
+      check('связь оборвалась до записи — отказ, а не молчание', lostConnection(failed));
+      check('и в базе пусто', (await count(before)).o === 0);
+
+      const again = await createObject(draftOf(before));
+      const twice = await createObject(draftOf(before));
+      const n = await count(before);
+      check('повторное нажатие сохраняет', again.id === before);
+      check('а третье не заводит ни второй объект, ни второго собственника',
+        twice.id === before && n.o === 1 && n.c === 1, JSON.stringify(n));
+
+      let reads = 0;
+      broken({ prepare: (q: string) => { if (reads++ === 0) throw cut(); return real.prepare(q); } });
+      const read = await one<{ x: number }>('select 1 as x').catch(() => null);
+      let writes = 0;
+      broken({ prepare: () => { writes++; throw cut(); } });
+      await one('update objects set zone = zone where id = ? returning id', before).catch(() => null);
+      heal();
+      check('оборвавшееся чтение повторяется', read?.x === 1 && reads === 2);
+      check('а запись не повторяется никогда', writes === 1, String(writes));
+
+      const said = explain(cut());
+      check('об обрыве сказано честно: не подтверждено, а не «не сохранилось»',
+        said.includes('не подтверждено') && !said.includes('ничего не сохранилось'), said);
     }
 
     // --- резкая перемена цены: исправление, а не уступка -------------

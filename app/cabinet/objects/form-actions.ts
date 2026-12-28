@@ -17,6 +17,7 @@ import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
 import { toMinor } from '@/lib/db/money';
 import { forgetMarketView, recountMarketFor } from '@/lib/db/market-cache';
+import { lostConnection } from '@/lib/db/errors';
 import { attempt, explain } from '@/lib/db/report';
 import { describeObject, type DraftResult } from '@/lib/ai/describe';
 import { geocode, type Spot } from '@/lib/geocode';
@@ -231,6 +232,7 @@ export async function createObject(formData: FormData): Promise<FormResult> {
 
   try {
     const created = await addObject({
+      id: str(formData.get('submission')),
       kind: str(formData.get('kind')) ?? 'flat',
       subkind: str(formData.get('subkind')),
       ...termFields(formData),
@@ -263,6 +265,13 @@ export async function createObject(formData: FormData): Promise<FormResult> {
     });
     id = created.id;
   } catch (e) {
+    if (lostConnection(e)) {
+      console.error('обрыв связи при создании объекта', e);
+      return {
+        error: 'Связь с базой оборвалась, объект пока не сохранён. Не закрывайте страницу: '
+          + 'всё заполненное на месте. Нажмите «Создать объект» ещё раз, дубля не будет.',
+      };
+    }
     return { error: explain(e) };
   }
 

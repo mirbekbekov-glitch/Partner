@@ -71,6 +71,18 @@ export class BudgetTooLow extends Invalid {
   }
 }
 
+/**
+ * Связь с D1 оборвалась посреди запроса.
+ *
+ * Это не отказ: база могла и не получить запрос, и получить, выполнить, но
+ * не успеть ответить. Поэтому «ничего не сохранилось» здесь говорить
+ * нельзя — мы этого не знаем.
+ */
+export function lostConnection(e: unknown): boolean {
+  const text = e instanceof Error ? e.message : String(e);
+  return /network connection lost|storage operation|connection was reset/i.test(text);
+}
+
 /** Ошибка слоя доступа, которую можно показать человеку как есть. */
 export type DbError = Forbidden | NotFound | Invalid | Conflict;
 
