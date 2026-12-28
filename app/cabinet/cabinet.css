@@ -3943,7 +3943,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   min-width: 22px; height: 22px; padding: 0 6px;
   display: inline-grid; place-items: center;
   border-radius: var(--r-full);
-  background: var(--accent); color: var(--accent-fg);
+  background: var(--hue, var(--c-steel)); color: var(--panel);
   font-size: 0.75rem; font-weight: 700; line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -4003,7 +4003,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 @keyframes rail-in { from { opacity: 0; transform: translateX(-6px); } }
 .rail-title { margin: 0; padding: 0 10px; font-size: 1.1875rem; font-weight: 800; letter-spacing: -.01em; }
-.rail-say { margin: 2px 0 0; padding: 0 10px; font-size: 0.875rem; font-weight: 600; color: var(--accent); }
+.rail-say { margin: 2px 0 0; padding: 0 10px; font-size: 0.875rem; font-weight: 600; color: var(--hue); }
+/* Красный счётчик один — просроченные дела. Остальные цветом раздела. */
+.nav-badge[data-late] { background: var(--accent); color: var(--accent-fg); }
+.rail-say[data-late] { color: var(--accent); }
 .rail-title + .rail-link, .rail-say + .rail-link { margin-top: 8px; }
 .crm-shell .rail-link, .crm-shell .rail-card form button.ghost {
   width: 100%; padding: 8px 10px; border: 0; border-radius: 14px;

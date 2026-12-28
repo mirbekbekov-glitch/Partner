@@ -99,7 +99,7 @@ export function NavRail({ groups, badges, fullName, isActive, pathname, hidden, 
                 }}>
           <span className="nav-mark">
             {o.face}
-            {o.badge?.n ? <span className="nav-badge">{o.badge.n > 99 ? '99+' : o.badge.n}</span> : null}
+            {o.badge?.n ? <span className="nav-badge" data-late={o.title === 'Работа' || undefined}>{o.badge.n > 99 ? '99+' : o.badge.n}</span> : null}
           </span>
           <span className="rail-name">{o.label}</span>
         </button>
@@ -107,7 +107,7 @@ export function NavRail({ groups, badges, fullName, isActive, pathname, hidden, 
           <div className="rail-fly">
             <div className="rail-card">
               <p className="rail-title">{o.title}</p>
-              {o.badge?.n ? <p className="rail-say">{o.badge.say}</p> : null}
+              {o.badge?.n ? <p className="rail-say" data-late={o.title === 'Работа' || undefined}>{o.badge.say}</p> : null}
               {o.body}
             </div>
           </div>
