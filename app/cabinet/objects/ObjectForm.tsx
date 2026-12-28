@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { startTransition, useActionState, useRef, useState, useTransition } from 'react';
+import { startTransition, useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import type { FormResult } from './form-actions';
 import type { Panorama } from '@/lib/db/panoramas';
 import { draftDescription } from './form-actions';
@@ -161,7 +161,21 @@ export function ObjectForm({
   owner?: { name: string; phone: string | null } | null;
 }) {
   const [state, formAction, pending] = useActionState<FormResult, FormData>(
-    async (_prev, fd) => action(fd),
+    async (_prev, fd) => {
+      try {
+        return await action(fd);
+      } catch (e) {
+        // Пропал интернет у самого агента: запрос не ушёл или не вернулся.
+        // Без перехвата страница падает целиком вместе с заполненным.
+        // Всё прочее (в том числе переход после сохранения) — дальше.
+        const text = e instanceof Error ? e.message : '';
+        if (!/failed to fetch|networkerror|load failed/i.test(text)) throw e;
+        return {
+          error: 'Нет связи с сайтом, сохранение не подтверждено. Не закрывайте страницу: '
+            + 'всё заполненное на месте. Проверьте интернет и нажмите кнопку ещё раз.',
+        };
+      }
+    },
     { error: null },
   );
 
@@ -180,6 +194,17 @@ export function ObjectForm({
   const [draftError, setDraftError] = useState<string | null>(null);
   const [drafting, startDrafting] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  /** Номер этой формы: один на все нажатия, чтобы повтор не завёл дубль. */
+  const submission = useRef<string | null>(null);
+
+  // Форма длинная: сообщение, которого не видно, равно его отсутствию.
+  // Следим за всем ответом, а не за текстом: второй такой же отказ
+  // подряд тоже должен подвести к себе.
+  useEffect(() => {
+    if (state.error) errorRef.current?.scrollIntoView({ block: 'center' });
+  }, [state]);
+
   const [price, setPrice] = useState(draft?.price == null ? '' : spaced(String(draft.price)));
 
   // Берём значения из самой формы, а не из состояния: поля, которые агент
@@ -236,6 +261,10 @@ export function ObjectForm({
     <form ref={formRef} action={formAction} className="req-form" onSubmit={(e) => {
       e.preventDefault();
       const fd = new FormData(e.currentTarget);
+      if (mode === 'create') {
+        submission.current ??= crypto.randomUUID();
+        fd.set('submission', submission.current);
+      }
       startTransition(() => formAction(fd));
     }}>
       {draft?.id ? <input type="hidden" name="id" value={draft.id} /> : null}
@@ -616,7 +645,9 @@ export function ObjectForm({
         <Link className="btn ghostlink" href={draft?.id ? `/cabinet/objects/${draft.id}` : '/cabinet/objects'}>
           отмена
         </Link>
-        {state.error ? <p className="error">{state.error}</p> : null}
+        {state.error ? (
+          <p className="error save-failed" role="alert" ref={errorRef}>{state.error}</p>
+        ) : null}
         <FeedNeed draft={draft} watch={`${kind} ${dealType} ${description ? 1 : 0}`} />
       </div>
     </form>

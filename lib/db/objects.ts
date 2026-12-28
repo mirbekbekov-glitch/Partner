@@ -1,6 +1,7 @@
 import 'server-only';
 import { coarseOf, termRange } from '../space-types';
-import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson } from './sql';
+import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson, oneFromPrimary,
+} from './sql';
 import { auditStmt, diffOf } from './audit';
 import { requireAdmin, requireAgent } from './session';
 import { canEditObject } from './access';
@@ -166,6 +167,8 @@ function agreeingSubkind(kind: string, subkind: string | null | undefined): stri
 }
 
 export type NewObject = {
+  /** Номер отправки из формы. Нет — номер выдаст слой доступа. */
+  id?: string | null;
   kind: string;
   /**
    * Точный вид: кабинет, склад, рабочее место в коворкинге.
@@ -251,7 +254,12 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
   const city = (input.city ?? '').trim() || 'Бишкек';
   if (!(input.price_minor > 0)) throw new Invalid('Цена должна быть больше нуля');
 
-  const id = newId();
+  /* Номер приходит из формы и один на все её отправки: повторное нажатие
+     после обрыва находит уже записанный объект, а не заводит второй. */
+  if (input.id && !UUID.test(input.id)) throw new Invalid('Неверный номер объекта');
+  const id = input.id ?? newId();
+  if (input.id && await alreadySaved(id, agent.id)) return savedObject(id);
+
   const photos = toJson(input.photos ?? []);
   const captions = captionsJson(input.photo_captions, input.photos ?? []);
   const writes = [];
@@ -352,8 +360,29 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
     writes.push(auditStmt('mandates', mandateId, 'insert', agent.id, { object_id: id }));
   }
 
-  await batch(writes);
+  try {
+    await batch(writes);
+  } catch (e) {
+    // Ответ мог потеряться уже после записи, поэтому сперва спрашиваем
+    // базу и только потом говорим об ошибке. Батч — транзакция: есть
+    // объект, значит есть и собственник, и договор.
+    const saved = await alreadySaved(id, agent.id).catch(() => false);
+    if (!saved) throw e;
+  }
 
+  return savedObject(id);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Записан ли объект с этим номером этим же агентом. */
+async function alreadySaved(id: string, agentId: string): Promise<boolean> {
+  return (await oneFromPrimary(
+    'select 1 as x from objects where id = ? and created_by_agent_id = ?', id, agentId,
+  )) !== null;
+}
+
+async function savedObject(id: string): Promise<ObjectView> {
   const created = await getObject(id);
   if (!created) throw new NotFound('Объект не сохранился');
   return created;
