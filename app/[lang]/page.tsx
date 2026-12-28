@@ -495,7 +495,7 @@ async function CatalogBody({
                       style={i < 8 ? ({ '--i': i } as React.CSSProperties) : undefined}>
                   <Stair />
                   <div className="pic">
-                    {photo ? <Photo src={photo} fallback={facade} /> : facade}
+                    {photo ? <Photo src={photo} fallback={facade} signed /> : facade}
                     {/* На фотографии ровно один бейдж — тип сделки. Второй
                         превращал пёструю фотографию в кашу, а свежесть всё
                         равно повторялась строкой ниже. */}
