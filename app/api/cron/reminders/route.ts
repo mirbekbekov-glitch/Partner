@@ -2,14 +2,17 @@ import {
   claimNotifications, enqueueDueReminders, markNotification,
 } from '@/lib/db/notifications';
 import { idleRequests, markRequestNudged } from '@/lib/db/requests';
-import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import { markMention, pendingMentions } from '@/lib/db/mentions';
+import {
+  actualityLetters, hideUnconfirmed, markActualityNudged, staleObjects,
+} from '@/lib/db/actuality';
 import { sweepAbandonedApplications } from '@/lib/db/moderation';
 import { sweepExpired } from '@/lib/db/session';
 import { expireMandates } from '@/lib/db/mandates';
 import { trackRequirements } from '@/lib/db/track';
 import { denyCron } from '@/lib/cron-auth';
 // Общая отправка: второй маршрут с расписанием использует её же.
-import { sendTelegram } from '@/lib/telegram-send';
+import { sendTelegram, sendTelegramButtons } from '@/lib/telegram-send';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,6 +122,29 @@ export async function GET(request: Request) {
     await markNotification(row.id, error === null, error);
   }
 
+  /* Отметки коллег, которые не ушли сразу. Обычно их нет: отметка
+     отправляется в том же запросе, где её поставили. Сюда попадает то,
+     на чём Telegram ответил ошибкой, — и попадает не навсегда: после
+     трёх попыток строка замолкает, чтобы не долбить сломанный адрес
+     вечно. */
+  let mentioned = 0;
+  let mentionFailed = 0;
+  try {
+    for (const m of await pendingMentions(50)) {
+      const error = await sendTelegram(m.telegram_id, m.body);
+      await markMention(m.activity_id, m.agent_id, error === null, error);
+      if (error) {
+        mentionFailed++;
+        reasons[error] = (reasons[error] ?? 0) + 1;
+      } else {
+        mentioned++;
+      }
+    }
+  } catch (e) {
+    reasons[e instanceof Error ? e.message : 'отметки не разосланы'] =
+      (reasons['отметки не разосланы'] ?? 0) + 1;
+  }
+
   // Застоявшиеся заявки. Своей очереди у них нет — она жёстко привязана к
   // активностям, — но доставка общая: тот же sendTelegram, что и выше.
   // Второй копии отправки здесь не появилось, и появляться ей незачем.
@@ -164,20 +190,24 @@ export async function GET(request: Request) {
   let agedFailed = 0;
 
   try {
-    for (const gone of await hideUnconfirmed()) {
-      hidden++;
-      // Снятие уже произошло и не зависит от доставки: сообщение —
-      // извещение, а не часть действия. Поэтому его неудача ничего не
-      // откатывает и попадает только в причины.
-      if (gone.telegram_id) {
-        const error = await sendTelegram(
-          gone.telegram_id,
-          `Объявление снято с витрины: ${gone.address}.\n`
-          + 'Подтверждения актуальности не было неделю после напоминания. '
-          + 'Объявление осталось в кабинете — подтвердите и опубликуйте заново.',
-        );
-        if (error) reasons[error] = (reasons[error] ?? 0) + 1;
-      }
+    // Снятие уже произошло и не зависит от доставки: сообщение —
+    // извещение, а не часть действия. Поэтому его неудача ничего не
+    // откатывает и попадает только в причины. Одно на агента.
+    const gone = await hideUnconfirmed();
+    hidden = gone.length;
+    const lost = new Map<number, string[]>();
+    for (const g of gone) {
+      if (g.telegram_id) lost.set(g.telegram_id, [...(lost.get(g.telegram_id) ?? []), g.address]);
+    }
+    for (const [telegramId, addresses] of lost) {
+      const error = await sendTelegram(telegramId, [
+        'Снято с сайта:',
+        ...addresses.slice(0, 30).map((a) => `• ${a}`),
+        '',
+        'Неделю после напоминания не было подтверждения. '
+        + 'Объявления остались в кабинете: подтвердите и опубликуйте заново.',
+      ].join('\n'));
+      if (error) reasons[error] = (reasons[error] ?? 0) + 1;
     }
   } catch (e) {
     reasons[e instanceof Error ? e.message : 'снятие неподтверждённых сорвалось'] =
@@ -185,17 +215,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    for (const nudge of await staleObjects()) {
-      const error = await sendTelegram(nudge.telegram_id, nudge.body);
+    for (const letter of actualityLetters(await staleObjects())) {
+      const error = await sendTelegramButtons(letter.telegram_id, letter.body, letter.buttons);
       if (error) {
-        agedFailed++;
+        agedFailed += letter.object_ids.length;
         reasons[error] = (reasons[error] ?? 0) + 1;
         // Отметку НЕ ставим: без доставленного напоминания объект не
         // должен попасть под снятие — оно считается именно от отметки.
         continue;
       }
-      await markActualityNudged(nudge.object_id);
-      aged++;
+      for (const id of letter.object_ids) await markActualityNudged(id);
+      aged += letter.object_ids.length;
     }
   } catch (e) {
     reasons[e instanceof Error ? e.message : 'актуальность не проверена'] =
@@ -213,6 +243,8 @@ export async function GET(request: Request) {
     failed,
     nudged,
     nudge_failed: nudgeFailed,
+    mentions_sent: mentioned,
+    mentions_failed: mentionFailed,
     abandoned_applications: abandoned,
     hidden_unconfirmed: hidden,
     actuality_nudged: aged,

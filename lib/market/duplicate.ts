@@ -239,20 +239,30 @@ export function resemble(
     });
   }
 
-  differences.push({
-    what: 'подаёт',
-    ours: 'агентство (мы)',
-    theirs: candidate.sellerName
-      ? `${SELLER_RU[candidate.sellerKind]} — ${candidate.sellerName}`
-      : SELLER_RU[candidate.sellerKind],
-  });
-
   // Своё объявление узнаётся по подписи продавца. Площадка подписывает
   // агентства их названием — «От Avangard style», — значит и нас своим.
   // Сверка нестрогая: регистр и пробелы по краям не считаются.
   const theirName = (candidate.sellerName ?? '').trim().toLowerCase();
   const mine = (agencyName ?? '').trim().toLowerCase();
   const isOurs = mine !== '' && theirName !== '' && theirName === mine;
+
+  /* КТО ПОДАЁТ — расхождение только с чужим объявлением.
+     Под своим стояло «подаёт — у нас агентство (мы), там агентство —
+     Liberterra», прямо под строкой «подано нами же». Liberterra и есть
+     мы: расхождения нет, а читается оно как спор карточки с самой
+     собой, и настоящие расхождения — цена, площадь — тонут в нём.
+     У своего это, наоборот, ПРИЗНАК: по подписи его и опознали. */
+  if (isOurs) {
+    signals.push('подписано нами');
+  } else {
+    differences.push({
+      what: 'подаёт',
+      ours: 'агентство (мы)',
+      theirs: candidate.sellerName
+        ? `${SELLER_RU[candidate.sellerKind]} — ${candidate.sellerName}`
+        : SELLER_RU[candidate.sellerKind],
+    });
+  }
 
   return { candidate, signals, differences, ours: isOurs };
 }

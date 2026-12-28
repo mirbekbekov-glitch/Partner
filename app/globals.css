@@ -22,6 +22,12 @@
   --fg: #1C1C1A;
   --muted: #6B6B66;
   --line: #D9D5CE;
+  /* Край карточки, темнее разделителя. Панель #FFF на фоне #FAFAF7 — шаг
+     в один тон, и весь край держала линия #D9D5CE: 1.33 : 1 к заливке.
+     Карточка расплывалась в странице. #C3BCAF даёт 1.8 : 1 — край виден,
+     вес остаётся лёгким. --line остаётся строкам таблиц и полям: та же
+     линия между строками выглядела бы забором. */
+  --edge: #C3BCAF;
   --panel: #FFFFFF;
   --sunk: #F0EDE8;
   /* Материалы рисованного фасада: он заменяет фотографию, когда её нет. */
@@ -88,8 +94,8 @@
   --hidden-fg: #6b6b76;
   --hidden-bg: #f0f0f3;
   /* Кольцо фокуса. Почти чёрное: 18 : 1 на фоне страницы и 16 : 1 на
-     утопленном блоке. На тёмных полосах (подвал, призыв к заявке) его
-     перекрывает белое — см. правило .foot :focus-visible ниже. */
+     утопленном блоке. На тёмных полосах (призыв к заявке) его
+     перекрывает белое — см. правило .pitch :focus-visible ниже. */
   --focus: #0E1116;
   /* --- Моушн-дизайн ------------------------------------------------------
      Единственный источник длительностей и кривых: правка здесь меняет все
@@ -120,6 +126,9 @@
     --fg: #EDEDEB;
     --muted: #9C9C97;
     --line: #3D3D3A;
+    /* Считано по карточке --panel #2A2A27, а не по фону: край рисуется
+       на карточке. */
+    --edge: #55544E;
     --panel: #2A2A27;
     --sunk: #222220;
     --sky-1: #2E3639; --sky-2: #262320;
@@ -179,6 +188,7 @@
   --fg: #EDEDEB;
   --muted: #9C9C97;
   --line: #3D3D3A;
+  --edge: #55544E;
   --panel: #2A2A27;
   --sunk: #222220;
   --sky-1: #2E3639; --sky-2: #262320;
@@ -234,7 +244,6 @@
 }
 /* Тёмные полосы остаются тёмными в обеих темах, и в светлой почти чёрное
    кольцо на них пропадает. Здесь оно белое. */
-.foot :focus-visible,
 .pitch :focus-visible,
 .callout :focus-visible { --focus: #FFFFFF; }
 
@@ -244,11 +253,22 @@
    при тексте в 15 — шкала не сходилась сама с собой, и подогнать её
    можно было только на глаз.
    clamp: на телефоне ровно 16px (ниже iOS сам зумит поля при фокусе), на
-   ноутбуке около 16.5, на большом экране до 18. Проценты и vw, а не
+   ноутбуке около 18, на большом мониторе до 20. Проценты и vw, а не
    media-запросы: кегль меняется плавно, без ступеньки посреди ширины.
    И rem, а не px: кегль, заданный пикселями, не слушается настройки
-   «размер шрифта» в браузере — а ею пользуются те, кому мелко. */
-html { font-size: clamp(16px, 14px + 0.2vw, 18px); }
+   «размер шрифта» в браузере — а ею пользуются те, кому мелко.
+
+   ПОТОЛОК ПОДНЯТ С 18 ДО 20, И НАКЛОН СТАЛ КРУЧЕ. Прежняя формула
+   упиралась в потолок уже на двух тысячах пикселей: на мониторе и в 2000,
+   и в 2560 кегль был один и тот же — 18, — хотя физически буквы на
+   большом экране мельче. А вторичный текст (таблицы, подписи, заголовки
+   разделов) идёт от него долей 0.875, то есть 15.75: по такому в CRM
+   сидят весь день.
+
+   Шкала одна на всё, поэтому трогать надо корень, а не полсотни мест по
+   отдельности: соотношения между заголовком, текстом и подписью при этом
+   сохраняются, а чиненное поштучно разъезжается при первой же правке. */
+html { font-size: clamp(16px, 13.6px + 0.32vw, 20px); }
 
 body {
   margin: 0;
@@ -479,8 +499,6 @@ div.tile { background: var(--sunk); }
    полей — для этого и align-items: end выше. */
 .filters .reset { padding-bottom: 10px; }
 
-.pager { display: flex; gap: 16px; align-items: center; margin-top: 20px; }
-
 
 /* Заголовок с действием справа */
 .head {
@@ -551,20 +569,14 @@ textarea {
 .check { display: flex; gap: 8px; align-items: center; font-size: 0.9375rem; }
 .check input { width: auto; }
 
-/* Ряд галочек: семь типов недвижимости в столбик заняли бы пол-экрана, а
-   в строку с переносом читаются как один вопрос. Фиксированная ширина
-   колонки, а не auto-fit: иначе «коммерческая» растягивала бы все
-   остальные, и галочки перестали бы стоять в одну линию. */
-.checks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 6px 12px;
-  margin-top: 6px;
-}
-
 /* fieldset по умолчанию приходит с рамкой и отступами браузера: в форме,
-   где все остальные поля их не имеют, он выглядел бы чужим. */
-fieldset.field { border: 0; padding: 0; margin: 0; }
+   где все остальные поля их не имеют, он выглядел бы чужим.
+
+   min-width — не придирка. У fieldset он браузерный и равен ширине
+   содержимого: обычный блок в тесноте сжимается, fieldset упирается и
+   распирает родителя. Поля «от — до — валюта» так вылезали из раздела
+   на 54 px, и вся страница ехала вбок горизонтальной полосой. */
+fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset.field legend { padding: 0; }
 
 /* Активности */
@@ -670,7 +682,8 @@ main:has(.auth) { max-width: none; padding: 0; }
    Распирает промежуток сама группа, а не отдельная пустая распорка:
    распорка и авто-отступ, стоявшие рядом, делили свободное место пополам
    и уводили ссылки к середине. */
-.nav-sections { display: flex; align-items: center; gap: 18px; margin-right: auto; }
+.nav-sections { display: flex; align-items: center; gap: 2px; margin-inline: 12px auto;
+  padding: 4px; background: var(--sunk); border-radius: 14px; }
 /* Отступ сверху и снизу — ради пальца: сам знак 26–34 px высотой, и без
    него ссылка на главную была бы ниже соседних кнопок.
 
@@ -691,9 +704,18 @@ main:has(.auth) { max-width: none; padding: 0; }
 :root[data-theme='dark'] .brand .on-dark { display: block; }
 /* Отступ сверху и снизу — ради пальца, а не ради вида: без него ссылка
    была 20 px высотой при соседях в 40. Ширину он не меняет. */
-.nav-link { color: var(--muted); text-decoration: none; font-size: 0.875rem; font-weight: 600;
-  white-space: nowrap; padding-block: 10px; transition: color .18s; }
-.nav-link:hover { color: var(--accent); }
+.nav-link { color: var(--fg); text-decoration: none; font-size: 0.9375rem; font-weight: 600;
+  white-space: nowrap; padding: 9px 16px; border-radius: 10px; transition: background .18s, color .18s; }
+.nav-link:hover { background: var(--panel); }
+/* Раздел, в котором стоишь, — тёмным, а не красным: красный на сайте
+   означает действие. */
+.nav-link[aria-current='page'] { background: var(--fg); color: var(--panel); }
+/* Шести разделам с избранным нужно 1310 точек, по-кыргызски 1510: ниже
+   строка распирала страницу. Там уходят купить, снять и посуточно — эти же
+   вкладки стоят в пульте поиска. */
+@media (max-width: 1439px) { .nav-link { padding-inline: 11px; } }
+@media (max-width: 1319px) { .nav-deal { display: none; } }
+@media (max-width: 1559px) { .nav:lang(ky) .nav-deal { display: none; } }
 /* Вход для агентов — КОНТУРНАЯ кнопка, не залитая.
    Залитый красный на сайте означает одно: действие, ради которого сюда
    пришёл клиент («Найти», «Оставить заявку»). Вход для агентов нужен
@@ -701,7 +723,7 @@ main:has(.auth) { max-width: none; padding: 0; }
    остального на первом экране — проверено снимком на 1366. Цвет остаётся
    фирменным, но заливка уходит конверсии клиента. */
 .enter { background: transparent; color: var(--fg); border: 1px solid var(--line);
-  border-radius: var(--r-full);
+  border-radius: 12px;
   padding: 10px 17px; font-weight: 600; font-size: 0.875rem; text-decoration: none;
   white-space: nowrap; transition: border-color .18s, color .18s, background .18s; }
 .enter:hover { border-color: var(--accent); color: var(--accent); background: var(--sunk); }
@@ -713,10 +735,10 @@ main:has(.auth) { max-width: none; padding: 0; }
    тонких линий. Ни то ни другое не отвлекает — оно лишь не даёт большому
    тёмному полю выглядеть пустым. */
 /* Зерно поверх тёмного: ровная заливка на большом поле читается как
-   дыра, а едва заметный шум даёт ей поверхность. Светлому герою это не
-   нужно — там поверхность и так видна. */
-.foot, .callout { position: relative; }
-.foot::before, .callout::before { content: ""; position: absolute; inset: 0;
+   дыра, а едва заметный шум даёт ей поверхность. Светлому герою и
+   подвалу это не нужно — там поверхность и так видна. */
+.callout { position: relative; }
+.callout::before { content: ""; position: absolute; inset: 0;
   pointer-events: none; opacity: .5; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E"); }
 /* Сетка линий — чертёжная подложка, намёк на план этажа. На светлом она
@@ -1197,6 +1219,11 @@ main:has(.auth) { max-width: none; padding: 0; }
 .pic img, .pic svg { width: 100%; height: 100%; display: block; object-fit: cover;
   transition: transform .5s cubic-bezier(.2,.7,.3,1); }
 .item:hover .pic img { transform: scale(1.04); }
+/* Знак впечатан в правый нижний угол снимка — к нему снимок и прижат. */
+.pic img.ph.to-sign { object-position: 100% 100%; }
+/* Тот же знак поверх, когда рамка срезала свой: доли как в photo-watermark. */
+.pic img.ph-sign { position: absolute; right: 2.5%; bottom: 3%; width: max(84px, 18%); height: auto;
+  opacity: .85; pointer-events: none; transform: none; filter: drop-shadow(0 1px 3px rgb(0 0 0 / .55)); }
 /* П.6: фото проявляется из прозрачности после события load. opacity: 0
    ставим ТОЛЬКО при наличии JS (data-js) — иначе при выключённом JS
    картинка осталась бы невидимой. Transform наведения сохраняем в том же
@@ -1253,6 +1280,11 @@ main:has(.auth) { max-width: none; padding: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; }
 .price small { font-size: 0.8125rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+/* Ориентир — одна строка с многоточием: в две строки карточки в ряду
+   разъезжаются по высоте. Но для посетителя это единственная подсказка
+   о месте — точного адреса в публичном каталоге нет. «Института
+   сейсмостойкого строительства, рядом с АУЦА» обрезается на «рядом», и
+   без title хвост не достать ни мышью, ни скринридером. */
 .addr { font-size: 1rem; font-weight: 700; letter-spacing: -.01em;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1267,7 +1299,12 @@ main:has(.auth) { max-width: none; padding: 0; }
 .none { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: var(--r-lg);
   padding: 64px 16px; text-align: center; color: var(--muted); }
 
-.pager { display: flex; align-items: center; gap: 16px; padding-bottom: 56px; }
+/* Одним объявлением, а не двумя. Прежде .pager описывался здесь и ещё
+   раз восемьюстами строками выше: второе не заменяло первое, а
+   смешивалось с ним — margin-top приходил оттуда, padding-bottom
+   отсюда, и понять это можно было, только сложив два места. */
+.pager { display: flex; align-items: center; gap: 16px;
+  margin-top: 20px; padding-bottom: 56px; }
 .pager .key { font-size: 0.8125rem; }
 .pager a { font-weight: 600; text-decoration: none; }
 .pager a:hover { text-decoration: underline; }
@@ -1386,13 +1423,19 @@ main:has(.auth) { max-width: none; padding: 0; }
   background: var(--bg); color: var(--fg); }
 .contact-btn:hover { border-color: var(--accent); }
 /* Цвета мессенджеров — их собственные: кнопку узнают по цвету раньше,
-   чем прочитают подпись. Белый текст на обоих даёт больше 4.5 : 1. */
+   чем прочитают подпись. Но фирменные зелёный и синий мессенджеров с
+   белым текстом давали 4.14 и 4.13 — ниже порога, при том что
+   комментарий здесь утверждал обратное. Подпись у кнопки 16.35px и
+   полужирная — это обычный текст, и 4.5 для неё не послабление.
+   Оба тона затемнены на три-четыре процента светлоты: 4.94 и 4.80.
+   Рядом с настоящим зелёным WhatsApp и синим Telegram разницы не
+   видно, а наведение затемняет дальше, как и у остальных кнопок. */
 .contact-btn.is-call { background: var(--accent); border-color: var(--accent);
   color: var(--accent-fg); }
-.contact-btn.is-whatsapp { background: #128C7E; border-color: #128C7E; color: #FFFFFF; }
-.contact-btn.is-telegram { background: #2481CC; border-color: #2481CC; color: #FFFFFF; }
-.contact-btn.is-whatsapp:hover { background: #0F7A6D; border-color: #0F7A6D; }
-.contact-btn.is-telegram:hover { background: #1F6FB0; border-color: #1F6FB0; }
+.contact-btn.is-whatsapp { background: #107E72; border-color: #107E72; color: #FFFFFF; }
+.contact-btn.is-telegram { background: #2176BB; border-color: #2176BB; color: #FFFFFF; }
+.contact-btn.is-whatsapp:hover { background: #0C6A5E; border-color: #0C6A5E; }
+.contact-btn.is-telegram:hover { background: #1A6099; border-color: #1A6099; }
 
 .registry { margin: 12px 0 0; font-size: 0.8125rem; font-weight: 700; }
 .registry .key { display: block; font-weight: 400; margin-top: 2px; }
@@ -1405,15 +1448,22 @@ main:has(.auth) { max-width: none; padding: 0; }
 .callout a:hover { color: var(--accent-2); }
 
 /* --- Подвал ------------------------------------------------------------- */
-.foot { background: var(--ink); color: var(--on-ink-faint); }
-.foot-in { display: flex; flex-wrap: wrap; gap: 28px; justify-content: space-between;
+/* Светлый, как вся страница: тёмных полос внизу было две подряд — зов к
+   заявке и подвал, — и они слипались в одну. Тёмным остался зов. */
+.foot { background: var(--panel); color: var(--muted); border-top: 1px solid var(--line); }
+.foot-in { display: flex; flex-wrap: wrap; gap: 28px 40px; justify-content: space-between;
   padding-block: 40px 48px; }
-.foot h4 { color: var(--on-ink); font-size: 0.75rem; letter-spacing: .14em; text-transform: uppercase;
-  margin: 0 0 12px; font-weight: 700; }
-.foot a { color: #C9CDD4; text-decoration: none; display: block; padding: 3px 0; font-size: 0.9375rem;
-  font-weight: 600; transition: color .18s; }
-.foot a:hover { color: var(--accent-2); }
+.foot h4 { color: var(--fg); font-size: 0.9375rem; margin: 0 0 10px; font-weight: 700; }
+.foot a { color: var(--fg); text-decoration: none; display: block; padding: 4px 0; font-size: 0.9375rem;
+  font-weight: 500; transition: color .18s; }
+.foot a:hover { color: var(--accent); }
+.foot .brand { padding: 0; margin: 0 0 12px; }
+.foot .brand img { height: 30px; }
 .foot .fine { font-size: 0.8125rem; max-width: 34ch; line-height: 1.55; }
+/* Пять колонок в один ряд: потоком они рвались на два неровных. */
+@media (min-width: 1000px) {
+  .foot-in { display: grid; grid-auto-flow: column; grid-auto-columns: auto; }
+}
 
 /* Приманка для ботов: поле есть в разметке, но человек его не видит и не
    заполнит. Прятать через display:none нельзя — часть ботов такие поля
@@ -1462,7 +1512,7 @@ main:has(.auth) { max-width: none; padding: 0; }
 /* --- Выбор языка -------------------------------------------------------- */
 .lang { position: relative; }
 .lang-btn { display: inline-flex; align-items: center; gap: 6px; background: var(--sunk);
-  color: var(--fg); border: 0; border-radius: var(--r-full); padding: 11px 12px;
+  color: var(--fg); border: 0; border-radius: 12px; padding: 11px 12px;
   font-size: 0.75rem; font-weight: 700; line-height: 1; font-family: var(--mono); cursor: pointer;
   transition: background .18s, color .18s; }
 .lang-btn:hover, .lang-btn[aria-expanded='true'] { background: var(--ink); color: #fff; }
@@ -1516,23 +1566,18 @@ main:has(.auth) { max-width: none; padding: 0; }
   .grid { grid-template-columns: 1fr; }
   .gal { grid-template-columns: 1fr; }
   .gal .side { grid-template-columns: 1fr 1fr; }
-  /* Шапка на телефоне держалась в ОДНУ строку, пока раздел был один.
-     С появлением «Агентов» элементов стало шесть, строка перестала
-     сходиться, и «Вход» падал на вторую строку ОДИН, прижатый влево —
-     это читалось как ошибка вёрстки, а не как замысел.
-     
-     Ответ не «ужать ещё», а признать две строки и сделать их осмысленными:
-     сверху знак и управление (тема, язык, вход), снизу разделы. Две
-     ссылки подряд читаются как строка навигации; одна кнопка в углу — нет.
-     И это выдерживает третий раздел, когда он появится. */
-  .nav-in { flex-wrap: wrap; row-gap: 10px; gap: 8px; }
-  .nav-link { font-size: 0.8125rem; }
-  /* Разделы — отдельной строкой целиком. order сам по себе не помог:
-     первая строка доедала один из разделов, и одинокой внизу оставалась
-     вторая ссылка. flex-basis: 100% заставляет обёртку занять всю
-     ширину, то есть начать новую строку. */
-  .nav-sections { display: flex; gap: 14px; align-items: center;
-    order: 5; flex-basis: 100%; }
+  /* Две строки, и обе со смыслом: сверху знак и управление, снизу
+     разделы и валюта. Валюта переехала вниз, потому что вместе с ней
+     верхняя строка не сходилась и «Вход» падал на третью один.
+     Разделы просят всю ширину без ста точек — на первую строку они не
+     влезают нигде, а валюта встаёт рядом с ними. */
+  .nav-in { flex-wrap: wrap; row-gap: 8px; gap: 8px; }
+  .nav-sections { order: 5; flex: 1 1 calc(100% - 110px); min-width: 0; margin-inline: 0;
+    /* С избранным кыргызская строка длиннее экрана: она прокручивается
+       пальцем, а не роняет валюту на третью строку. */
+    overflow-x: auto; scrollbar-width: none; }
+  .nav-link { flex: 1 0 auto; justify-content: center; text-align: center; font-size: 0.8125rem; padding-inline: 6px; }
+  .money-switch { order: 6; }
   /* Язык растягивает первую строку вправо, «Вход» встаёт за ним, а
      ссылки с order: 5 уходят под них. */
   .lang { margin-left: auto; }
@@ -1631,7 +1676,7 @@ main:has(.auth) { max-width: none; padding: 0; }
    пикселей, и строка по-прежнему сходится от 360 px; замерено. */
 .theme-btn { display: inline-flex; align-items: center; justify-content: center;
   width: 40px; height: 40px; background: var(--sunk); color: var(--fg); border: 0;
-  border-radius: var(--r-full); cursor: pointer; transition: background .18s, color .18s; }
+  border-radius: 12px; cursor: pointer; transition: background .18s, color .18s; }
 .theme-btn:hover { background: var(--ink); color: #fff; }
 
 /* Посадочная страница объекта (/chayka): разделы и списки с галочками.
@@ -1809,13 +1854,13 @@ a.agent-row:hover { background: var(--sunk); }
 .other-deal a:hover { text-decoration: underline; }
 
 /* Переключатель валюты: две кнопки в одной пилюле, как у языка. */
-.money-switch { display: inline-flex; border: 1px solid var(--line);
-  border-radius: var(--r-full); overflow: hidden; }
+.money-switch { display: inline-flex; background: var(--sunk); padding: 3px;
+  border-radius: 12px; }
 .money-switch button { border: 0; background: transparent; color: var(--muted);
   font: inherit; font-size: 0.8125rem; font-weight: 700; cursor: pointer;
-  padding: 7px 12px; transition: background .18s, color .18s; }
+  padding: 0 12px; min-height: 34px; border-radius: 9px; transition: background .18s, color .18s; }
 .money-switch button:hover { color: var(--fg); }
-.money-switch button.on { background: var(--sunk); color: var(--fg); }
+.money-switch button.on { background: var(--panel); color: var(--fg); }
 /* Цена из объявления рядом с пересчитанной. Мелко и приглушённо: это
    сноска к числу выше, а не второе число. */
 .price-orig { display: block; font-size: 0.8125rem; color: var(--muted);
@@ -1902,13 +1947,18 @@ a.agent-row:hover { background: var(--sunk); }
 /* Высота шапки. Отдельной переменной, потому что карта обязана занять
    ровно остаток экрана: промахнись на десять пикселей — и под картой
    появится полоса прокрутки, которой на этой странице быть не должно.
-   Значение — из самой шапки: 40 px кнопка + 9 px отступ сверху и снизу
-   + 1 px черта. Меняется шапка — меняется здесь, и это видно в рецензии. */
-:root { --header-h: 59px; }
+   Значение — из самой шапки: 52 px группа разделов + 9 px отступ сверху
+   и снизу + 1 px черта. Меняется шапка — меняется здесь, и это видно в
+   рецензии. */
+:root { --header-h: 71px; }
 .map-page { display: grid; grid-template-columns: 380px 1fr;
   height: calc(100dvh - var(--header-h)); min-height: 420px; }
 .map-canvas { height: 100%; width: 100%; background: var(--sunk); }
-.map-side { display: flex; flex-direction: column; min-height: 0;
+/* min-width: 0 — иначе один длинный адрес в списке (он в одну строку,
+   с многоточием) не даёт колонке сузиться: на телефоне страница карты
+   становилась шире экрана на 52 px. Замерено при ширине 375; то же
+   в сетке ниже — minmax(0, 1fr) вместо 1fr. */
+.map-side { display: flex; flex-direction: column; min-height: 0; min-width: 0;
   border-right: 1px solid var(--line); background: var(--bg); }
 .map-head { padding: 14px 16px; border-bottom: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 6px; }
@@ -1975,7 +2025,7 @@ a.agent-row:hover { background: var(--sunk); }
 @media (max-width: 860px) {
   /* На телефоне карта и список рядом не помещаются: карта сверху, под
      ней список. Половина экрана карте — чтобы она осталась картой. */
-  .map-page { grid-template-columns: 1fr; grid-template-rows: 55vh auto;
+  .map-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55vh auto;
     height: auto; }
   .map-side { border-right: 0; border-top: 1px solid var(--line); }
   .map-list { overflow: visible; }
@@ -2213,3 +2263,716 @@ a.agent-row:hover { background: var(--sunk); }
 .transcript summary:hover { color: var(--fg); }
 .transcript p { margin: 8px 0 0; white-space: pre-wrap; }
 .transcript .hint { font-size: 0.8125rem; }
+
+/* --- Длинная форма: разделы, фишки, липкая полоса ----------------------- */
+
+/*
+ * ФОРМА ПОТРЕБНОСТИ БЫЛА ОДНОЙ ПЛОСКОЙ СТОПКОЙ в узкой колонке посреди
+ * широкого экрана. Два десятка полей и три решётки галочек шли подряд,
+ * одного веса, без границ между смыслами: где кончается «что ищем» и
+ * начинается «за сколько», видно не было. На мониторе 2000 px форма
+ * занимала половину, а прокручивалась на два экрана вниз.
+ *
+ * Разделы раскладываются по ширине, а не тянутся в одну колонку. Поля
+ * внутри раздела остаются узкими: строка ввода на всю ширину монитора
+ * читается хуже, а не лучше — глазу некуда опереться.
+ */
+.form-wide { display: grid; gap: 14px; align-items: start; }
+
+@media (min-width: 1100px) {
+  .form-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Третьей колонки нет намеренно: раздел на всю ширину встаёт в ряд
+   только там, где ряд успел заполниться, и при трёх колонках он оставлял
+   бы под собой дыру в полряда. Две колонки раскладываются без дыр и на
+   мониторе, и на ноутбуке. */
+
+/* Раздел с решётками фишек занимает ряд целиком: двадцать видов
+   помещения в треть ширины встают в два столбца и рвут слова. */
+.form-wide > .span-all { grid-column: 1 / -1; }
+
+.form-sec {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  padding: 14px 16px 16px;
+}
+
+/* Заголовок раздела — не h2 страницы: тот кеглем спорит с названием
+   формы. Здесь он чуть крупнее подписи поля и этого довольно. */
+.form-sec > h3 {
+  font-size: 1rem;
+  margin: 0;
+  line-height: 1.3;
+}
+
+/* Подпись раздела отвечает «зачем он», а не повторяет заголовок. */
+.form-sec > .sec-hint { margin: 2px 0 0; }
+.form-sec > h3 + .field,
+.form-sec > .sec-hint + .field,
+.form-sec > h3 + .grid2,
+.form-sec > .sec-hint + .grid2,
+.form-sec > h3 + fieldset,
+.form-sec > .sec-hint + fieldset { margin-top: 12px; }
+/* Выпадающий список не тянется во всю карточку. У поля ввода потолок в
+   340 px стоит давно, у select его не было: на узком экране список из
+   двух значений разъезжался на восемьсот пикселей и выглядел полем для
+   текста. Валюта в «от — до» исключение: её ширина по содержимому. */
+.form-sec select { max-width: 340px; }
+/* И внутри сетки тоже. Общее правило сетки растягивает поле на всю
+   колонку — для строки ввода это верно, для списка из трёх значений
+   нет: «Регион» разъезжался на шестьсот пикселей. Правило местное,
+   другие формы оно не трогает. */
+.form-sec .grid2 .field select { max-width: 340px; }
+.form-sec .range select { max-width: none; }
+
+.form-sec .field + .field,
+.form-sec .field + fieldset,
+.form-sec fieldset + .field,
+.form-sec fieldset + fieldset { margin-top: 12px; }
+
+/* Но НЕ внутри сетки: у неё свой зазор, и отступ поверх него опускал
+   каждое поле, кроме первого, на двенадцать пикселей. Подписи в ряду
+   вставали на разной высоте — вроде мелочь, а ряд перестаёт читаться
+   как ряд. */
+.form-sec .grid2 > .field + .field,
+.form-sec .grid2 > .field + fieldset,
+.form-sec .grid2 > fieldset + .field { margin-top: 0; }
+
+/*
+ * ФИШКИ ВМЕСТО СИСТЕМНЫХ ГАЛОЧЕК.
+ *
+ * Имя .choice, а не .chip: .chip в системе уже занят — это вкладка-ссылка
+ * фильтра на пяти экранах (сделки, активности, заявки, подбор, спроси).
+ * Второе правило с тем же именем не заменило бы его, а СМЕШАЛОСЬ с ним:
+ * вкладки получили бы квадрат под галочку, а форма — чужой кегль. Беда
+ * тихая: на своей странице всё выглядит верно, ломается на чужой.
+ *
+ * Квадратик браузера размером 13 px — самая мелкая цель на экране, и
+ * мимо него промахиваются даже мышью. Здесь нажимается вся фишка
+ * целиком: в ней те же слова, но попасть можно куда угодно.
+ *
+ * Отмеченная фишка НЕ ЗАЛИВАЕТСЯ красным. Фирменный красный — цвет
+ * одного главного действия на экране; тридцать красных плашек
+ * превратили бы форму в сплошное предупреждение. Отметка видна рамкой,
+ * бледной заливкой и галочкой — и не одним только цветом: кто его не
+ * различает, увидит галочку.
+ */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--panel);
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color .12s, background-color .12s;
+}
+
+/* Сам флажок не убран из потока (display:none забрал бы его у клавиатуры
+   и у экранного диктора), а спрятан под фишкой. Второй адрес — для фишек
+   внутри .field: там поле ввода растянуто на всю ширину, и невидимый
+   флажок распирал страницу на телефоне. */
+.choice input, .field .choice input {
+  position: absolute;
+  width: 1px; height: 1px;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
+/* Место под галочку занято всегда — иначе фишка дёргается при нажатии. */
+.choice::before {
+  content: '';
+  width: 15px; height: 15px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 11px;
+}
+
+.choice:hover { border-color: var(--muted); }
+
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+
+.choice:has(input:checked)::before {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  /* Галочка рисуется фоном, а не знаком: знак «✓» в разных шрифтах
+     разного размера и съезжает с середины. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.5 3.5L13 5'/%3E%3C/svg%3E");
+}
+
+/* Обвод по фишке, а не по спрятанному флажку: иначе с клавиатуры не
+   видно, где ты находишься. */
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * ОТ И ДО — ОДНИМ ПОЛЕМ.
+ *
+ * «Бюджет от» и «Бюджет до» стояли двумя отдельными подписями, и слово
+ * «бюджет» читалось дважды подряд. Это одна величина с двумя границами,
+ * и выглядеть она должна одной.
+ */
+.range { display: flex; align-items: center; gap: 8px; }
+.range input { flex: 1 1 0; min-width: 0; max-width: none; }
+.range .dash { color: var(--muted); flex: none; }
+.range select { flex: none; width: auto; }
+
+/*
+ * ПОЛОСА ДЕЙСТВИЙ ПРИЛИПАЕТ К НИЗУ.
+ *
+ * Форма длиннее экрана, и кнопка «Сохранить» лежала за его краем: чтобы
+ * сохранить правку в первом поле, приходилось прокручивать всё вниз.
+ */
+.form-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin-top: 4px;
+  padding: 12px 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+/* Ошибка живёт в полосе, рядом с кнопкой, которую нажали: сообщение,
+   уехавшее за край экрана, — это молчание. */
+.form-bar .error { margin: 0; }
+
+/* Страницы под поисковые запросы (app/[lang]/[topic]): вопросы-ответы и
+   ссылки на соседние направления. Текст для чтения, поэтому узкая колонка. */
+.landing-faq { max-width: 760px; padding-block: 8px 28px; }
+.landing-faq h2 { font-size: 1.25rem; font-weight: 800; margin: 18px 0 10px; }
+.landing-faq details { border-top: 1px solid var(--line, rgba(0,0,0,.1)); padding: 12px 0; }
+.landing-faq summary { cursor: pointer; font-weight: 600; }
+.landing-faq details p { color: var(--muted); margin: 8px 0 0; }
+.landing-faq ul { margin: 0; padding-left: 18px; line-height: 1.9; }
+
+/* ПАЛЕЦ: поля формы заявки и переключатель вида.
+   Поля в .cell шли кеглем 15 px. Меньше 16 iOS сам приближает страницу,
+   когда поле получает фокус, и форма уезжает из-под пальца — на форме,
+   ради которой человек и пришёл. Переключатель «Списком / На карте»
+   был 32 px высотой; стал 40. Замерено на живом сайте при ширине 375. */
+@media (pointer: coarse), (max-width: 760px) {
+  .cell input, .cell select { font-size: 1rem; }
+  .views .view { padding-block: 9px; }
+}
+
+/* ПАЛЕЦ: переключатель валюты на карте («Цены в $ / с») был 26 px —
+   самая мелкая цель на публичном сайте. Стал 40. */
+@media (pointer: coarse), (max-width: 760px) {
+  .map-money a { min-width: 40px; min-height: 40px; }
+}
+
+/* ------------------------------------------------------------------
+   ПЛАВАЮЩАЯ КНОПКА WHATSAPP
+   Зелёный здесь не из палитры и не нарушает правило «красный — одно
+   действие»: это цвет самого мессенджера, по нему кнопку и узнают, не
+   читая. Красной она спорила бы с «Оставить заявку» — главным
+   действием каталога, — и человек выбирал бы между двумя одинаково
+   громкими призывами.
+   ------------------------------------------------------------------ */
+.wa-wrap { position: fixed; right: 20px; bottom: 20px; z-index: 40; }
+.wa-bubble {
+  position: fixed; right: 20px; bottom: 20px; z-index: 40;
+  display: grid; place-items: center;
+  width: 56px; height: 56px; padding: 0;
+  border: 0; border-radius: var(--r-full);
+  /* Знак тёмно-зелёный, а не белый.
+     Белый на #25D366 даёт 1.98 : 1 — так рисует сам мессенджер, и так
+     знак почти не виден: зелёный яркий, белое по нему плывёт. Тёмный
+     даёт 6.6 : 1, а заливка остаётся та самая, по которой кнопку узнают
+     не читая. Поймано проверкой контраста, и правится цвет, а не
+     порог. */
+  background: #25D366; color: #06372F;
+  box-shadow: var(--sh-md); cursor: pointer;
+}
+.wa-wrap .wa-bubble { position: static; }
+.wa-bubble:hover { background: #4BDE84; }
+.wa-bubble:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+
+/* Список открывается ВВЕРХ от кнопки: вниз ему некуда, кнопка и так
+   стоит у нижнего края окна. */
+.wa-list {
+  position: absolute; right: 0; bottom: 68px; width: max-content; max-width: 260px;
+  display: grid; gap: 2px; padding: 8px;
+  background: var(--panel); border: 1px solid var(--edge);
+  border-radius: var(--r-lg); box-shadow: var(--sh-md);
+}
+.wa-list-head {
+  margin: 0 0 4px; padding: 0 8px;
+  font-size: 0.8125rem; color: var(--muted);
+}
+.wa-list a {
+  display: grid; gap: 1px; padding: 8px;
+  border-radius: var(--r-md); color: var(--fg); text-decoration: none;
+}
+.wa-list a:hover { background: var(--sunk); }
+.wa-who { font-weight: 600; }
+.wa-num { font-size: 0.875rem; color: var(--muted); }
+
+/* На телефоне кнопка меньше и ближе к углу: там она соседствует с
+   системной полосой жестов, и 56 px перекрывали бы карточку. */
+/* На широком экране кнопка целиком стоит в поле страницы: поле от 1200
+   не уже 54 px, кнопка с отступом — ровно 54. Прежние 76 заходили на
+   содержимое и задевали «Найти». */
+@media (min-width: 1200px) {
+  .wa-wrap, .wa-bubble { right: 6px; }
+  .wa-bubble { width: 48px; height: 48px; }
+}
+@media (max-width: 640px) {
+  .wa-wrap, .wa-bubble { right: 14px; bottom: 14px; }
+  .wa-bubble { width: 48px; height: 48px; }
+  .wa-list { bottom: 60px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   НОВЫЙ ВИД ПУБЛИЧНЫХ СТРАНИЦ (макет от 23.12.2026)
+
+   Светлый нейтральный фон, белые скруглённые карточки, фирменный красный
+   только на главном действии; выбранное — почти чёрным. Две красные вещи
+   рядом перестают быть главными обе.
+
+   Всё под .look: страница переезжает, когда её оборачивают этим классом.
+   Те, что не обёрнуты (подборки, агенты, избранное), остаются прежними.
+   Цвета меняются токенами, поэтому правила ниже одни на обе темы.
+   ═══════════════════════════════════════════════════════════════════ */
+.look {
+  --bg: #F3F4F6; --panel: #FFFFFF; --sunk: #F3F4F6; --line: #DDE1E7; --edge: #C6CCD6;
+  --fg: #14161A; --muted: #5A606B; --chip-fg: #454B55; --ink: #0E1116;
+  --pick-bg: #14161A; --pick-fg: #FFFFFF;
+  /* Рисованный фасад вместо фото: тот же рисунок в холодных серых. */
+  --sky-1: #DCE4EA; --sky-2: #EBEEF2;
+  --wall: #C3C9D2; --wall-2: #D3D8DF; --wall-3: #B3BAC5; --wall-dark: #9AA3B0;
+  background: var(--bg); color: var(--fg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .look {
+    --bg: #131417; --panel: #1E2024; --sunk: #2A2D33; --line: #34383F; --edge: #474C55;
+    --fg: #ECEDEF; --muted: #A2A8B3; --chip-fg: #C5C9D1; --ink: #0B0C0E;
+    --pick-bg: #ECEDEF; --pick-fg: #14161A;
+    --sky-1: #2B3036; --sky-2: #23262B;
+    --wall: #454A53; --wall-2: #4E545E; --wall-3: #3C4149; --wall-dark: #34383F;
+  }
+}
+:root[data-theme='dark'] .look {
+  --bg: #131417; --panel: #1E2024; --sunk: #2A2D33; --line: #34383F; --edge: #474C55;
+  --fg: #ECEDEF; --muted: #A2A8B3; --chip-fg: #C5C9D1; --ink: #0B0C0E;
+  --pick-bg: #ECEDEF; --pick-fg: #14161A;
+  --sky-1: #2B3036; --sky-2: #23262B;
+  --wall: #454A53; --wall-2: #4E545E; --wall-3: #3C4149; --wall-dark: #34383F;
+}
+
+/* Первый экран: белая карточка, слева слова и действие, справа объект. */
+.look .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px;
+  margin-top: 20px; padding: 16px; background: var(--panel); border-radius: 28px; }
+.look .hero::after { display: none; }
+.look .hero-in { padding: clamp(20px, 3vw, 48px); justify-content: center; gap: 18px; }
+.look .hero h1 { max-width: none; font-size: clamp(32px, 3.7vw, 60px); line-height: 1.06; font-weight: 700; }
+.look .hero-go { margin-top: 6px; padding: 0; border: 0; gap: 14px; }
+.look .go-head { color: var(--fg); }
+.look .go-main, .look .go-side { min-height: 54px; padding: 0 26px; border-radius: 14px; }
+.look .go-side { background: var(--sunk); border-color: transparent; }
+/* В тёмной теме красный светлее, и белая подпись на нём бледнела: цвет
+   подписи берётся из пары к красному, как у «Найти». */
+.look .go-main { color: var(--accent-fg); }
+.look .hero-pic { position: relative; min-height: 520px; border-radius: 18px; overflow: hidden;
+  background: var(--sunk); }
+/* Снимок сдвинут к правому нижнему углу и чуть увеличен. В том углу стоит
+   наш знак — он виден целиком, — а лишние четыре процента уходят сверху и
+   слева: у снимков с телефона там бывает чёрная полоса. */
+.look .hero-pic > img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  object-position: 80% 50%; transform: scale(1.05); transform-origin: 100% 100%; }
+/* Рисунок лестницы в своей рамке: держать полосу страницы ему больше не
+   нужно, и прятаться под пульт — тоже. */
+.look .hero-art { max-width: none; padding: 0; }
+.look .hero-art img { width: 100%; min-width: 0; height: 100%; object-position: center; transform: none; }
+.hero-obj { position: absolute; left: 16px; bottom: 16px; z-index: 1; max-width: calc(100% - 32px);
+  display: flex; flex-direction: column; gap: 3px; padding: 14px 18px; border-radius: 14px;
+  background: var(--panel); color: var(--fg); text-decoration: none; font-size: 0.875rem; }
+.hero-obj b { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; }
+.hero-obj small { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.hero-obj > span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero-obj > .hero-ok { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--fg); }
+.hero-obj:hover b { color: var(--accent); }
+
+/* Пульт поиска: больше не наезжает на первый экран, а стоит под ним. */
+.look .console { margin-top: 16px; border: 0; border-radius: 24px; box-shadow: none; padding: 14px; }
+.look .tabs { padding: 0; gap: 4px; border: 0; }
+.look .tab { min-height: 44px; box-sizing: border-box; padding: 11px 18px; border-radius: 12px; }
+.look .tab[aria-current='true'] { background: var(--pick-bg); color: var(--pick-fg); }
+.look .tab[aria-current='true']::after { display: none; }
+.look .console .row { padding: 14px 0 12px; }
+.look .console .row.sub { padding: 0; }
+.look .console .more { padding: 0 0 4px; }
+.look .cell label, .look .pick-label { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.look .cell input:not([type='checkbox']), .look .cell select, .look .pick-btn {
+  min-height: 50px; border-radius: 12px; background: var(--sunk); border-color: transparent; }
+.look .cell:has(select)::after { bottom: 22px; }
+.look .cell input:focus, .look .cell select:focus { border-color: var(--accent); }
+/* Полей семь, и на ноутбуке кнопка одна падала на вторую строку: поля
+   просят меньше, а упавшая всё-таки кнопка занимает строку целиком. */
+.look .console .row > .cell { flex-basis: 118px; }
+.look .console .row > .cell.wide { flex-basis: 170px; }
+.look .console .go { flex: 1 0 auto; min-height: 50px; border-radius: 12px; padding-inline: 28px; font-size: 1rem; }
+
+/* Отбор и порядок: выбранное тёмным, красный остаётся за «Найти». */
+.look .zone, .look .sort { min-height: 40px; display: inline-flex; align-items: center; gap: 6px;
+  box-sizing: border-box; border-color: transparent; border-radius: 12px; font-size: 0.875rem; }
+.look .zone[aria-current='true'], .look .sort[aria-current='true'] {
+  background: var(--pick-bg); border-color: var(--pick-bg); color: var(--pick-fg); }
+.look .views { border-color: transparent; border-radius: 12px; }
+.look .views .view { padding-block: 10px; text-decoration: none; }
+.look .views .view.on { background: var(--pick-bg); color: var(--pick-fg); }
+.look .strip { padding-top: 48px; }
+.look .strip h2 { font-size: clamp(1.625rem, 2.6vw, 2.375rem); font-weight: 700; letter-spacing: -.025em; }
+
+/* Карточка объекта: снимок в рамке из белого, цена крупно. */
+.look .item { padding: 10px; border-color: transparent; border-radius: 22px; }
+.look .item:hover { border-color: transparent; }
+.look .item .stair, .look .pic::after { display: none; }
+/* Снимок отступил от края карточки на 10 px — сердечко отступает с ним. */
+.look .fav-float { top: 20px; right: 20px; }
+.look .none-card { border-color: transparent; border-radius: 22px; }
+.look .pic { aspect-ratio: 4 / 3; border-radius: 14px; }
+.look .info { padding: 16px 8px 8px; }
+.look .price { font-size: 1.625rem; font-weight: 700; }
+.look .ok-mark { font-size: 0.8125rem; color: var(--fg); }
+.look .fact { font-size: 0.8125rem; border-radius: 8px; }
+/* Тип сделки говорит, что это за раздел, и кричать ему незачем. */
+.look .flag.deal { background: rgba(14, 17, 22, .82); color: #FFFFFF; }
+
+/* Полоса заявки — карточкой в той же колонке, а не во весь экран. */
+.look .pitch { max-width: calc(min(1680px, 94vw) - 36px); margin: 0 auto 56px; border-radius: 28px; }
+.look .pitch-in { max-width: none; padding: clamp(24px, 4.4vw, 64px); }
+.look .pitch-go { min-height: 54px; border-radius: 14px; box-sizing: border-box; }
+.look .steps li, .look .steps li:nth-child(2), .look .steps li:nth-child(3) { margin-left: 0; }
+
+@media (min-width: 1800px) { .look .pitch { max-width: calc(min(2100px, 94vw) - 36px); } }
+@media (max-width: 1199px) { .look .pitch { max-width: none; margin-inline: 18px; } }
+@media (max-width: 900px) {
+  .look .hero { grid-template-columns: minmax(0, 1fr); }
+  .look .hero-pic { min-height: 0; aspect-ratio: 16 / 10; }
+}
+@media (max-width: 680px) {
+  .look .hero { padding: 8px; border-radius: 24px; margin-top: 12px; gap: 0; }
+  .look .hero-in { padding: 20px 12px 14px; }
+  /* Снимок первым: на телефоне он и есть первое впечатление. */
+  .look .hero-pic { order: -1; aspect-ratio: 3 / 2; border-radius: 17px; }
+  /* Снимок прижат к низу: лишнее уходит сверху, а знак в углу виден целиком. */
+  .look .hero-pic > img.ph { object-position: 80% 100%; }
+  /* Снимок здесь в ладонь: на нём остаются цена и дата проверки, иначе
+     подпись закрывала сам дом. Адрес есть в карточке ниже. */
+  .look .hero-obj { left: 10px; bottom: 10px; max-width: calc(100% - 20px); padding: 8px 12px; gap: 0; font-size: 0.8125rem; }
+  .look .hero-obj b { font-size: 1.0625rem; }
+  .look .hero-obj > span:not(.hero-ok) { display: none; }
+  .look .console { border-radius: 20px; padding: 10px; }
+}
+
+/* --- Страница объекта в новом виде ---------------------------------------
+   Снимки во всю ширину, под ними две колонки: слева белые листы с данными,
+   справа запись на показ и агент. */
+.look .back { padding-block: 20px 12px; }
+.look .gal { grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); gap: 12px;
+  height: clamp(340px, 42vw, 600px); margin-bottom: 20px; }
+/* .pic-btn сбрасывает кнопке всё разом, поэтому обрезка по углам и точка
+   отсчёта для подписи возвращаются здесь. */
+.look .gal .pic { aspect-ratio: auto; width: 100%; height: 100%; min-height: 0; border-radius: 24px;
+  position: relative; overflow: hidden; }
+.gal-main { position: relative; min-height: 0; }
+/* Сверху: внизу справа на снимке стоит знак, и кнопка его закрывала. */
+.gal-all { position: absolute; right: 14px; top: 14px; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; cursor: pointer;
+  background: var(--panel); color: var(--fg); font: inherit; font-size: 0.875rem; font-weight: 600; }
+.gal-all:hover { color: var(--accent); }
+.pic-more { position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgb(14 17 22 / .5); color: #fff; font-size: 1.75rem; font-weight: 700; }
+.look .gal .side { gap: 12px; grid-template-rows: repeat(2, minmax(0, 1fr)); min-height: 0; }
+.look .gal .side .pic { border-radius: 20px; }
+.look .detail { grid-template-columns: minmax(0, 1fr) 390px; gap: 20px; }
+.sheet { background: var(--panel); border-radius: 24px; padding: clamp(18px, 2.6vw, 36px); margin-bottom: 20px; }
+.look .dhead { padding: 0; }
+.look .dhead h1 { font-size: clamp(26px, 3vw, 42px); font-weight: 700; }
+.look .price-big { font-weight: 700; }
+/* Плитками с зазором, а не таблицей с линейками: линейки спорили бы с
+   краем листа, на котором они теперь лежат. */
+.look .specs { gap: 10px; background: none; border: 0; border-radius: 0; overflow: visible; }
+.look .spec { flex-basis: 150px; background: var(--sunk); border-radius: 14px; padding: 16px 18px; }
+.look .spec dt { font-size: 0.875rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.look .spec dd { font-size: 1.1875rem; }
+.look .desc { margin: 0 0 20px; max-width: none; }
+.look .desc-text { max-width: 75ch; }
+.look .desc h2 { font-size: 1.5rem; font-weight: 700; }
+.look .fresh { display: flex; width: fit-content; max-width: 100%; box-sizing: border-box; border-radius: 14px;
+  padding: 14px 18px; font-size: 0.9375rem; font-weight: 600; color: var(--fg); }
+.look .tour { margin: 0 0 20px; padding: clamp(18px, 2.6vw, 36px); background: var(--panel); border-radius: 24px; }
+.look .panel-card, .look .agent-card, .look .callout { border: 0; border-radius: 24px; box-shadow: none; padding: 24px; }
+.look .callout { overflow: hidden; }
+.look .callout a { min-height: 40px; box-sizing: border-box; justify-content: center; }
+.look .share-btn { min-height: 40px; border-radius: 12px; background: var(--sunk); border-color: transparent; }
+.look .contact-num { display: inline-flex; align-items: center; min-height: 40px; }
+.look .panel-card h2 { font-size: 1.375rem; font-weight: 700; }
+.look .panel-card input, .look .panel-card textarea { max-width: none; width: 100%; box-sizing: border-box;
+  min-height: 48px; border-radius: 12px; background: var(--sunk); border: 1px solid transparent; padding: 11px 14px; }
+.look .panel-card input:focus, .look .panel-card textarea:focus { border-color: var(--accent); }
+.look .panel-card button[type='submit'] { min-height: 54px; border-radius: 14px; font-weight: 700; }
+.look .contact-btn { min-height: 46px; box-sizing: border-box; border-radius: 12px; }
+@media (max-width: 1040px) {
+  .look .detail { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 680px) {
+  .look .gal { grid-template-columns: minmax(0, 1fr); height: auto; gap: 8px; margin-bottom: 12px; }
+  .look .gal-main > .pic { aspect-ratio: 4 / 3; height: auto; border-radius: 20px; }
+  .gal-all { right: 10px; top: 10px; }
+  .look .gal .side { grid-template-rows: none; gap: 8px; }
+  .look .gal .side .pic { aspect-ratio: 16 / 10; height: auto; border-radius: 14px; }
+  .sheet, .look .tour, .look .desc { border-radius: 20px; margin-bottom: 12px; }
+  .look .spec { flex-basis: 120px; padding: 12px 14px; }
+}
+
+/* --- Карта в новом виде --------------------------------------------------
+   Пульт карточкой, под ним карта со списком — вторая карточка в той же
+   колонке, а не полоса от края до края. */
+.look .map-console { padding-block: 16px 0; }
+.look .map-console > .views { background: var(--panel); }
+.look .map-console .console { margin-top: 12px; }
+.look .map-page { max-width: calc(min(1680px, 94vw) - 36px); margin: 16px auto 24px; overflow: hidden;
+  background: var(--panel); border-radius: 24px; }
+.look .map-side { background: var(--panel); }
+.look .map-head { padding: 18px 20px; gap: 8px; }
+.look .map-head b { font-size: 1.375rem; font-weight: 700; letter-spacing: -.02em; }
+.look .map-card { padding: 14px 20px; }
+.look .map-card .price { font-size: 1.1875rem; }
+.look .map-card .addr { font-size: 0.9375rem; font-weight: 600; }
+.look .map-money a { min-height: 34px; min-width: 38px; border-color: transparent; border-radius: 10px;
+  background: var(--sunk); box-sizing: border-box; }
+.look .map-money a.on { background: var(--pick-bg); color: var(--pick-fg); }
+.look .map-money a:hover:not(.on) { color: var(--fg); border-color: var(--edge); }
+/* Булавки — белые с тёмной ценой; красная только та, которую выбрали.
+   Скопления тёмные: красных кругов на карте было больше, чем объектов. */
+.look .map-price > span { background: var(--panel); border-color: transparent; border-radius: 12px;
+  padding: 5px 10px; box-shadow: 0 4px 14px -4px rgb(0 0 0 / .4); }
+.look .map-price.on > span { background: var(--accent); color: var(--accent-fg); }
+.look .map-cluster > span { background: var(--pick-bg); color: var(--pick-fg); border-color: var(--panel); }
+@media (min-width: 1800px) { .look .map-page { max-width: calc(min(2100px, 94vw) - 36px); } }
+@media (max-width: 1199px) { .look .map-page { max-width: none; margin-inline: 18px; } }
+/* На телефоне карта сверху, список под ней. Так и задумывалось, но строки
+   сетки перебивало правило страницы с пультом, а в разметке список стоит
+   первым: карта оказывалась под всем списком, и до неё не долистывали. */
+@media (max-width: 860px) {
+  .look .map-page { border-radius: 20px; min-height: 0; grid-template-rows: 55vh auto; }
+  .look .map-canvas { order: -1; }
+}
+@media (pointer: coarse), (max-width: 760px) { .look .map-money a { min-height: 40px; min-width: 44px; } }
+
+/* --- Заявка в новом виде -------------------------------------------------
+   Заголовок по центру прямо на фоне, без своей полосы, и форма карточкой
+   под ним. Выбранное в развилках тёмное: красным остаётся «Отправить». */
+.look .hero-slim { display: block; margin: 0; padding: 0; background: none; border-radius: 0; }
+.look .hero-slim .hero-in { padding-block: 48px 28px; gap: 14px; }
+.look .hero-slim h1 { font-size: clamp(32px, 4vw, 52px); max-width: 800px; }
+.look .reqconsole { margin: 0 auto 56px; padding: clamp(18px, 3vw, 36px); border-radius: 28px; }
+.look .seg legend { font-size: 0.875rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.look .seg label { min-height: 48px; box-sizing: border-box; border-color: transparent; border-radius: 12px;
+  background: var(--sunk); }
+.look .seg label:hover { border-color: var(--edge); }
+.look .seg label:has(input:checked) { background: var(--pick-bg); border-color: var(--pick-bg); color: var(--pick-fg); }
+.look .seg input { accent-color: var(--accent); }
+.look .reqform textarea { border-color: transparent; border-radius: 12px; background: var(--sunk); }
+.look .reqform textarea:focus { border-color: var(--accent); }
+.look .consent { border-radius: 14px; padding: 16px 18px; }
+.look .reqform .go { min-height: 56px; border-radius: 14px; padding: 0 36px; font-size: 1rem; }
+.look .sent-plate { border-radius: 18px; }
+@media (max-width: 680px) {
+  .look .hero-slim { padding: 0; }
+  .look .hero-slim .hero-in { padding: 28px 18px 20px; }
+  .look .reqconsole { border-radius: 22px; padding: 16px; }
+}
+
+/* --- Снимки на весь экран ------------------------------------------------
+   Тёмный фон в обеих темах: на светлом снимок терялся бы, а рядом с ним
+   смотреть больше не на что. Имя длинное нарочно: просто .shots в
+   кабинете уже занято редактором снимков, и этот чёрный лист на весь
+   экран лёг на него — раздел «Обработка снимков» стал чёрным и
+   распирал карточку вбок. Высоту делят строки: счётчик, снимок,
+   подпись, лента миниатюр. */
+.fullshots { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: #0B0C0E; color: #fff; overflow: hidden; }
+.fullshots[open] { display: flex; flex-direction: column; }
+.fullshots::backdrop { background: #0B0C0E; }
+.fullshots-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; flex: none;
+  font-size: 0.9375rem; font-weight: 600; }
+.fullshots-btn { width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 0;
+  border-radius: 14px; background: #2A2D33; color: #fff; cursor: pointer; }
+.fullshots-btn:hover:not(:disabled) { background: #474C55; }
+.fullshots-btn:disabled { opacity: .35; cursor: default; }
+.fullshots-mid { position: relative; flex: 1 1 0; min-height: 0; }
+.fullshots-track { display: flex; height: 100%; overflow: auto hidden; scroll-snap-type: x mandatory;
+  scrollbar-width: none; overscroll-behavior: contain; }
+.fullshots-one { flex: 0 0 100%; min-width: 0; height: 100%; box-sizing: border-box; padding: 0 84px;
+  display: flex; align-items: center; justify-content: center;
+  scroll-snap-align: center; scroll-snap-stop: always; }
+.fullshots-one img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.fullshots-one svg { width: min(100%, 720px); height: auto; border-radius: 8px; }
+.fullshots-prev, .fullshots-next { position: absolute; top: calc(50% - 24px); }
+.fullshots-prev { left: 18px; }
+.fullshots-next { right: 18px; }
+.fullshots-cap { flex: none; margin: 0; padding: 12px 16px 0; text-align: center; font-size: 0.9375rem; line-height: 1.5; }
+.fullshots-strip { position: relative; flex: none; display: flex; gap: 8px; padding: 14px 16px 18px;
+  overflow-x: auto; scrollbar-width: none; }
+.fullshots-strip::before, .fullshots-strip::after { content: ''; margin: auto; }
+.fullshots-strip button { flex: 0 0 auto; width: 84px; height: 60px; padding: 0; border: 2px solid transparent;
+  border-radius: 10px; overflow: hidden; background: #2A2D33; cursor: pointer; opacity: .55; }
+.fullshots-strip button:hover { opacity: .85; }
+.fullshots-strip button[aria-current='true'] { border-color: #fff; opacity: 1; }
+.fullshots-strip img, .fullshots-strip svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fullshots :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* На телефоне листают пальцем: стрелки ушли бы поверх снимка. */
+@media (max-width: 680px) {
+  .fullshots-one { padding: 0; }
+  .fullshots-one img { border-radius: 0; }
+  .fullshots-prev, .fullshots-next { display: none; }
+  .fullshots-strip button { width: 64px; height: 48px; }
+}
+/* Телефон боком: высоты мало, вся она — снимку. Счётчик и крестик ложатся
+   на поля по бокам, лента уходит: листают пальцем или стрелками. */
+@media (max-height: 480px) {
+  .fullshots-top { position: absolute; inset: 0 0 auto; z-index: 1; pointer-events: none; }
+  .fullshots-top button { pointer-events: auto; }
+  .fullshots-strip { display: none; }
+  .fullshots-cap { padding: 6px 84px; }
+}
+
+/* Длинное описание: начало и кнопка. На телефоне между ценой и заявкой
+   лежало пять экранов текста, и до формы не долистывали. */
+.desc-cut { max-height: 19em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+.desc-more { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer;
+  background: var(--sunk); color: var(--fg); font: inherit; font-size: 0.9375rem; font-weight: 600; }
+.desc-more:hover { color: var(--accent); }
+
+/* --- Страница объекта: цвет и контуры ------------------------------------
+   Лист и карточки обведены: белое на почти белом держалось одним
+   скруглением. Цвет помогает найти нужную цифру, красный остаётся
+   одному действию — «Оставить заявку». */
+.objpage {
+  --o-blue: #1D5FB4;   --o-blue-bg: #E8F1FC;
+  --o-cyan: #0E6E85;   --o-cyan-bg: #E0F2F7;
+  --o-violet: #6340C0; --o-violet-bg: #EFEAFC;
+  --o-amber: #8A5300;  --o-amber-bg: #FFF4E2;
+  --o-green: #15796A;  --o-green-bg: #E2F4F0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .objpage {
+    --o-blue: #8DB8F0;   --o-blue-bg: #16263C;
+    --o-cyan: #6AC7DC;   --o-cyan-bg: #0E2C36;
+    --o-violet: #B4A2F2; --o-violet-bg: #221D3A;
+    --o-amber: #F0C070;  --o-amber-bg: #2F250F;
+    --o-green: #4FBA9B;  --o-green-bg: #16302A;
+  }
+}
+:root[data-theme='dark'] .objpage {
+  --o-blue: #8DB8F0;   --o-blue-bg: #16263C;
+  --o-cyan: #6AC7DC;   --o-cyan-bg: #0E2C36;
+  --o-violet: #B4A2F2; --o-violet-bg: #221D3A;
+  --o-amber: #F0C070;  --o-amber-bg: #2F250F;
+  --o-green: #4FBA9B;  --o-green-bg: #16302A;
+}
+.objpage [data-hue='blue']   { --hue: var(--o-blue);   --hue-bg: var(--o-blue-bg); }
+.objpage [data-hue='cyan']   { --hue: var(--o-cyan);   --hue-bg: var(--o-cyan-bg); }
+.objpage [data-hue='violet'] { --hue: var(--o-violet); --hue-bg: var(--o-violet-bg); }
+.objpage [data-hue='amber']  { --hue: var(--o-amber);  --hue-bg: var(--o-amber-bg); }
+.objpage [data-hue='green']  { --hue: var(--o-green);  --hue-bg: var(--o-green-bg); }
+
+.objpage :is(.sheet, .tour, .panel-card, .agent-card, .callout) { border: 1px solid var(--edge); }
+.ohead-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.objpage .dhead-act { float: none; margin: 0; }
+.objpage :is(.fav, .share-btn) { border: 1px solid var(--edge); background: var(--panel); }
+.ohead-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.otag { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 13px; border-radius: 999px;
+  background: var(--hue-bg, var(--sunk)); color: var(--hue, var(--chip-fg)); font-size: 0.875rem; font-weight: 700; }
+.ohead h1 { margin: 0; font-size: clamp(26px, 3vw, 42px); line-height: 1.12; font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.ohead-where { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--muted); font-size: 1rem; }
+.ohead-where svg { flex: none; }
+
+/* Цена и подтверждение одной полосой: раньше справа от цены было пусто, а
+   подтверждение, ради которого цене верят, лежало под характеристиками. */
+.oprice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px 32px;
+  margin-top: 22px; padding: 18px 22px; border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--o-green) 38%, var(--panel)); background: var(--o-green-bg); }
+.oprice .price-big { margin: 0; line-height: 1.1; }
+.oprice .price-big small { white-space: nowrap; }
+.oprice .price-orig { margin-top: 6px; }
+.oprice .cobroke { margin: 10px 0 0; }
+.ofresh { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--o-green); font-size: 0.9375rem; font-weight: 700; line-height: 1.35; }
+.ofresh svg { flex: none; }
+.ofresh small { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 500; }
+
+/* Ряд с переносом, а не сетка: сколько фактов у объекта, заранее не знает
+   никто, и последние плитки растягиваются на оставшееся место. */
+.ospecs { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; }
+.ospec { flex: 1 1 190px; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--hue) 34%, var(--panel)); border-radius: 18px; }
+.ospec > svg { flex: none; box-sizing: border-box; width: 46px; height: 46px; padding: 11px; border-radius: 14px;
+  background: var(--hue-bg); color: var(--hue); }
+.ospec dt { font-size: 0.875rem; color: var(--muted); }
+.ospec dd { margin: 2px 0 0; font-size: 1.1875rem; font-weight: 700; line-height: 1.25; }
+
+/* Колонка с формой выше обычного экрана: прилипнув, она держала «Оставить
+   заявку» за нижним краем, пока не долистаешь страницу до конца. */
+@media (max-height: 1199px) { .objpage .aside { position: static; } }
+
+/* Агент: две кнопки во всю ширину карточки. */
+.objpage .avatar { flex-basis: 60px; width: 60px; height: 60px; }
+.objpage .agent-row b { font-size: 1.1875rem; }
+.objpage .contact-num { font-size: 1.25rem; font-family: inherit; font-variant-numeric: tabular-nums; }
+.objpage .contact-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.objpage .contact-btn { justify-content: center; }
+/* Красная кнопка в колонке одна — «Оставить заявку». */
+.objpage .contact-btn.is-call { background: var(--pick-bg); border-color: var(--pick-bg); color: var(--pick-fg); }
+.objpage .panel-card :is(input, textarea) { border-color: var(--edge); }
+/* Остальные номера — запасной путь, и тёмной плашкой они кричали громче
+   и агента, и формы. */
+.objpage .callout { background: var(--panel); color: var(--fg); }
+.objpage .callout::before { display: none; }
+.objpage .callout b { font-size: 1.0625rem; }
+.objpage .callout .mini { color: var(--muted); }
+.objpage .callout a.mono { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+  color: var(--fg); font-family: inherit; font-variant-numeric: tabular-nums; }
+.objpage .callout a:hover { color: var(--accent); }
+.objpage .callout :focus-visible { --focus: var(--accent); }
+@media (max-width: 680px) {
+  .oprice { padding: 16px; margin-top: 18px; border-radius: 16px; }
+  .ospecs { gap: 8px; }
+  .ospec { flex-basis: 128px; gap: 9px; padding: 11px 10px; border-radius: 16px; }
+  .ospec > svg { width: 32px; height: 32px; padding: 7px; border-radius: 10px; }
+  .ospec dt { font-size: 0.8125rem; }
+  .ospec dd { font-size: 1rem; letter-spacing: -.01em; }
+  /* Подпись прячется кеглем: для диктора имя у кнопки остаётся. */
+  .ohead-top { flex-wrap: nowrap; }
+  .objpage .share-btn { width: 40px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+  .objpage .agent-card, .objpage .panel-card, .objpage .callout { padding: 18px; border-radius: 20px; }
+}

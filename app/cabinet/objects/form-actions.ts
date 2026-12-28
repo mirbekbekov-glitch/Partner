@@ -16,11 +16,13 @@ import {
 import { currentAgent } from '@/lib/db/session';
 import { updateProfile } from '@/lib/db/agents';
 import { toMinor } from '@/lib/db/money';
-import { forgetMarketView } from '@/lib/db/market-cache';
+import { forgetMarketView, recountMarketFor } from '@/lib/db/market-cache';
+import { lostConnection } from '@/lib/db/errors';
 import { attempt, explain } from '@/lib/db/report';
 import { describeObject, type DraftResult } from '@/lib/ai/describe';
 import { geocode, type Spot } from '@/lib/geocode';
 import { missingFields } from '@/lib/mhouse-feed';
+import { fromHouse } from '@/lib/db/house-import';
 
 /**
  * Исход действия с формой.
@@ -37,13 +39,16 @@ export type { DraftResult };
 
 /** Пустое поле формы — это «не задано», а не 0 и не пустая строка. */
 const num = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim().replace(',', '.');
+  // Пробелы долой, как у денег: «1 200» молча становилось пустым.
+  const s = String(v ?? '').replace(/\s/g, '').replace(',', '.');
   if (s === '') return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };
 const str = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim();
+  // Форма шлёт переводы строк по-своему (\r\n): без замены нетронутое
+  // описание при каждом сохранении считалось бы изменённым.
+  const s = String(v ?? '').replace(/\r\n/g, '\n').trim();
   return s === '' ? null : s;
 };
 
@@ -184,14 +189,15 @@ async function saveOwnPhone(formData: FormData): Promise<string | null> {
  * Два числа, которые агент называет словами: сколько он берёт с объекта
  * и сколько отдаёт тому, кто приведёт покупателя. Первое пусто —
  * работает базовое правило (2 % при продаже, половина месяца при
- * аренде). Второе пусто — половина, обычай рынка.
+ * аренде). Второе — процентом или суммой, как договорились; пусто —
+ * условие не названо, и витрина так и скажет.
  *
  * Процент при аренде считается от МЕСЯЧНОЙ платы, и это другая величина
  * справочника (months_share), а не процент цены: цена у аренды и есть
  * месячная плата, но правило должно называться тем, что оно значит.
  */
 function commissionFields(formData: FormData, deal: string): {
-  rule: string | null; rate: number | null;
+  rule: string | null; rate: number | null; fee: number | null;
 } {
   const percent = num(formData.get('commission_percent'));
   const rule = percent === null ? null : JSON.stringify(
@@ -206,7 +212,12 @@ function commissionFields(formData: FormData, deal: string): {
   const rateRaw = str(formData.get('partner_rate'));
   const rate = rateRaw === null ? null : num(formData.get('partner_rate'));
 
-  return { rule, rate };
+  // Сумма, которую не удалось прочесть, — это NaN, а не «пусто»: слой
+  // доступа откажет словами, вместо того чтобы молча стереть условие.
+  const feeRaw = str(formData.get('partner_fee'));
+  const fee = feeRaw === null ? null : (toMinor(feeRaw) ?? Number.NaN);
+
+  return { rule, rate, fee };
 }
 
 export async function createObject(formData: FormData): Promise<FormResult> {
@@ -222,6 +233,7 @@ export async function createObject(formData: FormData): Promise<FormResult> {
 
   try {
     const created = await addObject({
+      id: str(formData.get('submission')),
       kind: str(formData.get('kind')) ?? 'flat',
       subkind: str(formData.get('subkind')),
       ...termFields(formData),
@@ -248,11 +260,19 @@ export async function createObject(formData: FormData): Promise<FormResult> {
       mandate_start_price_minor: money(formData.get('mandate_start_price')),
       mandate_commission_rule: commission.rule,
       mandate_partner_rate: commission.rate,
+      mandate_partner_fee_minor: commission.fee,
       contract_confirmed: formData.get('contract_confirmed') === 'on',
       document_url: str(formData.get('document_url')),
     });
     id = created.id;
   } catch (e) {
+    if (lostConnection(e)) {
+      console.error('обрыв связи при создании объекта', e);
+      return {
+        error: 'Связь с базой оборвалась, объект пока не сохранён. Не закрывайте страницу: '
+          + 'всё заполненное на месте. Нажмите «Создать объект» ещё раз, дубля не будет.',
+      };
+    }
     return { error: explain(e) };
   }
 
@@ -350,10 +370,18 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
         // он нужен ещё раз, потому что строку на карточке можно не
         // прочитать, а на кнопку нажимают глядя на кнопку. Без этого
         // объявление уходило на сайт и молча не уходило на площадку.
-        const gaps = missingFields(published);
-        if (gaps.length > 0) {
-          notice = `Опубликовано на сайте, но на house.kg не уйдёт:`
-            + ` не хватает ${gaps.join(', ')}.`;
+        // Привезённое с площадки спрашивается ПЕРВЫМ: пробелы у такой
+        // карточки тоже бывают, но закрывать их незачем — объявление на
+        // house.kg уже стоит, и назад оно не поедет в любом случае.
+        if (fromHouse(published.source)) {
+          notice = 'Опубликовано на сайте. На house.kg не уйдёт:'
+            + ' объявление привезено оттуда, и там оно уже есть.';
+        } else {
+          const gaps = missingFields(published);
+          if (gaps.length > 0) {
+            notice = `Опубликовано на сайте, но на house.kg не уйдёт:`
+              + ` не хватает ${gaps.join(', ')}.`;
+          }
         }
 
         waitUntil(
@@ -407,6 +435,7 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
       document_url: str(formData.get('document_url')),
       commission_rule: commission.rule,
       partner_rate: commission.rate,
+      partner_fee_minor: commission.fee,
     }));
   } else if (what === 'contract_terms') {
     // Сам договор: вид, срок, документ и подтверждение. Раньше это
@@ -426,10 +455,12 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
       // Комиссия едет своим вызовом и своей записью в журнале: это другое
       // условие и другой вопрос к договору. Кнопка «Подтвердить» полей
       // комиссии не присылает вовсе — тогда её и не трогаем.
-      if (formData.has('commission_percent') || formData.has('partner_rate')) {
+      if (formData.has('commission_percent') || formData.has('partner_rate')
+          || formData.has('partner_fee')) {
         const commission = commissionFields(formData, str(formData.get('deal_type')) ?? 'sale');
         await setMandateTerms(mandateId, {
           commission_rule: commission.rule, partner_rate: commission.rate,
+          partner_fee_minor: commission.fee,
         });
       }
     });
@@ -440,7 +471,10 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
     const commission = commissionFields(formData, deal);
     error = await attempt(() => setMandateTerms(
       String(formData.get('mandate_id') ?? ''),
-      { commission_rule: commission.rule, partner_rate: commission.rate },
+      {
+        commission_rule: commission.rule, partner_rate: commission.rate,
+        partner_fee_minor: commission.fee,
+      },
     ));
   } else if (what === 'terminate_mandate') {
     error = await attempt(() => terminateMandate(
@@ -546,8 +580,16 @@ export async function findOnMap(formData: FormData): Promise<{
  */
 export async function recountMarket(formData: FormData): Promise<void> {
   const id = String(formData.get('id') ?? '');
-  // Отказ здесь ничего не ломает: не забыли старое — значит, показали
-  // прежний ответ, и человек нажмёт ещё раз.
-  await attempt(() => forgetMarketView(id));
+  /* Забыть и тут же посчитать заново. Карточка больше не считает рынок
+     сама — иначе агент ждал бы секунд десять при каждом открытии, — но
+     здесь ожидание попросили, и ответ должен появиться по нажатию, а не
+     в следующий прогон расписания.
+
+     Отказ ничего не ломает: не забыли старое — значит, показали прежний
+     ответ, и человек нажмёт ещё раз. */
+  await attempt(async () => {
+    await forgetMarketView(id);
+    await recountMarketFor(id);
+  });
   revalidatePath(`/cabinet/objects/${id}`);
 }

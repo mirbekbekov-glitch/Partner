@@ -8,31 +8,35 @@ import {
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
-import { CreateMatchForm } from '../../CreateMatchForm';
+import { PickObjects } from './PickObjects';
+import { FeeForm } from './FeeForm';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
+import { isStubName } from '@/lib/call-name';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import { Offers } from './Offers';
-import { Calls } from '../../Calls';
 import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
-  DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, PURPOSE_LABEL,
+  COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
+  PURPOSE_LABEL,
   areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
 import { StageBar } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
-import { phoneText, telHref } from '@/lib/contact-links';
+import { WriteLinks } from '../../WriteLinks';
+import { clientWish, maskPhones, missingTerms, nameWithoutPhone } from '@/lib/requirement-title';
+import { CURRENCY } from '@/lib/list-params';
 
 
 
 const money = (v: number | null, c = 'USD') =>
-  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
+  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${CURRENCY[c] ?? c}`;
 
 /**
  * Заголовок вкладки — слова клиента. Пять открытых заявок назывались
@@ -45,8 +49,8 @@ export async function generateMetadata(
   const { id } = await params;
   const r = await requirementCard(id).catch(() => null);
   if (!r) return { title: 'Заявка' };
-  const { wish } = splitRequirementText(r.requirements_text);
-  const head = wish || (r.client_name ?? 'Заявка');
+  const wish = clientWish(splitRequirementText(r.requirements_text).wish, r.client_name !== null);
+  const head = wish || (r.client_name ? nameWithoutPhone(r.client_name) : 'Заявка');
   return { title: head.length > 50 ? `${head.slice(0, 47)}…` : head };
 }
 
@@ -86,12 +90,40 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const rows = matches;
   const alreadyMatched = new Set(rows.map((r) => r.object_id));
 
-  const options = objects
-    .filter((o) => !alreadyMatched.has(o.id))
-    .map((o) => ({
-      id: o.id,
-      label: `${o.address} · ${money(o.price, o.currency)}${o.rooms ? ` · ${o.rooms} комн.` : ''}`,
-    }));
+  /* Список для отбора в КП: все объекты того же направления, вместе с
+     уже подобранными. Прятать подобранные, как делал выпадающий список,
+     здесь нельзя — агент собирает КП из того, что видит, и объект,
+     показанный клиенту вчера, обязан быть в списке сегодня. */
+  const pickRows = objects.map((o) => ({
+    id: o.id,
+    address: o.address,
+    zone: o.zone,
+    kind: KIND_LABEL[o.kind] ?? o.kind,
+    rooms: o.rooms,
+    area: o.area,
+    price: money(o.price, o.currency),
+    // Отдельно от подписи: по подписи «87 600 KGS» отбирать нельзя.
+    priceValue: o.price,
+    currency: o.currency,
+    kindCode: o.kind,
+    matched: alreadyMatched.has(o.id),
+    draft: o.publication_state !== 'published',
+  }));
+
+  /* Условия самой заявки — чтобы отбор начинался не с пустого фильтра.
+     Нажал «по условиям заявки» — и видишь то, что ей подходит. Само
+     собой это не подставляется: агент часто ищет шире записанного,
+     потому что помнит разговор, а заявка помнит только поля. */
+  const askCriteria = {
+    kinds: requirement.kinds,
+    budgetMin: requirement.budget_min,
+    budgetMax: requirement.budget_max,
+    currency: requirement.budget_currency,
+    areaMin: requirement.area_min,
+    areaMax: requirement.area_max,
+    rooms: requirement.rooms,
+    zones: requirement.zones,
+  };
 
   // Имя клиента отдаёт сам запрос карточки: null означает, что инвариант 4
   // его не открывает, и страница обязана показать это как «контакт скрыт»,
@@ -99,7 +131,10 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const clientName = requirement.client_name;
 
   // Слова клиента — отдельно от справки о переносе из Битрикса.
-  const { wish, source } = splitRequirementText(requirement.requirements_text);
+  // Номер в тексте закрыт тем же правом, что сам контакт (инвариант 4).
+  const split = splitRequirementText(requirement.requirements_text);
+  const wish = clientWish(split.wish, clientName !== null);
+  const source = clientName === null ? maskPhones(split.source) : split.source;
 
   // Только заполненное: пустая строка «Бюджет — – —» занимала место и
   // выглядела как данные.
@@ -107,6 +142,11 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const facts = [
     { label: 'Тип', value: requirement.kinds?.length
       ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ') : '' },
+    // Под что ищут — сразу за типом и перед площадью: это то, с чего
+    // начинается разговор, когда подходящее помещение наконец нашлось.
+    { label: 'Под что', value: requirement.activity ?? '' },
+    { label: 'Вид помещения', value: requirement.subkinds?.length
+      ? requirement.subkinds.map((k) => COMMERCIAL_LABEL[k] ?? k).join(', ') : '' },
     { label: 'Площадь', value: areaText(requirement.area_min, requirement.area_max) ?? '' },
     { label: 'Бюджет', value: hasBudget
       ? `${money(requirement.budget_min, requirement.budget_currency)} – ${money(requirement.budget_max, requirement.budget_currency)}`
@@ -117,7 +157,15 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       ? (PURPOSE_LABEL[requirement.purpose] ?? requirement.purpose) : '' },
     { label: 'Срок', value: requirement.deadline
       ? whenDate(requirement.deadline) : '' },
+    // Требования последними: их читают, уже решив показывать объект.
+    { label: 'Требования', value: requirement.needs?.length
+      ? requirement.needs.map((n) => NEED_LABEL[n] ?? n).join(', ') : '' },
   ].filter((f) => f.value);
+
+  const missing = missingTerms(requirement);
+
+  const title = wish || facts.map((f) => f.value).join(' · ')
+    || (clientName && !isStubName(clientName) ? nameWithoutPhone(clientName) : 'Пожелания не записаны');
 
   return (
     <>
@@ -129,6 +177,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           крупной сеткой, клиент — отдельным блоком с кнопкой звонка.
           Всё остальное (отслеживание, подборы, активности) ниже: оно
           отталкивается от этого блока, а не соперничает с ним. */}
+      <header className="req-top">
+      <div>
       <p className="req-eyebrow">
         {requirement.deal_type === 'sale' ? 'Покупка' : 'Аренда'}
         {' · '}
@@ -137,17 +187,62 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         {whenDate(requirement.origin_at ?? requirement.created_at)}
       </p>
       <h1 className="req-wish">
-        {wish || facts.map((f) => f.value).join(' · ') || 'Пожелания не записаны'}
+        {title}
       </h1>
+      </div>
 
+      {/* РЕДАКТИРОВАНИЕ НАВЕРХУ, в одной строке с заголовком.
+          Кнопка стояла внизу, за активностями, звонками и подборами — на
+          заявке со звонком это полтора экрана прокрутки. Агент снял
+          трубку, открыл карточку, прочитал «параметры не заполнены» — и
+          не нашёл, чем их заполнить. Самое частое действие карточки
+          должно быть там, где на неё смотрят.
+
+          Контуром фирменного, а не заливкой: заливка красным у кнопки
+          «Создать» в шапке, и второй красный прямоугольник на экране
+          спорил бы с ней. Цвет при этом называет действие — прежняя
+          заливка чернилами не говорила ничего. */}
+      <Link className="btn ink" href={`/cabinet/requirements/${requirement.id}/edit`}>
+        Редактировать
+      </Link>
+      </header>
+
+      {requirement.status === 'in_deal' ? (
+        <p className="key" style={{ margin: '0 0 8px' }}>
+          По этой потребности идёт сделка — дальше этап ставит она.
+        </p>
+      ) : null}
       <StageBar
         stages={[
-          ...DEMAND_STAGES[requirement.deal_type].map((s) => ({ key: s.key, title: s.title, movable: true })),
-          ...DEMAND_LOCKED.map((s) => ({ key: s.key, title: s.title, movable: false })),
+          ...DEMAND_STAGES[requirement.deal_type].map((s) => ({
+            key: s.key, title: s.title, movable: true,
+          })),
+          // «В сделке» на полосе нет, как нет и на доске: щелчком он не
+          // ставился, и агент видел ячейку, которую не нажать. Статус
+          // остался — его ставит создание сделки (инвариант 2), и о нём
+          // говорит подпись над полосой.
+          // А исходы ставятся щелчком: причина у каждого своя и зашита в
+          // название, спрашивать нечего. Подтверждения нет намеренно —
+          // щелчок отменяется таким же щелчком обратно, а лишнее окно на
+          // каждой из пяти тысяч заявок стоит дороже редкой промашки.
+          ...DEMAND_FINAL.map((s) => ({ key: s.key, title: s.title, movable: true })),
         ]}
         current={requirement.stage}
-        offLabel={requirement.status === 'lost'
-          ? `Заявка в отвале${requirement.closed_reason ? `: ${requirement.closed_reason}` : ''}`
+        // Подпись нужна только там, где состояние НЕ видно на полосе:
+        // отвал из Битрикса со своей причиной. У названных исходов
+        // подписывать нечего — этап горит на полосе и говорит сам.
+        // Состояние подписывать больше нечем: все исходы стоят на самой
+        // полосе и горят там. Осталась ПРИЧИНА — её на полосе нет, а у
+        // проигранной она и есть всё содержание: «ДОРОГО» и «СНЯЛИ В
+        // ДРУГОМ МЕСТЕ» это разные разговоры. У остальных исходов
+        // причина лишь пересказала бы название этапа рядом.
+        // Состояние подписывать нечем: оба исхода стоят на полосе и
+        // горят там. Осталась ПРИЧИНА — её на полосе нет с тех пор, как
+        // «нашли сами» перестало быть отдельной кнопкой, а у
+        // проигранной она и есть всё содержание: «ДОРОГО», «нашли
+        // сами» и «НЕ ВЫШЛИ НА СВЯЗЬ» — это три разных разговора.
+        offLabel={requirement.status === 'lost' && requirement.closed_reason
+          ? `Причина: ${requirement.closed_reason}`
           : null}
         id={requirement.id}
         field="stage"
@@ -157,40 +252,131 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
       {/* ДВЕ КОЛОНКИ: слева что ищет клиент и как с ним связаться, справа
           лента дел с полем «что нужно сделать». Раньше лента стояла под
-          подборами, в самом низу. */}
-      <div className="card-split">
-        <div>
-          <dl className="req-facts">
-            {facts.length === 0 ? (
-              <p className="tbl-note">
-                Параметры не заполнены: ни вида, ни площади, ни бюджета.
-                Заполните — и заявка начнёт находиться фильтрами и подбором.
-              </p>
-            ) : facts.map((f) => (
-              <div key={f.label}>
-                <dt>{f.label}</dt>
-                <dd>{f.value}</dd>
-              </div>
-            ))}
-          </dl>
+          подборами, в самом низу.
+          Пропорция и панели — те же, что у карточки объекта: сведения
+          узкой колонкой, работа широкой. Половина экрана под три строки
+          сведений оставляла слева пустоту высотой в две ленты. */}
+      <div className="card-split obj-split">
+        <aside className="obj-side">
+          {/* КОМИССИЯ — только у успешной сделки и сразу под статусом.
+              Сделка отдельной сущностью не прижилась (их ноль при 274
+              закрытых заявках), поэтому заработок записывают здесь. */}
+          {requirement.status === 'closed' ? (
+            <FeeForm id={requirement.id}
+                     fee={requirement.fee_minor === null
+                       ? null : requirement.fee_minor / 100}
+                     currency={requirement.fee_currency} />
+          ) : null}
 
-          <div className="req-client" style={{ marginTop: 16 }}>
-            <span className="key">Клиент</span>
-            <p className="req-client-name"><ContactCell name={clientName} /></p>
+          <section className="obj-panel">
+            <h3>Что ищет</h3>
+            {/* Объявление — единственный факт со ссылкой, поэтому своей
+                строкой над остальными: с него начался разговор. */}
+            {requirement.source_object_id ? (
+              <p className="req-from">
+                <span className="key">Звонили по объявлению</span>{' '}
+                <Link href={`/cabinet/objects/${requirement.source_object_id}`}>
+                  {requirement.source_object_label ?? 'объект удалён'}
+                </Link>
+              </p>
+            ) : null}
+            {facts.length > 0 ? (
+              <dl className="obj-facts req-params">
+                {facts.map((f) => (
+                  <div key={f.label}>
+                    <dt>{f.label}</dt>
+                    <dd>{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {missing.length > 0 ? (
+              <div className="req-gaps">
+                <p>
+                  <span className="key">Не указано:</span> {missing.join(', ')}.
+                  {canTrack && facts.length === 0 ? ' Заполните — и заявка начнёт находиться подбором.' : ''}
+                </p>
+                {canTrack ? (
+                  <Link href={`/cabinet/requirements/${requirement.id}/edit`}>Заполнить</Link>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+
+          <section className="obj-panel">
+            <h3>Клиент</h3>
+            <p className="req-client-name">
+              {clientName ? (
+                <Link className="people-name" href={`/cabinet/contacts/${requirement.contact_id}`}>
+                  <ContactCell name={isStubName(clientName) ? clientName : nameWithoutPhone(clientName)} />
+                </Link>
+              ) : <ContactCell name={null} />}
+            </p>
             {requirement.client_phone ? (
-              <a className="btn" href={telHref(requirement.client_phone)}>
-                Позвонить {phoneText(requirement.client_phone) ?? requirement.client_phone}
-              </a>
+              <WriteLinks phone={requirement.client_phone}
+                          telegram={requirement.client_telegram} />
             ) : clientName ? (
               <p className="tbl-note">телефон не записан</p>
             ) : null}
             <p className="key" style={{ marginTop: 12 }}>
               Ведёт {requirement.agent_name ?? '—'}
             </p>
-          </div>
+            {/* Передаётся КЛИЕНТ целиком, а не одна потребность: иначе контакт
+                остался бы у одного агента, а работа с ним — у другого. */}
+            {clientName ? (
+              <div style={{ marginTop: 12 }}>
+                <TransferForm
+                  action={transferContact}
+                  idField="contact_id"
+                  idValue={requirement.contact_id}
+                  colleagues={(colleagues ?? []) as Colleague[]}
+                  what="клиента"
+                  warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности и подборы по ним — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
+                />
+              </div>
+            ) : null}
+          </section>
 
-          {source ? <p className="tbl-note req-source" style={{ marginTop: 12 }}>{source}</p> : null}
-        </div>
+          {/* Отслеживание заявки.
+              Заявка — «живой запрос»: включённое отслеживание заводит агенту
+              задачу, как только в каталог приходит новый подходящий объект.
+              Задача — в обычном списке дел, оттуда же уходит в бот. Отдельной
+              ленты нет сознательно: новый объект по клиенту — повод позвонить
+              сегодня, а не «к сведению» в отдельной вкладке. */}
+          <section className="obj-panel">
+            <h3>Отслеживание</h3>
+            <p className="req-track">
+              {requirement.tracked === 1 ? (
+                <>
+                  <span className="ok">включено</span>{' '}
+                  <span className="tbl-note">
+                    проверено {whenOrDash(requirement.tracked_checked_at)} · новые
+                    подходящие объекты придут задачей
+                  </span>
+                </>
+              ) : (
+                <span className="tbl-note">
+                  {canTrack
+                    ? 'Выключено. Включите — и новый подходящий объект станет задачей.'
+                    : 'Выключено.'}
+                </span>
+              )}
+            </p>
+            {canTrack ? (
+              <form action={toggleTracked} style={{ marginTop: 8 }}>
+                <input type="hidden" name="id" value={requirement.id} />
+                <input type="hidden" name="on" value={requirement.tracked === 1 ? '0' : '1'} />
+                {/* Контуром: залитая красным, она спорила с «Записать» и
+                    «Создать», а нужна раз за всю жизнь заявки. */}
+                <button type="submit" className="ghost">
+                  {requirement.tracked === 1 ? 'Не отслеживать' : 'Отслеживать'}
+                </button>
+              </form>
+            ) : null}
+          </section>
+
+          {source ? <p className="tbl-note req-source">{source}</p> : null}
+        </aside>
 
         <div>
           <Activities
@@ -198,57 +384,17 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             entityId={requirement.id}
             rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
+            calls={clientName ? (calls ?? []).slice(0, CALLS_SHOWN) : undefined}
+            moreCalls={clientName !== null && (calls ?? []).length > CALLS_SHOWN}
           />
-
-          {/* ЗВОНКИ — под записями, не вместо них. Запись заводит агент:
-              это то, что он решил сохранить. Звонок произошёл сам, и
-              пропущенный здесь есть, а записи о нём нет и быть не может.
+          {/* ЗВОНКИ — в одной ленте с записями, как у объекта: порядок
+              событий виден сразу, а не склеивается глазами из двух
+              списков.
 
               Показываем ровно тем, кому открыт сам контакт: имя клиента
               приходит пустым, когда инвариант 4 его не открывает, и
               запись разговора не менее чувствительна, чем телефон. */}
-          {clientName ? (
-            <div style={{ marginTop: 24 }}>
-              <Calls rows={(calls ?? []).slice(0, CALLS_SHOWN)}
-                     more={(calls ?? []).length > CALLS_SHOWN}
-                     empty="Звонков по номеру этого клиента нет." />
-            </div>
-          ) : null}
         </div>
-      </div>
-
-      {/* Отслеживание заявки.
-          Заявка — «живой запрос»: включённое отслеживание заводит агенту
-          задачу, как только в каталог приходит новый подходящий объект.
-          Задача — в обычном списке дел, оттуда же уходит в бот. Отдельной
-          ленты нет сознательно: новый объект по клиенту — повод позвонить
-          сегодня, а не «к сведению» в отдельной вкладке. */}
-      <div className="card">
-        <div className="row">
-          <span className="key">Отслеживание</span>
-          {requirement.tracked === 1 ? (
-            <>
-              <span className="ok">включено</span>
-              <span className="tbl-note">
-                проверено {whenOrDash(requirement.tracked_checked_at)} · новые
-                подходящие объекты придут задачей
-              </span>
-            </>
-          ) : (
-            <span className="tbl-note">
-              выключено · включите, и новый подходящий объект станет задачей
-            </span>
-          )}
-        </div>
-        {canTrack ? (
-          <form action={toggleTracked} style={{ marginTop: 8 }}>
-            <input type="hidden" name="id" value={requirement.id} />
-            <input type="hidden" name="on" value={requirement.tracked === 1 ? '0' : '1'} />
-            <button type="submit" className="btn">
-              {requirement.tracked === 1 ? 'Не отслеживать' : 'Отслеживать'}
-            </button>
-          </form>
-        ) : null}
       </div>
 
       {/* КП — рядом с подборами и только тому, кто ведёт заявку: ссылку
@@ -257,29 +403,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         <Offers requirementId={requirement.id} offers={offers} origin={SITE_URL} />
       ) : null}
 
-
-      {/* Кнопкой и первой, как на карточке объекта: редактирование — самое
-          частое действие, и строчной ссылкой под остальными оно терялось. */}
-      <div className="actions">
-        <Link className="btn" href={`/cabinet/requirements/${requirement.id}/edit`}>
-          Редактировать
-        </Link>
-      </div>
-
-      {/* Передаётся КЛИЕНТ целиком, а не одна потребность: иначе контакт
-          остался бы у одного агента, а работа с ним — у другого. */}
-      {clientName ? (
-        <div style={{ marginTop: 12 }}>
-          <TransferForm
-            action={transferContact}
-            idField="contact_id"
-            idValue={requirement.contact_id}
-            colleagues={(colleagues ?? []) as Colleague[]}
-            what="клиента"
-            warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности и подборы по ним — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
-          />
-        </div>
-      ) : null}
 
       <h2>Подборы ({rows.length})</h2>
 
@@ -308,7 +431,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
               <span className="key">listing-агент</span>
               <span>{m.listing_agent_name ?? '—'}</span>
               {m.contract_confirmed === false ? (
-                <span className="warn">договор требует подтверждения</span>
+                <span className="warn">договор устный, без бумаги</span>
               ) : null}
             </div>
             <div className="row" style={{ marginTop: 6 }}>
@@ -316,7 +439,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
               <span>{whenOrDash(m.showing_at)}</span>
               <span className="key">комиссия</span>
               <span>
-                {money(m.commission_total)}
+                {money(m.commission_total, m.currency)}
                 {m.deal_status !== 'closed' ? ' (индикативно)' : ''}
               </span>
               <span className="key">актуально на</span>
@@ -362,14 +485,19 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         />
       ) : null}
 
-      <h2>Подобрать вручную</h2>
-      <CreateMatchForm
-        fixed="requirement"
-        fixedValue={requirement.id}
-        options={options}
-        back={`/cabinet/requirements/${requirement.id}`}
-        emptyHint="Нет опубликованных объектов с подходящим типом сделки, которые ещё не подобраны под эту потребность."
-      />
+      {/* ОТБОР В КП — там же, где сборка. Раньше здесь был выпадающий
+          список на один объект, а кнопка «Собрать КП» жила выше и брала
+          всё подряд: что именно уедет клиенту, по экрану понять было
+          нельзя. */}
+      <h2>Отобрать объекты</h2>
+      <p className="key">
+        Отметьте то, что покажете клиенту, — и соберите из отмеченного
+        одну ссылку. Точный адрес в КП не показывается.
+      </p>
+      <div className="card">
+        <PickObjects requirementId={requirement.id} rows={pickRows}
+                     ask={askCriteria} />
+      </div>
     </>
   );
 }

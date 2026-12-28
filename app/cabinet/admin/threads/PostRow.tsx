@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { MAX_REPLY } from '@/lib/threads/reply';
+import { extractFields, fieldsLine } from '@/lib/threads/extract';
 import { markByHand, requeueOne, resolveOne, saveReply, sendOne, skipOne } from './actions';
 
 /**
@@ -40,6 +41,9 @@ export function PostRow({ post, done }: {
   const [text, setText] = useState(post.reply_text ?? '');
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const fields = extractFields(post.body, post.deal);
+  const line = fieldsLine(fields);
 
   // Непохожесть на сохранённое, а не отдельный признак «правил»: иначе
   // правка, возвращённая обратно руками, так и считалась бы правкой.
@@ -117,6 +121,18 @@ export function PostRow({ post, done }: {
           ? <a href={post.permalink} target="_blank" rel="noreferrer">Открыть пост</a>
           : null}
       </p>
+
+      {/* Поля объявления — разбор из текста, при показе. Строка над
+          текстом: по ней агент решает, читать ли пост целиком. Телефоны
+          ссылками, чтобы с телефона звонить нажатием. */}
+      {line ? <p><strong>{line}</strong></p> : null}
+      {fields.phones.length ? (
+        <p className="row" style={{ gap: '.75rem' }}>
+          {fields.phones.map((ph) => (
+            <a key={ph} href={`tel:${ph}`}>{ph.replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '0$1 $2 $3')}</a>
+          ))}
+        </p>
+      ) : null}
 
       <p style={{ whiteSpace: 'pre-wrap' }}>{post.body}</p>
 

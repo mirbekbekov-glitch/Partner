@@ -147,7 +147,7 @@ export type CatalogItem = Omit<CatalogRow,
  *
  *   адрес  → ориентир (точного адреса в выборке уже нет),
  *   точка  → смещена на постоянные 150–350 метров,
- *   текст  → без номеров домов.
+ *   текст  → без номеров домов, и подписи к снимкам тоже.
  */
 function view(row: CatalogRow): CatalogItem {
   const point = blurPoint(row.id, row.latitude, row.longitude);
@@ -161,7 +161,10 @@ function view(row: CatalogRow): CatalogItem {
       ...row, address: exact_address, house_number: exact_house,
     }),
     photos: jsonArray<string>(row.photos),
-    photo_captions: captionsFrom(row.photo_captions),
+    photo_captions: Object.fromEntries(Object.entries(captionsFrom(row.photo_captions))
+      .map(([url, says]) => [url, scrubHouseNumbers(says, {
+        ...row, address: exact_address, house_number: exact_house,
+      })])),
     panoramas: panoramasFrom(row.panoramas),
     retouched: anyErased(editsFrom(row.photo_edits)),
     price: fromMinor(row.price_minor) ?? 0,
@@ -237,6 +240,11 @@ export type CatalogQuery = {
   priceMin?: number | null;
   priceMax?: number | null;
   q?: string | null;
+  /**
+   * Точные виды внутри kind: склад, офис. Нужны страницам под запросы
+   * (lib/landings.ts): «склад» в search_text не найти — там только адрес.
+   */
+  subkinds?: string[] | null;
   /** Объекты одного агента — для его публичной страницы. */
   agent?: string | null;
   /**
@@ -332,6 +340,10 @@ function conditions(query: CatalogQuery): { clause: string; params: (string | nu
     params.push(...query.cities);
   }
   if (query.zone) { where.push('o.zone = ?'); params.push(query.zone); }
+  if (query.subkinds && query.subkinds.length > 0) {
+    where.push(`o.subkind in (${query.subkinds.map(() => '?').join(', ')})`);
+    params.push(...query.subkinds);
+  }
   if (query.rooms) { where.push('o.rooms = ?'); params.push(query.rooms); }
 
   // Площадь без пересчётов: метр один во всех валютах. Объект без
@@ -616,6 +628,13 @@ export async function catalogCount(query: CatalogQuery = {}): Promise<number> {
  * обязана ответить 404. Это же закрывает выяснение существования черновика
  * по прямой ссылке.
  */
+/** Адреса страниц, из которых убрали номер дома: старую ссылку уже
+ *  могли переслать, и она должна открываться. Страница сама переведёт на
+ *  новый адрес. */
+const MOVED: Record<string, string> = {
+  'prodazha-kvartira-2-komn-93-m2-arashan-30': 'prodazha-kvartira-2-komn-93-m2-arashan',
+};
+
 /**
  * Объявление по слагу ИЛИ по идентификатору.
  *
@@ -624,7 +643,8 @@ export async function catalogCount(query: CatalogQuery = {}): Promise<number> {
  * Страница, получив идентификатор, уводит на слаг постоянным
  * перенаправлением — вес ссылки переезжает, а человек попадает куда шёл.
  */
-export async function catalogObject(key: string): Promise<CatalogItem | null> {
+export async function catalogObject(asked: string): Promise<CatalogItem | null> {
+  const key = MOVED[asked] ?? asked;
   const row = await one<CatalogRow>(
     `select ${SELECT} from objects o
       where (o.slug = ? or o.id = ?) and o.publication_state = 'published'`,
@@ -1003,11 +1023,15 @@ export async function catalogCurrencies(): Promise<string[]> {
  * Нужны фильтру, и по ним же он решает, показываться ли вовсе: пока
  * город один, выбор из одного пункта — лишняя деталь на экране. Поэтому
  * список, а не признак «есть ли города»: странице нужно и то и другое.
+ *
+ * Пустой город не город. У одного объекта поле не заполнили, и в списке
+ * «Город» появилась вторая строка с пустым значением: браузер выбирал её
+ * вместо «Любой», и поле стояло пустым.
  */
 export async function catalogCities(): Promise<string[]> {
   const rows = await all<{ city: string }>(
     `select distinct o.city as city from objects o
-      where o.publication_state = 'published'
+      where o.publication_state = 'published' and trim(o.city) <> ''
       order by o.city`,
   );
   return rows.map((r) => r.city);

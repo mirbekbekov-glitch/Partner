@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { addObjectContact, type ObjectContactRole } from '@/lib/db/contacts';
+import { setObjectNote } from '@/lib/db/objects';
 import { attempt } from '@/lib/db/report';
 
 export type AddPersonResult = { error: string | null; done: string | null };
@@ -41,4 +42,24 @@ export async function addObjectPerson(formData: FormData): Promise<AddPersonResu
       ? 'Контакт заведён и привязан к объекту'
       : 'Такой номер уже был в базе — этот контакт привязан к объекту',
   };
+}
+
+/**
+ * Записка для своих — сохранение с карточки.
+ *
+ * Лежит рядом с людьми объекта, а не в правке объекта: форма правки
+ * перезагружает карточку целиком, а записку дописывают на ходу, между
+ * звонками.
+ */
+export async function saveObjectNote(formData: FormData): Promise<AddPersonResult> {
+  const objectId = String(formData.get('object_id') ?? '');
+
+  const error = await attempt(async () => {
+    await setObjectNote(objectId, String(formData.get('private_note') ?? ''));
+  });
+
+  revalidatePath(`/cabinet/objects/${objectId}`);
+
+  if (error) return { error, done: null };
+  return { error: null, done: 'Записка сохранена' };
 }

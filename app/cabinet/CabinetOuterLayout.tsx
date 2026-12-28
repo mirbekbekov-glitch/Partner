@@ -2,6 +2,8 @@
 
 import { ToastProvider } from './Toaster';
 import { Topbar } from './Topbar';
+import { Suspense } from 'react';
+import { Progress } from './Progress';
 
 /**
  * Оборачивает CRM-оболочку в ToastProvider.
@@ -23,11 +25,17 @@ export function CabinetOuterLayout({
   return (
     <ToastProvider>
       <div className="crm-shell">
+        {/* Suspense вокруг полосы: она читает строку запроса, а это в
+            Next требует границы — без неё сборка валит всю страницу. */}
+        <Suspense fallback={null}><Progress /></Suspense>
         {sidebar}
         <div className="crm-content">
           <Topbar />
           {strip}
-          {content}
+          {/* Обёртка нужна анимации появления: шапка и полоса дел стоят на
+              месте при переходе между разделами, а меняется только эта
+              часть — ей и въезжать. */}
+          <div className="crm-page">{content}</div>
         </div>
       </div>
     </ToastProvider>

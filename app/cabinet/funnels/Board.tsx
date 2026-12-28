@@ -1,14 +1,17 @@
 'use client';
 
 import { whenDate } from '@/lib/when';
+import { isStubName } from '@/lib/call-name';
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { BoardScroller } from './BoardScroller';
 import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
+import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-title';
 import {
-  DEMAND_LOCKED, DEMAND_STAGES, KIND_LABEL, areaText, splitRequirementText,
+  DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, areaText, demandStageOf,
+  splitRequirementText,
 } from '@/lib/request-labels';
 import { telHref, phoneText } from '@/lib/contact-links';
 
@@ -24,11 +27,62 @@ import { telHref, phoneText } from '@/lib/contact-links';
  * сделки из подбора (инвариант 2): перетащи его человек рукой, мандат и
  * подбор разошлись бы со сделкой. Показываем, но не даём бросить.
  *
- * Завершённых этапов на доске нет: закрытие и потеря требуют причины, а
- * перетаскиванием её не спросишь. Для них открывается карточка.
+ * Колонок у завершённых этапов нет: доска показывает работу, а
+ * закрытая заявка — уже не работа, и колонка на тысячу закрытых сделок
+ * растянула бы доску ни для чего. Но ИСХОД С ДОСКИ СТАВИТСЯ — списком
+ * этапа на самой карточке. Раньше его там не было, потому что исход
+ * требовал причины, а перетаскиванием её не спросишь; теперь причина и
+ * есть название этапа: «Закрыто нами», «Нашли сами», «Отказ от
+ * сотрудничества». Выбрал — карточка ушла с доски.
  */
-/** Та же колонка, но бросать в неё нельзя: «в сделке» ставит сделка. */
-const LOCKED = DEMAND_LOCKED.find((s) => s.key === 'in_deal')!;
+/**
+ * «В сделке» КОЛОНКИ НЕ ИМЕЕТ.
+ *
+ * Этап настоящий: его ставит создание сделки из подбора (инвариант 2),
+ * и руками он не двигается. Но на доске он стоял посреди пути и был
+ * пуст — сделок пока не завели ни одной, — а доска и без того в девять
+ * колонок и прокручивается вбок. Пустая колонка на полпути стоит
+ * дороже, чем польза от неё.
+ *
+ * Заявки в сделке от этого не пропадают: ниже доски появляется строка
+ * со ссылкой на доску сделок, где с ними и работают. Появляется только
+ * когда такие заявки есть.
+ */
+
+/**
+ * ЧЕМ КОНЧИЛОСЬ — две колонки в конце доски.
+ *
+ * Раньше их не было: доска показывает работу, а закрытая заявка — уже
+ * не работа. Но воронку открывают и затем, чтобы увидеть, чем всё
+ * кончилось, а исходы были двумя числами под доской: «закрыто 120 ·
+ * потеряно 377». Сколько — видно, какие именно — нет. Теперь это
+ * колонки: те же карточки, с теми же именами и суммами.
+ *
+ * Провал — одна колонка. Отчего проиграли — «нашли сами», «отказ от
+ * сотрудничества», причина из Битрикса — достаётся отбором в списке
+ * потребностей, а не местом на доске.
+ *
+ * Бросать в них нельзя, как и в «В сделке». Исход ставится списком на
+ * самой карточке, где у провала спрашивается причина; перетаскиванием
+ * причину не спросишь, а «проигранная» без причины — это потерянное
+ * знание о том, почему ушёл клиент.
+ */
+const OUTCOMES: Array<{ key: string; title: string; stages: string[] }> = [
+  // НАЗВАНИЯ БЕРУТСЯ ИЗ ОБЩЕГО СПИСКА, а не пишутся здесь своими
+  // словами. Именно так доска и карточка и разошлись: на доске стояло
+  // «Успешная сделка», на карточке «Закрыто нами», и агент видел два
+  // названия у одного состояния.
+  { key: 'closed', title: finalTitle('closed'), stages: ['closed'] },
+  // Один ключ, а не три: «нашли сами» и «отказ» приходят сюда уже
+  // сведёнными в «проигранную» (demandStageOf), и перечислять их тут
+  // значило бы держать правило в двух местах.
+  { key: 'lost', title: finalTitle('lost'), stages: ['lost'] },
+];
+
+/** Название исхода из общего списка — чтобы его нельзя было переписать здесь. */
+function finalTitle(key: string): string {
+  return DEMAND_FINAL.find((s) => s.key === key)?.title ?? key;
+}
 
 /**
  * Итог колонки — по валютам, через разделитель.
@@ -40,6 +94,32 @@ const LOCKED = DEMAND_LOCKED.find((s) => s.key === 'in_deal')!;
  * Пусто — прочерк, а не ноль: ноль утверждал бы, что бюджета нет, тогда
  * как его просто не указали.
  */
+/**
+ * В колонке успешных считается не бюджет, а комиссия.
+ *
+ * Бюджет — то, что клиент собирался потратить; после закрытия он уже
+ * ничего не объясняет. Заработало агентство другое число, и на доске
+ * ему самое место: ради него всю воронку и ведут.
+ *
+ * Считается по видимым карточкам — их шестьдесят последних, — поэтому
+ * подписано «из показанных»: иначе сумма читалась бы как весь доход за
+ * всю историю, а это неправда.
+ */
+function feeSum(cards: RequirementListItem[]): string {
+  const by = new Map<string, number>();
+  let blank = 0;
+  for (const r of cards) {
+    if (r.fee_minor == null) { blank++; continue; }
+    const cur = r.fee_currency ?? 'USD';
+    by.set(cur, (by.get(cur) ?? 0) + r.fee_minor / 100);
+  }
+  if (by.size === 0) {
+    return cards.length === 0 ? 'комиссии нет' : 'комиссия не записана';
+  }
+  const sums = [...by].map(([cur, sum]) => money(sum, cur)).join(' · ');
+  return blank > 0 ? `${sums} · без комиссии: ${blank}` : sums;
+}
+
 function columnSum(cards: RequirementListItem[]): string {
   const by = new Map<string, number>();
   for (const r of cards) {
@@ -57,7 +137,8 @@ const hasBudget = (r: RequirementListItem) => r.budget_min != null || r.budget_m
 
 /** Слова клиента без справки о переносе из Битрикса, коротко. */
 function wishOf(r: RequirementListItem): string {
-  const { wish } = splitRequirementText(r.requirements_text);
+  const wish = clientWish(
+    splitRequirementText(r.requirements_text).wish, r.client_name !== null);
   return wish.length > 110 ? `${wish.slice(0, 107).trimEnd()}…` : wish;
 }
 
@@ -218,8 +299,20 @@ export function Board(
         ) : null}
         {/* draggable=false: иначе браузер начинает тащить саму ссылку —
             на экране появляется её адрес, а карточка остаётся на месте. */}
+        {/* ЗАГЛУШКА ВМЕСТО ИМЕНИ ПОКАЗАНА КАК ОТСУТСТВИЕ ИМЕНИ. В поле
+            имени у половины базы записано «Без имени», и в начертании
+            ссылки это читается как имя человека: агент на доске
+            пробегает шестьдесят заголовков и видит шестьдесят
+            «клиентов», которых так зовут. Серое «без имени» строчными
+            говорит то, что есть, а узнают запись по номеру — он строкой
+            ниже и никуда не делся. Правится тут же: в форме заявки поле
+            имени у таких пустое и просит вписать. */}
         <Link className="board-title" draggable={false} href={`/cabinet/requirements/${r.id}`}>
-          {r.client_name ?? <span className="hidden-contact">клиент скрыт</span>}
+          {r.client_name === null
+            ? <span className="hidden-contact">клиент скрыт</span>
+            : isStubName(r.client_name)
+              ? <span className="stub-name">без имени</span>
+              : nameWithoutPhone(r.client_name)}
         </Link>
       </p>
 
@@ -231,6 +324,11 @@ export function Board(
       {whatOf(r) ? <p className="board-line board-what">{whatOf(r)}</p> : null}
 
       {hasBudget(r) ? <p className="board-money">{budget(r)}</p> : null}
+
+      {/* Чего не хватает подбору — только у живых: проигранную никто
+          дозаполнять не станет. */}
+      {r.status !== 'closed' && r.status !== 'lost' && missingLine(r)
+        ? <p className="board-line board-gap">{missingLine(r)}</p> : null}
 
       {r.client_phone ? (
         <p className="board-line board-phone">
@@ -264,27 +362,60 @@ export function Board(
             пять-шесть, и они забивали карточку, которую только что
             расчистили. Перетаскивание никуда не делось, список — для тех,
             кому удобнее выбрать, и для телефона. */}
-        {movable && mayMove(r) ? (
+        {/* СПИСОК ЕСТЬ И У ЗАВЕРШЁННЫХ. Пока исход ставила сделка,
+            здесь стояла честная подпись «этап ставит сделка». Теперь
+            исход ставит агент щелчком, и подпись начала врать: заявку,
+            закрытую по ошибке или перенесённую с чужой стадией, с доски
+            было не вернуть — только открывать карточку. А возвращают
+            именно отсюда, глядя на соседние.
+            «В сделке» — единственное исключение: его по-прежнему ставит
+            сделка, созданная из подбора (инвариант 2). Проверяется по
+            самой заявке, а не по колонке: колонка говорит, куда можно
+            БРОСИТЬ карточку, а это другой вопрос. */}
+        {r.status !== 'in_deal' && mayMove(r) ? (
           <label className="board-stage">
             <span className="key">этап</span>
             <select
-              value={r.stage}
+              value={demandStageOf(r.status, r.stage)}
               disabled={pending}
               onChange={(e) => move(r.id, e.target.value)}
             >
               {STAGES.map((s) => (
                 <option key={s.key} value={s.key}>{s.title}</option>
               ))}
+              {/* Исходы — отдельной группой, чтобы щелчок по «Успешной
+                  сделке» не случался при попытке попасть в «Показы».
+                  Их два, и оба ставятся руками. */}
+              <optgroup label="чем кончилось">
+                {DEMAND_FINAL.map((s) => (
+                  <option key={s.key} value={s.key}>{s.title}</option>
+                ))}
+              </optgroup>
             </select>
           </label>
-        ) : movable ? (
-          <p className="key board-line">потребность коллеги</p>
-        ) : (
+        ) : r.status === 'in_deal' ? (
           <p className="key board-line">этап ставит сделка</p>
+        ) : (
+          <p className="key board-line">потребность коллеги</p>
         )}
       </div>
     </article>
   );
+
+  /**
+   * Куда идти за остатком колонки.
+   *
+   * «Проигранная», «Успешная» и «В сделке» — состояния, у таблицы для
+   * них свой отбор по статусу; у рабочих этапов отбор по этапу. Через
+   * статус идут ещё и потому, что проигранная колонка сводит три этапа,
+   * и ссылка по одному из них показала бы треть.
+   */
+  const restHref = (key: string) => {
+    const byStatus = key === 'closed' || key === 'lost' || key === 'in_deal';
+    const p = new URLSearchParams({ deal });
+    p.set(byStatus ? 'status' : 'stage', key);
+    return `/cabinet/requirements?${p}`;
+  };
 
   const column = (
     key: string,
@@ -292,21 +423,45 @@ export function Board(
     cards: RequirementListItem[],
     movable: boolean,
   ) => (
+    // data-locked: запертый этап не принимает перенос, поэтому data-stage у
+    // него нет — а цвет колонке всё равно нужен, глазами её ищут так же.
     <section
       key={key}
       className="board-col"
       data-stage={movable ? key : undefined}
+      data-locked={movable ? undefined : key}
       data-over={over === key ? 'true' : undefined}
     >
       <h3 className="board-head">
         {title} <span className="key">{counts[key] ?? cards.length}</span>
       </h3>
-      <p className="board-sum">{columnSum(cards)}</p>
+      <p className="board-sum">
+        {key === 'closed' ? feeSum(cards) : columnSum(cards)}
+      </p>
       {cards.length === 0
         ? <p className="board-empty">пусто</p>
         : cards.map((r) => card(r, movable))}
+      {/* ХВОСТ КОЛОНКИ. Колонка грузит шестьдесят карточек, а в
+          заголовке стоит полный счёт — в «проигранной» это шестьдесят
+          из четырёх тысяч. Без этой строки доска молча обрывала список:
+          счёт честный, но до шестьдесят первой записи с доски не
+          добраться и ничто об этом не говорит. Кнопки «показать ещё»
+          здесь нет намеренно — в четырёх тысячах это шестьдесят семь
+          нажатий, и такие списки читают отбором в таблице, а не глазами
+          по доске. */}
+      {(counts[key] ?? 0) > cards.length ? (
+        <p className="board-rest">
+          показаны {cards.length} из {counts[key]} ·{' '}
+          <Link href={restHref(key)}>остальные в таблице</Link>
+        </p>
+      ) : null}
     </section>
   );
+
+  // Заявки в сделке: по статусу, а не по этапу. Этап у них сведён в
+  // «in_deal» выражением доски, но статус — первоисточник, и спрашивать
+  // надо его.
+  const inDeal = rows.filter((r) => r.status === 'in_deal');
 
   return (
     <>
@@ -315,9 +470,25 @@ export function Board(
       <BoardScroller>
         {STAGES.map((s) =>
           column(s.key, s.title, rows.filter((r) => r.stage === s.key), true))}
-        {column(LOCKED.key, LOCKED.title,
-          rows.filter((r) => r.stage === LOCKED.key), false)}
+        {OUTCOMES.map((o) => column(o.key, o.title,
+          rows.filter((r) => o.stages.includes(r.stage)), false))}
       </BoardScroller>
+
+      {/* ЗАЯВКИ В СДЕЛКЕ — строкой, а не колонкой.
+          Колонка «В сделке» стояла посреди доски и была пуста: сделку
+          заводят из подбора, и пока ни одной не завели, она девятая по
+          счёту колонка, через которую приходится прокручивать доску.
+          Но молча убрать её нельзя — тогда заявка, по которой сделку
+          всё-таки завели, исчезла бы с доски без следа. Поэтому здесь
+          строка, которая появляется, только если такие заявки есть, и
+          ведёт туда, где с ними работают. */}
+      {inDeal.length > 0 ? (
+        <p className="key">
+          {inDeal.length === 1 ? 'Одна заявка в сделке' : `Заявок в сделке: ${inDeal.length}`}
+          {' — '}
+          <Link href="/cabinet/deals">на доске сделок →</Link>
+        </p>
+      ) : null}
     </>
   );
 }

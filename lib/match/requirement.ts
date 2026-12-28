@@ -27,13 +27,14 @@
  */
 
 /** Условие, по которому сравниваем. Незаданное условие не сравнивается. */
-export type Criterion = 'budget' | 'rooms' | 'zone' | 'kind' | 'area';
+export type Criterion = 'budget' | 'rooms' | 'zone' | 'kind' | 'space' | 'area';
 
 export const CRITERION_LABEL: Record<Criterion, string> = {
   budget: 'бюджет',
   rooms: 'комнаты',
   zone: 'район',
   kind: 'тип',
+  space: 'вид помещения',
   area: 'площадь',
 };
 
@@ -46,6 +47,14 @@ export type Requirement = {
   zones: string[];
   rooms: number[];
   kinds: string[];
+  /**
+   * Виды коммерции, которые подойдут: офис, магазин, склад.
+   *
+   * Отдельно от kinds, потому что это условие внутри одного типа. Тип
+   * «коммерческая» сошёлся у склада и у салона красоты одинаково, и
+   * подбор цветочному магазину приносил ангары за городом.
+   */
+  subkinds?: string[];
   areaMin: number | null;
   areaMax: number | null;
 };
@@ -53,6 +62,8 @@ export type Requirement = {
 export type MatchObject = {
   deal_type: 'rent' | 'sale';
   kind: string;
+  /** Вид коммерции объекта; у жилья его нет. */
+  subkind?: string | null;
   address: string;
   zone: string | null;
   rooms: number | null;
@@ -198,6 +209,16 @@ export function judge(
   if (req.kinds.length > 0) {
     if (req.kinds.includes(o.kind)) fits.push('kind');
     else miss('kind', false);
+  }
+
+  // Вид помещения сравнивается, только если клиент его назвал. У
+  // объекта вида может не быть — это «не знаем», а не промах: половина
+  // коммерческих карточек пришла из Битрикса без него, и промахом они
+  // исчезли бы из подбора целиком.
+  if ((req.subkinds ?? []).length > 0) {
+    if (!o.subkind) unknown.push('space');
+    else if (req.subkinds!.includes(o.subkind)) fits.push('space');
+    else miss('space', false);
   }
 
   if (req.areaMin !== null || req.areaMax !== null) {

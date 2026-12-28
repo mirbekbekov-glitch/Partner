@@ -1,6 +1,7 @@
 import 'server-only';
 import { coarseOf, termRange } from '../space-types';
-import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson } from './sql';
+import { all, batch, flag, jsonArray, newId, now, one, stmt, toJson, oneFromPrimary,
+} from './sql';
 import { auditStmt, diffOf } from './audit';
 import { requireAdmin, requireAgent } from './session';
 import { canEditObject } from './access';
@@ -10,6 +11,7 @@ import { objectSlug } from '../slug';
 import { publicPlace } from '../address';
 import { isIntakeStage, isWithdrawReason, type IntakeStage } from '../object-state';
 import { deleteAllPhotos } from './photos';
+import { partnerTerms } from './partner-terms';
 
 /**
  * Объекты — инварианты 1 и 5.
@@ -107,7 +109,10 @@ export async function getObject(id: string): Promise<ObjectView | null> {
  *
  * — published_at фиксируется при ПЕРВОМ переходе в published и дальше
  *   неизменен; повторная публикация после снятия сохраняет первую дату;
- * — actual_at поднимается, если изменились цена или фото;
+ * — actual_at поднимается, если изменились цена или фото — или объект
+ *   ВЫШЕЛ НА ВИТРИНУ: публикуют то, что в силе. Без этого объект,
+ *   пролежавший месяц в черновиках, в день публикации показывал клиенту
+ *   «подтверждено 24 дня назад», а на завтра бот требовал подтвердить;
  * — иначе actual_at разрешено двигать только вперёд и не в будущее — это
  *   путь «подтвердить актуальность».
  */
@@ -118,17 +123,15 @@ export function stampTimestamps(
 ): { published_at: string | null; actual_at: string } {
   const state = after.publication_state ?? before.publication_state;
 
-  const published_at =
-    state === 'published' && before.publication_state !== 'published'
-      ? before.published_at ?? at
-      : before.published_at;
+  const goesLive = state === 'published' && before.publication_state !== 'published';
+  const published_at = goesLive ? before.published_at ?? at : before.published_at;
 
   const priceChanged = after.price_minor !== undefined
     && after.price_minor !== before.price_minor;
   const photosChanged = after.photos !== undefined
     && after.photos !== before.photos;
 
-  if (priceChanged || photosChanged) {
+  if (priceChanged || photosChanged || goesLive) {
     return { published_at, actual_at: at };
   }
 
@@ -165,6 +168,8 @@ function agreeingSubkind(kind: string, subkind: string | null | undefined): stri
 }
 
 export type NewObject = {
+  /** Номер отправки из формы. Нет — номер выдаст слой доступа. */
+  id?: string | null;
   kind: string;
   /**
    * Точный вид: кабинет, склад, рабочее место в коворкинге.
@@ -226,6 +231,7 @@ export type NewObject = {
   mandate_commission_rule?: string | null;
   /** Процент от сделки, обещанный партнёру. Пусто — половина комиссии. */
   mandate_partner_rate?: number | null;
+  mandate_partner_fee_minor?: number | null;
   contract_confirmed?: boolean;
   document_url?: string | null;
 };
@@ -249,7 +255,12 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
   const city = (input.city ?? '').trim() || 'Бишкек';
   if (!(input.price_minor > 0)) throw new Invalid('Цена должна быть больше нуля');
 
-  const id = newId();
+  /* Номер приходит из формы и один на все её отправки: повторное нажатие
+     после обрыва находит уже записанный объект, а не заводит второй. */
+  if (input.id && !UUID.test(input.id)) throw new Invalid('Неверный номер объекта');
+  const id = input.id ?? newId();
+  if (input.id && await alreadySaved(id, agent.id)) return savedObject(id);
+
   const photos = toJson(input.photos ?? []);
   const captions = captionsJson(input.photo_captions, input.photos ?? []);
   const writes = [];
@@ -329,26 +340,50 @@ export async function createObject(input: NewObject): Promise<ObjectView> {
 
   if (input.mandate_kind) {
     const mandateId = newId();
+    const partner = partnerTerms(
+      input.mandate_partner_rate, input.mandate_partner_fee_minor, input.price_minor,
+    );
     writes.push(stmt(
       `insert into mandates (id, object_id, kind, valid_from, valid_to,
                              start_price_minor, commission_rule, partner_rate,
-                             listing_agent_id,
+                             partner_fee_minor, listing_agent_id,
                              contract_confirmed, document_url, status,
                              created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
       mandateId, id, input.mandate_kind, at.slice(0, 10),
       input.mandate_valid_to ?? null,
       input.mandate_start_price_minor ?? input.price_minor,
       input.mandate_commission_rule ?? null,
-      input.mandate_partner_rate ?? null,
+      partner.rate, partner.fee,
       agent.id, flag(input.contract_confirmed ?? false),
       blank(input.document_url), at, at,
     ));
     writes.push(auditStmt('mandates', mandateId, 'insert', agent.id, { object_id: id }));
   }
 
-  await batch(writes);
+  try {
+    await batch(writes);
+  } catch (e) {
+    // Ответ мог потеряться уже после записи, поэтому сперва спрашиваем
+    // базу и только потом говорим об ошибке. Батч — транзакция: есть
+    // объект, значит есть и собственник, и договор.
+    const saved = await alreadySaved(id, agent.id).catch(() => false);
+    if (!saved) throw e;
+  }
 
+  return savedObject(id);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Записан ли объект с этим номером этим же агентом. */
+async function alreadySaved(id: string, agentId: string): Promise<boolean> {
+  return (await oneFromPrimary(
+    'select 1 as x from objects where id = ? and created_by_agent_id = ?', id, agentId,
+  )) !== null;
+}
+
+async function savedObject(id: string): Promise<ObjectView> {
   const created = await getObject(id);
   if (!created) throw new NotFound('Объект не сохранился');
   return created;
@@ -406,6 +441,39 @@ const EDITABLE = [
   'house_number', 'building_type', 'serie', 'land_area', 'rental_term',
   'commercial_type', 'room_location', 'parking_type', 'build_year',
 ] as const;
+
+/**
+ * Записка для своих — сохранить.
+ *
+ * Отдельной функцией, а не полем в updateObject: правка объекта пишет
+ * аудит с разбором «что на что поменялось», и записка попала бы туда
+ * целиком. А в ней ровно то, ради чего она заведена, — код домофона, у
+ * кого ключ, почему собственник торопится. В журнале правок этому не
+ * место: журнал читают шире, чем саму записку.
+ *
+ * Право на правку — то же, что у объекта: завёл, ведёт по действующему
+ * договору, админ. Читают записку шире (всё агентство), пишет тот, кто
+ * за объект отвечает: иначе знание об объекте правит кто угодно из
+ * агентства, а спросить за него некого.
+ */
+export async function setObjectNote(id: string, note: string): Promise<void> {
+  await requireAgent();
+
+  if (!(await canEditObject(id))) {
+    throw new Forbidden(
+      'Записку для своих правит тот, кто объект завёл, listing-агент '
+      + 'активного договора или администратор',
+    );
+  }
+
+  const text = note.trim();
+  // Пустая строка и NULL — одно и то же состояние: записки нет. Хранить
+  // их по-разному значит однажды проверить не то.
+  await stmt(
+    'update objects set private_note = ?2, updated_at = ?3 where id = ?1',
+    id, text === '' ? null : text, now(),
+  ).run();
+}
 
 export async function updateObject(id: string, patch: ObjectPatch): Promise<ObjectView> {
   const agent = await requireAgent();
@@ -502,6 +570,15 @@ export async function updateObject(id: string, patch: ObjectPatch): Promise<Obje
       `update objects set ${columns.map((c) => `${c} = ?`).join(', ')} where id = ?`,
       ...values, id,
     ),
+    // Сумма партнёру записана в валюте объекта. Сменилась валюта — «500»
+    // долларов стали бы «500» сомами, то есть обещанием, которого агент не
+    // давал. Условие снимается, и агент называет его заново.
+    ...(next.currency !== undefined && next.currency !== before.currency
+      ? [stmt(
+        `update mandates set partner_fee_minor = null, updated_at = ?
+          where object_id = ? and status = 'active' and partner_fee_minor is not null`,
+        at, id,
+      )] : []),
     auditStmt('objects', id, 'update', agent.id,
       diffOf(before as unknown as Record<string, unknown>, next)),
   ]);
@@ -565,12 +642,22 @@ export async function publishObject(id: string): Promise<ObjectView> {
   const before = await one<ObjectRow>('select * from objects where id = ?', id);
   if (!before) throw new NotFound('Объект не найден');
 
-  if (!(await activeMandateId(id))) {
-    throw new Conflict(
-      'Объект нельзя опубликовать без договора. '
-      + 'Заключите договор с собственником, затем публикуйте.',
-    );
-  }
+  // ДОГОВОР БОЛЬШЕ НЕ УСЛОВИЕ ПУБЛИКАЦИИ. Раньше здесь стоял отказ:
+  // без действующего мандата объект на витрину не выпускался. Правило
+  // защищало от публикации чужого объекта, о котором с собственником
+  // ничего не согласовано, но стоило дорого — чтобы выложить
+  // объявление, агент заполнял форму договора из шести полей, и
+  // половина объектов оседала в черновиках.
+  //
+  // Защита не выброшена, а переведена из запрета в видимость: объект
+  // без договора помечен в кабинете, и это видно и в списке, и на
+  // карточке, и в сводке на дашборде. Запрет останавливал работу,
+  // метка оставляет решение агенту.
+  //
+  // Обратное правило осталось: расторжение договора по-прежнему снимает
+  // объект с публикации (releaseStmts). Это не симметрия ради симметрии
+  // — расторгают, когда собственник забрал объект, и держать его на
+  // витрине после этого нельзя.
 
   // СЛАГ ВЫДАЁТСЯ ОДИН РАЗ, ПРИ ПЕРВОЙ ПУБЛИКАЦИИ, и больше не
   // меняется. Соблазн пересчитывать его при каждой правке велик —
@@ -588,11 +675,11 @@ export async function publishObject(id: string): Promise<ObjectView> {
       // Публикация снимает причину снятия: объект снова на рынке, и
       // «продано собственником» на опубликованном объекте читалось бы
       // как ошибка. История перехода остаётся в журнале.
-      `update objects set publication_state = 'published', published_at = ?,
+      `update objects set publication_state = 'published', published_at = ?, actual_at = ?,
                           slug = coalesce(slug, ?),
                           withdrawn_reason = null, withdrawn_at = null,
                           updated_at = ? where id = ?`,
-      stamps.published_at, slug, at, id,
+      stamps.published_at, stamps.actual_at, slug, at, id,
     ),
     auditStmt('objects', id, 'update', agent.id, {
       publication_state: { from: before.publication_state, to: 'published' },

@@ -3,8 +3,19 @@ import { supportAdminIds } from '@/lib/db/support';
 import { explain } from '@/lib/db/report';
 import { decideAgent } from '@/lib/db/moderation';
 import {
-  answerTelegramCallback, copyTelegramMessage, editTelegramText, sendTelegram,
+  answerTelegramCallback, askTelegram, askTelegramPhone, copyTelegramMessage, editTelegramText,
+  editTelegramButtons, sendTelegram, sendTelegramPlain,
 } from '@/lib/telegram-send';
+import { rememberBotText, takeBotText } from '@/lib/db/bot-pending';
+import { submitRequest } from '@/lib/db/requests';
+import { actualFrom, confirmFromBot } from '@/lib/db/actuality';
+import { digestMarks, markDigestRead, remindDigestAt } from '@/lib/db/digest';
+import { teamDigestMessages } from '@/lib/db/team-digest';
+import { refreshTeamDigest } from '@/lib/refresh-team-digest';
+import {
+  askedDay, askTime, clock, digestAction, digestButtons, laterButtons, momentOf,
+  parseTime, timeProblem,
+} from '@/lib/digest-buttons';
 
 /**
  * Обработчик бота: сюда Telegram шлёт сообщения.
@@ -40,6 +51,15 @@ function sameSecret(a: string, b: string): boolean {
 
 type Sender = { id?: number; first_name?: string; last_name?: string; username?: string };
 
+/** Карточка контакта: её присылает кнопка request_contact. */
+type Contact = {
+  phone_number?: string;
+  first_name?: string;
+  last_name?: string;
+  /** Чей это номер. Своим считается только совпавший с отправителем. */
+  user_id?: number;
+};
+
 type Message = {
   message_id?: number;
   text?: string;
@@ -47,6 +67,7 @@ type Message = {
   from?: Sender;
   chat?: { id?: number; type?: string };
   reply_to_message?: { text?: string; caption?: string };
+  contact?: Contact;
 };
 
 /**
@@ -60,7 +81,10 @@ type Callback = {
   id?: string;
   data?: string;
   from?: Sender;
-  message?: { message_id?: number; chat?: { id?: number } };
+  message?: {
+    message_id?: number; chat?: { id?: number };
+    reply_markup?: { inline_keyboard?: Array<Array<{ text?: string; callback_data?: string }>> };
+  };
 };
 
 type Update = { message?: Message; callback_query?: Callback };
@@ -154,12 +178,214 @@ async function askSupport(message: Message, from: number, chat: number): Promise
     delivered++;
   }
 
-  await sendTelegram(
+  if (!delivered) {
+    await sendTelegram(chat, '⚠️ Сообщение не отправлено. Попробуйте ещё раз немного позже.');
+    return;
+  }
+
+  /* И СРАЗУ ПРОСИМ НОМЕР.
+     Переписка в боте жива, пока человек в неё заходит. Закроет — и связи
+     с ним нет: Telegram номера боту не отдаёт, ника у человека может не
+     быть, а имя «Эже» ничего не ищет. Так и вышло 25 декабря: написала,
+     а позвонить некому.
+
+     Просим здесь же, а не потом: отвечать будут не мгновенно, и минута
+     сразу после отправки — единственная, когда человек ещё смотрит в
+     экран.
+
+     Кнопкой, а не «напишите номер в ответ»: Telegram отдаёт номер из
+     учётной записи, человек не ошибётся в цифре, и номер заведомо тот,
+     с которого он пишет. */
+  await rememberBotText(from, String(message.text ?? message.caption ?? ''), nameOf(user));
+  await askTelegramPhone(
     chat,
-    delivered
-      ? '✅ Сообщение отправлено администратору Liberterra. Ответ придёт сюда, в бот.'
-      : '⚠️ Сообщение не отправлено. Попробуйте ещё раз немного позже.',
+    '✅ Сообщение отправлено администратору Liberterra. Ответ придёт сюда, в бот.\n\n'
+    + 'Оставьте номер — если не дождётесь ответа здесь, вам позвонят.',
+    '📱 Отправить мой номер',
   );
+}
+
+/**
+ * Человек прислал свой номер.
+ *
+ * Заявка заводится в ту же ленту, куда падают обращения с сайта: там
+ * уже есть и список, и «взять в работу», и напоминание о незабранной.
+ * Заводить что-то своё значило бы завести второе место, в которое никто
+ * не смотрит.
+ *
+ * ВЛАДЕЛЬЦА НЕ СТАВИМ. Заявка ничья, пока агент не возьмёт её сам, —
+ * ровно как заявка с сайта. Приписать её администратору было бы тем же,
+ * чем был перенос с house.kg: чужая работа под чужим именем.
+ *
+ * Направление (снять, купить, сдать) не угадываем: бот его не знает, а
+ * заявка без направления в ленте нормальна — агент спросит по телефону.
+ */
+async function takePhone(message: Message, from: number, chat: number): Promise<void> {
+  const contact = message.contact;
+  const phone = (contact?.phone_number ?? '').trim();
+
+  /* ЧУЖУЮ КАРТОЧКУ НЕ БЕРЁМ. Пересланный контакт друга — это номер
+     человека, который нам ничего не писал и согласия не давал. */
+  if (contact?.user_id !== from) {
+    await sendTelegramPlain(
+      chat,
+      'Это чужой контакт. Нажмите кнопку «Отправить мой номер» — она пришлёт ваш.',
+    );
+    return;
+  }
+
+  if (!phone) {
+    await sendTelegramPlain(chat, 'Номер не пришёл. Попробуйте ещё раз.');
+    return;
+  }
+
+  const saved = await takeBotText(from);
+  const fromCard = [contact?.first_name, contact?.last_name]
+    .filter(Boolean).join(' ').trim();
+  const name = saved.name ?? (fromCard || null);
+
+  try {
+    await submitRequest({
+      phone,
+      name: name ?? undefined,
+      wishes: saved.text ?? undefined,
+      source: 'telegram-бот',
+    });
+  } catch {
+    // Молчать нельзя: человек нажал кнопку и ждёт, что его записали.
+    await sendTelegramPlain(
+      chat,
+      'Номер не записался. Напишите его сюда сообщением — администратор увидит.',
+    );
+    return;
+  }
+
+  await sendTelegramPlain(chat, '✅ Записали. Если не ответим здесь — позвоним.');
+
+  for (const admin of await supportAdminIds()) {
+    await sendTelegram(admin, [
+      `📱 ${name ?? 'Без имени'} оставил(а) номер: ${phone}`,
+      saved.text ? `Обращение: ${saved.text}` : null,
+      'Заявка в кабинете: Входящее → Заявки клиентов.',
+    ].filter(Boolean).join('\n'));
+  }
+}
+
+/**
+ * Кнопки сводок: агент отметил прочтение или отложил, администратор просит
+ * обновить.
+ *
+ * Возвращает false, если нажата другая кнопка.
+ */
+async function handleDigestButton(callback: Callback): Promise<boolean> {
+  const id = callback.id;
+  const from = callback.from?.id;
+  const action = digestAction(String(callback.data ?? ''));
+  if (!action || !id || typeof from !== 'number') return false;
+
+  const chat = callback.message?.chat?.id;
+  const messageId = callback.message?.message_id;
+  const { day } = action;
+
+  /** Кнопки под сводкой — по тому, что уже отмечено. */
+  const redraw = async (buttons?: ReturnType<typeof digestButtons>) => {
+    if (typeof chat !== 'number' || typeof messageId !== 'number') return;
+    await editTelegramButtons(chat, messageId,
+      buttons ?? digestButtons(day, await digestMarks(from, day) ?? {}));
+  };
+
+  try {
+    if (action.kind === 'refresh') {
+      // Право — по списку получателей: он собран из нынешних администраторов.
+      const mine = (await teamDigestMessages(day)).some((m) => m.chat_id === from);
+      if (!mine) {
+        await answerTelegramCallback(id, 'Сводку по команде видит только администратор');
+        return true;
+      }
+      await refreshTeamDigest(day);
+      await answerTelegramCallback(id, 'Обновлено');
+      return true;
+    }
+
+    if (!await digestMarks(from, day)) {
+      await answerTelegramCallback(id, 'Этот Telegram не привязан к кабинету');
+      return true;
+    }
+
+    if (action.kind === 'back') {
+      await answerTelegramCallback(id);
+      await redraw();
+      return true;
+    }
+
+    if (action.kind === 'later' || action.kind === 'other' || action.kind === 'at') {
+      const at = action.kind === 'at' ? momentOf(day, action.time) : null;
+      // Для меню проверяем только день: время ещё не выбрано.
+      const problem = timeProblem(at ?? momentOf(day, '23:59'), day, new Date());
+      if (problem) {
+        await answerTelegramCallback(id, problem);
+        return true;
+      }
+      if (action.kind === 'later') {
+        await answerTelegramCallback(id);
+        await redraw(laterButtons(day, new Date()));
+      } else if (action.kind === 'other') {
+        await answerTelegramCallback(id);
+        await redraw();
+        if (typeof chat === 'number') await askTelegram(chat, askTime(day), 'например 14:30');
+      } else if (at) {
+        await remindDigestAt(from, day, at);
+        await answerTelegramCallback(id, `Напомню в ${clock(at)}`);
+        await redraw();
+        await refreshTeamDigest(day);
+      }
+      return true;
+    }
+
+    const read = await markDigestRead(from, day);
+    if (!read) return true;
+    await answerTelegramCallback(id, read.first
+      ? 'Отмечено. Хорошего дня!' : `Уже отмечено в ${clock(read.at)}`);
+    if (read.first) {
+      await redraw();
+      await refreshTeamDigest(day);
+    }
+  } catch (e) {
+    await answerTelegramCallback(id, explain(e));
+  }
+  return true;
+}
+
+/**
+ * Агент написал своё время в ответ на вопрос бота.
+ *
+ * Возвращает false, если это не ответ на тот вопрос. Стоит раньше
+ * поддержки: иначе «14:30» ушло бы администратору обращением.
+ */
+async function takeReminderTime(message: Message, from: number, chat: number): Promise<boolean> {
+  const day = askedDay(String(message.reply_to_message?.text ?? ''));
+  if (!day) return false;
+
+  if (!await digestMarks(from, day)) {
+    await sendTelegram(chat, 'Этот Telegram не привязан к кабинету.');
+    return true;
+  }
+
+  const now = new Date();
+  const at = parseTime(String(message.text ?? ''), day, now);
+  const problem = at ? timeProblem(at, day, now) : 'Не понял время.';
+
+  if (!at || problem) {
+    // Прошлый день переспрашивать незачем: ответ ничего не изменит.
+    if (timeProblem(momentOf(day, '23:59'), day, now)) await sendTelegram(chat, String(problem));
+    else await askTelegram(chat, `${problem}\n${askTime(day)}`, 'например 14:30');
+    return true;
+  }
+
+  await remindDigestAt(from, day, at);
+  await sendTelegram(chat, `Хорошо, напомню в ${clock(at)}.`);
+  await refreshTeamDigest(day);
+  return true;
 }
 
 /**
@@ -214,6 +440,35 @@ async function handleCallback(callback: Callback): Promise<void> {
   }
 }
 
+/**
+ * Объект ещё в силе: нажата кнопка под напоминанием.
+ *
+ * Нажатая кнопка исчезает, остальные остаются — видно, что ещё не
+ * отвечено. Оставшиеся берутся из самого сообщения: Telegram присылает
+ * его вместе с нажатием, и помнить письмо в базе незачем.
+ */
+async function handleActualButton(callback: Callback): Promise<boolean> {
+  const objectId = actualFrom(String(callback.data ?? ''));
+  const from = callback.from?.id;
+  if (!objectId || !callback.id || typeof from !== 'number') return false;
+
+  try {
+    const address = await confirmFromBot(from, objectId);
+    await answerTelegramCallback(callback.id, `Подтверждено: ${address}`);
+    const chat = callback.message?.chat?.id;
+    const messageId = callback.message?.message_id;
+    const rows = callback.message?.reply_markup?.inline_keyboard;
+    if (typeof chat === 'number' && typeof messageId === 'number' && rows) {
+      const left = rows.flat().filter((b) => b.callback_data && b.callback_data !== callback.data);
+      await editTelegramButtons(chat, messageId,
+        left.map((b) => [{ text: String(b.text ?? ''), data: String(b.callback_data) }]));
+    }
+  } catch (e) {
+    await answerTelegramCallback(callback.id, explain(e));
+  }
+  return true;
+}
+
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (!secret) {
@@ -236,7 +491,10 @@ export async function POST(request: Request) {
   }
 
   if (update.callback_query) {
-    await handleCallback(update.callback_query);
+    if (!await handleDigestButton(update.callback_query)
+      && !await handleActualButton(update.callback_query)) {
+      await handleCallback(update.callback_query);
+    }
     return Response.json({ ok: true });
   }
 
@@ -252,6 +510,17 @@ export async function POST(request: Request) {
   // В группе бот молчит. Обращение в поддержку — разговор один на один, и
   // пересылать админу всё, что пишут в общем чате, нельзя.
   if (message.chat?.type && message.chat.type !== 'private') {
+    return Response.json({ ok: true });
+  }
+
+  /* Номер — раньше всего остального: карточка контакта не текст, и в
+     поддержку её пересылать нечего. */
+  if (message.contact) {
+    await takePhone(message, from, chat);
+    return Response.json({ ok: true });
+  }
+
+  if (text && await takeReminderTime(message, from, chat)) {
     return Response.json({ ok: true });
   }
 

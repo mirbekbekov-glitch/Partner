@@ -27,16 +27,14 @@ export default async function EditObjectPage({
     <div className="crm-form-page">
       <h1>Редактирование объекта</h1>
       <p className="sub">{object.address}</p>
-      <div className="card">
-        {/* Без приведения типа. Раньше здесь стояло `as unknown as
-            ObjectDraft`, и оно скрывало настоящее расхождение: objectCard
-            отдавал снимки строкой с JSON, а форма ждала массив. Проверка
-            типов молчала, страница падала в браузере. Теперь objectCard
-            отдаёт массив, и приведение больше не нужно — а если тип снова
-            разойдётся, сборка скажет об этом вместо посетителя. */}
-        <ObjectForm action={updateObject} draft={object} mode="edit"
-                    agentPhone={me?.phone ?? null} />
-      </div>
+      {/* Без приведения типа. Раньше здесь стояло `as unknown as
+          ObjectDraft`, и оно скрывало настоящее расхождение: objectCard
+          отдавал снимки строкой с JSON, а форма ждала массив. Проверка
+          типов молчала, страница падала в браузере. Теперь objectCard
+          отдаёт массив, и приведение больше не нужно — а если тип снова
+          разойдётся, сборка скажет об этом вместо посетителя. */}
+      <ObjectForm action={updateObject} draft={object} mode="edit"
+                  agentPhone={me?.phone ?? null} />
     </div>
   );
 }

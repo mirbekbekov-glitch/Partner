@@ -1,5 +1,5 @@
 import 'server-only';
-import { isDbError } from './errors';
+import { isDbError, lostConnection } from './errors';
 
 /**
  * Отказ слоя доступа → фраза для агента.
@@ -15,6 +15,13 @@ import { isDbError } from './errors';
  */
 export function explain(e: unknown): string {
   if (isDbError(e)) return e.message;
+
+  // Не «не сохранилось»: ответ мог потеряться уже после записи.
+  if (lostConnection(e)) {
+    console.error('обрыв связи с базой', e);
+    return 'Связь с базой оборвалась, и сохранение не подтверждено. '
+      + 'Проверьте запись и, если изменений нет, повторите.';
+  }
 
   console.error('необработанная ошибка слоя доступа', e);
   return 'Не получилось. Попробуйте ещё раз, а если повторится — скажите администратору.';

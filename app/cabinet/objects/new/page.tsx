@@ -35,10 +35,8 @@ export default async function NewObjectPage({
         Объект, собственник и договор заводятся одной операцией: если что-то не
         пройдёт проверку, не создастся ничего.
       </p>
-      <div className="card">
-        <ObjectForm action={createObject} mode="create" agentPhone={me?.phone ?? null}
-                    owner={owner} />
-      </div>
+      <ObjectForm action={createObject} mode="create" agentPhone={me?.phone ?? null}
+                  owner={owner} />
     </div>
   );
 }

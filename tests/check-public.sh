@@ -17,9 +17,11 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Публичные страницы: всё в app/, кроме кабинета, входа, auth и api.
+# Публичные страницы: всё в app/, кроме кабинета, входа, auth, api и
+# входа проверяющих Meta (app/review): у него свой пароль, и публичного
+# там ничего нет.
 mapfile -t PUB < <(find "$ROOT/app" -name '*.tsx' -o -name '*.ts' \
-  | grep -v '/app/cabinet/' | grep -v '/app/login/' \
+  | grep -v '/app/cabinet/' | grep -v '/app/login/' | grep -v '/app/review/' \
   | grep -v '/app/auth/' | grep -v '/app/api/' | sort)
 
 # ...и свои модули, которые публичные страницы подключают.

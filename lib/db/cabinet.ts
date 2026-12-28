@@ -1,8 +1,10 @@
 import 'server-only';
+import { cache } from 'react';
+import { isStubName } from '@/lib/call-name';
 import { all, holders, jsonArray, one } from './sql';
 import { requireAgent } from './session';
 import { fromMinor } from './money';
-import { commissionShares, commissionTotal, parseRule, partnerAmount } from './commission';
+import { commissionShares, partnerNamed, commissionTotal, parseRule, partnerAmount } from './commission';
 import { panoramasFrom } from './panoramas';
 import { editsFrom } from './photo-edits';
 import {
@@ -12,14 +14,17 @@ import { publicPlace } from '../address';
 import { streetPatterns } from '../street-renames';
 import { normalizePhone, searchText } from './normalize';
 import { captionsFrom } from '../photo-captions';
-import { PAGE_SIZE } from '../list-params';
+import { EXPORT_LIMIT, PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
+import { fromHouse } from './house-import';
+import { HOUSE_GAP, HOUSE_PRICE, type HouseGap } from '../house-gap';
 import {
   judge, nearNote, type Criterion, type MatchObject,
   type Requirement as MatchRequirement,
 } from '../match/requirement';
 import { usdRate } from './fx';
+import { maskPhones } from '../requirement-title';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -49,14 +54,14 @@ type Params = (string | number)[];
  * запросах считаются вручную, и ещё два сдвинули бы всю нумерацию. Оба
  * значения целые и обрезаны по границам, подставить через них нечего.
  *
- * Верхняя граница размера страницы — 5000. Столько берёт выгрузка в CSV:
+ * Верхняя граница размера страницы — EXPORT_LIMIT, выгрузка в CSV:
  * файл должен содержать весь список, а не его первую страницу. Страницы
  * кабинета просят двадцать, и граница защищает не от злого умысла, а от
  * случайного большого числа в адресе: размер приходит из кода, а не из
  * строки запроса.
  */
 function limitOffset(page?: number | null, perPage?: number | null) {
-  const size = Math.min(Math.max(Math.trunc(perPage ?? PAGE_SIZE) || PAGE_SIZE, 1), 5000);
+  const size = Math.min(Math.max(Math.trunc(perPage ?? PAGE_SIZE) || PAGE_SIZE, 1), EXPORT_LIMIT);
   const p = Math.min(Math.max(Math.trunc(page ?? 1) || 1, 1), 100_000);
   return `limit ${size} offset ${(p - 1) * size}`;
 }
@@ -198,6 +203,8 @@ export async function contactList(
   page?: number | null,
   role?: string | null,
   perPage?: number | null,
+  /** mine — кого привёл я; open — у кого есть потребность в работе. */
+  only: { mine?: boolean; open?: boolean } = {},
 ): Promise<Page<ContactListItem>> {
   const me = await asker();
   const visible = contactVisible('c', me.id, me.admin);
@@ -231,6 +238,13 @@ export async function contactList(
   if (role?.trim()) {
     filter += ` and c.roles like ?${params.length + 1}`;
     params.push(`%"${role.trim()}"%`);
+  }
+
+  if (only.mine) filter += ' and c.owner_agent_id = ?1';
+  // То же условие, что у числа «в работе» в строке списка.
+  if (only.open) {
+    filter += ` and exists (select 1 from requirements r where r.contact_id = c.id
+                 and r.status not in ('closed', 'lost'))`;
   }
 
   const rows = await all<Omit<ContactListItem, 'roles' | 'mine'> & {
@@ -277,20 +291,31 @@ export async function contactObjects(contactId: string) {
   const me = await asker();
   const visible = contactVisible('c', me.id, me.admin);
 
-  return all<{
+  // Сделка и договор — из самой базы. Их здесь не было, страница приводила
+  // тип силой, и у каждого собственника любой объект был подписан
+  // «аренда, нет договора».
+  const rows = await all<{
     object_id: string; ownership_role: string; share: number | null;
-    address: string; price: number; currency: string; publication_state: string;
+    address: string; deal_type: string; price: number; currency: string;
+    publication_state: string; withdrawn_reason: string | null;
+    active_mandate_id: string | null; confirmed: number | null;
   }>(
     `select oo.object_id, oo.role as ownership_role, oo.share,
-            o.address, o.price_minor / 100.0 as price, o.currency,
-            o.publication_state
+            o.address, o.deal_type, o.price_minor / 100.0 as price, o.currency,
+            o.publication_state, o.withdrawn_reason,
+            m.id as active_mandate_id, m.contract_confirmed as confirmed
        from object_ownerships oo
        join objects o on o.id = oo.object_id
        join contacts c on c.id = oo.contact_id
+       left join mandates m on m.object_id = o.id and m.status = 'active'
       where oo.contact_id = ?2 and ${visible.sql}
       order by o.created_at desc`,
     me.id, contactId,
   );
+
+  return rows.map(({ confirmed, ...r }) => ({
+    ...r, contract_confirmed: confirmed === null ? null : confirmed === 1,
+  }));
 }
 
 /**
@@ -317,6 +342,14 @@ export async function contactDuplicates(): Promise<Array<{
   // вышло бы полмиллиона сравнений ради пятидесяти строк.
   const bySurname = new Map<string, Array<{ id: string; name: string }>>();
   for (const c of mine) {
+    /* ЗАГЛУШКИ В СРАВНЕНИИ НЕ УЧАСТВУЮТ. «Без имени» стоит у 3816
+       контактов, и для этого перебора они все — однофамильцы: группа по
+       ключу «без» набирала полсотни пар из одних заглушек и выбирала
+       квоту целиком, так что настоящие дубликаты до списка не доходили.
+       Хуже того, окно в тысячу имён отсортировано по имени и упиралось в
+       ту же «Б»: у агента с 5213 контактами в него попадало 375 заглушек,
+       а всё, что по алфавиту дальше, не проверялось вовсе. */
+    if (isStubName(c.name)) continue;
     const key = nameKey(c.name).split(' ')[0] ?? '';
     if (!key) continue;
     const group = bySurname.get(key);
@@ -377,10 +410,12 @@ export type ObjectListItem = {
   commission_total: number | null;
   can_edit: boolean;
   leads_new: number;
-  /** Сколько получит агент, который приведёт покупателя. */
+  /** Сколько получит агент, который приведёт покупателя. Пусто — условие не названо. */
   partner_amount: number | null;
-  /** Названный процент от сделки. Пусто — половина комиссии, по старому правилу. */
+  /** Названный процент от сделки. */
   partner_rate: number | null;
+  /** Или названная сумма. Пусты оба — условие не названо. */
+  partner_fee_minor: number | null;
   /**
    * Чего не хватает объявлению для house.kg. Пусто — уйдёт.
    *
@@ -390,6 +425,17 @@ export type ObjectListItem = {
    * Считает тот же missingFields, которым строится сам фид.
    */
   feed_gaps: string[];
+  /**
+   * Объявление привезено с house.kg и назад туда не уходит.
+   *
+   * Отдельно от feed_gaps, потому что это другое утверждение: пробелов в
+   * карточке может не быть вовсе, а на площадку объявление всё равно не
+   * поедет — оно там уже стоит. Заполнять агенту нечего, и говорить ему
+   * «не хватает» было бы неправдой.
+   */
+  on_house: boolean;
+  /** Чем расходится со своим объявлением на house.kg. */
+  house_gap: HouseGap | null;
 };
 
 export type ObjectSource = 'mine' | 'org' | 'others' | 'all';
@@ -437,6 +483,7 @@ export type ObjectQuery = {
    * проверять. Отсюда и срез.
    */
   stale?: boolean;
+  house?: boolean;
 };
 
 /** Сколько дней объявление живёт на доверии, прежде чем его перепроверить. */
@@ -471,6 +518,8 @@ export function objectFilter(
     where.push(`o.publication_state = 'published'
                 and o.actual_at < datetime('now', '-${STALE_DAYS} days')`);
   }
+
+  if (query.house) where.push(`${HOUSE_GAP} is not null`);
 
   // Срез идёт ПОСЛЕ состояния и не спорит с ним: страница, выбравшая
   // состояние руками, присылает view 'all'.
@@ -648,6 +697,7 @@ export async function objectList(query: {
   source?: ObjectSource;
   agentId?: string | null;
   stale?: boolean;
+  house?: boolean;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;
@@ -662,15 +712,18 @@ export async function objectList(query: {
 
   const rows = await all<
     Omit<ObjectListItem,
-      'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos' | 'feed_gaps'>
+      'can_edit' | 'contract_confirmed' | 'commission_total' | 'photos'
+      | 'feed_gaps' | 'on_house'>
     // Поля площадки приходят из запроса ровно тем составом, который
     // спрашивает missingFields: ссылкой на FeedCandidate, а не копией
     // списка — копия разошлась бы с ним при первой же новой проверке.
     & Omit<FeedCandidate, 'photos'> & {
       can_edit: number; contract_confirmed: number | null;
-      price_minor: number; commission_rule: string | null; partner_rate: number | null;
+      price_minor: number; commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
       total_count: number;
       photos: string;
+      /** Откуда карточка: по нему видно привезённое с площадки. */
+      source: string | null;
     }
   >(
     `select o.id, o.kind, o.deal_type, ${addressColumn('o', exact)} as address,
@@ -679,7 +732,7 @@ export async function objectList(query: {
             o.publication_state, o.withdrawn_reason, o.published_at, o.actual_at, o.created_at,
             m.id as mandate_id,
             coalesce(m.contract_confirmed, 0) as contract_confirmed,
-            m.listing_agent_id, m.commission_rule, m.partner_rate,
+            m.listing_agent_id, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             la.full_name as listing_agent_name,
             org.name as organization_name,
             ra.full_name as responsible_name,
@@ -715,6 +768,10 @@ export async function objectList(query: {
             o.floors_total, o.latitude, o.longitude, o.region,
             o.building_type, o.serie, o.land_area, o.rental_term,
             o.commercial_type, o.room_location, o.parking_type,
+            -- Источник: по нему строка говорит «уже на house.kg» вместо
+            -- перечня пробелов, которых агенту не закрыть.
+            o.source,
+            ${HOUSE_GAP} as house_gap,
             (${editable.sql}) as can_edit,
             (select count(*) from leads l
               where l.object_id = o.id and l.status = 'new') as leads_new,
@@ -764,15 +821,20 @@ export async function objectList(query: {
     ),
     // Комиссия партнёру — то, ради чего в список заглядывает чужой
     // агент: она решает, звонить ему по этому объекту или нет.
-    partner_amount: fromMinor(commissionShares(
+    partner_amount: !partnerNamed(r) ? null : fromMinor(commissionShares(
       commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
-      { priceMinor: r.price_minor, rate: r.partner_rate },
+      { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor },
     ).closing),
     partner_rate: r.partner_rate,
+    partner_fee_minor: r.partner_fee_minor,
     // Пробелы для house.kg — тем же missingFields, которым строится фид и
     // которым карточка объекта показывает строку «Выгрузка». Снимки ему
     // нужны разобранными, а не строкой из D1.
-    feed_gaps: missingFields({ ...r, photos: jsonArray<string>(r.photos) }),
+    feed_gaps: fromHouse(r.source)
+      ? [] : missingFields({ ...r, photos: jsonArray<string>(r.photos) }),
+    // Привезённое с house.kg назад не выгружается — тем же признаком,
+    // которым его отсеивает сам фид.
+    on_house: fromHouse(r.source),
     })),
   };
 }
@@ -923,7 +985,9 @@ export async function linkableObjects() {
  * Отдавать наружу сырую строку значит ждать, что об этом вспомнит каждый
  * вызывающий — один уже не вспомнил.
  */
-export async function objectCard(id: string) {
+// Помнится на одну отрисовку: объект спрашивают и заголовок вкладки, и
+// сама карточка.
+export const objectCard = cache(async (id: string) => {
   const me = await asker();
   const exact = addressExact('o', me.id, me.admin);
   // Собственник — под инвариантом 4, как в списке объектов. Карточка
@@ -944,7 +1008,7 @@ export async function objectCard(id: string) {
     // Поля выгрузки: карточка их показывает и форма правит.
     latitude: number | null; longitude: number | null;
     region: string | null; district: string | null; micro_district: string | null;
-    house_number: string | null; building_type: string | null; serie: string | null;
+    house_number: string | null; landmark: string | null; building_type: string | null; serie: string | null;
     land_area: number | null; rental_term: string | null;
     commercial_type: string | null; room_location: string | null;
     parking_type: string | null; build_year: number | null;
@@ -955,18 +1019,30 @@ export async function objectCard(id: string) {
     owner_phone: string | null; has_owner: number;
     intake_stage: string; intake_lost_reason: string | null;
     created_by_name: string | null; responsible_name: string | null;
+    // Записка для своих и признак того, что адрес виден точным. Оба — под
+    // ОДНИМ правилом addressExact: это одна и та же тайна агентства, и
+    // двух правил к ней быть не должно.
+    private_note: string | null; address_exact: number;
+    /** Откуда карточка. По нему строка «Выгрузка» знает про дубль. */
+    source: string | null;
+    house_gap: HouseGap | null; house_price: number | null; house_checked_at: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
             o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
+            case when ${exact.sql} then o.private_note end as private_note,
+            (${exact.sql}) as address_exact,
             o.rooms, o.area,
             o.floor, o.floors_total, o.price_minor / 100.0 as price, o.currency,
             o.photos, o.photo_captions, o.description, o.publication_state,
             o.withdrawn_reason,
             o.published_at, o.actual_at, o.created_by_agent_id,
             o.latitude, o.longitude, o.region, o.district, o.micro_district,
-            o.house_number, o.building_type, o.serie, o.land_area,
+            o.house_number, o.landmark, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
             o.build_year, o.panoramas, o.photo_edits,
+            o.source,
+            ${HOUSE_GAP} as house_gap, ${HOUSE_PRICE} as house_price,
+            (select checked_at from house_checks h where h.object_id = o.id) as house_checked_at,
             o.intake_stage, o.intake_lost_reason,
             (select case when ${visible.sql} then c.id end
                from object_ownerships ow
@@ -1016,7 +1092,7 @@ export async function objectCard(id: string) {
     panoramas: panoramasFrom(row.panoramas),
     edits: editsFrom(row.photo_edits),
   };
-}
+});
 
 /**
  * ВСЕ ЛЮДИ ОБЪЕКТА — не только собственник.
@@ -1058,11 +1134,12 @@ export async function activeMandateOf(objectId: string) {
   const row = await one<{
     id: string; kind: string; contract_confirmed: number; valid_to: string | null;
     document_url: string | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
+    listing_agent_id: string | null;
     price_minor: number; deal_type: 'rent' | 'sale'; currency: string;
   }>(
     `select m.id, m.kind, m.contract_confirmed, m.valid_to, m.document_url,
-            m.commission_rule, m.partner_rate,
+            m.commission_rule, m.partner_rate, m.partner_fee_minor, m.listing_agent_id,
             o.price_minor, o.deal_type, o.currency
        from mandates m
        join objects o on o.id = m.object_id
@@ -1074,7 +1151,7 @@ export async function activeMandateOf(objectId: string) {
   // Комиссия считается от ТЕКУЩЕЙ цены: записывать её некуда — объект
   // ещё не продан, и записанная сумма означала бы, что деньги поделены.
   const base = commissionTotal(row.deal_type, row.price_minor, parseRule(row.commission_rule));
-  const shares = commissionShares(base, { priceMinor: row.price_minor, rate: row.partner_rate });
+  const shares = commissionShares(base, { priceMinor: row.price_minor, rate: row.partner_rate, fee: row.partner_fee_minor });
 
   // Процент комиссии для формы: в колонке лежит правило, а человек
   // вводит процент. При аренде правило хранит долю месяца (0.5), а
@@ -1090,7 +1167,7 @@ export async function activeMandateOf(objectId: string) {
     // Итог — тот, что сходится с долями: обещано партнёру больше нашей
     // комиссии, и итогом становится обещанное.
     commission_total: fromMinor(shares.total),
-    partner_amount: fromMinor(shares.closing),
+    partner_amount: partnerNamed(row) ? fromMinor(shares.closing) : null,
     commission_percent,
   };
 }
@@ -1112,9 +1189,10 @@ export async function objectMatches(objectId: string) {
     match_status: string; showing_at: string | null;
     rejection_reason: string | null; closing_agent_name: string | null;
     deal_type: 'rent' | 'sale'; budget_min: number | null; budget_max: number | null;
+    budget_currency: string;
     zones: string; rooms_wanted: string; requirement_status: string;
     client_name: string | null; price_minor: number; commission_rule: string | null;
-    partner_rate: number | null;
+    partner_rate: number | null; partner_fee_minor: number | null;
     deal_id: string | null; deal_status: string | null;
     deal_total: number | null; deal_listing: number | null; deal_closing: number | null;
     can_lead: number;
@@ -1124,11 +1202,11 @@ export async function objectMatches(objectId: string) {
             ca.full_name as closing_agent_name,
             r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms as rooms_wanted, r.status as requirement_status,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
-            o.price_minor, m.commission_rule, m.partner_rate,
+            o.price_minor, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             d.id as deal_id, d.status as deal_status,
             d.commission_total_minor as deal_total,
             d.listing_share_minor as deal_listing,
@@ -1153,7 +1231,7 @@ export async function objectMatches(objectId: string) {
       : commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule));
     const shares = fixed
       ? { listing: r.deal_listing, closing: r.deal_closing }
-      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate });
+      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor });
 
     return {
       ...r,
@@ -1185,13 +1263,13 @@ export async function openRequirements(dealType?: string | null) {
      исключения для выпадающего списка. */
   return all<{
     id: string; deal_type: string; budget_min: number | null;
-    budget_max: number | null; zones: string; kinds: string;
+    budget_max: number | null; budget_currency: string; zones: string; kinds: string;
     area_min: number | null; area_max: number | null;
     client_name: string | null;
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
-            r.budget_max_minor / 100.0 as budget_max,
+            r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.kinds, r.area_min, r.area_max,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name
@@ -1219,6 +1297,9 @@ export type RequirementListItem = {
   area_max: number | null;
   purpose: string | null;
   deadline: string | null;
+  /** Комиссия по закрытой: в копейках, как лежит в базе. */
+  fee_minor: number | null;
+  fee_currency: string | null;
   status: string;
   created_at: string;
   updated_at: string;
@@ -1311,6 +1392,13 @@ function personSearch(
  * её исход главнее этапа; без этапа колонка следует из статуса.
  */
 const DEMAND_STAGE = (r: string) => `case
+    -- Отчего проиграли — не колонка на доске: «нашли сами» это
+    -- проигранная сделка, а не пятое состояние рядом с ней. Причина
+    -- достаётся отбором, и отбор смотрит на саму колонку stage, а не
+    -- на это выражение.
+    -- Повторяет demandStageOf в lib/request-labels.ts: разъедутся —
+    -- доска и карточка заявки скажут про неё разное.
+    when ${r}.stage in ('refused', 'self_found') then 'lost'
     when ${r}.status in ('in_deal', 'closed', 'lost') then ${r}.status
     when ${r}.stage is not null then ${r}.stage
     when ${r}.status = 'in_showings' then 'showings'
@@ -1319,6 +1407,7 @@ const DEMAND_STAGE = (r: string) => `case
 
 export async function requirementList(query: {
   status?: string | null;
+  stages?: string[] | null;
   deal?: string | null;
   zone?: string | null;
   q?: string | null;
@@ -1332,9 +1421,13 @@ export async function requirementList(query: {
   areaFrom?: number | null;
   areaTo?: number | null;
   rooms?: number | null;
+  /** Чего не записано: any, budget, zone, area, kind. */
+  gap?: string | null;
   mine?: boolean;
   /** Кто ведёт заявку. */
   agentId?: string | null;
+  /** Чьи потребности: клиент, а не его имя — тёзок в базе тысячи. */
+  contactId?: string | null;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;
@@ -1347,7 +1440,19 @@ export async function requirementList(query: {
   const where: string[] = ['1 = 1'];
   let n = 1;
 
-  if (query.status) { where.push(`r.status = ?${++n}`); params.push(query.status); }
+  /* СТАТУС. «Нашли сами» и «отказ от сотрудничества» — не отдельные
+     статусы в базе, а этапы при статусе lost, и в отборе ведут себя как
+     статусы: иначе найти эти заявки нечем. Отвал отбирается БЕЗ них —
+     он остаётся тем, что пришло из Битрикса со своей причиной. */
+  if (query.status === 'refused' || query.status === 'self_found') {
+    where.push(`r.stage = ?${++n}`); params.push(query.status);
+  } else if (query.status === 'lost') {
+    where.push(
+      `r.status = 'lost' and coalesce(r.stage, '') not in ('refused', 'self_found')`,
+    );
+  } else if (query.status) {
+    where.push(`r.status = ?${++n}`); params.push(query.status);
+  }
   if (query.deal)   { where.push(`r.deal_type = ?${++n}`); params.push(query.deal); }
 
   // Район — внутри JSON-массива зон. like по тексту массива: зон у
@@ -1373,6 +1478,16 @@ export async function requirementList(query: {
   if (query.stage) {
     where.push(`${DEMAND_STAGE('r')} = ${mark()}`);
     params.push(query.stage);
+  }
+
+  /* Несколько этапов одной колонкой. Нужно одним завершённым: провал
+     записан тремя этапами — «нашли сами», «отказ от сотрудничества» и
+     старые строки без названного исхода, — а в воронке это одна
+     колонка. Три запроса по 60 дали бы не последние 60 проигранных, а
+     по 60 каждого вида. */
+  if (query.stages?.length) {
+    where.push(`${DEMAND_STAGE('r')} in (${query.stages.map(() => mark()).join(', ')})`);
+    params.push(...query.stages);
   }
 
   /* ВИД НЕДВИЖИМОСТИ. Пустой массив значит «вида нет» — это отдельное
@@ -1426,14 +1541,32 @@ export async function requirementList(query: {
     params.push(query.rooms);
   }
 
+  /* НЕ ЗАПОЛНЕНО. Правило то же, что пишет «не хватает» на карточке и
+     доске (missingTerms). Закрытые и проигранные не показываем, пока их
+     не назвали статусом: дозаполнять их никто не станет, а их четыре
+     тысячи против тысячи живых. */
+  if (query.gap) {
+    const no: Record<string, string> = {
+      budget: '(r.budget_min_minor is null and r.budget_max_minor is null)',
+      zone: `coalesce(r.zones, '[]') = '[]'`,
+      area: '(r.area_min is null and r.area_max is null)',
+      kind: `coalesce(r.kinds, '[]') = '[]'`,
+    };
+    const one = no[query.gap];
+    where.push(one ?? `(${Object.values(no).join(' or ')})`);
+    if (!query.status && !query.stage) where.push(`r.status not in ('closed', 'lost')`);
+  }
+
   if (query.mine) where.push('r.agent_id = ?1');
   if (query.agentId) { where.push(`r.agent_id = ${mark()}`); params.push(query.agentId); }
+  if (query.contactId) { where.push(`r.contact_id = ${mark()}`); params.push(query.contactId); }
 
   const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
     zones: string; rooms: string; kinds: string; mine: number; total_count: number;
   }>(
     `select r.id, r.deal_type,
             r.budget_min_minor / 100.0 as budget_min,
+            r.fee_minor, r.fee_currency,
             r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.area_min, r.area_max, r.purpose,
             r.deadline, r.status, r.created_at, r.updated_at,
@@ -1488,6 +1621,11 @@ export async function requirementList(query: {
     total: rows[0]?.total_count ?? 0,
     rows: rows.map((r) => ({
       ...r,
+      /* НОМЕР ВНУТРИ ТЕКСТА — за тем же условием, что имя и телефон
+         (инвариант 4). Здесь, а не на экранах: отсюда берут доска,
+         список и выгрузка, а доска ещё и уходит строками в браузер. */
+      requirements_text: r.client_name === null && r.requirements_text
+        ? maskPhones(r.requirements_text) : r.requirements_text,
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
       kinds: jsonArray<string>(r.kinds),
@@ -1507,8 +1645,12 @@ export async function requirementCard(id: string) {
     zones: string; rooms: string; kinds: string; deadline: string | null;
     area_min: number | null; area_max: number | null; purpose: string | null;
     requirements_text: string | null; agent_id: string; status: string;
+    activity: string | null; subkinds: string; needs: string;
+    source_object_id: string | null; source_object_label: string | null;
+    fee_minor: number | null; fee_currency: string | null; closed_at: string | null;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; client_phone: string | null;
+    client_telegram: string | null;
     agent_name: string | null; origin_at: string | null; stage: string;
     tracked: number; tracked_checked_at: string | null;
   }>(
@@ -1517,7 +1659,9 @@ export async function requirementCard(id: string) {
             r.budget_max_minor / 100.0 as budget_max, r.budget_currency,
             r.zones, r.rooms, r.kinds, r.deadline,
             r.area_min, r.area_max, r.purpose,
-            r.requirements_text, r.agent_id,
+            r.requirements_text, r.activity, r.subkinds, r.needs,
+            r.source_object_id, so.address as source_object_label,
+            r.fee_minor, r.fee_currency, r.closed_at, r.agent_id,
             r.status, r.closed_reason, r.created_at, r.updated_at,
             r.tracked, r.tracked_checked_at, r.origin_at,
             ${DEMAND_STAGE('r')} as stage,
@@ -1530,9 +1674,16 @@ export async function requirementCard(id: string) {
                       (select cp.phone from contact_phones cp
                         where cp.contact_id = c.id
                         order by cp.is_primary desc limit 1) end
-               from contacts c where c.id = r.contact_id) as client_phone
+               from contacts c where c.id = r.contact_id) as client_phone,
+            -- Ник для Telegram за тем же условием, что имя и номер: это
+            -- такой же способ связаться с человеком (инвариант 4).
+            (select case when ${visible.sql} then c.telegram end
+               from contacts c where c.id = r.contact_id) as client_telegram
        from requirements r
        left join agents ag on ag.id = r.agent_id
+       -- Объявление, по которому позвонили; left join, потому что его
+       -- могли удалить, а связь в строке осталась.
+       left join objects so on so.id = r.source_object_id
       where r.id = ?2`,
     me.id, id,
   );
@@ -1542,6 +1693,8 @@ export async function requirementCard(id: string) {
     zones: jsonArray<string>(row.zones),
     rooms: jsonArray<number>(row.rooms),
     kinds: jsonArray<string>(row.kinds),
+    subkinds: jsonArray<string>(row.subkinds),
+    needs: jsonArray<string>(row.needs),
   };
 }
 
@@ -1558,7 +1711,7 @@ export async function requirementMatches(requirementId: string) {
     price: number; price_minor: number; currency: string;
     publication_state: string; actual_at: string; deal_type: 'rent' | 'sale';
     mandate_id: string | null; contract_confirmed: number | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_name: string | null;
     owner_name: string | null; deal_id: string | null; deal_status: string | null;
     deal_total: number | null; deal_listing: number | null; deal_closing: number | null;
@@ -1569,7 +1722,7 @@ export async function requirementMatches(requirementId: string) {
             o.address, o.zone, o.rooms, o.area, o.floor,
             o.price_minor / 100.0 as price, o.price_minor, o.currency,
             o.publication_state, o.actual_at, o.deal_type,
-            m.id as mandate_id, m.contract_confirmed, m.commission_rule, m.partner_rate,
+            m.id as mandate_id, m.contract_confirmed, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             la.full_name as listing_agent_name,
             (select case when ${visible.sql} then c.name end
                from object_ownerships oo join contacts c on c.id = oo.contact_id
@@ -1598,7 +1751,7 @@ export async function requirementMatches(requirementId: string) {
       : commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule));
     const shares = fixed
       ? { listing: r.deal_listing, closing: r.deal_closing }
-      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate });
+      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor });
 
     return {
       ...r,
@@ -1615,11 +1768,12 @@ export async function requirementMatches(requirementId: string) {
 export async function matchableObjects(dealType: string) {
   await asker();
   return all<{
-    id: string; address: string; zone: string | null; rooms: number | null;
-    price: number; currency: string;
+    id: string; address: string; zone: string | null; kind: string;
+    rooms: number | null; area: number | null;
+    price: number; currency: string; publication_state: string;
   }>(
-    `select o.id, o.address, o.zone, o.rooms,
-            o.price_minor / 100.0 as price, o.currency
+    `select o.id, o.address, o.zone, o.kind, o.rooms, o.area,
+            o.price_minor / 100.0 as price, o.currency, o.publication_state
        from objects o
       where o.deal_type = ? and o.publication_state <> 'withdrawn'
       order by o.actual_at desc limit 200`,
@@ -1709,39 +1863,45 @@ export async function demandFor(objectId: string): Promise<{
   }[];
   tooDear: { count: number; topBudgetMinor: number } | null;
 } | null> {
-  await asker();
+  const me = await asker();
+  const visible = contactVisible('c', me.id, me.admin);
 
-  const o = await one<{
-    deal_type: 'rent' | 'sale'; kind: string; address: string; zone: string | null;
+  // Три запроса разом: вид сделки заявкам подсказывает сама база, а не
+  // ответ на первый запрос, и ждать его не нужно.
+  const objectSoon = one<{
+    deal_type: 'rent' | 'sale'; kind: string; subkind: string | null;
+    address: string; zone: string | null;
     rooms: number | null; area: number | null; price: number; currency: string;
   }>(
-    `select deal_type, kind, address, zone, rooms, area,
+    `select deal_type, kind, subkind, address, zone, rooms, area,
             price_minor / 100.0 as price, currency
        from objects where id = ?`,
     objectId,
   );
-  if (!o) return null;
 
-  const me = await asker();
-  const visible = contactVisible('c', me.id, me.admin);
-
-  const rows = await all<{
+  const rowsSoon = all<{
     id: string; budget_min_minor: number | null; budget_max_minor: number | null;
     budget_currency: string; zones: string; rooms: string; kinds: string;
-    area_min: number | null; area_max: number | null; client_name: string | null;
+    subkinds: string; area_min: number | null; area_max: number | null;
+    client_name: string | null;
   }>(
     `select r.id, r.budget_min_minor, r.budget_max_minor, r.budget_currency,
-            r.zones, r.rooms, r.kinds, r.area_min, r.area_max,
+            r.zones, r.rooms, r.kinds, r.subkinds, r.area_min, r.area_max,
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name
        from requirements r
-      where r.deal_type = ? and r.status not in ('closed', 'lost')`,
-    ...visible.params, o.deal_type,
+      where r.deal_type = (select deal_type from objects where id = ?)
+        and r.status not in ('closed', 'lost')`,
+    ...visible.params, objectId,
   );
 
-  const rate = (await usdRate())?.som_per_unit ?? null;
+  const [o, rows, usd] = await Promise.all([objectSoon, rowsSoon, usdRate()]);
+  if (!o) return null;
+
+  const rate = usd?.som_per_unit ?? null;
   const obj: MatchObject = {
-    deal_type: o.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+    deal_type: o.deal_type, kind: o.kind, subkind: o.subkind,
+    address: o.address, zone: o.zone,
     rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
   };
 
@@ -1759,6 +1919,7 @@ export async function demandFor(objectId: string): Promise<{
       zones: jsonArray<string>(r.zones),
       rooms: jsonArray<number>(r.rooms),
       kinds: jsonArray<string>(r.kinds),
+      subkinds: jsonArray<string>(r.subkinds),
       areaMin: r.area_min,
       areaMax: r.area_max,
     };
@@ -1839,11 +2000,11 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     deal_type: 'rent' | 'sale';
     budget_min_minor: number | null; budget_max_minor: number | null;
     budget_currency: string;
-    zones: string; rooms: string; kinds: string;
+    zones: string; rooms: string; kinds: string; subkinds: string;
     area_min: number | null; area_max: number | null;
   }>(
     `select deal_type, budget_min_minor, budget_max_minor, budget_currency,
-            zones, rooms, kinds, area_min, area_max
+            zones, rooms, kinds, subkinds, area_min, area_max
        from requirements where id = ?`,
     requirementId,
   );
@@ -1857,6 +2018,7 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     zones: jsonArray<string>(r.zones),
     rooms: jsonArray<number>(r.rooms),
     kinds: jsonArray<string>(r.kinds),
+    subkinds: jsonArray<string>(r.subkinds),
     areaMin: r.area_min,
     areaMax: r.area_max,
   };
@@ -1866,6 +2028,7 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     + (req.zones.length ? 1 : 0)
     + (req.rooms.length ? 1 : 0)
     + (req.kinds.length ? 1 : 0)
+    + ((req.subkinds ?? []).length ? 1 : 0)
     + (req.areaMin !== null || req.areaMax !== null ? 1 : 0);
 
   // Ни одного условия — подбирать не по чему, и выдавать весь каталог
@@ -1878,10 +2041,11 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
   // выше, со своим статусом.
   const rows = await all<{
     id: string; address: string; zone: string | null; kind: string;
+    subkind: string | null;
     rooms: number | null; area: number | null; price: number; currency: string;
     actual_at: string; listing_agent_name: string | null;
   }>(
-    `select o.id, o.address, o.zone, o.kind, o.rooms, o.area,
+    `select o.id, o.address, o.zone, o.kind, o.subkind, o.rooms, o.area,
             o.price_minor / 100.0 as price, o.currency, o.actual_at,
             ag.full_name as listing_agent_name
        from objects o
@@ -1905,7 +2069,8 @@ export async function pickForRequirement(requirementId: string): Promise<Pick | 
     if (rate === null && o.currency !== 'USD') rateMissing = true;
 
     const obj: MatchObject = {
-      deal_type: r.deal_type, kind: o.kind, address: o.address, zone: o.zone,
+      deal_type: r.deal_type, kind: o.kind, subkind: o.subkind,
+      address: o.address, zone: o.zone,
       rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
     };
     const v = judge(req, obj, rate);
@@ -2044,7 +2209,7 @@ export async function dealList(
     failure_reason: string | null;
     commission_total_minor: number | null;
     listing_share_minor: number | null; closing_share_minor: number | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_name: string | null; closing_agent_name: string | null;
     client_name: string | null; can_act: number;
     created_at: string; closed_at: string | null; moved_at: string | null;
@@ -2053,7 +2218,7 @@ export async function dealList(
             (select max(a.at) from audit_log a
               where a.entity_type = 'deals' and a.entity_id = d.id
                 and json_extract(a.diff, '$.status') is not null) as moved_at,
-            d.final_price_minor, o.price_minor, o.currency, m.commission_rule, m.partner_rate,
+            d.final_price_minor, o.price_minor, o.currency, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             d.failure_reason,
             d.commission_total_minor, d.listing_share_minor, d.closing_share_minor,
             la.full_name as listing_agent_name,
@@ -2092,7 +2257,7 @@ export async function dealList(
                         parseRule(r.commission_rule));
     const shares = fixed
       ? { listing: r.listing_share_minor, closing: r.closing_share_minor }
-      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate });
+      : commissionShares(total, { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor });
 
     return {
       id: r.id,
@@ -2139,7 +2304,7 @@ export async function dealCard(id: string) {
     object_id: string; requirement_id: string; match_id: string; mandate_id: string;
     address: string; deal_type: 'rent' | 'sale'; zone: string | null;
     rooms: number | null; object_price_minor: number; currency: string;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
     listing_agent_name: string | null; closing_agent_name: string | null;
     commission_total_minor: number | null; listing_share_minor: number | null;
     closing_share_minor: number | null;
@@ -2150,7 +2315,7 @@ export async function dealCard(id: string) {
     `select d.id, d.status, d.created_at, d.closed_at, d.final_price_minor,
             d.failure_reason, d.object_id, d.requirement_id, d.match_id,
             d.mandate_id, o.address, o.deal_type, o.zone, o.rooms,
-            o.price_minor as object_price_minor, o.currency, m.commission_rule, m.partner_rate,
+            o.price_minor as object_price_minor, o.currency, m.commission_rule, m.partner_rate, m.partner_fee_minor,
             la.full_name as listing_agent_name,
             ca.full_name as closing_agent_name,
             d.commission_total_minor, d.listing_share_minor, d.closing_share_minor,
@@ -2192,7 +2357,7 @@ export async function dealCard(id: string) {
   const shares = fixed
     ? { listing: row.listing_share_minor, closing: row.closing_share_minor }
     : commissionShares(total, {
-      priceMinor: row.final_price_minor ?? row.object_price_minor, rate: row.partner_rate,
+      priceMinor: row.final_price_minor ?? row.object_price_minor, rate: row.partner_rate, fee: row.partner_fee_minor,
     });
 
   return {
@@ -2229,9 +2394,13 @@ export type ActivityItem = {
   entity_title: string | null;
   /** Вложения записи: снимки переписок, фото с осмотра, документы. */
   files?: ActivityFile[];
+  mentions?: ActivityMention[];
 };
 
 export type ActivityFile = { id: string; note: string | null; mine: boolean };
+
+/** Кто отмечен в записи и дошло ли до него. */
+export type ActivityMention = { id: string; name: string; delivered: boolean };
 
 /** Заголовок сущности, к которой привязана активность. */
 const ENTITY_TITLE = `case a.entity_type
@@ -2314,7 +2483,7 @@ export async function activityFeed(
   // у записи их может быть несколько, и join размножил бы саму запись.
   // Проверять права на вложения отдельно не нужно: записи здесь уже
   // прошли проверку видимости, а вложение видно тем же, кому запись.
-  const files = await all<{ id: string; entity_id: string; note: string | null;
+  const filesSoon = all<{ id: string; entity_id: string; note: string | null;
     uploaded_by_agent_id: string }>(
     `select id, entity_id, note, uploaded_by_agent_id from proofs
       where entity_type = 'activity'
@@ -2323,6 +2492,22 @@ export async function activityFeed(
     ...items.map((i) => i.id),
   );
 
+  /* Отметки — отдельным запросом, по той же причине, что и вложения:
+     отмеченных в записи бывает двое, и join размножил бы саму запись.
+     Права отдельно не проверяются — отметка видна тем же, кому запись. */
+  const markedSoon = all<{ activity_id: string; agent_id: string;
+    full_name: string; status: string }>(
+    `select m.activity_id, m.agent_id, ag.full_name, m.status
+       from activity_mentions m
+       join agents ag on ag.id = m.agent_id
+      where m.activity_id in (${holders(items.length)})
+      order by ag.full_name`,
+    ...items.map((i) => i.id),
+  );
+
+  // Друг друга они не ждут: каждое ожидание — ещё одна дорога до базы.
+  const [files, marked] = await Promise.all([filesSoon, markedSoon]);
+
   const byActivity = new Map<string, ActivityFile[]>();
   for (const f of files) {
     const list = byActivity.get(f.entity_id) ?? [];
@@ -2330,7 +2515,18 @@ export async function activityFeed(
     byActivity.set(f.entity_id, list);
   }
 
-  return items.map((i) => ({ ...i, files: byActivity.get(i.id) ?? [] }));
+  const byMention = new Map<string, ActivityMention[]>();
+  for (const m of marked) {
+    const list = byMention.get(m.activity_id) ?? [];
+    list.push({ id: m.agent_id, name: m.full_name, delivered: m.status === 'sent' });
+    byMention.set(m.activity_id, list);
+  }
+
+  return items.map((i) => ({
+    ...i,
+    files: byActivity.get(i.id) ?? [],
+    mentions: byMention.get(i.id) ?? [],
+  }));
 }
 
 /** Личный список задач: свои незакрытые, по сроку. */
@@ -2520,7 +2716,7 @@ export async function cabinetCounters() {
   const visible = contactVisible('c', me.id, me.admin).sql;
 
   return one<{
-    objects: number; published: number; need_mandate: number;
+    objects: number; published: number; need_mandate: number; verbal_old: number;
     contacts: number; requirements: number; open_requirements: number;
     matches: number; open_deals: number; tasks_overdue: number;
     leads_new: number; requests_new: number;
@@ -2529,13 +2725,24 @@ export async function cabinetCounters() {
        (select count(*) from objects o where ${editable}) as objects,
        (select count(*) from objects o
          where o.publication_state = 'published' and ${editable}) as published,
-       -- Объект без активного мандата опубликовать нельзя (инвариант 1),
-       -- поэтому это не статистика, а список дел.
+       -- Объект без активного мандата: условия с собственником нигде не
+       -- записаны. Публиковать его теперь можно, но спорить о комиссии
+       -- будет нечем — поэтому это список дел, а не статистика.
        (select count(*) from objects o
          where ${editable}
            and not exists (select 1 from mandates m
                             where m.object_id = o.id and m.status = 'active'))
          as need_mandate,
+       -- Устная договорённость, которой больше месяца. Само по себе
+       -- работать без бумаги — нормально, и мы ничего за это не снимаем.
+       -- Но через месяц это уже не «пока не дошли руки», а решение,
+       -- которое стоит либо закрепить, либо принять сознательно.
+       (select count(*) from objects o
+         join mandates m on m.object_id = o.id and m.status = 'active'
+         where ${editable}
+           and coalesce(m.contract_confirmed, 0) = 0
+           and m.valid_from <= date(?2, '-30 days'))
+         as verbal_old,
        (select count(*) from contacts c where ${visible}) as contacts,
        (select count(*) from requirements r where r.agent_id = ?1) as requirements,
        (select count(*) from requirements r
@@ -2633,7 +2840,7 @@ export type PickItem = {
   responsible_org_name: string | null;
   /** Комиссия по правилу мандата от текущей цены. Индикативна. */
   commission_total: number | null;
-  /** Сколько получит агент, который приведёт покупателя. */
+  /** Сколько получит агент, который приведёт покупателя. Пусто — условие не названо. */
   partner_amount: number | null;
 };
 
@@ -2691,7 +2898,7 @@ export async function pickCandidates(
     price: number; price_minor: number; currency: string; photos: string;
     responsible_name: string | null; responsible_org_name: string | null;
     keeper_id: string | null; keeper_org: string | null; keeper_org_ok: number | null;
-    commission_rule: string | null; partner_rate: number | null;
+    commission_rule: string | null; partner_rate: number | null; partner_fee_minor: number | null;
   }>(
     `select o.id, o.deal_type, o.kind, o.address, o.landmark, o.zone, o.city,
             o.rooms, o.area, o.floor,
@@ -2702,7 +2909,7 @@ export async function pickCandidates(
             ra.id as keeper_id, ra.organization_id as keeper_org,
             ra.org_confirmed as keeper_org_ok,
             org.name as responsible_org_name,
-            m.commission_rule, m.partner_rate
+            m.commission_rule, m.partner_rate, m.partner_fee_minor
        from objects o
        left join mandates m on m.object_id = o.id and m.status = 'active'
        left join agents ra on ra.id = ${responsible}
@@ -2730,9 +2937,9 @@ export async function pickCandidates(
     commission_total: fromMinor(
       commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
     ),
-    partner_amount: fromMinor(commissionShares(
+    partner_amount: !partnerNamed(r) ? null : fromMinor(commissionShares(
       commissionTotal(r.deal_type, r.price_minor, parseRule(r.commission_rule)),
-      { priceMinor: r.price_minor, rate: r.partner_rate },
+      { priceMinor: r.price_minor, rate: r.partner_rate, fee: r.partner_fee_minor },
     ).closing),
   }));
 }

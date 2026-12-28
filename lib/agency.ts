@@ -16,7 +16,12 @@ export const AGENCY_PHONES: Phone[] = [
 ];
 
 /** Номер агентства с именем того, кто на нём сидит. */
-export type AgencyLine = Phone & { name: string | null; id: string | null };
+export type AgencyLine = Phone & {
+  name: string | null;
+  id: string | null;
+  /** Есть ли на номере WhatsApp — со слов агента, проверить нельзя. */
+  whatsapp: boolean;
+};
 
 /** Девять цифр номера: «0500 804 402» и «+996 500 804 402» — один номер. */
 function tail9(phone: string | null | undefined): string {
@@ -38,11 +43,11 @@ function tail9(phone: string | null | undefined): string {
  * Номер без агента показывается сам по себе — врать о нём нечего.
  */
 export function agencyLines(
-  agents: { id: string; full_name: string; phone: string | null }[],
+  agents: { id: string; full_name: string; phone: string | null; whatsapp?: number }[],
   besides?: string | null,
 ): AgencyLine[] {
   const skip = tail9(besides);
-  const byPhone = new Map<string, { id: string; full_name: string }>();
+  const byPhone = new Map<string, { id: string; full_name: string; whatsapp?: number }>();
   for (const a of agents) {
     const key = tail9(a.phone);
     if (key && !byPhone.has(key)) byPhone.set(key, a);
@@ -52,7 +57,12 @@ export function agencyLines(
     .filter((p) => !skip || tail9(p.href) !== skip)
     .map((p) => {
       const who = byPhone.get(tail9(p.href));
-      return { ...p, name: who?.full_name ?? null, id: who?.id ?? null };
+      return {
+        ...p,
+        name: who?.full_name ?? null,
+        id: who?.id ?? null,
+        whatsapp: who?.whatsapp === 1,
+      };
     });
 }
 
@@ -131,4 +141,23 @@ export function orgName(value: unknown): string | null {
   const row = Array.isArray(value) ? value[0] : value;
   const name = (row as { name?: unknown } | null | undefined)?.name;
   return typeof name === 'string' ? name : null;
+}
+
+
+/**
+ * Номера агентства, на которых есть WhatsApp.
+ *
+ * Отдельная выборка, а не фильтр по месту вызова: кнопка в пустоту хуже
+ * отсутствия кнопки — клиент напишет, не дождётся и решит, что агентство
+ * не отвечает. Мессенджер агент отмечает у себя в кабинете сам; ни
+ * WhatsApp, ни Telegram по номеру этого не отдают.
+ *
+ * Номер без имени не отбрасывается: писать на него можно, а подписать
+ * его выдуманной должностью нельзя — решение владельца от 11 декабря
+ * 2026 называть вещи своими именами.
+ */
+export function agencyWhatsapp(
+  agents: { id: string; full_name: string; phone: string | null; whatsapp?: number }[],
+): AgencyLine[] {
+  return agencyLines(agents).filter((line) => line.whatsapp);
 }

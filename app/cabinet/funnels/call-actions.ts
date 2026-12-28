@@ -5,6 +5,7 @@ import { canHandleCall, markCallsHandled } from '@/lib/db/calls';
 import { createContact } from '@/lib/db/contacts';
 import { createRequirement } from '@/lib/db/requirements';
 import { canonicalPhone } from '@/lib/db/normalize';
+import { callStubName } from '@/lib/call-name';
 
 /**
  * Разбор нового звонка.
@@ -34,15 +35,9 @@ const FUNNELS = {
 
 type FunnelKey = keyof typeof FUNNELS;
 
-/**
- * Имя, когда агент его не вписал.
- *
- * Номер и есть личность, пока человек не назвался: «Звонок 0555 12 34
- * 56» честнее, чем «Без имени», — по нему видно, откуда он взялся, и
- * его можно найти поиском.
- */
+/** Имя, когда агент его не вписал: подпись по номеру. */
 const nameFor = (typed: string, phone: string) =>
-  typed.trim() || `Звонок ${canonicalPhone(phone)}`;
+  typed.trim() || callStubName(canonicalPhone(phone));
 
 export async function sortCall(_prev: Sorted | null, form: FormData): Promise<Sorted> {
   const phone = String(form.get('phone') ?? '').trim();

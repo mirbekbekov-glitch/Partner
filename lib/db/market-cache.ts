@@ -1,5 +1,5 @@
 import 'server-only';
-import { batch, now, one, stmt } from './sql';
+import { all, batch, now, one, stmt } from './sql';
 import {
   estimate, marketLookalikes, type EstimateResult,
 } from './market';
@@ -131,7 +131,28 @@ async function recompute(o: ObjectForMarket): Promise<MarketView> {
  * Берётся сохранённое, если отпечаток тот же и ответу меньше полусуток.
  * Иначе считается заново.
  */
-export async function marketView(o: ObjectForMarket): Promise<MarketView> {
+/**
+ * Что посчитано по рынку — БЕЗ пересчёта на глазах у агента.
+ *
+ * Пересчёт перебирает 28 тысяч живых объявлений и занимает секунды. Пока
+ * он случался прямо при открытии карточки, агент из Бишкека ждал от пяти
+ * до четырнадцати секунд — и ждал не рынок, а чужую базу в Калифорнии,
+ * до которой каждый запрос летит через океан.
+ *
+ * Поэтому отдаём сохранённое, даже если оно устарело: у значения стоит
+ * дата, агент её видит и сам решает, верить ли вчерашнему числу.
+ * Устаревшее с датой честнее пустоты и быстрее пересчёта.
+ *
+ * Ничего не сохранено — так и говорим. Карточка откроется сразу, а
+ * расписание досчитает в ближайший прогон. Молчаливое ожидание на
+ * четырнадцать секунд выглядит как поломка, и агент уходит со страницы
+ * раньше, чем она успевает ответить.
+ *
+ * wait: true — для кнопки «пересчитать». Там ожидание попросили сами.
+ */
+export async function marketView(
+  o: ObjectForMarket, opts?: { wait?: boolean },
+): Promise<MarketView> {
   const saved = await one<{
     fingerprint: string; valuation_json: string | null;
     lookalikes_json: string | null; computed_at: string;
@@ -141,7 +162,7 @@ export async function marketView(o: ObjectForMarket): Promise<MarketView> {
     && saved.fingerprint === fingerprintOf(o)
     && Date.now() - new Date(saved.computed_at).getTime() < FRESH_MS;
 
-  if (saved && fresh) {
+  if (saved && (fresh || !opts?.wait)) {
     return {
       priced: parse<EstimateResult>(saved.valuation_json),
       lookalikes: parse<{ found: Resemblance[]; comparable: boolean }>(saved.lookalikes_json),
@@ -149,7 +170,68 @@ export async function marketView(o: ObjectForMarket): Promise<MarketView> {
     };
   }
 
+  // Нечего показать и ждать не просили: пусто, и это не ошибка.
+  if (!opts?.wait) {
+    return { priced: null, lookalikes: null, computed_at: null };
+  }
+
   return recompute(o);
+}
+
+/**
+ * Пересчитать рынок по одному объекту — по кнопке «пересчитать».
+ *
+ * Считает на месте и возвращает результат: здесь ожидание попросили
+ * сами, и подсунуть вместо ответа «досчитается в течение часа» значило
+ * бы не выполнить то, на что нажали.
+ */
+export async function recountMarketFor(objectId: string): Promise<MarketView | null> {
+  const o = await one<ObjectForMarket>(
+    `select id, kind, deal_type, city, zone, rooms, area, price_minor, currency
+       from objects where id = ?`,
+    objectId,
+  );
+  if (!o) return null;
+  return recompute(o);
+}
+
+/**
+ * Досчитать рынок там, где его нет или он устарел.
+ *
+ * Берутся живые объекты: по снятым с публикации и завершённым рынок
+ * никто не спрашивает, а перебор на каждый из них стоит секунды.
+ *
+ * Сначала те, у кого нет ничего: пустая карточка хуже вчерашней.
+ */
+export async function warmMarketViews(limit = 4): Promise<{
+  посчитано: number; осталось: number;
+}> {
+  const stale = new Date(Date.now() - FRESH_MS).toISOString();
+
+  const rows = await all<ObjectForMarket & { has: number }>(
+    `select o.id, o.kind, o.deal_type, o.city, o.zone, o.rooms, o.area,
+            o.price_minor, o.currency,
+            case when m.object_id is null then 0 else 1 end as has
+       from objects o
+       left join market_estimates m on m.object_id = o.id
+      where o.publication_state <> 'withdrawn'
+        and (m.object_id is null or m.computed_at < ?1)
+      order by has, o.updated_at desc
+      limit ?2`,
+    stale, limit,
+  );
+
+  for (const o of rows) await recompute(o).catch(() => null);
+
+  const left = await one<{ n: number }>(
+    `select count(*) as n from objects o
+       left join market_estimates m on m.object_id = o.id
+      where o.publication_state <> 'withdrawn'
+        and (m.object_id is null or m.computed_at < ?1)`,
+    stale,
+  );
+
+  return { посчитано: rows.length, осталось: Math.max(0, (left?.n ?? 0) - rows.length) };
 }
 
 /**

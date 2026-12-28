@@ -1,5 +1,6 @@
 import type { CallRow } from '@/lib/db/calls';
 import { activityWhen } from '@/lib/activity-format';
+import { TranscribeButton } from './TranscribeButton';
 
 /**
  * Один звонок строкой.
@@ -43,7 +44,7 @@ export function CallItem({ r }: { r: CallRow }) {
   return (
     <>
       <div className="call-head">
-        <span className="tag">{DIRECTION_RU[r.direction]}</span>
+        <span className="tag" data-dir={r.direction}>{DIRECTION_RU[r.direction]}</span>
         <span className="nowrap">{activityWhen(r.started_at)}</span>
         <span className="nowrap">{r.client_phone}</span>
         {r.answered === 1 ? (
@@ -76,6 +77,14 @@ export function CallItem({ r }: { r: CallRow }) {
       {/* Расшифровка — помощь к записи, а не замена ей: модель ошибается
           в именах, числах и в кыргызской речи. Поэтому она стоит под
           проигрывателем, а спорное место проверяют первоисточником. */}
+      {/* Нет расшифровки, но есть запись — предлагаем разобрать её
+          сейчас. Ночной прогон берёт только свежие записи, а спорным
+          оказывается чаще старый разговор; кнопка закрывает этот случай
+          и ничего не стоит, пока на неё не нажали. */}
+      {r.has_recording === 1 && !r.transcript && (
+        <TranscribeButton callId={r.id} />
+      )}
+
       {r.transcript && (
         <details className="transcript">
           <summary>{r.transcript.slice(0, 80)}…</summary>

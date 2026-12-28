@@ -76,6 +76,8 @@ type Dict = {
   back: string; forward: string;
   // Карточка
   perMonth: string; confirmedBy: string;
+  /** Подпись цены за метр и имя помещения, у которого не заполнен адрес. */
+  perMeter: string; commercialPlace: string;
   today: string; yesterday: string; daysAgo: (n: number) => string;
   objectsCount: (n: number) => string;
   // Страница объекта
@@ -83,6 +85,8 @@ type Dict = {
   areaLabel: string; floorLabel: string; floorOf: string; zoneLabel: string; cityLabel: string;
   zoneSearch: string; zoneNone: string; regionLabel: string; otherPlaces: string;
   callAgent: string; writeWhatsapp: string; writeTelegram: string;
+  /** Подпись плавающей кнопки и заголовок списка номеров под ней. */
+  waBubble: string; waPick: string;
   tourTitle: string; tourFlag: string; retouched: string;
   confirmedPrice: string; notFound: string; notFoundLede: string; notFoundLedeObject: string; seeWhatIsThere: string;
   // Блок агента на странице объекта. Открыты ровно три поля: имя, стаж и
@@ -96,7 +100,8 @@ type Dict = {
   agentNotFound: string; toAgents: string; agentOf: string;
   agentOpen: string; agentNoObjects: string;
   // Соброкеридж: видно только вошедшему агенту
-  partnerShare: (rate: string) => string; partnerHalf: string;
+  partnerShare: (rate: string) => string; partnerFee: (sum: string) => string; partnerUnset: string; partnerNone: string;
+  descMore: string; descLess: string;
   partnerOnlyAgents: string;
   // Заявка
   viewObject: string; leadNote: string; yourName: string; phone: string;
@@ -129,6 +134,9 @@ type Dict = {
   // app/layout.tsx ('%s — Liberterra'). Если вписать бренд сюда, во вкладке
   // и в выдаче он удвоится.
   siteTitle: string; siteDescription: string; drawingAlt: string;
+  /* Просмотр снимков на весь экран. */
+  shotsAll: (n: number) => string; shotOpen: (i: number) => string;
+  shotPrev: string; shotNext: string; shotClose: string; shotsLabel: string;
   // Полоса «оставьте заявку» на главной
   pitchEyebrow: string; pitchTitle: string; pitchLede: string; pitchButton: string;
   pitchStep1: string; pitchStep1Note: string;
@@ -247,7 +255,7 @@ const ru: Dict = {
   emptyAskGo: 'Описать, что ищете',
   emptyTab: 'В этой вкладке пока ничего нет.',
   moneySwitch: 'Валюта',
-  priceFromAd: 'в объявлении',
+  priceFromAd: 'в объявлении', perMeter: 'Цена за м²', commercialPlace: 'коммерческое помещение',
   rateNote: (date) => `Пересчёт по курсу Нацбанка на ${date}`,
   waText: (address, price, url) =>
     `Добрый день! Пишу с сайта Liberterra по объекту: ${address}, ${price}.\n`
@@ -266,6 +274,7 @@ const ru: Dict = {
   zoneSearch: 'Поиск…', zoneNone: 'Такого района нет в списке',
   regionLabel: 'Регион', otherPlaces: 'Другие места',
   callAgent: 'Позвонить', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: 'Написать в WhatsApp', waPick: 'Кому написать',
   tourTitle: 'Виртуальный тур', tourFlag: 'тур',
   retouched: 'С части снимков убраны личные вещи жильцов. Сама квартира не изменена.',
   confirmedPrice: 'Агент подтвердил цену и доступность',
@@ -289,7 +298,10 @@ const ru: Dict = {
       : 'объектов'} в каталоге`,
   agentNotFound: 'Такого агента на сайте нет',
   toAgents: '← Все агенты', agentOf: 'Объекты агента',
-  partnerShare: (rate) => `партнёру ${rate}%`, partnerHalf: 'партнёру половина комиссии',
+  partnerShare: (rate) => `партнёру ${rate}%`,
+  partnerFee: (sum) => `партнёру ${sum}`, partnerUnset: 'партнёру: не указано',
+  partnerNone: 'комиссией не делится',
+  descMore: 'Показать полностью', descLess: 'Свернуть',
   partnerOnlyAgents: 'Соброкеридж. Видно только агентам, вошедшим в кабинет',
   agentOpen: 'Смотреть объекты →', agentNoObjects: 'Опубликованных объектов пока нет. Позвоните агенту — он расскажет, что есть в работе.',
   notFound: 'Страница не найдена',
@@ -316,6 +328,9 @@ const ru: Dict = {
   siteTitle: 'Недвижимость в Бишкеке: аренда и продажа',
   siteDescription: 'Liberterra: квартиры, дома и коммерческая недвижимость в Бишкеке.',
   drawingAlt: 'Рисунок вместо фотографии',
+  shotsAll: (n) => `Все фото: ${n}`,
+  shotOpen: (i) => `Открыть фото ${i}`,
+  shotPrev: 'Предыдущее фото', shotNext: 'Следующее фото', shotClose: 'Закрыть', shotsLabel: 'Фотографии объекта',
   forAgentsShort: 'Вход',
   city: 'Бишкек',
   tabBuy: 'Купить', tabRent: 'Снять',
@@ -469,7 +484,7 @@ const ky: Dict = {
   emptyAskGo: 'Эмне издеп жатканыңызды жазыңыз',
   emptyTab: 'Бул бетте азырынча эч нерсе жок.',
   moneySwitch: 'Валюта',
-  priceFromAd: 'жарнамада',
+  priceFromAd: 'жарнамада', perMeter: '1 м² баасы', commercialPlace: 'коммерциялык жай',
   rateNote: (date) => `Улуттук банктын ${date} курсу боюнча эсептелди`,
   waText: (address, price, url) =>
     `Кутмандуу küнüңüз! Liberterra сайтынан объект боюнча жазып жатам: ${address}, ${price}.\n`
@@ -488,6 +503,7 @@ const ky: Dict = {
   zoneSearch: 'Издөө…', zoneNone: 'Мындай район тизмеде жок',
   regionLabel: 'Аймак', otherPlaces: 'Башка жерлер',
   callAgent: 'Чалуу', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: 'WhatsApp\'ка жазуу', waPick: 'Кимге жазасыз',
   tourTitle: 'Виртуалдык тур', tourFlag: 'тур',
   retouched: 'Айрым сүрөттөрдөн жашоочулардын буюмдары алынып салынган. Батирдин өзү өзгөртүлгөн эмес.',
   confirmedPrice: 'Агент бааны жана жеткиликтүүлүктү ырастады',
@@ -501,7 +517,10 @@ const ky: Dict = {
   agentObjects: (n) => `каталогдо ${n} объект`,
   agentNotFound: 'Мындай агент сайтта жок',
   toAgents: '← Бардык агенттер', agentOf: 'Агенттин объекттери',
-  partnerShare: (rate) => `өнөктөшкө ${rate}%`, partnerHalf: 'өнөктөшкө комиссиянын жарымы',
+  partnerShare: (rate) => `өнөктөшкө ${rate}%`,
+  partnerFee: (sum) => `өнөктөшкө ${sum}`, partnerUnset: 'өнөктөшкө: көрсөтүлгөн эмес',
+  partnerNone: 'комиссия бөлүшүлбөйт',
+  descMore: 'Толук көрсөтүү', descLess: 'Жыйуу',
   partnerOnlyAgents: 'Соброкеридж. Кабинетке кирген агенттерге гана көрүнөт',
   agentOpen: 'Объекттерди көрүү →', agentNoObjects: 'Азырынча жарыяланган объект жок. Агентке чалыңыз — иштеги варианттарды айтып берет.',
   notFound: 'Барак табылган жок',
@@ -528,6 +547,9 @@ const ky: Dict = {
   siteTitle: 'Бишкектеги кыймылсыз мүлк: ижара жана сатуу',
   siteDescription: 'Liberterra: Бишкектеги батирлер, үйлөр жана коммерциялык мүлк.',
   drawingAlt: 'Сүрөттүн ордуна тартылган сүрөт',
+  shotsAll: (n) => `Бардык сүрөттөр: ${n}`,
+  shotOpen: (i) => `${i}-сүрөттү ачуу`,
+  shotPrev: 'Мурунку сүрөт', shotNext: 'Кийинки сүрөт', shotClose: 'Жабуу', shotsLabel: 'Объекттин сүрөттөрү',
   forAgentsShort: 'Кирүү',
   city: 'Бишкек',
   tabBuy: 'Сатып алуу', tabRent: 'Ижарага алуу',
@@ -680,7 +702,7 @@ const en: Dict = {
   emptyAskGo: 'Tell us what you need',
   emptyTab: 'Nothing in this tab yet.',
   moneySwitch: 'Currency',
-  priceFromAd: 'as listed',
+  priceFromAd: 'as listed', perMeter: 'Price per m²', commercialPlace: 'commercial space',
   rateNote: (date) => `Converted at the National Bank rate of ${date}`,
   waText: (address, price, url) =>
     `Hello! I am writing from the Liberterra website about: ${address}, ${price}.\n`
@@ -699,6 +721,7 @@ const en: Dict = {
   zoneSearch: 'Search…', zoneNone: 'No such district in the list',
   regionLabel: 'Region', otherPlaces: 'Other places',
   callAgent: 'Call', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: 'Message us on WhatsApp', waPick: 'Who to message',
   tourTitle: 'Virtual tour', tourFlag: 'tour',
   retouched: 'Personal belongings were removed from some photos. The flat itself is unchanged.',
   confirmedPrice: 'Agent confirmed the price and availability',
@@ -712,7 +735,10 @@ const en: Dict = {
   agentObjects: (n) => `${n} ${n === 1 ? 'listing' : 'listings'} in the catalogue`,
   agentNotFound: 'No such agent on this site',
   toAgents: '← All agents', agentOf: 'Listings of this agent',
-  partnerShare: (rate) => `to the partner ${rate}%`, partnerHalf: 'half the commission to the partner',
+  partnerShare: (rate) => `to the partner ${rate}%`,
+  partnerFee: (sum) => `to the partner ${sum}`, partnerUnset: 'partner fee: not specified',
+  partnerNone: 'commission not shared',
+  descMore: 'Show full description', descLess: 'Show less',
   partnerOnlyAgents: 'Co-brokerage. Visible only to signed-in agents',
   agentOpen: 'See listings →', agentNoObjects: 'No published listings yet. Call the agent to hear what is in progress.',
   notFound: 'Page not found',
@@ -739,6 +765,9 @@ const en: Dict = {
   siteTitle: 'Real estate in Bishkek: for sale and for rent',
   siteDescription: 'Liberterra: flats, houses and commercial property in Bishkek.',
   drawingAlt: 'Drawing shown instead of a photo',
+  shotsAll: (n) => `All photos: ${n}`,
+  shotOpen: (i) => `Open photo ${i}`,
+  shotPrev: 'Previous photo', shotNext: 'Next photo', shotClose: 'Close', shotsLabel: 'Property photos',
   forAgentsShort: 'Log in',
   city: 'Bishkek',
   tabBuy: 'Buy', tabRent: 'Rent',
@@ -891,7 +920,7 @@ const zh: Dict = {
   emptyAskGo: '告诉我们您的需求',
   emptyTab: '此标签页暂时没有房源。',
   moneySwitch: '货币',
-  priceFromAd: '广告中价格',
+  priceFromAd: '广告中价格', perMeter: '每平方米价格', commercialPlace: '商业用房',
   rateNote: (date) => `按吉尔吉斯国家银行 ${date} 汇率换算`,
   waText: (address, price, url) =>
     `您好！我从 Liberterra 网站看到这套房源：${address}，${price}。\n`
@@ -910,6 +939,7 @@ const zh: Dict = {
   zoneSearch: '搜索…', zoneNone: '列表中没有该区域',
   regionLabel: '地区', otherPlaces: '其他地方',
   callAgent: '拨打电话', writeWhatsapp: 'WhatsApp', writeTelegram: 'Telegram',
+  waBubble: '用 WhatsApp 联系我们', waPick: '联系谁',
   tourTitle: '全景看房', tourFlag: '全景',
   retouched: '部分照片已移除住户私人物品，房屋本身未作改动。',
   confirmedPrice: '经纪人已确认价格与可售状态',
@@ -923,7 +953,10 @@ const zh: Dict = {
   agentObjects: (n) => `目录中有 ${n} 套房源`,
   agentNotFound: '本站没有这位经纪人',
   toAgents: '← 全部经纪人', agentOf: '该经纪人的房源',
-  partnerShare: (rate) => `给合作方 ${rate}%`, partnerHalf: '给合作方一半佣金',
+  partnerShare: (rate) => `给合作方 ${rate}%`,
+  partnerFee: (sum) => `给合作方 ${sum}`, partnerUnset: '合作佣金：未注明',
+  partnerNone: '不分佣金',
+  descMore: '显示全部', descLess: '收起',
   partnerOnlyAgents: '联合经纪。仅登录的经纪人可见',
   agentOpen: '查看房源 →', agentNoObjects: '暂无已发布的房源。请致电经纪人了解在售情况。',
   notFound: '页面未找到',
@@ -950,6 +983,9 @@ const zh: Dict = {
   siteTitle: '比什凯克房产：出售与出租',
   siteDescription: 'Liberterra：比什凯克的公寓、住宅与商业地产。',
   drawingAlt: '以插图代替照片',
+  shotsAll: (n) => `全部照片：${n}`,
+  shotOpen: (i) => `打开第 ${i} 张照片`,
+  shotPrev: '上一张', shotNext: '下一张', shotClose: '关闭', shotsLabel: '房源照片',
   forAgentsShort: '登录',
   city: '比什凯克',
   tabBuy: '购买', tabRent: '租赁',

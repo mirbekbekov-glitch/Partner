@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
+import { money } from '@/lib/list-params';
+import { stateLabel } from '@/lib/object-state';
 import { setOwnership, removeOwnership, type OwnershipResult } from './actions';
 
 export const OWNERSHIP_RU: Record<string, string> = {
@@ -20,6 +22,7 @@ export type OwnershipRow = {
   price: number;
   currency: string;
   publication_state: string;
+  withdrawn_reason: string | null;
   active_mandate_id: string | null;
   contract_confirmed: boolean | null;
 };
@@ -31,9 +34,6 @@ export type LinkableObject = {
   price: number;
   currency: string;
 };
-
-const money = (v: number | null, c = 'USD') =>
-  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
 
 function RoleRow({
   contactId,
@@ -54,28 +54,34 @@ function RoleRow({
   );
 
   return (
-    <div className="card">
+    <div className="client-object">
       <div className="row">
         <Link href={`/cabinet/objects/${row.object_id}`}>
           <strong>{row.address}</strong>
         </Link>
         <span>{money(row.price, row.currency)}</span>
         <span className="key">{row.deal_type === 'sale' ? 'продажа' : 'аренда'}</span>
-        <span className="key">{row.publication_state}</span>
+        <span className="key">
+          {stateLabel(row.publication_state, row.withdrawn_reason, row.deal_type as 'rent' | 'sale')}
+        </span>
       </div>
 
       {!row.active_mandate_id ? (
         <div className="row" style={{ marginTop: 6 }}>
-          <span className="warn">нет договора — объект нельзя опубликовать</span>
+          <span className="warn">нет договора</span>
         </div>
       ) : row.contract_confirmed === false ? (
         <div className="row" style={{ marginTop: 6 }}>
-          <span className="warn">договор требует подтверждения</span>
+          <span className="warn">устная договорённость</span>
         </div>
       ) : null}
 
       {canEdit ? (
-        <>
+        <details>
+          <summary>
+            {OWNERSHIP_RU[row.ownership_role] ?? row.ownership_role}
+            {row.share != null ? `, доля ${row.share}` : ''} — изменить
+          </summary>
           {/* Две ОТДЕЛЬНЫЕ формы рядом, а не вложенные: вложенный <form>
               невалиден, и браузеры разбирают такую разметку по-разному. */}
           <div className="inline" style={{ marginTop: 8 }}>
@@ -112,7 +118,7 @@ function RoleRow({
           </div>
           {setState.error ? <p className="error">{setState.error}</p> : null}
           {delState.error ? <p className="error">{delState.error}</p> : null}
-        </>
+        </details>
       ) : (
         <div className="row" style={{ marginTop: 6 }}>
           <span className="key">
@@ -147,10 +153,10 @@ export function Ownerships({
 
   return (
     <>
-      <h2>Объекты ({rows.length})</h2>
+      <h3>Объекты{rows.length > 0 ? ` (${rows.length})` : ''}</h3>
 
       {rows.length === 0 ? (
-        <p className="empty">Объектов за этим контактом нет.</p>
+        <p className="key">За ним объектов нет.</p>
       ) : (
         rows.map((r) => (
           <RoleRow key={`${r.object_id}-${r.ownership_role}`} contactId={contactId}

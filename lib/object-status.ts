@@ -1,3 +1,8 @@
+import { plural } from './plural';
+
+/** Условие партнёру — ноль. Без слова «партнёру»: фраза закончена сама. */
+export const NO_SHARE = 'комиссией не делится';
+
 /**
  * Состояние объекта одной фразой.
  *
@@ -57,11 +62,17 @@ export type StatusPart = { text: string; tone: 'plain' | 'warn' | 'ok' };
 export function statusParts(f: StatusFacts, now = Date.now()): StatusPart[] {
   const parts: StatusPart[] = [];
 
-  // 1. Чего нельзя: нет договора — нельзя публиковать. Это главнее
-  //    любой даты, и дочитывать до конца строки ради этого нельзя.
-  if (!f.mandate) parts.push({ text: 'договора нет — публиковать нельзя', tone: 'warn' });
+  // 1. На чём держатся условия. Раньше здесь стояло «договора нет —
+  //    публиковать нельзя»: запрет сняли, а фраза осталась и врала —
+  //    объект без договора публикуется. Риск остался другой, и он
+  //    назван прямо: условия с собственником нигде не записаны.
+  //
+  //    «Устная договорённость» вместо «договор требует подтверждения»:
+  //    это рабочее состояние, а не недоделка, и называется оно так же,
+  //    как колонка на доске.
+  if (!f.mandate) parts.push({ text: 'договора нет', tone: 'warn' });
   else if (!f.mandate.confirmed) {
-    parts.push({ text: 'договор требует подтверждения', tone: 'warn' });
+    parts.push({ text: 'устная договорённость', tone: 'warn' });
   }
 
   // 2. Где объект сейчас.
@@ -80,7 +91,12 @@ export function statusParts(f: StatusFacts, now = Date.now()): StatusPart[] {
   //    карточку: можно ли предлагать и сколько с этого будет.
   if (f.mandate) {
     parts.push({ text: f.mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив', tone: 'plain' });
-    if (f.mandate.partner) parts.push({ text: `партнёру ${f.mandate.partner}`, tone: 'plain' });
+    if (f.mandate.partner) {
+      parts.push({
+        text: f.mandate.partner === NO_SHARE ? NO_SHARE : `партнёру ${f.mandate.partner}`,
+        tone: 'plain',
+      });
+    }
   }
 
   // 5. Выгрузка — только когда она не идёт: «уйдёт на площадки» это
@@ -92,7 +108,7 @@ export function statusParts(f: StatusFacts, now = Date.now()): StatusPart[] {
   // 6. Просмотры — в конце и только когда есть: ноль у объявления,
   //    которое висит неделю, говорит о счётчике, а не об объекте.
   if (f.views > 0) {
-    parts.push({ text: `${f.views} просмотров за неделю`, tone: 'plain' });
+    parts.push({ text: `${f.views} ${plural(f.views, 'просмотр', 'просмотра', 'просмотров')} за неделю`, tone: 'plain' });
   }
 
   return parts;

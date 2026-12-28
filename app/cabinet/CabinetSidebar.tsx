@@ -6,27 +6,37 @@ import { usePathname } from 'next/navigation';
 import Image from 'next/image';
 import logo from '../../public/liberterra.png';
 import logoDark from '../../public/liberterra-dark.png';
+import { sectionShown } from '@/lib/nav-open';
+import { NavRail } from './NavRail';
 import {
-  Activity,
   AtSign,
+  Archive,
   Building2,
   ChevronRight,
   Calculator,
   CalendarCheck,
-  CheckCircle2,
+  ListChecks,
+  MailQuestion,
+  Filter,
+  Handshake,
+  HeartPulse,
+  House,
+  Phone,
+  Wrench,
+  ShieldCheck,
   Database,
   ExternalLink,
   FileCheck2,
   FileText,
-  Handshake,
   Image as ImageIcon,
   Inbox,
   KanbanSquare,
+  KeyRound,
   LayoutDashboard,
   Menu,
   MoreHorizontal,
+  PinOff,
   MessageCircleQuestion,
-  PhoneCall,
   Search,
   Send,
   Store,
@@ -35,6 +45,7 @@ import {
   UserCog,
   Users,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 
 /**
@@ -62,6 +73,11 @@ import {
  * ИНСТРУМЕНТЫ — то, что отвечает на вопрос, а не хранит записи: кому
  * звонить, сколько это стоит, сколько у нас чего.
  *
+ * icon, short и hue у раздела нужны полосе значков (NavRail): раздел
+ * показан одним крупным значком своего цвета с подписью. Значки разделов
+ * не повторяют значков пунктов: «Входящее» и «Заявки клиентов» с одним
+ * лотком на двоих выглядели одним и тем же.
+ *
  * hint — не украшение: два раздела назывались «Заявки» (в меню «По
  * объектам» вёл на страницу с заголовком «Заявки»), и по названию их было
  * не различить. Подсказка говорит, чем именно они отличаются.
@@ -69,6 +85,10 @@ import {
 const GROUPS = [
   {
     title: null,
+    icon: LayoutDashboard,
+    short: 'Дашборд',
+    // Не красный: сразу под красным логотипом он читался как тревога.
+    hue: 'cyan',
     items: [
       { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true,
         hint: 'Комиссия, план, заявки и то, что требует внимания' },
@@ -76,39 +96,55 @@ const GROUPS = [
   },
   {
     title: 'Воронка',
+    icon: Filter,
+    short: 'Воронка',
+    hue: 'blue',
     items: [
       // ПОРЯДОК — ПО ХОДУ ДНЯ, а не по строению данных. Агент начинает
       // с воронок: там новые звонки и доска спроса, то есть то, что
       // пришло без него. Объекты и потребности — справочники, в них
-      // заходят, когда работа уже нашлась. Сделки идут выше подбора:
-      // начатое важнее того, что ещё только может начаться.
+      // заходят, когда работа уже нашлась.
+      //
+      // «Сделок» в меню нет. Сделка как отдельная сущность у агентства
+      // не прижилась: заведено ноль при 274 закрытых заявках, потому
+      // что завести её можно только из подбора, а подборами почти не
+      // пользуются. Работа живёт в воронке, исход и комиссия — там же.
+      // Сами сделки никуда не делись и открываются по ссылке; пункт
+      // меню, ведущий в пустой раздел, — это обещание работы, которой
+      // там нет.
       { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare,
         hint: 'Доска спроса по этапам: новая, квалификация, показы' },
       { href: '/cabinet/objects', label: 'Объекты', icon: Building2,
         hint: 'Что продаём и сдаём. Архив скрыт, достаётся фильтром' },
       { href: '/cabinet/requirements', label: 'Потребности', icon: Target,
         hint: 'Что ищут клиенты — вторая сторона рынка' },
-      { href: '/cabinet/deals', label: 'Сделки', icon: Handshake,
-        hint: 'Доска по этапам: аванс, документы, подписание, расчёт' },
+      { href: '/cabinet/offers', label: 'Предложения', icon: KeyRound,
+        hint: 'Что предлагали собственники и чем кончилось' },
       { href: '/cabinet/pick', label: 'Подбор', icon: Search,
         hint: 'Свести объект с потребностью. Отсюда рождается сделка' },
-      { href: '/cabinet/closed', label: 'Завершённые', icon: CheckCircle2,
+      { href: '/cabinet/closed', label: 'Завершённые', icon: Archive,
         hint: 'Объекты, по которым сделка закончилась: продано или сдано' },
     ],
   },
   {
     title: 'Входящее',
+    icon: Inbox,
+    short: 'Входящее',
+    hue: 'amber',
     items: [
-      { href: '/cabinet/leads', label: 'По объектам', icon: Activity,
+      { href: '/cabinet/leads', label: 'По объектам', icon: House,
         hint: 'Обращения с карточки конкретного объявления на сайте' },
-      { href: '/cabinet/requests', label: 'Заявки клиентов', icon: Inbox,
+      { href: '/cabinet/requests', label: 'Заявки клиентов', icon: MailQuestion,
         hint: 'Обращения с общей формы «что вы ищете», без привязки к объекту' },
     ],
   },
   {
     title: 'Работа',
+    icon: CalendarCheck,
+    short: 'Работа',
+    hue: 'green',
     items: [
-      { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck,
+      { href: '/cabinet/activities', label: 'Задачи', icon: ListChecks,
         hint: 'Звонки и показы. Висят на объекте, потребности или сделке' },
       { href: '/cabinet/contacts', label: 'Контакты', icon: Users,
         hint: 'Люди: клиенты, собственники, партнёры' },
@@ -118,8 +154,11 @@ const GROUPS = [
   },
   {
     title: 'Инструменты',
+    icon: Wrench,
+    short: 'Инструменты',
+    hue: 'violet',
     items: [
-      { href: '/cabinet/owners', label: 'Собственники', icon: PhoneCall,
+      { href: '/cabinet/owners', label: 'Собственники', icon: Handshake,
         hint: 'Кому из хозяев есть смысл звонить: висит давно и дешевеет' },
       { href: '/cabinet/assistant', label: 'Оценка', icon: Calculator,
         hint: 'Цена по сопоставимым объявлениям' },
@@ -139,6 +178,10 @@ const GROUPS = [
  */
 const ADMIN_GROUP = {
   title: 'Администратор',
+  icon: ShieldCheck,
+  // Полное слово в плитку не входит, а перенос посреди него не читается.
+  short: 'Админ',
+  hue: 'steel',
   items: [
     { href: '/cabinet/admin/agents', label: 'Агенты', icon: UserCog,
       hint: 'Кто работает: доступ, роли, показатели' },
@@ -148,31 +191,48 @@ const ADMIN_GROUP = {
       hint: 'Связь с группой: проверка и сообщение' },
     { href: '/cabinet/admin/threads', label: 'Threads', icon: AtSign,
       hint: 'Публикации объектов в Threads' },
-    { href: '/cabinet/admin/calls', label: 'Звонки', icon: PhoneCall,
+    { href: '/cabinet/admin/calls', label: 'Звонки', icon: Phone,
       hint: 'Почему разговор появляется не сразу' },
     { href: '/cabinet/admin/bitrix', label: 'Битрикс24', icon: Database,
       hint: 'Что осталось в ленте сделок старой CRM' },
-    { href: '/cabinet/admin/health', label: 'Состояние', icon: Activity,
+    { href: '/cabinet/admin/health', label: 'Состояние', icon: HeartPulse,
       hint: 'Здоровье системы: база, хранилище, очереди' },
   ],
 } as const;
 
 /** Где человек хранит, какие разделы держит открытыми. */
 const OPEN_KEY = 'crm-nav-open';
+/** И закрепил ли он меню раскрытым. */
+const PIN_KEY = 'crm-nav-pinned';
+
+/** Сколько ждёт в разделе и как это сказать словами. */
+export type NavBadges = Partial<Record<string, { n: number; say: string }>>;
+/** Раздел меню — общий вид для списка и для полосы значков. */
+export type NavGroup = {
+  title: string | null;
+  icon: LucideIcon;
+  short: string;
+  hue: string;
+  items: ReadonlyArray<{
+    href: string; label: string; icon: LucideIcon; hint: string; exact?: boolean;
+  }>;
+};
 
 export function CabinetSidebar({
   fullName,
   isAdmin,
+  badges = {},
   footer,
 }: {
   fullName: string | null;
   isAdmin: boolean;
+  badges?: NavBadges;
   footer: React.ReactNode;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
-  const groups = isAdmin ? [...GROUPS, ADMIN_GROUP] : GROUPS;
+  const groups: readonly NavGroup[] = isAdmin ? [...GROUPS, ADMIN_GROUP] : GROUPS;
 
   /* Какой раздел открыт.
    *
@@ -197,9 +257,29 @@ export function CabinetSidebar({
     }
   }, []);
 
-  const toggle = (title: string) => {
+  /* ДВА ВИДА МЕНЮ на широком экране. По умолчанию — полоса крупных
+   * значков с подписями (NavRail): разделы видны всегда, пункты
+   * открываются рядом со своим значком. Прежде полоса по наведению
+   * превращалась в меню целиком и закрывала четверть страницы.
+   *
+   * Закреплённое — этот список: все пункты на виду, своя колонка. Выбор
+   * запоминается. На телефоне список выезжает по кнопке. */
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    try { setPinned(window.localStorage.getItem(PIN_KEY) === '1'); } catch { /* см. ниже */ }
+  }, []);
+  const togglePin = () => {
+    setPinned((was) => {
+      try { window.localStorage.setItem(PIN_KEY, was ? '0' : '1'); } catch { /* см. ниже */ }
+      return !was;
+    });
+  };
+  /* Переключаем то, что человек ВИДИТ, а не то, что записано. Записи
+     может не быть: раздел текущей страницы открыт по умолчанию, и «не
+     записано» превращалось в «открыть» — первое нажатие уходило впустую. */
+  const toggle = (title: string, shown: boolean) => {
     setOpened((was) => {
-      const next = { ...(was ?? {}), [title]: !(was ?? {})[title] };
+      const next = { ...(was ?? {}), [title]: !shown };
       try { window.localStorage.setItem(OPEN_KEY, JSON.stringify(next)); } catch { /* см. выше */ }
       return next;
     });
@@ -255,7 +335,7 @@ export function CabinetSidebar({
       title={hint}
       aria-current={isActive(href, exact) ? 'page' : undefined}
     >
-      <Icon size={18} aria-hidden="true" />
+      <Icon size={22} aria-hidden="true" />
       <span>{label}</span>
     </Link>
   );
@@ -284,12 +364,14 @@ export function CabinetSidebar({
           большого пальца, а не до бургера в верхнем углу. */}
       <nav className="crm-tabs" aria-label="Быстрые разделы">
         {[
-          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true },
-          { href: '/cabinet/deals', label: 'Сделки', icon: Handshake },
-          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
-          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
+          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true, hue: 'cyan' },
+          // Внизу экрана место дорогое: вместо пустых сделок — воронки,
+          // с которых начинается день.
+          { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare, hue: 'blue' },
+          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox, hue: 'amber' },
+          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck, hue: 'green' },
         ].map((t) => (
-          <Link key={t.href} href={t.href} className="crm-tab"
+          <Link key={t.href} href={t.href} className="crm-tab" data-hue={t.hue}
                 aria-current={isActive(t.href, t.exact) ? 'page' : undefined}>
             <t.icon size={20} aria-hidden="true" />
             <span>{t.label}</span>
@@ -302,7 +384,11 @@ export function CabinetSidebar({
         </button>
       </nav>
 
-      <aside id="crm-sidebar" className="crm-sidebar" data-open={open ? 'true' : 'false'}>
+      <NavRail groups={groups} badges={badges} fullName={fullName} isActive={isActive}
+               pathname={pathname} hidden={pinned} onPin={togglePin} footer={footer} />
+
+      <aside id="crm-sidebar" className="crm-sidebar"
+             data-open={open ? 'true' : 'false'} data-pinned={pinned ? 'true' : 'false'}>
         <div className="crm-side-head">
           {/* Логотип тот же, что в шапке сайта: файлы и пропорции не
               меняются, только высота под сайдбар. Подпись — для чтения с
@@ -311,6 +397,15 @@ export function CabinetSidebar({
             <Image src={logo} alt="" className="on-light" priority />
             <Image src={logoDark} alt="" className="on-dark" priority />
           </Link>
+          <button
+            type="button"
+            className="crm-pin"
+            title="Свернуть меню до значков"
+            aria-label="Свернуть меню до значков"
+            onClick={togglePin}
+          >
+            <PinOff size={18} aria-hidden="true" />
+          </button>
           <button
             ref={closeRef}
             type="button"
@@ -325,31 +420,50 @@ export function CabinetSidebar({
         <nav className="crm-nav" aria-label="Разделы кабинета">
           {groups.map((g) => {
             const items = g.items.map((i) =>
-              link(i.href, i.label, i.icon, 'exact' in i ? i.exact : false, i.hint));
+              link(i.href, i.label, i.icon, i.exact, i.hint));
 
             // Раздел без заголовка («Кабинет») сворачивать не за что.
             if (!g.title) {
-              return <div key="top" className="crm-nav-group">{items}</div>;
+              return <div key="top" className="crm-nav-group" data-hue={g.hue}>{items}</div>;
             }
 
-            /* Раздел страницы, на которой стоим, открыт всегда. Иначе
-               человек, пришедший по ссылке, видел бы свёрнутый столбик и
-               ни одного следа того, где он находится. */
+            /* Раздел страницы, на которой стоим, открыт ПО УМОЛЧАНИЮ:
+               человек, пришедший по ссылке, иначе видел бы свёрнутый
+               столбик и ни одного следа того, где он находится.
+
+               Но только по умолчанию. Было `here || …` — и раздел, в
+               котором стоишь, не закрывался вовсе: нажатие записывало
+               решение, а `here` его тут же перебивал. Кнопка щёлкала
+               впустую и при этом рапортовала aria-expanded="true" —
+               незрячему она обещала то, чего не делала. Закрыть свой же
+               раздел хотят чаще всего: его пункты и так знаешь наизусть,
+               а остальной кабинет из-за них не помещается.
+
+               След того, где стоим, не теряется: у свёрнутого раздела с
+               текущей страницей заголовок остаётся отмеченным
+               (data-here), см. cabinet.css. */
             const here = g.items.some((i) => isActive(i.href));
-            const shown = here || (opened === null ? here : opened[g.title] === true);
+            const chosen = opened?.[g.title];
+            const shown = sectionShown(chosen, here);
             const id = `crm-group-${g.title}`;
+            const title = g.title;
+            const badge = badges[title];
 
             return (
-              <div key={g.title} className="crm-nav-group" data-open={shown ? 'true' : 'false'}>
+              <div key={title} className="crm-nav-group" data-hue={g.hue}
+                   data-open={shown ? 'true' : 'false'}
+                   data-here={here ? 'true' : 'false'}>
                 <button
                   type="button"
                   className="crm-nav-sep"
                   aria-expanded={shown}
                   aria-controls={id}
-                  onClick={() => toggle(g.title)}
+                  onClick={() => toggle(title, shown)}
                 >
-                  <ChevronRight size={14} aria-hidden="true" className="crm-nav-chevron" />
-                  <span>{g.title}</span>
+                  <span className="nav-mark"><g.icon size={20} aria-hidden="true" /></span>
+                  <span className="crm-nav-name">{title}</span>
+                  {badge?.n ? <span className="nav-badge" data-late={title === 'Работа' || undefined} title={badge.say}>{badge.n}</span> : null}
+                  <ChevronRight size={16} aria-hidden="true" className="crm-nav-chevron" />
                 </button>
                 <div id={id} className="crm-nav-items" hidden={!shown}>{items}</div>
               </div>
@@ -363,7 +477,7 @@ export function CabinetSidebar({
               смотреть витрину глазами клиента. Адрес корневой — язык
               подставит редирект. */}
           <a href="/" className="crm-link" target="_blank" rel="noopener">
-            <Store size={18} aria-hidden="true" />
+            <Store size={22} aria-hidden="true" />
             <span>Каталог</span>
             <ExternalLink size={14} aria-hidden="true" className="crm-link-out" />
           </a>
@@ -372,7 +486,7 @@ export function CabinetSidebar({
             className="crm-link"
             aria-current={isActive('/cabinet/profile') ? 'page' : undefined}
           >
-            <User size={18} aria-hidden="true" />
+            <User size={22} aria-hidden="true" />
             <span className="crm-me">{fullName ?? 'Профиль'}</span>
             {isAdmin ? <span className="tag">админ</span> : null}
           </Link>

@@ -1,14 +1,19 @@
 import Link from 'next/link';
+import { isStubName } from '@/lib/call-name';
 import { RowLink } from '../RowLink';
 import { contactDuplicates, contactList, type ContactListItem } from '@/lib/db/cabinet';
 import { ROLE_RU } from '@/lib/contact-roles';
-import { exportHref, parseFilters } from '@/lib/list-params';
+import { exportHref, pageHref, parseFilters } from '@/lib/list-params';
+import { phoneText, telHref, waHref } from '@/lib/contact-links';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 
 export const metadata = { title: 'Контакты' };
 
 const BASE = '/cabinet/contacts';
+
+/** Номера контакта: запрос отдаёт их одной строкой через запятую. */
+const phonesOf = (c: ContactListItem) => (c.phones ? c.phones.split(', ') : []);
 
 
 export default async function ContactsList({
@@ -26,6 +31,8 @@ export default async function ContactsList({
   // Разбор фильтров — общий: порядок колонок и постраничные ссылки живут
   // там же, где у остальных списков.
   const f = parseFilters(sp);
+  const only = { mine: f.src === 'me', open: f.open };
+  const picked = Boolean(q || role || only.mine || only.open);
 
   // Видимость стоит в самом запросе: чужие контакты закрыты инвариантом 4.
   // Раньше их отсекала политика базы, и условия здесь не было.
@@ -38,7 +45,7 @@ export default async function ContactsList({
     // Пары дубликатов — рядом со списком: пометить их полезнее, чем ждать,
     // пока кто-то зайдёт на карточку и заметит сам.
     const [listed, pairs] = await Promise.all([
-      contactList(q, f.sort, f.dir, f.page, role && role in ROLE_RU ? role : null),
+      contactList(q, f.sort, f.dir, f.page, role && role in ROLE_RU ? role : null, null, only),
       contactDuplicates(),
     ]);
     rows = listed.rows;
@@ -71,10 +78,28 @@ export default async function ContactsList({
         идёт сделка.
       </p>
 
-      <form className="filters" method="get">
+      {/* key: «сбросить» меняет адрес без перезагрузки, а выбранное в списках
+          браузер держит сам. Без новой формы следующий «Фильтр» молча
+          применял старые условия. */}
+      <form key={pageHref('', f, 1)} className="filters need-filters" method="get">
         <label className="fld">
-          <span>Имя</span>
-          <input name="q" type="search" defaultValue={q ?? ''} />
+          <span>Имя или телефон</span>
+          <input name="q" type="search" placeholder="Айгуль, 0555…" defaultValue={q ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Чьи</span>
+          <select name="src" defaultValue={only.mine ? 'me' : ''}>
+            <option value="">все</option>
+            <option value="me">только мои</option>
+          </select>
+        </label>
+        {/* Кому звонить: у контакта есть потребность, которую ведут. */}
+        <label className="fld">
+          <span>Потребность</span>
+          <select name="open" defaultValue={only.open ? '1' : ''}>
+            <option value="">неважно</option>
+            <option value="1">есть в работе</option>
+          </select>
         </label>
         <label className="fld">
           <span>Роль</span>
@@ -93,27 +118,26 @@ export default async function ContactsList({
             <input type="hidden" name="dir" value={f.dir} />
           </>
         ) : null}
-        <button type="submit">Фильтр</button>
-        {q || role ? (
+        <button type="submit" className="ghost">Фильтр</button>
+        {picked ? (
           <Link href="/cabinet/contacts" className="key reset">сбросить</Link>
         ) : null}
       </form>
 
       {rows.length === 0 ? (
         <p className="empty">
-          {total === 0 && !q && !role
+          {total === 0 && !picked
             ? 'Контактов пока нет. Собственник или клиент заводится вместе с объектом или потребностью — либо здесь.'
             : 'Под эти условия ничего не подошло.'}
         </p>
       ) : (
         <div className="tbl-wrap">
-          <table className="tbl">
+          <table className="tbl people-table">
             <thead>
               <tr>
                 <SortTh base={BASE} f={f} col="name" label="Имя" />
                 <th>Роли</th>
                 <th>Телефон</th>
-                <th>Telegram</th>
                 <SortTh base={BASE} f={f} col="objects" label="Объектов" className="num" />
                 <SortTh base={BASE} f={f} col="requirements" label="Потребностей"
                         className="num" />
@@ -124,8 +148,14 @@ export default async function ContactsList({
               {rows.map((c) => (
                 <RowLink key={c.id} href={`/cabinet/contacts/${c.id}`}>
                   <td>
+                    {/* Та же заглушка, что на доске: «Без имени» стоит у
+                        3816 записей из 6995, и в книге они шли сплошной
+                        страницей одинаковых имён. Телефон — в своей
+                        колонке, по нему запись и узнают. */}
                     <Link className="tbl-main" href={`/cabinet/contacts/${c.id}`}>
-                      {c.name}
+                      {isStubName(c.name)
+                        ? <span className="stub-name">без имени</span>
+                        : c.name}
                     </Link>
                     {c.kind === 'company' ? (
                       <span className="tbl-sub">компания</span>
@@ -144,7 +174,7 @@ export default async function ContactsList({
                       </span>
                     ) : null}
                   </td>
-                  <td data-l="Роли">
+                  <td data-l="Роли" data-zero={(c.roles ?? []).length > 0 ? undefined : true}>
                     {(c.roles ?? []).length > 0 ? (
                       (c.roles ?? []).map((r) => (
                         <span className="tag" key={r}>{ROLE_RU[r] ?? r}</span>
@@ -153,12 +183,34 @@ export default async function ContactsList({
                       <span className="key">не указана</span>
                     )}
                   </td>
-                  <td data-l="Телефон">{c.phones ?? '—'}</td>
-                  <td data-l="Telegram">{c.telegram ?? '—'}</td>
-                  <td className="num" data-l="Объектов">{c.objects_count}</td>
-                  <td className="num" data-l="Потребностей">
+                  {/* Номер — ссылкой: по списку обзванивают, а набирать цифры
+                      с экрана руками приходилось каждый раз. */}
+                  <td data-zero={c.phones || c.telegram ? undefined : true}>
+                    {phonesOf(c).map((n) => (
+                      <a className="inbox-phone people-phone" key={n} href={telHref(n)}>
+                        {phoneText(n) ?? n}
+                      </a>
+                    ))}
+                    {!c.phones && !c.telegram ? '—' : null}
+                    {/* Ник есть у единиц: столбцом он пустовал у всех. */}
+                    {c.telegram ? <span className="tbl-sub">Telegram: {c.telegram}</span> : null}
+                    {telHref(phonesOf(c)[0]) ? (
+                      <span className="inbox-call">
+                        <a className="btn msg" href={telHref(phonesOf(c)[0])}>Позвонить</a>
+                        <a className="btn msg wa" href={waHref(phonesOf(c)[0])}
+                           target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="num" data-l="Объектов" data-zero={c.objects_count ? undefined : true}>
+                    {c.objects_count}
+                  </td>
+                  <td className="num" data-l="Потребностей"
+                      data-zero={c.requirements_count ? undefined : true}>
                     {c.requirements_count}
-                    {c.open_requirements > 0 ? ` (${c.open_requirements} в работе)` : ''}
+                    {c.open_requirements > 0 ? (
+                      <span className="tbl-sub">в работе: {c.open_requirements}</span>
+                    ) : null}
                   </td>
                   <td data-l="Источник">{c.source ?? '—'}</td>
                 </RowLink>

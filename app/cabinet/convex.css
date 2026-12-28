@@ -1,0 +1,477 @@
+/* ==================================================================
+   ВЫПУКЛЫЙ СТИЛЬ КАБИНЕТА
+
+   Одно правило на всё: НАЖИМАЮТ — выпуклое, ПИШУТ — вдавленное. Свет
+   падает сверху, поэтому у выпуклого светлая верхняя грань и тень
+   снизу, у вдавленного наоборот.
+
+   Цвет несёт смысл, а не украшает: зелёный — готово, песочный —
+   ожидание, лавандовый — просрочено и удаление, голубой — связь,
+   красный — главное действие и то, что выбрано (вкладка, фишка).
+
+   Действует на весь кабинет; публичный сайт этот файл не подключает.
+   Класс в селекторе повторён нарочно: правила обязаны пересилить
+   прежние из cabinet.css, не полагаясь на порядок файлов в сборке.
+   ================================================================== */
+
+.crm-shell.crm-shell {
+  /* Фон почти белый: тёплый серый (#E9E6E1) читался темноватым, чисто
+     белый оказался слишком ярким. Карточки светлее фона, поэтому
+     выступают сами, а не только за счёт рамки. */
+  --bg: #FBFAF8;
+  --panel: #FFFFFF;
+  --sunk: #EEECE8;
+  --line: #E3E0DA;
+  --edge: #D9D5CE;
+  --fg: #2B2A28;
+  --muted: #615B53;
+
+  /* Материал: верх и низ заливки, грань, тень. */
+  --cx-up-a: #FFFFFF;
+  --cx-up-b: #FDFCFA;
+  --cx-in-a: #E6E3DE;
+  --cx-in-b: #F0EEEA;
+  --cx-btn-b: #EFECE8;
+  --cx-shine: rgba(255, 255, 255, .95);
+  --cx-shade: rgba(62, 56, 49, .42);
+  --cx-inner: rgba(62, 56, 49, .13);
+
+  /* ВЫБРАНО — зелёным: вкладка, фишка, переключатель. Красный здесь
+     читался предупреждением. Заливка плотная, поэтому с бледными метками
+     состояния («опубликован», «готово») выбранное не спутать. */
+  --cx-pick-fg: var(--panel);
+  --cx-pick-edge: var(--c-green);
+  --cx-pick-bg: var(--c-green);
+  /* Галочка белая в обеих темах, а --c-green в тёмной светлый. */
+  --cx-pick-box: var(--c-green);
+
+  --cx-ok-a: #BBDDC9;    --cx-ok-b: #92BFA3;    --cx-ok-fg: #17382A;
+  --cx-wait-a: #EADDB8;  --cx-wait-b: #D2BF90;  --cx-wait-fg: #4A3C1C;
+  --cx-late-a: #D3CBEC;  --cx-late-b: #AFA2DB;  --cx-late-fg: #2E2550;
+  --cx-msg-a: #C6DAE9;   --cx-msg-b: #9FBDD5;   --cx-msg-fg: #1C3550;
+
+  --cx-raise: 0 12px 22px -16px var(--cx-shade), 0 1px 3px rgba(62, 56, 49, .12),
+              inset 0 1px 0 var(--cx-shine);
+  --cx-key: 0 6px 11px -7px var(--cx-shade), inset 0 1px 0 var(--cx-shine);
+  --cx-press: inset 0 2px 5px var(--cx-inner), 0 1px 0 var(--cx-shine);
+}
+
+/* Тёмная тема объявлена дважды по той же причине, что в cabinet.css:
+   по системной настройке и по явному выбору. Метки остаются светлыми —
+   это цветные «фишки», и на тёмном их видно лучше. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell.crm-shell {
+  --bg: #1F1C1A;
+  --panel: #322E2A;
+  --sunk: #282522;
+  --line: #48433D;
+  --edge: #524C45;
+  --fg: #F2EFE9;
+  --muted: #BDB6AB;
+  --cx-up-a: #3E3934;
+  --cx-up-b: #302C28;
+  --cx-in-a: #1F1C1A;
+  --cx-in-b: #2A2623;
+  --cx-btn-b: #3A3530;
+  --cx-shine: rgba(255, 255, 255, .11);
+  --cx-shade: rgba(0, 0, 0, .85);
+  --cx-inner: rgba(0, 0, 0, .55);
+  --cx-pick-box: #2A8A70;
+  }
+}
+:root[data-theme='dark'] .crm-shell.crm-shell {
+  --bg: #1F1C1A;
+  --panel: #322E2A;
+  --sunk: #282522;
+  --line: #48433D;
+  --edge: #524C45;
+  --fg: #F2EFE9;
+  --muted: #BDB6AB;
+  --cx-up-a: #3E3934;
+  --cx-up-b: #302C28;
+  --cx-in-a: #1F1C1A;
+  --cx-in-b: #2A2623;
+  --cx-btn-b: #3A3530;
+  --cx-shine: rgba(255, 255, 255, .11);
+  --cx-shade: rgba(0, 0, 0, .85);
+  --cx-inner: rgba(0, 0, 0, .55);
+  --cx-pick-box: #2A8A70;
+}
+
+/* ── Выпуклое: карточки и записи ── */
+.crm-shell.crm-shell .crm-content :is(.card, .obj-panel, .act, .filters, .tbl-wrap, .tile, .form-sec, .hist, .bulk-bar) {
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-up-b));
+  border-radius: 20px;
+  box-shadow: var(--cx-raise);
+}
+/* Рамка отдельно: у записей хронологии и разделов формы она цветная,
+   по роду записи и смыслу раздела, и перекрашивать её нельзя. */
+.crm-shell.crm-shell .crm-content :is(
+  .card, .obj-panel, .act:not([data-kind]), .filters, .tbl-wrap, .tile:not([data-hue]),
+  .form-sec:not([data-sec]), .hist, .bulk-bar:not([data-active='true'])
+) { border-color: var(--edge); }
+.crm-shell.crm-shell .crm-content .act { border-radius: 16px; }
+/* Личное не для всех, поэтому не выступает, а утоплено. */
+.crm-shell.crm-shell .crm-content .obj-private {
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+
+/* ── Вдавленное: туда пишут ── */
+.crm-shell.crm-shell .crm-content :is(
+  input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden']),
+  select, textarea, .file-pick
+) {
+  background-color: var(--cx-in-b);
+  background-image: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  border-color: var(--edge);
+  border-radius: 14px;
+  box-shadow: var(--cx-press);
+}
+.crm-shell.crm-shell .crm-content :is(input, select, textarea)::placeholder { color: var(--muted); }
+
+/* ── Кнопки-пилюли ── */
+.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn) {
+  border-radius: 999px;
+  padding-inline: 16px;
+}
+.crm-shell.crm-shell .crm-content :is(button.ghost, a.btn, a.msg) {
+  color: var(--fg);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  border-color: var(--edge);
+  box-shadow: var(--cx-key);
+}
+.crm-shell.crm-shell .crm-content :is(.actions button:not(.ghost), button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), .crm-create-btn) {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 80%, #000);
+  box-shadow: 0 8px 14px -8px color-mix(in srgb, var(--accent) 70%, #000),
+              inset 0 1px 0 rgba(255, 255, 255, .38);
+}
+.crm-shell.crm-shell .crm-content :is(button.ghost[data-tone='ok'], a.msg.wa) {
+  color: var(--cx-ok-fg); border-color: var(--cx-ok-b);
+  background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
+}
+.crm-shell.crm-shell .crm-content button.ghost[data-tone='warn'] {
+  color: var(--cx-wait-fg); border-color: var(--cx-wait-b);
+  background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b));
+}
+.crm-shell.crm-shell .crm-content :is(button.ghost[data-tone='info'], button.ghost[data-tone='hand'],
+  a.btn[href^='tel:'], a.msg.tg) {
+  color: var(--cx-msg-fg); border-color: var(--cx-msg-b);
+  background: linear-gradient(180deg, var(--cx-msg-a), var(--cx-msg-b));
+}
+/* Удаление не красное: рядом с «сохранить» две красные кнопки читались
+   бы как одинаково правильные. */
+.crm-shell.crm-shell .crm-content button.ghost.danger {
+  color: var(--cx-late-fg); border-color: var(--cx-late-b);
+  background: linear-gradient(180deg, var(--cx-late-a), var(--cx-late-b));
+}
+.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn):hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+/* Нажатое утопает: это и есть обещание выпуклой кнопки. */
+.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn):active:not(:disabled) {
+  box-shadow: inset 0 3px 6px var(--cx-inner);
+  transform: translateY(1px);
+}
+.crm-shell.crm-shell .crm-content :is(.actions button, button.ghost):disabled {
+  box-shadow: none;
+}
+
+/* ── Метки ── */
+.crm-shell.crm-shell .crm-content :is(.tag, .statusline > span) {
+  border-radius: 999px;
+  border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  box-shadow: 0 3px 5px -3px var(--cx-shade), inset 0 1px 0 var(--cx-shine);
+}
+.crm-shell.crm-shell .crm-content :is(.tag[data-tone='ok'], .statusline > .ok) {
+  color: var(--cx-ok-fg); border-color: var(--cx-ok-b);
+  background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
+}
+.crm-shell.crm-shell .crm-content .tag[data-tone='warn'] {
+  color: var(--cx-wait-fg); border-color: var(--cx-wait-b);
+  background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b));
+}
+
+/* «Обратите внимание» — белая плашка с красной точкой. Песочных на
+   карточке объекта набиралось по три подряд, и глаз переставал их
+   различать. */
+.crm-shell.crm-shell .crm-content .statusline > .warn {
+  color: var(--fg); border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+}
+
+/* ── Путь по стадиям: пройденное поднято и зелёное, текущее ярче всех,
+      будущее утоплено — до него ещё не дошли ── */
+.crm-shell.crm-shell .crm-content .stage-bar { gap: 7px; }
+.crm-shell.crm-shell .crm-content .stage-bar li > * {
+  padding-block: 7px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+.crm-shell.crm-shell .crm-content .stage-bar li[data-state='done'] > * {
+  /* Светлее метки «готово»: пройденных стадий бывает пять подряд, и в
+     полный цвет они перетягивали взгляд с самого объекта. */
+  color: var(--cx-ok-fg);
+  background: linear-gradient(180deg, #DDEEE3, #BFDCCA);
+  box-shadow: var(--cx-key);
+}
+.crm-shell.crm-shell .crm-content .stage-bar li[data-state='current'] > * {
+  color: #fff;
+  background: linear-gradient(180deg, #35806F, #1F6354);
+  box-shadow: 0 8px 14px -8px #12493D, inset 0 1px 0 rgba(255, 255, 255, .3);
+}
+
+/* ── Переключатель ленты: жёлоб, а в нём поднятая выбранная ── */
+.crm-shell.crm-shell .crm-content .feed-pick {
+  width: fit-content; max-width: 100%;
+  gap: 2px; padding: 4px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+.crm-shell.crm-shell .crm-content .feed-pick button {
+  padding: 6px 14px; border-color: transparent; background: none;
+}
+.crm-shell.crm-shell .crm-content .feed-pick button[aria-pressed='true'] {
+  color: var(--cx-pick-fg); border-color: var(--cx-pick-edge);
+  background: var(--cx-pick-bg);
+  box-shadow: var(--cx-key);
+}
+
+/* ── Снимки ── */
+.crm-shell.crm-shell .crm-content :is(.shot-main, .shot-main img) { border-radius: 16px; }
+.crm-shell.crm-shell .crm-content .shot-main { box-shadow: var(--cx-key); }
+.crm-shell.crm-shell .crm-content .shot-strip :is(button, img) { border-radius: 12px; }
+.crm-shell.crm-shell .crm-content .shot-strip { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+/* На телефоне стадии едут вбок в прокрутке: без запаса снизу она срезала
+   тень, и кнопки выглядели обрубленными. */
+@media (max-width: 760px) {
+  .crm-shell.crm-shell .crm-content .stage-bar {
+    padding: 2px 2px 12px;
+    scrollbar-color: var(--edge) transparent;
+  }
+}
+
+.crm-shell.crm-shell .crm-content .tag[data-tone='info'] {
+  color: var(--cx-msg-fg); border-color: var(--cx-msg-b);
+  background: linear-gradient(180deg, var(--cx-msg-a), var(--cx-msg-b));
+}
+/* Приглушённое — плоское: завершённое и так не просит внимания. */
+.crm-shell.crm-shell .crm-content .tag[data-tone='muted'] { background: var(--sunk); box-shadow: none; }
+
+/* ── Кнопка-раскрыватель фильтра ── */
+.crm-shell.crm-shell .crm-content :is(.filters-fold, .boardfilters) > summary {
+  border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  box-shadow: var(--cx-key);
+}
+
+/* ── Таблицы ── */
+.crm-shell.crm-shell .crm-content .tbl thead th { background: var(--sunk); }
+.crm-shell.crm-shell .crm-content .tbl-thumb { border-radius: 12px; box-shadow: var(--cx-key); }
+/* Пометка в строке — точкой, без плашки: в списке объектов их по две на
+   строку, и таблица пестрела песочным. */
+.crm-shell.crm-shell .crm-content .tbl span.warn {
+  padding-inline: 0;
+  color: var(--fg); background: none;
+}
+.crm-shell.crm-shell .crm-content .tbl span.warn::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: var(--accent); vertical-align: middle;
+}
+
+/* ── Вкладки воронок: тот же жёлоб, что у переключателя ленты ── */
+.crm-shell.crm-shell .crm-content .tabs {
+  width: fit-content; max-width: 100%;
+  gap: 2px; padding: 4px;
+  border: 0; border-radius: 24px;
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+.crm-shell.crm-shell .crm-content .tab { padding: 8px 16px; border-radius: 999px; }
+.crm-shell.crm-shell .crm-content .tab[aria-current='page']::after { display: none; }
+.crm-shell.crm-shell .crm-content .tab[aria-current='page'],
+.crm-shell.crm-shell .crm-content .tab[aria-current='page'] .key { color: var(--cx-pick-fg); }
+.crm-shell.crm-shell .crm-content .tab[aria-current='page'] {
+  background: var(--cx-pick-bg);
+  /* Контур тенью, а не рамкой: рамка сдвигала бы соседние вкладки. */
+  box-shadow: 0 0 0 1px var(--cx-pick-edge), var(--cx-key);
+}
+
+/* На телефоне вкладки воронок — одна строка, листается вбок. Край, за
+   которым есть ещё вкладки, тает; куда именно — ставит TabStrip. */
+@media (max-width: 680px) {
+  .crm-shell.crm-shell .crm-content .tabstrip {
+    flex-wrap: nowrap;
+    overflow-x: auto; overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .crm-shell.crm-shell .crm-content .tabstrip::-webkit-scrollbar { display: none; }
+  .crm-shell.crm-shell .crm-content .tabstrip .tab {
+    flex: none; white-space: nowrap;
+    min-height: 44px; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tabstrip[data-more='right'] { mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+  .tabstrip[data-more='left'] { mask-image: linear-gradient(270deg, #000 calc(100% - 44px), transparent); }
+  .tabstrip[data-more='both'] { mask-image: linear-gradient(90deg, transparent, #000 44px calc(100% - 44px), transparent); }
+}
+
+/* ── Доски: колонка — жёлоб, карточка в нём лежит ──
+   Ни filter, ни transform на колонку не ставить: карточку тащат как
+   position: fixed, и колонка стала бы для неё точкой отсчёта.
+   Фон колонки ровный, без градиента: липкий заголовок закрашен тем же
+   --sunk, и на градиенте он проступил бы заплаткой. */
+.crm-shell.crm-shell .crm-content .board { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.crm-shell.crm-shell .crm-content .board-col {
+  border-color: var(--edge);
+  border-top-color: var(--stage, var(--c-steel));
+  border-radius: 20px;
+  box-shadow: inset 0 2px 7px var(--cx-inner);
+}
+.crm-shell.crm-shell .crm-content .board-col[data-over='true'] {
+  border-color: var(--cx-pick-edge);
+  background: color-mix(in srgb, var(--c-green) 9%, var(--sunk));
+}
+.crm-shell.crm-shell .crm-content .board-card {
+  border-color: var(--edge);
+  border-left-color: color-mix(in srgb, var(--stage, var(--c-steel)) 70%, transparent);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-up-b));
+  box-shadow: var(--cx-raise);
+}
+.crm-shell.crm-shell .crm-content .board-arrow {
+  border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  box-shadow: var(--cx-key);
+}
+
+/* ── Переключатели «Мои / Команда», «Неделя / Месяц» ── */
+.crm-shell.crm-shell .crm-content .seg:has(> a) {
+  border-color: transparent; border-radius: 999px;
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+.crm-shell.crm-shell .crm-content .seg a { border-radius: 999px; color: var(--muted); }
+.crm-shell.crm-shell .crm-content .seg a[aria-current='page'] {
+  color: var(--cx-pick-fg); border-color: var(--cx-pick-edge);
+  background: var(--cx-pick-bg);
+  box-shadow: var(--cx-key);
+}
+
+/* ── Чипы, фишки формы и счётчики ── */
+.crm-shell.crm-shell .crm-content :is(.chip, .choice) {
+  border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  box-shadow: var(--cx-key);
+}
+.crm-shell.crm-shell .crm-content .chip { color: var(--fg); }
+.crm-shell.crm-shell .crm-content :is(.chip[aria-current], .chip-on) {
+  color: var(--cx-pick-fg); border-color: var(--cx-pick-edge);
+  background: var(--cx-pick-bg);
+}
+/* В форме отмечают по пять фишек сразу: сплошной зелёный забил бы её,
+   и отмеченное уже показывает галочка. */
+.crm-shell.crm-shell .crm-content .choice:has(input:checked) {
+  color: var(--c-green); border-color: var(--cx-pick-edge);
+  background: color-mix(in srgb, var(--c-green) 10%, var(--panel));
+}
+.crm-shell.crm-shell .crm-content :is(input[type='checkbox'], input[type='radio']) { accent-color: var(--cx-pick-box); }
+/* Счётчик не нажимают — он утоплен. */
+.crm-shell.crm-shell .crm-content .counter { box-shadow: var(--cx-press); }
+.crm-shell.crm-shell .crm-content .counter.warn, .crm-shell.crm-shell .crm-content .counter.warn b { color: var(--cx-wait-fg); }
+.crm-shell.crm-shell .crm-content .counter.warn { background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b)); }
+.crm-shell.crm-shell .crm-content .choice:has(input:checked)::before {
+  border-color: var(--cx-pick-box); background-color: var(--cx-pick-box);
+}
+
+/* На телефоне таблица распадается на карточки: выпуклой становится
+   каждая строка, а обёртка исчезает, иначе вышла бы плита под плитой. */
+@media (max-width: 760px) {
+  .crm-shell.crm-shell .crm-content .tbl-wrap:has(> .tbl) { background: none; box-shadow: none; }
+  .crm-shell.crm-shell .crm-content .tbl tbody tr {
+    border-color: var(--edge);
+    border-radius: 18px;
+    background: linear-gradient(180deg, var(--cx-up-a), var(--cx-up-b));
+    box-shadow: var(--cx-raise);
+  }
+  .crm-shell.crm-shell .crm-content .tabs { margin-bottom: 10px; }
+}
+
+/* Бледность задана стрелке «откроется в новой вкладке» в меню; ссылкам
+   в тексте с тем же классом она мешала читаться. */
+.crm-shell.crm-shell .crm-content .crm-link-out { opacity: 1; }
+
+/* ── Цвет дашборда: красного меньше ──
+   Красный предупреждает, поэтому на дашборде он остаётся срочному и
+   кнопке «Создать». Плитка залита своим цветом. Переключатели оба
+   зелёные: разный цвет рядом читался как светофор. */
+.crm-shell.crm-shell .crm-content a.dash-kpi {
+  border-color: color-mix(in srgb, var(--hue) 30%, var(--panel));
+  background: linear-gradient(180deg, var(--hue-bg), color-mix(in srgb, var(--hue-bg) 45%, var(--panel)));
+}
+.crm-shell.crm-shell .crm-content a.dash-kpi:hover { border-color: var(--hue); }
+.crm-shell.crm-shell .dash-kpi .nav-mark { background: var(--hue); color: var(--panel); }
+.crm-shell.crm-shell .crm-content a.dash-kpi .dash-kpi-link,
+.crm-shell.crm-shell .dash-kpi .dash-delta.wait { color: var(--hue); }
+.crm-shell.crm-shell .crm-content .dash-switches .seg a[aria-current='page'] {
+  color: var(--panel); border-color: var(--hue); background: var(--hue);
+}
+
+/* Правая колонка: значок того, к чему относится запись. */
+.digest > .digest-row { flex-direction: row; gap: 12px; }
+.digest-row > div { min-width: 0; }
+.digest-row > .nav-mark { width: 34px; height: 34px; border-radius: 11px; }
+.crm-shell.crm-shell .digest-row a { color: var(--hue); font-weight: 600; }
+.digest-say { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; font-size: 0.8125rem; color: var(--muted); }
+
+/* Нижние вкладки телефона — теми же цветами, что разделы меню. */
+.crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'],
+.crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'] svg { color: var(--hue); }
+
+/* Контуры дашборда: на почти белом фоне прежняя рамка терялась, и карточки
+   держались одной тенью. Плитка обведена своим цветом, остальное — тёплым
+   серым, внутренние строки на тон тише внешней рамки. */
+.crm-shell.crm-shell .crm-content .dash { --edge: #BDB6AA; }
+.crm-shell.crm-shell .crm-content .dash .card { border-width: 1.5px; }
+.crm-shell.crm-shell .crm-content .dash a.dash-kpi { border-color: color-mix(in srgb, var(--hue) 60%, var(--panel)); }
+.crm-shell.crm-shell .crm-content .dash a.dash-kpi:hover { border-color: var(--hue); }
+.crm-shell.crm-shell .crm-content .dash a.today-row { border-color: color-mix(in srgb, var(--hue) 38%, var(--panel)); }
+.crm-shell.crm-shell .crm-content .dash a.today-row:hover { border-color: var(--hue); }
+.crm-shell.crm-shell .crm-content .dash .seg:has(> a) { border: 1px solid var(--edge); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell.crm-shell .crm-content .dash { --edge: #756D63; }
+}
+:root[data-theme='dark'] .crm-shell.crm-shell .crm-content .dash { --edge: #756D63; }
+
+/* Весь кабинет: то, во что пишут и чем переключают, — белое с чёрной
+   рамкой, и белые блоки обведены так же. Серая вдавленность читалась как
+   «недоступно» — так увидел Мирбек. Цветными остаются записи хронологии и
+   размеченные разделы: там цвет рамки говорит, что внутри.
+   Цвет текста, а не #000: в тёмной теме рамка обязана быть светлой. */
+.crm-shell.crm-shell .crm-content :is(
+  input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden'], [type='range']),
+  select, textarea, .file-pick
+) {
+  background-color: var(--panel); background-image: none; box-shadow: none;
+  border: 1px solid var(--fg); color: var(--fg);
+}
+.crm-shell.crm-shell .crm-content .stage-bar li[data-state='todo'] > * {
+  background: var(--panel); box-shadow: none; border: 1px solid var(--fg); color: var(--fg);
+}
+.crm-shell.crm-shell .crm-content :is(.feed-pick, .tabs, .seg:has(> a), .dash .seg:has(> a)) {
+  background: var(--panel); box-shadow: none; border: 1px solid var(--fg);
+}
+.crm-shell.crm-shell .crm-content .feed-pick button:not([aria-pressed='true']),
+.crm-shell.crm-shell .crm-content .seg a:not([aria-current='page']) { color: var(--fg); }
+.crm-shell.crm-shell .crm-content :is(
+  .card:not(.dash-kpi), .obj-panel, .filters, .tbl-wrap, .hist, .bulk-bar, .form-sec:not([data-sec])
+) { border: 1.5px solid var(--fg); }
+/* На телефоне таблица распадается на карточки: обведена каждая, а не
+   весь список разом. */
+@media (max-width: 760px) {
+  .crm-shell.crm-shell .crm-content .tbl-wrap:has(> .tbl) { border: 0; }
+  .crm-shell.crm-shell .crm-content .tbl tbody tr { border: 1.5px solid var(--fg); }
+}

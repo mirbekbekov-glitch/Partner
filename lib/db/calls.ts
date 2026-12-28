@@ -295,24 +295,27 @@ export async function contactCalls(contactId: string, limit = CALLS_SHOWN): Prom
  * Пропущенные (`answered = 0`) не берём вовсе: запись у них — гудки,
  * расшифровывать нечего, а деньги и нейроны те же.
  *
- * `since` — граница «новых». Старые разговоры уже отслушаны: кто хотел
- * узнать, о чём они, узнал это месяц назад, и расшифровывать их значит
- * платить за ответ на вопрос, которого никто не задаёт.
+ * Границы по дате больше нет: расшифровывается вся история. Раньше брали
+ * только записи с 8 декабря, чтобы не платить за ответ на вопрос,
+ * которого никто не задаёт, — но спорным оказывается как раз старый
+ * разговор, а тысяча часов записей по тарифу модели стоит около
+ * тридцати долларов один раз.
  */
 export async function callsToTranscribe(
   limit: number,
-  since: string,
 ): Promise<{ id: string; url: string }[]> {
   return all<{ id: string; url: string }>(
+    // Свежие вперёд: разговор, который ещё обсуждают, нужен раньше
+    // позапрошлогоднего. Порядок важен, потому что разбор истории идёт
+    // неделями, и всё это время новые записи должны получать текст в
+    // тот же день.
     `select id, recording_url as url
        from calls
       where recording_url is not null and recording_url <> ''
         and transcript is null and transcript_error is null
         and answered = 1 and coalesce(duration, 0) > 0
-        and started_at >= ?
       order by started_at desc
       limit ?`,
-    since,
     limit,
   );
 }
@@ -337,15 +340,18 @@ export async function saveTranscript(
   );
 }
 
-export async function callRecording(callId: string): Promise<string> {
+export async function callRecording(
+  callId: string,
+): Promise<{ url: string; key: string | null }> {
   const agent = await requireAgent();
 
   const call = await one<{
     recording_url: string | null;
+    recording_key: string | null;
     agent_id: string | null;
     phone: string;
   }>(
-    `select recording_url, agent_id, client_phone_normalized as phone
+    `select recording_url, recording_key, agent_id, client_phone_normalized as phone
        from calls where id = ?`,
     callId,
   );
@@ -369,7 +375,9 @@ export async function callRecording(callId: string): Promise<string> {
 
   if (!allowed) throw new Forbidden('Запись этого разговора вам не открыта');
 
-  return call.recording_url;
+  // Ключ нашей копии — рядом с адресом провайдера, а не вместо него:
+  // копия может не прочитаться, и тогда маршрут идёт к провайдеру.
+  return { url: call.recording_url, key: call.recording_key };
 }
 
 /**
@@ -629,3 +637,4 @@ export async function markCallsHandled(phone: string, as: string): Promise<numbe
     now(), agent.id, as, key, all_ ? 1 : 0, agent.id,
   );
 }
+

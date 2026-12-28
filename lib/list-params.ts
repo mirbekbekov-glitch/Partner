@@ -8,6 +8,15 @@ import { whenDate } from './when';
 export const PAGE_SIZE = 20;
 
 /**
+ * Сколько строк берёт выгрузка в CSV.
+ *
+ * Не «все»: ответ Worker'а собирается в памяти. Было пять тысяч, и файл
+ * молча обрезался, когда база их переросла. Теперь список длиннее предела
+ * выгрузка не отдаёт вовсе и говорит об этом: см. tooLong.
+ */
+export const EXPORT_LIMIT = 20_000;
+
+/**
  * Источник объекта в кабинете: чьи объекты показывать.
  *
  * Живёт только в CRM. В публичном каталоге такой возможности нет и быть не
@@ -32,9 +41,17 @@ export type Filters = {
   src: Source;
   /** Срез «давно не подтверждали актуальность». */
   stale: boolean;
+  /** Срез «расходится с house.kg». */
+  house: boolean;
   zone: string | null;
   state: string | null;
   status: string | null;
+  /** Этап воронки: приходит ссылкой из колонки доски. Проверяется не
+   *  здесь, а белым списком запроса — список этапов живёт там. */
+  stage: string | null;
+  /** Исход предложения собственника. Своё поле, а не статус заявки:
+   *  у собственника нет «квалифицирована», у заявки нет «сдали сами». */
+  outcome: string | null;
   q: string | null;
   /** Пункт фильтра видов недвижимости, не сам вид: см. KIND_FILTER. */
   kind: string | null;
@@ -52,12 +69,44 @@ export type Filters = {
   areaFrom: number | null;
   areaTo: number | null;
   rooms: number | null;
+  /** Чего не записано у потребности: см. GAP_FILTER. */
+  gap: string | null;
+  /** Контакты: только те, у кого есть потребность в работе. */
+  open: boolean;
   page: number;
 };
 
 const DEALS = ['rent', 'sale'];
 const STATES = ['draft', 'published', 'withdrawn'];
-const REQ_STATUSES = ['new', 'qualified', 'in_showings', 'in_deal', 'closed', 'lost'];
+/**
+ * Что принимается в поле «статус» у потребностей.
+ *
+ * ПОСЛЕДНИЕ ДВА — НЕ СТАТУСЫ, а этапы при статусе «отвал»: седьмого
+ * значения CHECK статуса не знает. В отборе они ведут себя как статусы,
+ * и список обязан их пропускать. Забыл — и отбор молча отдаёт всё
+ * подряд, потому что неизвестное значение здесь не ошибка, а null.
+ * Ровно так «отказ от сотрудничества» и не работал после выкладки:
+ * пункт в выпадающем списке был, а отбора по нему не было.
+ */
+const REQ_STATUSES = [
+  'new', 'qualified', 'in_showings', 'in_deal', 'closed', 'lost',
+  'refused', 'self_found',
+];
+
+/** Исходы предложений собственников: своё измерение, своё поле. */
+const OFFER_OUTCOMES = ['won', 'lost', 'self_found', 'refused', 'open'];
+
+/**
+ * «Не заполнено» — те же четыре условия, что названы в карточке и на
+ * доске (missingTerms): по ним ищет подбор. «any» — нет хотя бы одного.
+ */
+export const GAP_FILTER: Record<string, string> = {
+  any: 'чего-то не хватает',
+  budget: 'нет бюджета',
+  zone: 'нет района',
+  area: 'нет площади',
+  kind: 'нет типа',
+};
 
 const pick = (v: string | undefined, allowed: string[]) =>
   v && allowed.includes(v) ? v : null;
@@ -93,6 +142,8 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     zone: one('zone')?.trim() || null,
     state: pick(one('state'), STATES),
     status: pick(one('status'), REQ_STATUSES),
+    stage: one('stage')?.trim() || null,
+    outcome: pick(one('outcome'), OFFER_OUTCOMES),
     q: one('q')?.trim() || null,
     kind: one('kind')?.trim() || null,
     budgetFrom: num(one('bmin')),
@@ -101,10 +152,13 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     areaFrom: num(one('amin')),
     areaTo: num(one('amax')),
     rooms: num(one('rooms')),
+    gap: pick(one('gap'), Object.keys(GAP_FILTER)),
+    open: one('open') === '1',
     src: one('src')?.trim() || null,
     // Срез «давно не подтверждали» живёт в адресе, как и всё остальное:
     // список с ним пересылают коллеге и открывают из закладки.
     stale: one('stale') === '1',
+    house: one('house') === '1',
     page: Number.isFinite(page) && page > 0 ? page : 1,
   };
 }
@@ -114,9 +168,12 @@ export function pageHref(base: string, f: Filters, page: number) {
   const p = new URLSearchParams();
   if (f.deal) p.set('deal', f.deal);
   if (f.stale) p.set('stale', '1');
+  if (f.house) p.set('house', '1');
   if (f.zone) p.set('zone', f.zone);
   if (f.state) p.set('state', f.state);
   if (f.status) p.set('status', f.status);
+  if (f.stage) p.set('stage', f.stage);
+  if (f.outcome) p.set('outcome', f.outcome);
   if (f.q) p.set('q', f.q);
   if (f.kind) p.set('kind', f.kind);
   if (f.budgetFrom != null) p.set('bmin', String(f.budgetFrom));
@@ -125,6 +182,8 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.areaFrom != null) p.set('amin', String(f.areaFrom));
   if (f.areaTo != null) p.set('amax', String(f.areaTo));
   if (f.rooms != null) p.set('rooms', String(f.rooms));
+  if (f.gap) p.set('gap', f.gap);
+  if (f.open) p.set('open', '1');
   if (f.src) p.set('src', f.src);
   if (f.role) p.set('role', f.role);
   if (f.tab) p.set('tab', f.tab);
@@ -145,7 +204,7 @@ export function pageHref(base: string, f: Filters, page: number) {
  * Неизвестный код печатается как есть: выдумать знак валюты, которой не
  * знаешь, хуже, чем показать её код.
  */
-const CURRENCY: Record<string, string> = {
+export const CURRENCY: Record<string, string> = {
   KGS: 'сом',
   USD: '$',
   EUR: '€',

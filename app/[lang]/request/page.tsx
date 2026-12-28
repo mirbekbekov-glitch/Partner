@@ -83,7 +83,7 @@ export default async function RequestPage({
   const place = placeName(await catalogCities(), d);
 
   return (
-    <>
+    <div className="look">
       <CatalogHeader lang={lang} />
 
       <section className="hero hero-slim">
@@ -114,6 +114,6 @@ export default async function RequestPage({
       </div>
 
       <CatalogFooter lang={lang} />
-    </>
+    </div>
   );
 }

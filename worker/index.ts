@@ -14,6 +14,60 @@
  * копия рано или поздно разошлась бы с оригиналом.
  */
 import handler from 'vinext/server/fetch-handler';
+import { anchorFor, type Anchor } from '@/lib/db/anchor';
+import { withSession } from '@/lib/db/sql';
+import { buildFile } from '@/lib/db/static-files';
+import { withSecurity } from '@/lib/security-headers';
+
+/**
+ * Имя cookie с закладкой D1.
+ *
+ * База стоит в Калифорнии, читатели в Бишкеке, и каждый запрос к
+ * первоисточнику стоит перелёта через океан. Реплики чтения отвечают
+ * рядом, но отстают на доли секунды, и без защиты агент мог бы сохранить
+ * объект и на следующей странице его не увидеть.
+ *
+ * Защита — закладка: метка состояния базы, после которого реплика обязана
+ * показывать данные. Она уезжает человеку сюда и возвращается со
+ * следующим запросом, так что СВОИ записи он видит всегда.
+ *
+ * Короткая по сроку нарочно: старая закладка никому не вредит, но и
+ * пользы не несёт — её состояние реплики давно обогнали.
+ */
+const BOOKMARK = 'lt_d1';
+
+/** Срок жизни закладки: час. */
+const BOOKMARK_TTL = 60 * 60;
+
+/** Значение cookie из заголовка запроса. */
+function cookie(request: Request, name: string): string | null {
+  const header = request.headers.get('cookie');
+  if (!header) return null;
+
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
+    return decodeURIComponent(part.slice(eq + 1).trim()) || null;
+  }
+
+  return null;
+}
+
+/** Правило выбора живёт в lib/db/anchor.ts: его проверяет тест. */
+function anchorOf(request: Request, bookmark: string | null): Anchor {
+  return anchorFor({
+    method: request.method,
+    path: new URL(request.url).pathname,
+    bookmark,
+    signedIn: cookie(request, 'lt_session') !== null,
+  });
+}
+
+/** Статика: своей закладки ей не нужно, в базу она не ходит. */
+function isAsset(path: string): boolean {
+  return path.startsWith('/_next/static/') || path.startsWith('/favicon');
+}
 
 /**
  * Частое расписание. Строка обязана совпадать с cloudflare.config.ts
@@ -23,8 +77,56 @@ import handler from 'vinext/server/fetch-handler';
  */
 const FAST = '*/15 * * * *';
 
+/**
+ * Перенос записей разговоров. Тоже дословно из cloudflare.config.ts, и по
+ * той же причине: неузнанное выражение уходит в суточную ветку, то есть
+ * раз в пять минут пошёл бы обход площадки и перенос каталога.
+ */
+const ARCHIVE = '*/5 * * * *';
+
+/* Утренняя сводка задач: 03:04 UTC — это 09:04 по Бишкеку, начало
+   рабочего дня. Суточный прогон напоминаний для неё не годится: он
+   ходит в 09:07 UTC, то есть в три часа дня, когда день уже сложился.
+   Минута не круглая нарочно: в :00 платформа запускает всё сразу, и
+   очередь на старте задерживает именно то, что должно прийти вовремя. */
+const MORNING = '4 3 * * *';
+
+/**
+ * Запрос человека — в сессии D1, чтобы читать с ближней реплики, но
+ * никогда не показывать данные старше того, что человек уже видел.
+ */
+async function answer(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  // Прямо из хранилища: обработчик vinext файлов сборки не отдаёт.
+  if (path.startsWith('/_next/static/')) {
+    return buildFile(request, (env as { ASSETS: Fetcher }).ASSETS);
+  }
+  if (isAsset(path)) return handler.fetch(request, env, ctx);
+
+  const had = cookie(request, BOOKMARK);
+  const { value: response, bookmark } = await withSession<Response>(
+    anchorOf(request, had),
+    async () => (await handler.fetch(request, env, ctx)) as Response,
+  );
+
+  // Закладка не сдвинулась — незачем и трогать ответ.
+  if (!bookmark || bookmark === had) return response;
+
+  /* Заголовки ответа бывают неизменяемыми (так приходит всё, что Worker
+     получил по сети), поэтому пересобираем ответ вокруг того же тела. */
+  const out = new Response(response.body, response);
+  out.headers.append(
+    'set-cookie',
+    `${BOOKMARK}=${encodeURIComponent(bookmark)}; Path=/; Max-Age=${BOOKMARK_TTL}`
+    + '; HttpOnly; Secure; SameSite=Lax',
+  );
+  return out;
+}
+
 export default {
-  fetch: handler.fetch,
+  async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+    return withSecurity(await answer(request, env, ctx));
+  },
 
   async scheduled(
     controller: ScheduledController,
@@ -61,6 +163,22 @@ export default {
     //
     // Различаем по cron самого расписания. Неизвестное выражение считаем
     // суточным: пропустить напоминания хуже, чем прислать лишнее.
+    // Перенос записей — первой проверкой: своё расписание и одно дело.
+    // Внутри частого прогона он отбирал бы время у остальных четырёх,
+    // как это делала расшифровка до того, как её отсюда убрали.
+    if (controller.cron === MORNING) {
+      await run('/api/cron/digest', 'утренняя сводка', secret, env, ctx);
+      return;
+    }
+
+    if (controller.cron === ARCHIVE) {
+      // Напоминание «позже» — первым: его ждут к названной минуте, а
+      // почти всегда это один пустой запрос в свою базу.
+      await run('/api/cron/digest-later', 'напомнить позже', secret, env, ctx);
+      await run('/api/cron/call-archive', 'перенос записей', secret, env, ctx);
+      return;
+    }
+
     if (controller.cron === FAST) {
       await run('/api/cron/unclaimed', 'непринятые заявки', secret, env, ctx);
       // Добор звонков — исключение из правила «наружу только в суточном»,
@@ -73,6 +191,9 @@ export default {
       // тоже бессмысленно раз в сутки: человек не может работать, пока
       // его не одобрили, и сутки ожидания — это сутки простоя.
       await run('/api/cron/pending-agents', 'новички на одобрение', secret, env, ctx);
+      // Наши объекты против их объявлений на house.kg — по шесть штук, за
+      // сутки проходят все. Раньше проверки рынка: своё важнее чужого.
+      await run('/api/cron/house-watch', 'сверка с house.kg', secret, env, ctx);
       // Поимённая проверка исчезнувших объявлений — по двенадцать штук.
       // Стоит ЗДЕСЬ, а не в суточном прогоне, и это не вкусовщина:
       // обойти надо весь индекс, а не двести строк за ночь, и ночной
@@ -87,6 +208,14 @@ export default {
       // порциями каждые четверть часа глубина набирается сама. Стоит
       // последним: это самое терпеливое дело из всех.
       await run('/api/cron/market-deep', 'глубокое чтение разделов', secret, env, ctx);
+      /* Досчёт рынка по отстающим объектам. Раньше это считалось при
+         открытии карточки, и ждал агент: перебор 28 тысяч объявлений
+         занимает секунды, а база живёт в Калифорнии. Здесь, а не в
+         суточном прогоне, потому что отстающий объект нужен агенту
+         сегодня, а не завтра. По четыре за прогон — за час разбирает
+         всех. Стоит последним: чужой сайт подождёт, а этот досчёт
+         подождёт и чужой сайт. */
+      await run('/api/cron/market-warm', 'досчёт рынка', secret, env, ctx);
       return;
     }
 
@@ -94,10 +223,22 @@ export default {
     await run('/api/cron/catalog-import', 'перенос каталога', secret, env, ctx);
     await run('/api/cron/fx', 'курс Нацбанка', secret, env, ctx);
     await run('/api/cron/market', 'обход площадки', secret, env, ctx);
-    // Свои объявления с house.kg — черновиками в кабинет. СТРОГО после
-    // обхода: берутся они из того списка, что собрал проход по дилеру, и
-    // до обхода переносить нечего.
-    await run('/api/cron/house-import', 'перенос своих с house.kg', secret, env, ctx);
+    // ПЕРЕНОС СВОИХ ОБЪЯВЛЕНИЙ С HOUSE.KG ОСТАНОВЛЕН 16.12.2026 по
+    // просьбе владельца.
+    //
+    // Площадка не говорит, какой агент разместил объявление: своё она
+    // метит именем агентства, и только им. Перенос ставил автором
+    // первого администратора — то есть чужие объявления приезжали в
+    // кабинет под подписью «ведёт Мирбек», и в его воронке молча
+    // копилась чужая работа.
+    //
+    // Маршрут и lib/db/house-import.ts оставлены на месте: перенос
+    // зовут руками, и он вернётся в расписание, когда площадка начнёт
+    // отдавать автора или мы научимся узнавать его по телефону в
+    // объявлении. Убран только ночной вызов; сторож —
+    // tests/check-house-import-off.mjs.
+    //
+    // await run('/api/cron/house-import', 'перенос своих с house.kg', secret, env, ctx);
     // Threads: поиск постов о недвижимости и ответы из очереди. Стоит
     // рядом с обходом площадки и по той же причине — чужая сеть, долгий
     // прогон, право не ответить. Напоминания от него не зависят.

@@ -186,7 +186,7 @@ function Section({
                     {!a.mine ? <span className="tbl-sub">{a.agent_name}</span> : null}
                   </td>
                   <td data-l="Тип">
-                    <span className="tag">{KIND_RU[a.kind] ?? a.kind}</span>
+                    <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
                   </td>
                   <td data-l="Запись">
                     {a.body ? <span className="tbl-text">{a.body}</span> : '—'}

@@ -244,7 +244,7 @@ function DealTable({ rows, f }: { rows: DealListItem[]; f: Filters }) {
                 </span>
               </td>
               <td data-l="Статус">
-                <span className="tag">{DEAL_STATUS_RU[d.status] ?? d.status}</span>
+                <span className="tag" data-stage={d.status}>{DEAL_STATUS_RU[d.status] ?? d.status}</span>
                 {d.failure_reason ? (
                   <span className="tbl-sub">{d.failure_reason}</span>
                 ) : null}

@@ -1,13 +1,18 @@
 import { isDbError } from '@/lib/db/errors';
 
 /**
- * Сколько строк берёт выгрузка.
+ * Список не помещается в файл — или null, если помещается.
  *
- * Не «все»: ответ Worker'а собирается в памяти, и список без границы
- * однажды её исчерпает. Пять тысяч строк — это файл порядка мегабайта,
- * и до такого объёма одному агентству ещё расти.
+ * Неполный файл хуже отказа: по нему считают и обзванивают, а что строк
+ * не хватает, из самого файла не видно.
  */
-export const EXPORT_LIMIT = 5000;
+export function tooLong(page: { rows: unknown[]; total: number }): Response | null {
+  if (page.total <= page.rows.length) return null;
+  return new Response(
+    `В списке ${page.total} строк, в файл помещается ${page.rows.length}. Сузьте отбор и выгрузите частями.`,
+    { status: 400, headers: { 'content-type': 'text/plain; charset=utf-8' } },
+  );
+}
 
 /**
  * Отказ выгрузки.

@@ -35,6 +35,7 @@ export type ActivityRow = {
   entity_type?: string;
   entity_id?: string;
   files?: Array<{ id: string; note: string | null; mine: boolean }>;
+  mentions?: Array<{ id: string; name: string; delivered: boolean }>;
 };
 
 import { activityWhen as when } from '@/lib/activity-format';
@@ -132,7 +133,7 @@ export { activityWhen } from '@/lib/activity-format';
 
 function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
   return (
-    <div className="act">
+    <div className="act" data-kind={a.kind}>
       {/* КОГДА И КТО — у каждой записи, и у своей тоже.
           Подпись стояла только под чужими: своя запись висела без даты
           и без имени, и через неделю нельзя было сказать, когда её
@@ -140,13 +141,25 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
           это особенно заметно — событие без времени выпадает из
           порядка, ради которого ленту и читают. */}
       <div className="act-head">
-        <span className="tag">{KIND_RU[a.kind] ?? a.kind}</span>
+        <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
         <span className="act-when">{when(a.created_at)}</span>
         <span className="act-who">{a.agent_name ?? (a.mine ? 'вы' : '—')}</span>
         <ActivityMeta a={a} />
       </div>
 
       {a.body ? <p className="act-body">{a.body}</p> : null}
+
+      {/* Кому ушло. Строка нужна не ради порядка, а ради честности: у
+          коллеги без привязанного бота отметка останется только здесь,
+          и отправитель должен об этом узнать сразу, а не ждать ответа,
+          которого не будет. */}
+      {a.mentions && a.mentions.length > 0 ? (
+        <p className="key act-mentions">
+          Отмечены: {a.mentions.map((m) => m.name).join(', ')}
+          {a.mentions.some((m) => !m.delivered)
+            ? ' · кому-то не ушло в Telegram' : ''}
+        </p>
+      ) : null}
 
       {/* Вложения записи. Миниатюрами, а не именами файлов: это снимки
           переписок и фотографии, и узнают их глазами. Наружу они не
@@ -225,12 +238,22 @@ export function Activities({
         // тоже читаются как «не отправилось».
         formRef.current?.reset();
         setPicked(0);
+        // Текст и отметки живут в состоянии, и reset() их не трогает:
+        // без этого следующая запись ушла бы с теми же отметками, и
+        // коллега получил бы второй раз то, на что уже ответил.
+        setBody('');
+        setMentioned([]);
+        setPicking(false);
       }
       return result;
     },
     { error: null },
   );
   const [kind, setKind] = useState('note');
+  const [body, setBody] = useState('');
+  const [mentioned, setMentioned] = useState<Colleague[]>([]);
+  const [picking, setPicking] = useState(false);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   // Сколько файлов выбрано — подписью на кнопке: спрятанное поле иначе
   // не даёт понять, прикрепилось ли что-нибудь.
   const [picked, setPicked] = useState(0);
@@ -253,6 +276,9 @@ export function Activities({
   // страницы после её следующей загрузки.
   const seen = new Set(rows.map((r) => r.id));
   const mine = [...fresh.filter((r) => !seen.has(r.id)), ...rows];
+
+  // Лента одна на карточку объекта и заявки, а номера в них разных людей.
+  const whose = entityType === 'object' ? 'этого объекта' : 'этого клиента';
 
   const open = mine.filter((r) => !r.done);
   const done = mine.filter((r) => r.done);
@@ -300,16 +326,6 @@ export function Activities({
         </p>
       ) : null}
 
-      {/* Честность счётчика. Карточка берёт последние полсотни
-          разговоров — у иного собственника их сто двадцать четыре, и
-          тянуть все на карточку незачем. Но «звонки (50)» без этой
-          строки читалось бы как «всего их пятьдесят». */}
-      {moreCalls ? (
-        <p className="key" style={{ marginTop: -6, marginBottom: 12 }}>
-          Показаны последние {calls?.length} разговоров — их больше.
-        </p>
-      ) : null}
-
       <form ref={formRef} action={formAction} className="stack card">
         <input type="hidden" name="entity_type" value={entityType} />
         <input type="hidden" name="entity_id" value={entityId} />
@@ -338,7 +354,72 @@ export function Activities({
           ) : null}
         </div>
 
-        <textarea name="body" rows={2} placeholder="что произошло или что нужно сделать" />
+        {/* ОТМЕТКА КОЛЛЕГИ. Открывается с «@» прямо в тексте — так уже
+            писали руками, когда никакой отметки не было, и привычку
+            стоит не ломать, а довести до дела. Кнопка рядом для тех,
+            кто про «@» не знает: приём, о котором нельзя догадаться,
+            существует только для того, кто о нём слышал. */}
+        <textarea ref={bodyRef} name="body" rows={2} value={body}
+                  onChange={(e) => {
+                    setBody(e.target.value);
+                    const at = e.target.value.slice(0, e.target.selectionStart ?? 0);
+                    if (at.endsWith('@')) setPicking(true);
+                  }}
+                  placeholder="что произошло или что нужно сделать" />
+
+        {mentioned.map((m) => (
+          <input key={m.id} type="hidden" name="mentions" value={m.id} />
+        ))}
+
+        {colleagues.length > 0 ? (
+          <div className="mention-box">
+            <button type="button" className="linklike"
+                    onClick={() => setPicking((v) => !v)}>
+              @ отметить коллегу
+            </button>
+
+            {mentioned.length > 0 ? (
+              <span className="mention-chips">
+                {mentioned.map((m) => (
+                  <button key={m.id} type="button" className="chip"
+                          title="Убрать отметку"
+                          onClick={() => setMentioned((p) => p.filter((x) => x.id !== m.id))}>
+                    {m.full_name} ×
+                  </button>
+                ))}
+              </span>
+            ) : null}
+
+            {picking ? (
+              <div className="pickhits">
+                {colleagues
+                  .filter((c) => !mentioned.some((m) => m.id === c.id))
+                  .map((c) => (
+                    <button key={c.id} type="button"
+                            onClick={() => {
+                              setMentioned((p) => [...p, c]);
+                              setPicking(false);
+                              // Имя дописывается в текст: запись должна
+                              // читаться и через год, когда отметки
+                              // станут строчкой в журнале.
+                              setBody((t) => (t.endsWith('@') ? t : `${t}${t && !t.endsWith(' ') ? ' ' : ''}@`)
+                                + `${c.full_name}, `);
+                              bodyRef.current?.focus();
+                            }}>
+                      {c.full_name}
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {mentioned.length > 0 ? (
+          <p className="key">
+            Уйдёт в Telegram: {mentioned.map((m) => m.full_name).join(', ')}.
+            У кого бот не привязан — увидит отметку в карточке.
+          </p>
+        ) : null}
 
         {/* Файл выбирается вместе с записью и уезжает тем же
             отправлением: снимок переписки и строка о ней — это одно
@@ -386,9 +467,9 @@ export function Activities({
         merged.length === 0 ? (
           <p className="empty">
             {show === 'acts' ? 'Записей пока нет — их заводят здесь, формой выше.'
-              : show === 'calls' ? 'Звонков по номерам этого объекта нет.'
-                : 'Пока ничего не происходило: ни записей, ни звонков по номерам '
-                  + 'этого объекта. Запись заводят здесь, звонки появляются сами.'}
+              : show === 'calls' ? `Звонков по номерам ${whose} нет.`
+                : `Пока ничего не происходило: ни записей, ни звонков по номерам ${whose}. `
+                  + 'Запись заводят здесь, звонки появляются сами.'}
           </p>
         ) : (
           /* Лента с направляющей: события нанизаны на одну линию, у
@@ -397,7 +478,7 @@ export function Activities({
           <div className="feed">
             {merged.map((e) => (e.act
               ? <Row key={e.act.id} a={e.act} colleagues={colleagues} />
-              : <div key={`call-${e.call!.id}`} className="act call"><CallItem r={e.call!} /></div>))}
+              : <div key={`call-${e.call!.id}`} className="act call" data-kind="call"><CallItem r={e.call!} /></div>))}
           </div>
         )
       ) : (

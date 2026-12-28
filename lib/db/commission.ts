@@ -63,15 +63,32 @@ export function commissionTotal(
  * месячной платы при аренде (у аренды цена и есть месячная плата). Так
  * это условие называют на рынке — «отдаю процент с продажи», «отдаю
  * столько-то процентов месяца», — и так его называет агент в карточке.
+ * Либо агент называет сумму, и тогда считать нечего.
  */
 export function partnerAmount(
   priceMinor: number | null,
   rate: number | null | undefined,
+  feeMinor: number | null | undefined,
 ): number | null {
   if (priceMinor === null || priceMinor <= 0) return null;
+  // Названа сумма — она и обещана: от цены она не зависит.
+  if (feeMinor !== null && feeMinor !== undefined && feeMinor >= 0) return feeMinor;
   if (rate === null || rate === undefined || !Number.isFinite(rate)) return null;
   if (rate < 0 || rate > 100) return null;
   return Math.round(priceMinor * rate / 100);
+}
+
+/**
+ * Назвал ли агент условие партнёру.
+ *
+ * Пустое поле раньше показывалось как «половина комиссии» с суммой, и
+ * коллега читал обещание, которого никто не давал. Ноль — это названо:
+ * «клиентов ищу сам».
+ */
+export function partnerNamed(
+  m: { partner_rate: number | null; partner_fee_minor: number | null },
+): boolean {
+  return m.partner_rate !== null || m.partner_fee_minor !== null;
 }
 
 /**
@@ -86,16 +103,18 @@ export function partnerAmount(
  * доля прятала бы ошибку в условиях за арифметикой. Ведущий агент видит
  * у себя ноль и понимает, что назначил партнёру больше, чем берёт сам.
  *
- * Процент не назван — прежнее правило: пополам. Остаток от деления
+ * Не названо ничего — прежнее правило РАСЧЁТА: пополам. Это прикидка для
+ * кабинета и закрытия сделки, а не обещание: показывать её партнёру как
+ * условие нельзя (см. partnerNamed). Остаток от деления
  * достаётся listing-агенту, чтобы две доли давали ровно итог.
  */
 export function commissionShares(
   totalMinor: number | null,
-  partner?: { priceMinor: number | null; rate: number | null } | null,
+  partner?: { priceMinor: number | null; rate: number | null; fee: number | null } | null,
 ): { listing: number | null; closing: number | null; total: number | null } {
   if (totalMinor === null) return { listing: null, closing: null, total: null };
 
-  const promised = partner ? partnerAmount(partner.priceMinor, partner.rate) : null;
+  const promised = partner ? partnerAmount(partner.priceMinor, partner.rate, partner.fee) : null;
 
   if (promised === null) {
     const closing = Math.round(totalMinor * PARTNER_SHARE_DEFAULT / 100);

@@ -111,3 +111,35 @@ export function contactLinks(contact: Contact, labels: {
 
   return links;
 }
+
+/**
+ * НАПИСАТЬ В МЕССЕНДЖЕР — для кабинета, не для сайта.
+ *
+ * Выше сказано: кнопка наугад хуже отсутствия кнопки. Там это про
+ * публичную сторону, где клиент пишет агенту: не дозвонившись, клиент
+ * решает, что агентство не отвечает, и уходит к другому.
+ *
+ * В кабинете всё наоборот. Пишет агент, своему же клиенту, с номера
+ * которого он только что говорил. Если WhatsApp на номере нет, агент
+ * узнает это сразу и за одно нажатие — и это дешевле, чем копировать
+ * номер в телефон руками, как приходилось до сих пор.
+ *
+ * Telegram ищется по нику, если он записан в карточке контакта, и по
+ * номеру, если нет: tg://resolve?phone= открывает переписку в самом
+ * приложении. Ссылка t.me с номером сюда не годится — Telegram читает
+ * её как приглашение в группу, а не как человека.
+ */
+export function waHref(phone: string | null | undefined): string | undefined {
+  const digits = phoneDigits(phone);
+  return digits ? `https://wa.me/${digits}` : undefined;
+}
+
+export function tgHref(
+  phone: string | null | undefined,
+  user?: string | null,
+): string | undefined {
+  const nick = (user ?? '').trim().replace(/^@/, '');
+  if (nick) return `https://t.me/${nick}`;
+  const digits = phoneDigits(phone);
+  return digits ? `tg://resolve?phone=${digits}` : undefined;
+}

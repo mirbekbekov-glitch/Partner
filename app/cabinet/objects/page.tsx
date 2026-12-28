@@ -1,14 +1,19 @@
+import { NO_SHARE } from '@/lib/object-status';
+import { partnerZero } from '@/lib/partner-label';
 import { whenDate } from '@/lib/when';
 import Link from 'next/link';
+import { HOUSE_GAP_SHORT } from '@/lib/house-gap';
 import { usdRate } from '@/lib/db/fx';
-import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
+import { KIND_FILTER } from '@/lib/request-labels';
+import { objectQuery } from '@/lib/object-query';
+import { hiddenPicks } from '@/lib/filter-words';
 import { RowLink } from '../RowLink';
 import {
-  objectList, objectTally, STALE_DAYS, type ObjectListItem, type ObjectSource,
+  objectList, objectTally, STALE_DAYS, type ObjectListItem,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
-import { PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import { PAGE_SIZE, pageHref, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { stateLabel } from '@/lib/object-state';
@@ -16,6 +21,7 @@ import { ZoneFilter } from '../ZoneFilter';
 import { Thumb } from '../Thumb';
 import { somShort } from '@/lib/money-short';
 import { plural } from '@/lib/plural';
+import { nameShort } from '@/lib/person-name';
 import { FlashToast } from '../FlashToast';
 import { firstPhoto } from '@/lib/catalog-params';
 import { telHref, phoneText } from '@/lib/contact-links';
@@ -24,6 +30,16 @@ export const metadata = { title: 'Объекты' };
 
 const BASE = '/cabinet/objects';
 const CLOSED = '/cabinet/closed';
+
+/** Порядок списка: ключ в адресе и подпись в поле. */
+const SORTS: Record<string, string> = {
+  actual: 'актуальности',
+  created: 'дате заведения',
+  price: 'цене',
+  area: 'площади',
+  matches: 'числу подборов',
+  address: 'адресу',
+};
 
 
 /**
@@ -56,23 +72,12 @@ export default async function ObjectsList({
   // это не чувствительные данные, а имена для фильтра.
   const colleagues = await approvedColleagues().catch(() => []);
 
-  // Источник. «Другие» — это не «все, кроме меня»: объект коллеги по моему
-  // же агентству остаётся своим.
-  const source: ObjectSource = f.src === 'me' ? 'mine'
-    : f.src === 'org' ? 'org'
-    : f.src === 'other' ? 'others'
-    : 'all';
-
-  // Конкретный агент: идентификатор приходит из формы, но доверять ему не
-  // нужно — фильтр ничего не открывает, видимость решает предикат внутри
-  // запроса.
-  const agentId = f.src && f.src.includes('-') ? f.src : null;
-
   let rows: ObjectListItem[] = [];
   let total = 0;
   let error: string | null = null;
   let tally: Awaited<ReturnType<typeof objectTally>> | null = null;
   let staleCount = 0;
+  let houseCount = 0;
   // Пересчёт должен быть виден: человек вправе знать, по какому курсу
   // и на какое число сведён порядок.
   const rate = await usdRate().catch(() => null);
@@ -80,23 +85,12 @@ export default async function ObjectsList({
   // ОДИН набор условий на список и на сводку под фильтром. Разойдись
   // они — число над таблицей считало бы не то, что в таблице лежит, и
   // заметить это можно было бы только пересчитав руками.
-  const picked = {
-    state: f.state, deal: f.deal, zone: f.zone, q: f.q,
-    kinds: kindsOf(f.kind),
-    priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
-    areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
-    // Архив из рабочего списка убран: его становится больше живых
-    // объектов, и список превращается в кладбище. Но выбранное руками
-    // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
-    view: (f.state ? 'all' : 'active') as 'all' | 'active',
-    source, agentId,
-    stale: f.stale,
-  };
+  const picked = objectQuery(f);
 
   try {
     // Сводка идёт рядом со списком, а не после него: это два запроса,
     // и последовательно они дали бы два круга до первой отрисовки.
-    const [listed, counted, stale] = await Promise.all([
+    const [listed, counted, stale, house] = await Promise.all([
       objectList({ ...picked, sort: f.sort, dir: f.dir, page: f.page }),
       // Упавшая сводка не должна уносить список: она вторым слоем.
       objectTally(picked).catch(() => null),
@@ -105,28 +99,21 @@ export default async function ObjectsList({
       // сужении поиска оно не должно.
       objectList({ view: 'active', stale: true, perPage: 1 })
         .then((p) => p.total).catch(() => 0),
+      objectList({ view: 'all', house: true, perPage: 1 })
+        .then((p) => p.total).catch(() => 0),
     ]);
     rows = listed.rows;
     total = listed.total;
     tally = counted;
     staleCount = stale;
+    houseCount = house;
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить объекты.';
   }
 
   const count = total;
 
-  // Сколько условий задано — для подписи на свёрнутом фильтре и для
-  // решения, раскрывать ли его сразу.
-  //
-  // Валюта сюда НЕ идёт: сама по себе она ничего не отбирает, у неё
-  // всегда есть значение, и, посчитай мы её, фильтр оказывался бы
-  // «включён» на чистой странице.
-  const picks = [
-    f.q, f.state, f.deal, f.zone, f.kind, f.src,
-    f.budgetFrom, f.budgetTo, f.areaFrom, f.areaTo, f.rooms,
-    f.stale ? '1' : null,
-  ].filter((v) => v !== null && v !== undefined && v !== '').length;
+  const hidden = hiddenPicks(f, { money: 'цена', sorts: SORTS, usual: 'actual' });
 
   const staleHref = f.stale ? BASE : `${BASE}?stale=1`;
 
@@ -138,8 +125,10 @@ export default async function ObjectsList({
         <span className="actions">
           {/* Обычная ссылка, а не Link: ответ — файл, и клиентская
               навигация ему только мешает. */}
+          {/* «Новый объект» убран: то же самое делает «Создать» в шапке.
+              Ссылка осталась в пустом списке, где заводить объект —
+              единственный разумный следующий шаг. */}
           <a className="btn ghostlink" href={exportHref(BASE, f)}>CSV</a>
-          <Link className="btn" href="/cabinet/objects/new">Новый объект</Link>
         </span>
       </div>
       {/* Счёт описывает то, что на экране. «Всего», пока архив скрыт,
@@ -160,6 +149,18 @@ export default async function ObjectsList({
         </p>
       ) : null}
 
+      {/* Объект сдали и сняли с площадки, а у нас он ещё на сайте — или
+          наоборот. Сверяет расписание, решает агент. */}
+      {houseCount > 0 || f.house ? (
+        <p className={f.house ? 'stale-note on' : 'stale-note'}>
+          <Link href={`${BASE}?house=1`}>
+            {f.house ? 'Показаны объекты, которые расходятся с house.kg' : 'Расходятся с house.kg'}
+            {' — '}<b className="mono">{houseCount}</b>
+          </Link>
+          {f.house ? <> · <Link href={BASE}>показать все</Link></> : null}
+        </p>
+      ) : null}
+
       <p className="sub">
         Собственник виден тем, кому он положен.
         {!f.state ? (
@@ -173,28 +174,12 @@ export default async function ObjectsList({
           фильтров превращается в набор слов без признака, по какому
           полю каждое. Поэтому и в списках первый пункт теперь просто
           «любая»: что именно любое, сказано подписью. */}
-      {/* ФИЛЬТР СВЁРНУТ, ПОКА ИМ НЕ ПОЛЬЗУЮТСЯ.
-          Девять полей в четыре ряда стояли раскрытыми всегда, и таблица
-          начиналась на середине первого экрана. Но приходят сюда смотреть
-          объекты, а не настраивать отбор: раскрытая форма отнимала место
-          у того, ради чего страницу открыли.
-
-          Раскрыт, когда хоть одно условие задано, — иначе человек видел
-          бы урезанный список и не видел причины. Сводка под формой
-          показывает, что отобрано, в обоих положениях.
-
-          <details> вместо своего раскрывателя: работает без скриптов,
-          открывается с клавиатуры и читается голосом как положено. */}
-      <details className="filters-fold" open={picks > 0}>
-        <summary>
-          Фильтр
-          {picks > 0 ? (
-            <span className="filters-on">
-              {picks} {plural(picks, 'условие', 'условия', 'условий')}
-            </span>
-          ) : null}
-        </summary>
-      <form className="filters" method="get">
+      {/* noValidate: браузер не отправит форму с негодным числом в свёрнутой
+          части и не скажет почему. Негодное число отбросит parseFilters. */}
+      {/* key: «сбросить» меняет адрес без перезагрузки, а выбранное в списках
+          браузер держит сам. Без новой формы следующий «Фильтр» молча
+          применял старые условия. */}
+      <form key={pageHref('', f, 1)} className="filters need-filters" method="get" noValidate>
         {/* Адрес и собственник одним полем: объект ищут и по улице, и по
             имени хозяина, и по его номеру. */}
         <label className="fld">
@@ -205,51 +190,6 @@ export default async function ObjectsList({
             placeholder="Токомбаева, Руслан, 0555…"
             defaultValue={f.q ?? ''}
           />
-        </label>
-        <label className="fld">
-          <span>Цена от</span>
-          <input name="bmin" type="number" min="0" step="any"
-            defaultValue={f.budgetFrom ?? ''} />
-        </label>
-        <label className="fld">
-          <span>до</span>
-          <input name="bmax" type="number" min="0" step="any"
-            defaultValue={f.budgetTo ?? ''} />
-        </label>
-        <label className="fld">
-          <span>Валюта цены</span>
-          <select name="cur" defaultValue={f.cur}>
-            <option value="KGS">сом</option>
-            <option value="USD">$</option>
-          </select>
-        </label>
-        <label className="fld">
-          <span>Площадь от, м²</span>
-          <input name="amin" type="number" min="0" step="any"
-            defaultValue={f.areaFrom ?? ''} />
-        </label>
-        <label className="fld">
-          <span>до, м²</span>
-          <input name="amax" type="number" min="0" step="any"
-            defaultValue={f.areaTo ?? ''} />
-        </label>
-        <label className="fld">
-          <span>Комнат</span>
-          <input name="rooms" type="number" min="0" step="1"
-            defaultValue={f.rooms ?? ''} />
-        </label>
-        {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
-            значение в базе: спрашивают именно так. «Не указан» —
-            отдельный пункт, потому что вида нет у многих записей, и
-            без него любой выбранный вид молча прятал бы их. */}
-        <label className="fld">
-          <span>Тип недвижимости</span>
-          <select name="kind" defaultValue={f.kind ?? ''}>
-            <option value="">любой</option>
-            {KIND_FILTER.map((k) => (
-              <option key={k.key} value={k.key}>{k.label}</option>
-            ))}
-          </select>
         </label>
         <label className="fld">
           <span>Сделка</span>
@@ -272,14 +212,10 @@ export default async function ObjectsList({
           </select>
         </label>
         <label className="fld">
-          <span>Район</span>
-          <ZoneFilter value={f.zone} />
-        </label>
-        <label className="fld">
-          <span>Источник</span>
+          <span>Чьи</span>
           <select name="src" defaultValue={f.src ?? ''}>
-            <option value="">любой</option>
-            <option value="me">мои объекты</option>
+            <option value="">все</option>
+            <option value="me">только мои</option>
             {me?.organization_id ? <option value="org">моего агентства</option> : null}
             <option value="other">других агентств</option>
             {(colleagues ?? [])
@@ -289,38 +225,99 @@ export default async function ObjectsList({
               ))}
           </select>
         </label>
-        {/* Сортировка переживает фильтрацию: форма отправляется методом
-            get, и всё, чего в ней нет, из адреса пропадает. */}
-        {/* ПОРЯДОК — видимым полем, как в потребностях. Щелчок по
-            заголовку остался: оба способа пишут одни и те же два
-            параметра в адрес. Скрытыми полями их держать уже нельзя —
-            значение жило бы в двух местах сразу. */}
-        <label className="fld">
-          <span>Сортировать по</span>
-          <select name="sort" defaultValue={f.sort ?? 'actual'}>
-            <option value="actual">актуальности</option>
-            <option value="created">дате заведения</option>
-            <option value="price">цене</option>
-            <option value="area">площади</option>
-            <option value="matches">числу подборов</option>
-            <option value="address">адресу</option>
-          </select>
-        </label>
-        <label className="fld">
-          <span>Порядок</span>
-          <select name="dir" defaultValue={f.dir}>
-            <option value="desc">по убыванию: сначала новые</option>
-            <option value="asc">по возрастанию: сначала старые</option>
-          </select>
-        </label>
-        <button type="submit">Фильтр</button>
+        <button type="submit" className="ghost">Фильтр</button>
+        {/* «Давно не подтверждали» приходит ссылкой над списком. Поля у
+            него нет, но отбор внутри него терять его не должен. */}
+        {f.stale ? <input type="hidden" name="stale" value="1" /> : null}
+        {f.house ? <input type="hidden" name="house" value="1" /> : null}
         {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null || f.kind ? (
+          || f.rooms != null || f.kind || f.stale || f.house ? (
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
+        {/* ОСТАЛЬНОЕ СВЁРНУТО. Раньше сворачивалось всё, вместе с поиском,
+            а после отбора всё раскрывалось и сдвигало список вниз.
+            Включённое названо на самой кнопке. */}
+        <details className="filters-fold need-more">
+          <summary>
+            Ещё фильтры
+            {hidden.length ? <span className="filters-on">{hidden.join(' · ')}</span> : null}
+          </summary>
+          <div className="need-grid">
+            <label className="fld">
+              <span>Цена от</span>
+              <input name="bmin" type="number" min="0" step="any"
+                defaultValue={f.budgetFrom ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Цена до</span>
+              <input name="bmax" type="number" min="0" step="any"
+                defaultValue={f.budgetTo ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Валюта цены</span>
+              <select name="cur" defaultValue={f.cur}>
+                <option value="KGS">сом</option>
+                <option value="USD">$</option>
+              </select>
+            </label>
+            <label className="fld">
+              <span>Площадь от, м²</span>
+              <input name="amin" type="number" min="0" step="any"
+                defaultValue={f.areaFrom ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Площадь до, м²</span>
+              <input name="amax" type="number" min="0" step="any"
+                defaultValue={f.areaTo ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Комнат</span>
+              <input name="rooms" type="number" min="0" step="1"
+                defaultValue={f.rooms ?? ''} />
+            </label>
+            {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
+                значение в базе: спрашивают именно так. «Не указан» —
+                отдельный пункт, потому что вида нет у многих записей, и
+                без него любой выбранный вид молча прятал бы их. */}
+            <label className="fld">
+              <span>Тип</span>
+              <select name="kind" defaultValue={f.kind ?? ''}>
+                <option value="">любой</option>
+                {KIND_FILTER.map((k) => (
+                  <option key={k.key} value={k.key}>{k.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="fld">
+              <span>Район</span>
+              <ZoneFilter value={f.zone} />
+            </label>
+            {/* Сортировка переживает фильтрацию: форма отправляется методом
+                get, и всё, чего в ней нет, из адреса пропадает. */}
+            {/* ПОРЯДОК — видимым полем, как в потребностях. Щелчок по
+                заголовку остался: оба способа пишут одни и те же два
+                параметра в адрес. Скрытыми полями их держать уже нельзя —
+                значение жило бы в двух местах сразу. */}
+            <label className="fld">
+              <span>Сортировать по</span>
+              <select name="sort" defaultValue={f.sort ?? 'actual'}>
+                {Object.entries(SORTS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label className="fld need-wide">
+              <span>Порядок</span>
+              <select name="dir" defaultValue={f.dir}>
+                <option value="desc">по убыванию: сначала новые</option>
+                <option value="asc">по возрастанию: сначала старые</option>
+              </select>
+            </label>
+            <button type="submit" className="ghost">Показать</button>
+          </div>
+        </details>
       </form>
-      </details>
 
       {/* Сводка ПОД фильтром, а не в заголовке: она описывает то, что
           отобрано этой формой, и стоять должна там, где человек только
@@ -369,12 +366,12 @@ export default async function ObjectsList({
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
             && !f.kind
-            ? 'Объектов пока нет.'
+            ? <>Объектов пока нет. <Link href="/cabinet/objects/new">Завести первый</Link>.</>
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>
       ) : (
         <div className="tbl-wrap">
-          <table className="tbl">
+          <table className="tbl obj-table">
             <thead>
               <tr>
                 {/* Снимок первым столбцом и без подписи: колонка узнаётся
@@ -383,18 +380,42 @@ export default async function ObjectsList({
                     адресу: адресов на экране десять, и все похожи. */}
                 <th className="tbl-pic" />
                 <SortTh base={BASE} f={f} col="address" label="Адрес" />
-                <SortTh base={BASE} f={f} col="deal" label="Сделка" />
+                <SortTh base={BASE} f={f} col="deal" label="Сделка" className="col-deal" />
                 <SortTh base={BASE} f={f} col="state" label="Состояние" />
                 <SortTh base={BASE} f={f} col="price" label="Цена" className="num" />
-                <th className="num">Комиссия</th>
-                <SortTh base={BASE} f={f} col="matches" label="Подборов" className="num" />
+                <th className="num col-fee">Комиссия</th>
+                <SortTh base={BASE} f={f} col="matches" label="Подборов" className="num col-match" />
                 <th>Собственник</th>
                 <SortTh base={BASE} f={f} col="agent" label="Ведёт" />
-                <SortTh base={BASE} f={f} col="actual" label="Актуально" />
+                <SortTh base={BASE} f={f} col="actual" label="Актуально" className="col-actual" />
               </tr>
             </thead>
             <tbody>
-              {rows.map((o) => (
+              {rows.map((o) => {
+                // Доля партнёра стоит под комиссией, а в узкой таблице,
+                // где столбца комиссии нет, — под ценой.
+                const share = (
+                <span className="tbl-sub tbl-partner">
+                  <span className="nowrap">
+                    {partnerZero(o.partner_rate, o.partner_amount) ? NO_SHARE
+                      : o.partner_rate !== null
+                      ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
+                      : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру:'}
+                  </span>
+                  {' '}
+                  {o.partner_rate === null && o.partner_fee_minor === null
+                    && !partnerZero(o.partner_rate, o.partner_amount) ? (
+                    <span className="nowrap">не указано</span>
+                  ) : null}
+                  {o.partner_amount !== null
+                    && !partnerZero(o.partner_rate, o.partner_amount) ? (
+                    <span className="nowrap">
+                      {money(o.partner_amount, o.currency)}
+                    </span>
+                  ) : null}
+                </span>
+                );
+                return (
                 <RowLink key={o.id} href={`/cabinet/objects/${o.id}`}>
                   <td className="tbl-pic">
                     {/* Миниатюра, а не полный снимок: в списке из
@@ -427,21 +448,29 @@ export default async function ObjectsList({
                         o.floor ? `этаж ${o.floor}` : null,
                       ].filter(Boolean).join(' · ') || 'без характеристик'}
                     </span>
+                    <span className="tbl-sub fold fold-1">
+                      {o.deal_type === 'sale' ? 'продажа' : 'аренда'}
+                      {o.matches_count > 0 ? ` · подборов ${o.matches_count}` : ''}
+                    </span>
                   </td>
-                  <td data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
+                  <td className="col-deal" data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
                   <td data-l="Состояние">
-                    <span className="tag">
+                    <span className="tag" data-tone={
+                      // Черновик серый: это состояние, а не предупреждение.
+                      o.publication_state === 'published' ? 'ok' : 'muted'
+                    }>
                       {stateLabel(o.publication_state, o.withdrawn_reason, o.deal_type as 'rent' | 'sale')}
                     </span>
-                    {/* Состояние мандата важнее остального: без активного
-                        объект нельзя опубликовать. */}
+                    {/* Состояние мандата важнее остального: публиковать без
+                        него теперь можно, но условия с собственником тогда
+                        нигде не записаны — и это надо видеть в списке. */}
                     {!o.mandate_id ? (
                       <span className="tbl-note">
                         <span className="warn">без договора</span>
                       </span>
                     ) : o.contract_confirmed === false ? (
                       <span className="tbl-note">
-                        <span className="warn">договор не подтверждён</span>
+                        <span className="warn">устно, без бумаги</span>
                       </span>
                     ) : null}
                     {/* Не уйдёт на house.kg. Только у опубликованного:
@@ -450,16 +479,44 @@ export default async function ObjectsList({
                         не хватает, видно в title и на карточке: в строку
                         списка перечень не влезает, а оборванный на
                         половине слова хуже отсутствующего. */}
-                    {o.publication_state === 'published' && o.feed_gaps.length > 0 ? (
+                    {o.house_gap ? (
+                      <span className="tbl-note">
+                        <span className="warn">{HOUSE_GAP_SHORT[o.house_gap]}</span>
+                      </span>
+                    ) : o.publication_state === 'published' && o.on_house ? (
+                      <span className="tbl-note" title="Объявление привезено с house.kg: там оно уже стоит, и назад в выгрузку не идёт">
+                        уже на house.kg
+                      </span>
+                    ) : o.publication_state === 'published' && o.feed_gaps.length > 0 ? (
                       <span className="tbl-note">
                         <span className="warn" title={`Не хватает: ${o.feed_gaps.join(', ')}`}>
                           не уйдёт на house.kg
                         </span>
                       </span>
                     ) : null}
+                    {o.actual_at ? (
+                      <span className="tbl-note fold fold-2">
+                        <span className={
+                          o.publication_state === 'published' && staleAge(o.actual_at) ? 'warn' : 'nowrap'
+                        }>
+                          актуально {day(o.actual_at)}
+                        </span>
+                      </span>
+                    ) : null}
                   </td>
-                  <td className="num" data-l="Цена">{money(o.price, o.currency)}</td>
-                  <td className="num" data-l="Комиссия">
+                  <td className="num" data-l="Цена">
+                    {money(o.price, o.currency)}
+                    <span className="fold fold-3">
+                      {o.commission_total !== null ? (
+                        <span className="tbl-sub">
+                          <span className="nowrap">комиссия</span>{' '}
+                          <span className="nowrap">{money(o.commission_total, o.currency)}</span>
+                        </span>
+                      ) : null}
+                      {share}
+                    </span>
+                  </td>
+                  <td className="num col-fee" data-l="Комиссия">
                     {money(o.commission_total, o.currency)}
                     {/* Доля партнёра — то, ради чего в этот список
                         заглядывает агент из другого агентства: она
@@ -474,20 +531,9 @@ export default async function ObjectsList({
 
                         Поэтому условие и сумма разведены нарочно, и каждое
                         не переносится. */}
-                    <span className="tbl-sub tbl-partner">
-                      <span className="nowrap">
-                        {o.partner_rate !== null
-                          ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
-                          : 'партнёру половина'}
-                      </span>
-                      {o.partner_amount !== null ? (
-                        <span className="nowrap">
-                          {money(o.partner_amount, o.currency)}
-                        </span>
-                      ) : null}
-                    </span>
+                    {share}
                   </td>
-                  <td className="num" data-l="Подборов">{o.matches_count}</td>
+                  <td className="num col-match" data-l="Подборов">{o.matches_count}</td>
                   <td data-l="Собственник">
                     {o.owner_name ?? <span className="hidden-contact">скрыт</span>}
                     {/* Телефон под именем, а не отдельным столбцом:
@@ -500,11 +546,16 @@ export default async function ObjectsList({
                       </a>
                     ) : null}
                   </td>
-                  {/* nowrap: в 96 px «Айбек Мурзаев» переносился по слогам,
-                      а «частный агент» под ним — ещё раз, и строка таблицы
-                      раздувалась до четырёх строк текста из-за двух слов. */}
-                  <td className="nowrap" data-l="Ведёт">
-                    {o.responsible_name ?? '—'}
+                  {/* Фамилия и имя — по строке: одной строкой «Жумакадыров
+                      Дастан» забирал ширину у адреса. По слогам не рвётся,
+                      за это отвечает .obj-table в стилях. */}
+                  {/* Имя БЕЗ отчества: колонка держала «Жумакадыров Дастан
+                      Русланович» в одну строку и занимала 343 пикселя —
+                      больше, чем адрес, — из-за чего таблица уезжала вбок
+                      и собственника приходилось доставать прокруткой.
+                      Отчество в списке не читают: нужно понять, кто ведёт. */}
+                  <td data-l="Ведёт">
+                    {o.responsible_name ? nameShort(o.responsible_name) : '—'}
                     <span className="tbl-sub">
                       {o.responsible_org_name ?? 'частный агент'}
                     </span>
@@ -512,14 +563,15 @@ export default async function ObjectsList({
                   {/* Срок с пометкой: дата сама по себе ничего не
                       говорит — «04.12» читается как «недавно», пока не
                       посчитаешь дни. */}
-                  <td className="nowrap" data-l="Актуально">
+                  <td className="nowrap col-actual" data-l="Актуально">
                     {day(o.actual_at)}
                     {o.publication_state === 'published' && staleAge(o.actual_at) ? (
                       <span className="tbl-sub warn">{staleAge(o.actual_at)}</span>
                     ) : null}
                   </td>
                 </RowLink>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

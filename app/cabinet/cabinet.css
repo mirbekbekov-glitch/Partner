@@ -6,7 +6,12 @@
  */
 
 .crm-shell {
-  --crm-side-w: 264px;
+  /* Ширина колонки — в rem, а не в пикселях: она должна расти вместе с
+     кеглем. Когда базовый кегль подняли, подписи в пикселевой колонке
+     начали переноситься на вторую строку («Завершённые», «Вопрос по
+     базе»), и чем крупнее текст, тем сильнее колонка его сжимала.
+     16.5rem — те же 264px при базе 16, просто теперь это доля шкалы. */
+  --crm-side-w: 16.5rem;
   --crm-side-bg: var(--panel);
   --crm-side-line: var(--line);
   --crm-link-fg: var(--muted);
@@ -38,6 +43,12 @@
   --panel: #FFFFFF;
   --sunk: #F1F5F9;
   --line: #E6E8EC;
+  /* Край карточки. Разделитель #E6E8EC на белой карточке даёт 1.17 : 1 —
+     край был почти неразличим, и карточки расплывались в фоне. #C3CBD7
+     даёт 1.75 : 1: край виден, вес лёгкий. Тон холодный, по палитре
+     кабинета, — тёплая линия из публичной части на сине-сером фоне
+     выглядела бы грязной. */
+  --edge: #C3CBD7;
   --fg: #0F172A;
   --muted: #64748B;
   --accent: #D7212B;
@@ -53,6 +64,8 @@
     --panel: #111827;
     --sunk: #1A2333;
     --line: #1F2937;
+    /* Светлее карточки #111827: край рисуется на ней, а не на фоне. */
+    --edge: #33415A;
     --fg: #E5E7EB;
     --muted: #94A3B8;
     --accent: #E8716C;
@@ -65,6 +78,7 @@
   --panel: #111827;
   --sunk: #1A2333;
   --line: #1F2937;
+  --edge: #33415A;
   --fg: #E5E7EB;
   --muted: #94A3B8;
   --accent: #E8716C;
@@ -114,6 +128,14 @@ form.stack.card { max-width: 880px; }
    агентов с приглашением. Правило по разметке поймало бы и их, сжав
    заодно таблицы и снимки, — испортило бы четыре страницы ради пяти. */
 .crm-form-page { max-width: 1000px; margin-inline: auto; }
+
+/* ФОРМА ПО РАЗДЕЛАМ ШИРЕ ОБЫЧНОЙ. Тысяча пикселей — предел для формы в
+   одну колонку: строка ввода длиннее читается хуже. Но форма
+   потребности разложена разделами по ширине, и тот же предел оставлял
+   бы по краю монитора полосу пустоты, а разделы жал в одну колонку.
+   Поля внутри разделов узкими остаются — их ширину держит не страница,
+   а потолок поля. */
+.crm-form-page:has(.form-wide) { max-width: 1560px; }
 /* На такой странице ширину держит КОЛОНКА, и свой предел карточке здесь
    не нужен: иначе он спорил бы с ней и оставлял полосу справа от
    карточки, пока заголовок стоит по левому краю. На прочих страницах
@@ -198,6 +220,26 @@ button.crm-nav-sep {
   font-family: inherit;
 }
 button.crm-nav-sep:hover { color: var(--accent); }
+
+/* СВЁРНУТЫЙ РАЗДЕЛ, В КОТОРОМ МЫ СТОИМ, остаётся отмеченным.
+   Свернуть свой раздел теперь можно — значит, подсветка пункта уезжает
+   вместе с пунктами, и столбик перестаёт отвечать на вопрос «где я».
+   Заголовок отвечает за них: цвет страницы и точка слева. Не только
+   цвет — по одному цвету состояние не читают. */
+.crm-nav-group[data-here='true'][data-open='false'] .crm-nav-sep {
+  color: var(--fg);
+}
+.crm-nav-group[data-here='true'][data-open='false'] .crm-nav-name::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  vertical-align: middle;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  flex: none;
+}
 /* Галочка поворачивается вниз, когда раздел открыт: по ней видно
    состояние, не читая содержимого. */
 .crm-nav-chevron { flex: none; transition: transform .15s; }
@@ -554,9 +596,16 @@ a.tbl-sub:hover { color: var(--accent); }
 .board {
   display: grid;
   grid-auto-flow: column;
-  /* 220, а не 240: семь колонок спроса должны помещаться целиком на
-     обычном широком мониторе, а не обрезаться на седьмой. */
-  grid-auto-columns: minmax(220px, 1fr);
+  /* 280, а не 220.
+     220 ставилось ради того, чтобы семь колонок спроса помещались
+     целиком на широком мониторе. Колонок стало восемь, доска всё равно
+     прокручивается — и довод отпал, а плата осталась: в 220 рвалось
+     всё. «Что ищет» занимало шесть строк вместо четырёх, карточка
+     вытягивалась с 361 до 459 px, и на экран их помещалось меньше.
+     Узкая колонка экономила ширину и тратила высоту.
+     Выше 280 поднимать нечего: длиннее становится только подпись
+     «Звонок +996…», а это заглушка, которую агент заменяет именем. */
+  grid-auto-columns: minmax(280px, 1fr);
   gap: 12px;
   /* Доска — высотой с окно и прокручивается внутри себя. Иначе полоса
      прокрутки вбок оказывалась внизу доски в девятнадцать тысяч
@@ -608,20 +657,45 @@ a.tbl-sub:hover { color: var(--accent); }
 .board-col[data-stage='signing']    { --stage: var(--accent); }
 .board-col[data-stage='settlement'] { --stage: var(--ok-fg); }
 
+/* ЗАГОЛОВОК КОЛОНКИ. Одно объявление на весь файл: их было три, в
+   разных разделах, и последнее ставило background: transparent, не зная,
+   что первое дало фон, а третье — прилипание. Прилипший заголовок с
+   прозрачным фоном пропускает карточки сквозь себя: при прокрутке текст
+   ложился на текст. Собрано в одно место, чтобы следующая правка видела
+   всё сразу; сторож — tests/check-css-names.mjs.
+
+   Фон — цвет самой колонки. Прилипшее не бывает прозрачным, а --sunk
+   неотличим от прозрачного, пока колонка не прокручена: вид в покое
+   прежний, плотность появляется ровно тогда, когда нужна. */
 .board-head {
   margin: 0 0 2px;
   padding: 8px 10px;
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--stage) 14%, var(--panel));
-  color: var(--stage);
+  background: var(--sunk);
+  border-bottom: 1px solid var(--line);
+  color: color-mix(in srgb, var(--stage, var(--c-steel)) 80%, var(--fg));
   font-size: 0.8125rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .04em;
 }
-.board-head .key { font-weight: 400; color: inherit; opacity: .75; }
-/* Заголовок колонки держится наверху, пока колонка прокручивается внутри
-   доски: в шестидесяти карточках этап иначе терялся бы из виду. */
+/* Счётчик в колонке — тем же цветом, но приглушённо: он подпись к
+   названию, а не второе название. */
+.board-head .key {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--stage, var(--c-steel)) 60%, var(--muted));
+}
+/* Держится наверху, пока колонка прокручивается внутри доски: в
+   шестидесяти карточках этап иначе терялся бы из виду. */
 .board .board-head { position: sticky; top: 0; z-index: 2; }
+
+/* Отступ ровно под липкую шапку: 40px её высоты (8px padding сверху и
+   снизу плюс строка) и 2px её нижнего margin. Без него переход к
+   карточке — хоть Tab'ом в длинной колонке, хоть поиском по странице —
+   ставит её верх на ноль прокрутки, и первые 40px карточки, то есть имя
+   клиента, уезжают под шапку этапа. Браузер сам ничего не вычитает:
+   scroll-padding-top по умолчанию auto. */
+.board { scroll-padding-top: 42px; }
 
 /* Итог колонки — крупнее подписи этапа и спокойным цветом: это число
    читают, а не ищут, и соперничать с заголовком ему незачем. */
@@ -633,6 +707,25 @@ a.tbl-sub:hover { color: var(--accent); }
   color: var(--fg);
 }
 .board-empty { margin: 0; color: var(--muted); font-size: 0.875rem; }
+
+/* ИМЕНИ НЕТ — так и написано. Не начертанием имени и не начертанием
+   ссылки: подпись должна читаться как пропуск в данных, иначе «Без
+   имени» выглядит именем человека. Строчные буквы и приглушённый цвет
+   делают это за одну долю секунды, пока глаз идёт по списку. */
+.stub-name { color: var(--muted); font-weight: 400; }
+a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
+
+/* Хвост колонки: сколько показано из скольких и куда идти за остальным.
+   Отделён линией сверху — это не ещё одна карточка, а подпись под
+   списком, и читаться должен как подпись. */
+.board-rest {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
 
 .board-card {
   background: var(--panel);
@@ -710,16 +803,6 @@ a.tbl-sub:hover { color: var(--accent); }
 .hand-over { display: inline-flex; align-items: center; gap: 6px; }
 .hand-over select { font-size: 0.9375rem; padding: 4px 6px; }
 
-/* Заголовок части формы. Поля площадок — отдельный разговор, и без
-   подзаголовка они читались бы как продолжение описания объекта. */
-.form-part {
-  margin: 8px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-  font-size: 0.9375rem;
-}
-.form-part + .key { margin-top: 0; }
-
 /* «Уйдёт на площадки» — такая же плашка, как предупреждение, но зелёная:
    это ответ на тот же вопрос, и отвечать на него в двух разных формах
    значит заставлять читать дважды. Кегль тот же, что у .warn и .tag:
@@ -735,13 +818,16 @@ a.tbl-sub:hover { color: var(--accent); }
 /* --- Точка на карте ----------------------------------------------------- */
 .mappick { gap: 8px; }
 .mappick-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mappick-head .btn { border: 0; cursor: pointer; font-family: inherit; }
 .mappick-head .key { margin-right: auto; }
-/* Высота в пикселях, а не в долях экрана: карта стоит внутри длинной
-   формы, и доля экрана на ноутбуке съела бы всё поле зрения. 320 px —
-   это квартал вокруг дома на масштабе улицы. */
-.mappick-box { height: 320px; border: 1px solid var(--line); border-radius: var(--r-md);
+/* Высота растёт с экраном, но в границах: в полосе 320 px соседние
+   кварталы не помещались, и дом искали на ощупь. Верхняя граница не даёт
+   карте занять всё поле зрения в длинной форме. */
+.mappick-box {
+  height: clamp(360px, 54vh, 540px); border: 1px solid var(--line); border-radius: var(--r-md);
   overflow: hidden; background: var(--sunk); }
+/* На телефоне прежняя высота: палец на карте двигает карту, а не
+   страницу, и высокую карту не пролистнуть. */
+@media (max-width: 700px) { .mappick-box { height: 320px; } }
 .mappick-box:focus-within { border-color: var(--accent); }
 /* Метка — та же ступенька красного, что и везде, а не картинка из
    пакета: пути к картинкам при сборке ломаются, и метка пропадает молча. */
@@ -918,7 +1004,7 @@ a.tbl-sub:hover { color: var(--accent); }
 /* Строка с необратимым действием: отделена от ряда обычных действий,
    чтобы «Удалить» не читалось их продолжением. Подпись рядом, а не под
    кнопкой — иначе её прочтут уже после нажатия. */
-.danger-row { margin-top: 18px; padding-top: 14px;
+.danger-row { margin-top: 18px; margin-bottom: 24px; padding-top: 14px;
   border-top: 1px solid var(--line); align-items: baseline; }
 .danger-row .key { flex: 1 1 260px; }
 
@@ -1146,9 +1232,10 @@ a.tbl-sub:hover { color: var(--accent); }
 .stage-wrap { margin: 4px 0 20px; }
 .stage-bar { display: flex; gap: 4px; list-style: none; padding: 0; margin: 0; flex-wrap: wrap; }
 .stage-bar[data-busy] { opacity: .6; }
-.stage-bar li { flex: 1 1 0; min-width: 120px; }
+.stage-bar li { flex: 1 1 0; min-width: min-content; display: flex; }
 .stage-bar li > * {
-  display: block; width: 100%; text-align: center; padding: 10px 12px;
+  /* Одной высоты: «Устная договорённость» в две строки торчала вниз. */
+  display: flex; align-items: center; justify-content: center; width: 100%; text-align: center; padding: 10px 8px;
   font-size: .85rem; font-weight: 600; border: 0; border-radius: 6px;
   background: var(--sunk); color: var(--muted); font-family: inherit;
 }
@@ -1567,7 +1654,9 @@ a.tbl-sub:hover { color: var(--accent); }
   gap: 10px;
   flex-wrap: wrap;
 
-  margin: -24px calc(var(--crm-gap) * -1) 20px;
+  /* Сверху без отступа в минус: над полосой теперь стоит шапка с
+     «Создать», и полоса срезала кнопке низ. */
+  margin: 0 calc(var(--crm-gap) * -1) 20px;
   padding: 10px var(--crm-gap);
 
   background: var(--panel);
@@ -1637,7 +1726,7 @@ a.tbl-sub:hover { color: var(--accent); }
 /* На узком экране сверху уже стоит прилипшая кнопка меню. Полоса
    встаёт под ней, а не поверх: иначе она закрывала бы выход из меню. */
 @media (max-width: 900px) {
-  .crm-strip { position: static; margin-top: -16px; }
+  .crm-strip { position: static; }
   .crm-strip-item { max-width: 100%; }
 }
 
@@ -1809,10 +1898,45 @@ a.tbl-sub:hover { color: var(--accent); }
   font-variant-numeric: tabular-nums;
 }
 
-.filters-fold > .filters { margin-top: 12px; }
-
 @media (prefers-reduced-motion: reduce) {
   .filters-fold > summary::before { transition: none; }
+}
+
+/* ── Фильтры объектов и потребностей: главное строкой, остальное свёрнуто ── */
+.need-filters > .fld { flex: 0 1 auto; }
+.need-filters > .fld:first-of-type { flex: 1 1 220px; }
+/* Имена коллег в «Чьи» длинные и растянули бы поле на полстроки. */
+.need-filters > .fld select { max-width: 270px; }
+.need-more { flex: 1 0 100%; margin: 2px 0 0; }
+/* Ноутбук: поля ужимаются, а не переносятся. С широким меню кнопка
+   «Фильтр» уходила на вторую строку. */
+@media (min-width: 761px) and (max-width: 1400px) {
+  .need-filters > .fld:first-of-type { flex-basis: 150px; min-width: 0; }
+  .need-filters > .fld:first-of-type input { width: 100%; min-width: 0; }
+  .need-filters > .fld select { max-width: 160px; }
+}
+.need-more > summary { max-width: 100%; flex-wrap: wrap; row-gap: 3px; border-radius: 20px; }
+/* Перечень условий, а не ошибка: красным жирным он читался как она. */
+.need-more .filters-on { color: var(--fg); font-weight: 400; }
+/* Поле и выбор одной высоты, иначе подписи над ними стоят лесенкой. */
+.filters.need-filters :is(.fld input, .fld select, button[type='submit']) { height: 44px; }
+.need-grid .need-wide { grid-column: span 2; }
+
+.need-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px 8px;
+  align-items: end;
+  margin-top: 10px;
+}
+.filters .need-grid .fld :is(input, select) { width: 100%; min-width: 0; }
+
+@media (max-width: 640px) {
+  /* Поиск во всю ширину, четыре выбора — по два в ряд. */
+  .need-filters > .fld { flex: 1 1 calc(50% - 4px); }
+  .need-filters > .fld:first-of-type { flex-basis: 100%; }
+  .filters.need-filters .fld :is(input, select) { width: 100%; min-width: 0; max-width: none; }
+  .need-grid { grid-template-columns: 1fr 1fr; }
 }
 
 /* --- Отбор новых звонков -------------------------------------------------- */
@@ -1922,6 +2046,32 @@ a.tbl-sub:hover { color: var(--accent); }
   color: var(--fg);
 }
 
+/* ПАЛЕЦ, А НЕ КУРСОР. На телефоне карточку двигают двумя способами — за
+   ручку и списком «этап», — и оба были меньше пальца: ручка 9×13 px,
+   список высотой 24 px. Замерено на живой доске при ширине 375.
+
+   Ручке растёт только область нажатия: поля добавлены и тут же сняты
+   отрицательными отступами, так что вёрстка карточки не сдвигается.
+
+   Списку — кегль 16 px, и это не вкус: при меньшем iOS сам приближает
+   страницу, когда поле получает фокус, и доска уезжает из-под пальца.
+   Рамка и фон видны сразу: наведения, которое их проявляло, у пальца нет. */
+@media (pointer: coarse), (max-width: 760px) {
+  .board-grip {
+    padding: 14px 8px 14px 16px;
+    margin: -14px -8px -14px -16px;
+  }
+
+  .board-stage select {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 1rem;
+    border-color: var(--line);
+    background: var(--panel);
+    color: var(--fg);
+  }
+}
+
 /* Кнопки переноса в подвале — тем же мелким кеглем, что и соседние
    строки: ряд кнопок обычного размера снова делал подвал тяжелее верха. */
 .board-foot .board-move { margin-top: 6px; }
@@ -1985,49 +2135,24 @@ a.tbl-sub:hover { color: var(--accent); }
 .seg a:hover { color: var(--fg); }
 .seg a[aria-current='page'] { background: var(--panel); color: var(--fg); box-shadow: var(--sh-sm); }
 
-.dash-top { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; }
 .dash-kpi-label { color: var(--muted); font-size: 0.875rem; font-weight: 600; }
-.dash-fee-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin: 6px 0 14px; }
-.dash-fee-fact { font-size: 2.25rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.dash-fee-plan { color: var(--muted); }
 
 /* Шкала плана: факт поверх прогноза, черта — план. Концы скруглены
    только у самой шкалы: факт и прогноз — части одной полосы. */
-.dash-meter {
-  position: relative; height: 12px; border-radius: 999px;
-  background: var(--sunk); overflow: visible; margin-bottom: 10px;
-}
-.dash-meter-forecast, .dash-meter-fact {
-  position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
-}
-.dash-meter-forecast { background: var(--dash-forecast); }
-.dash-meter-fact { background: var(--accent); }
-.dash-meter-plan {
-  position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
-  background: var(--fg); border-radius: 1px;
-}
+
 .dash-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.8125rem; color: var(--muted); }
 .dash-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .sw.fact { background: var(--accent); }
 .sw.forecast { background: var(--dash-forecast); }
 .sw.plan { width: 2px; height: 12px; border-radius: 1px; background: var(--fg); }
-.dash-fee .key { margin: 12px 0 0; }
 
-.dash-attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.dash-attn li {
-  display: flex; align-items: flex-start; gap: 10px;
-  padding: 9px 10px; border-radius: var(--r-md); background: var(--sunk);
-}
-.dash-attn li svg { flex: none; margin-top: 2px; }
-.dash-attn li.bad svg { color: var(--error-fg); }
-.dash-attn li.warn { color: inherit; background: var(--sunk); padding: 9px 10px; border-radius: var(--r-md); font-size: inherit; }
-.dash-attn li.warn svg { color: var(--warn-fg); }
-.dash-attn a { color: var(--fg); text-decoration: none; }
-.dash-attn a:hover { text-decoration: underline; }
 .dash-calm { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok-fg); font-weight: 600; }
 
-.dash-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+/* auto-fit, а не четыре столбца: плиток стало пять («Новые звонки»),
+   и при любой ширине они делят ряд поровну, а не оставляют одну
+   сиротой на второй строке. */
+.dash-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
 .dash-kpi { display: flex; flex-direction: column; gap: 6px; }
 .dash-kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
 .dash-kpi-value { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -2039,7 +2164,7 @@ a.tbl-sub:hover { color: var(--accent); }
 .dash-delta.up { color: var(--ok-fg); }
 .dash-delta.down { color: var(--error-fg); }
 
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .dash-empty { margin: 0; }
 .dash .head .dash-legend { margin-bottom: 12px; }
 
@@ -2077,8 +2202,6 @@ a.tbl-sub:hover { color: var(--accent); }
 .dash-funnel li:last-child .dash-funnel-track span { background: var(--accent); opacity: 1; }
 .dash-funnel-n { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dash-funnel-n small { margin-left: 6px; color: var(--muted); font-weight: 500; }
-.dash-sub-head { margin-top: 16px; }
-.dash-sub-head h3 { margin: 0 0 6px; font-size: 0.9375rem; }
 
 .dash-table-wrap { overflow-x: auto; }
 .dash-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
@@ -2088,29 +2211,15 @@ a.tbl-sub:hover { color: var(--accent); }
 .dash-table tr:last-child > * { border-bottom: 0; }
 .dash-table td.warn { background: none; padding: 8px 6px; color: var(--warn-fg); font-weight: 600; }
 
-.dash-deals { list-style: none; margin: 0; padding: 0; }
-.dash-deals li + li { border-top: 1px solid var(--line); }
-.dash-deals a {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center;
-  gap: 8px 16px; padding: 10px 4px; color: var(--fg); text-decoration: none;
-}
-.dash-deals a:hover { background: var(--sunk); }
-.dash-deal-main { display: flex; flex-direction: column; min-width: 0; }
-.dash-deal-main .key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dash-deal-fee { font-weight: 700; font-variant-numeric: tabular-nums; }
-
 @media (max-width: 1100px) {
-  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-top, .dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .dash-kpis { gap: 10px; }
   .dash .card { padding: 14px; }
-  .dash-fee-fact { font-size: 1.875rem; }
   .dash-kpi-value { font-size: 1.375rem; }
   .dash-spark, .dash-spark-empty { display: none; }
   .dash-funnel li { grid-template-columns: 7.5em minmax(0, 1fr) 4.5em; }
-  .dash-deals a { grid-template-columns: minmax(0, 1fr) auto; }
   .crm-topbar-date { font-size: 0.8125rem; }
 }
 
@@ -2189,3 +2298,2261 @@ a.tbl-sub:hover { color: var(--accent); }
   /* Уведомления встают над нижними вкладками, а не под ними. */
   .toast-tray { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ЦВЕТ В КАБИНЕТЕ
+
+   Кабинет был выдержан в одном сером тоне с красным на действиях.
+   Читаемо, но за восемь часов работы глазу не за что зацепиться: все
+   этапы, все метки и все плитки выглядят одинаково, и каждую надо
+   прочитать, чтобы понять, что это. Цвет здесь — не украшение, а
+   второй, более быстрый канал: этап сделки, род записи и состояние
+   объекта узнаются до чтения подписи.
+
+   Правило дозировки сохраняется: фон страницы и карточек остаётся
+   белым и светло-серым, цвет живёт в метках, полосах и заголовках
+   колонок — то есть на считаных процентах площади. Фирменный красный
+   не раздаётся этапам: он остаётся за главным действием и опасным,
+   иначе «Подписание» и «Удалить» становятся одного цвета.
+
+   Оттенки объявлены парами «текст / подложка» и трижды, как и вся
+   палитра: светлая тема, системная тёмная и выбранная тёмная.
+   Подложки тёмной темы — не осветление, а свой тёмный тон: осветлённый
+   цвет на тёмном фоне светится и слепит.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-shell {
+  --c-steel: #5B6676;  --c-steel-bg: #EFF2F6;
+  --c-blue: #1D5FB4;   --c-blue-bg: #E8F1FC;
+  --c-cyan: #0E6E85;   --c-cyan-bg: #E0F2F7;
+  --c-violet: #6340C0; --c-violet-bg: #EFEAFC;
+  --c-amber: #8A5300;  --c-amber-bg: #FFF4E2;
+  --c-green: #15796A;  --c-green-bg: #E2F4F0;
+  --c-rose: #B3263A;   --c-rose-bg: #FDEAEE;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell {
+    --c-steel: #93A0B2;  --c-steel-bg: #1A2333;
+    --c-blue: #8DB8F0;   --c-blue-bg: #16263C;
+    --c-cyan: #6AC7DC;   --c-cyan-bg: #0E2C36;
+    --c-violet: #B4A2F2; --c-violet-bg: #221D3A;
+    --c-amber: #F0C070;  --c-amber-bg: #2F250F;
+    --c-green: #4FBA9B;  --c-green-bg: #16302A;
+    --c-rose: #F09AA6;   --c-rose-bg: #381A21;
+  }
+}
+:root[data-theme='dark'] .crm-shell {
+  --c-steel: #93A0B2;  --c-steel-bg: #1A2333;
+  --c-blue: #8DB8F0;   --c-blue-bg: #16263C;
+  --c-cyan: #6AC7DC;   --c-cyan-bg: #0E2C36;
+  --c-violet: #B4A2F2; --c-violet-bg: #221D3A;
+  --c-amber: #F0C070;  --c-amber-bg: #2F250F;
+  --c-green: #4FBA9B;  --c-green-bg: #16302A;
+  --c-rose: #F09AA6;   --c-rose-bg: #381A21;
+}
+
+/* ── Этапы досок ──────────────────────────────────────────
+   Один порядок оттенков на все три доски: холодное в начале пути,
+   тёплое там, где нужен толчок, зелёное на завершении. Агент ведёт
+   сразу спрос, предложение и сделки — пусть «ещё не начато» и «уже
+   получилось» выглядят везде одинаково, даже когда подписи разные. */
+.board-col[data-stage]                { --stage: var(--c-steel); --stage-bg: var(--c-steel-bg); }
+/* Сделки */
+.board-col[data-stage='deposit']      { --stage: var(--c-blue);   --stage-bg: var(--c-blue-bg); }
+.board-col[data-stage='documents']    { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
+.board-col[data-stage='signing']      { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='settlement']   { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
+/* Потребности */
+.board-col[data-stage='qualified']    { --stage: var(--c-blue);   --stage-bg: var(--c-blue-bg); }
+.board-col[data-stage='kp_sent']      { --stage: var(--c-cyan);   --stage-bg: var(--c-cyan-bg); }
+.board-col[data-stage='showings']     { --stage: var(--c-violet); --stage-bg: var(--c-violet-bg); }
+.board-col[data-stage='deciding']     { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='in_deal']      { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='closed']       { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
+/* Предложение */
+.board-col[data-stage='calling']      { --stage: var(--c-blue);   --stage-bg: var(--c-blue-bg); }
+.board-col[data-stage='inspection']   { --stage: var(--c-cyan);   --stage-bg: var(--c-cyan-bg); }
+.board-col[data-stage='no_contract']  { --stage: var(--c-amber);  --stage-bg: var(--c-amber-bg); }
+.board-col[data-stage='contract']     { --stage: var(--c-green);  --stage-bg: var(--c-green-bg); }
+
+/* Колонка без data-stage (запертые этапы доски предложения ставятся не
+   щелчком, и перетаскивать в них нечего) цвет всё равно получает: по
+   ней ищут глазами так же, как по остальным. */
+.board-col[data-locked='no_contract'] { --stage: var(--c-amber); --stage-bg: var(--c-amber-bg); }
+.board-col[data-locked='contract']    { --stage: var(--c-green); --stage-bg: var(--c-green-bg); }
+
+/* ИСХОДЫ в конце доски спроса. Успешная — зелёная, как «договор
+   подписан» в предложении: один и тот же смысл обязан выглядеть
+   одинаково в обеих воронках.
+
+   Проигранная — серо-стальная, не красная. Красный на этом экране один
+   и принадлежит действию; колонка из трёхсот карточек, залитая им,
+   кричала бы о провале громче, чем о нём стоит говорить, и перетянула
+   бы взгляд с работы, которая ещё идёт. */
+.board-col[data-locked='closed']      { --stage: var(--c-green); --stage-bg: var(--c-green-bg); }
+.board-col[data-locked='lost']        { --stage: var(--c-steel); --stage-bg: var(--c-steel-bg); }
+
+/* Сама колонка: тонкая полоса этапа сверху и его оттенок в подложке.
+   Полоса — 3 пикселя, подложка — четверть тона: колонка должна
+   читаться как своя, но оставаться фоном для карточек, а не спорить
+   с ними за внимание. */
+.board-col {
+  border-top: 3px solid var(--stage, var(--c-steel));
+  border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  background: color-mix(in srgb, var(--stage-bg, var(--sunk)) 55%, var(--sunk));
+}
+/* Итог колонки тоже в цвете этапа, но приглушённо: это число читают
+   следом за подписью, и второй раз кричать ему незачем. */
+.board-sum { color: color-mix(in srgb, var(--stage) 75%, var(--fg)); }
+/* Карточка в колонке держит цвет этапа слева: вытащенная из колонки —
+   при перетаскивании или в узком экране — она не теряет принадлежности. */
+.board-card { border-left: 3px solid color-mix(in srgb, var(--stage, var(--c-steel)) 70%, transparent); }
+
+/* ── Метки: род записи и направление звонка ───────────────
+   Лента дел — длинная, и в ней подряд идут звонки, показы, задачи и
+   заметки. Пока метки были одного цвета, каждую приходилось читать.
+   Цвет даёт отличить род записи боковым зрением; подпись остаётся на
+   месте, поэтому различие не держится на одном цвете. */
+.crm-content .tag[data-kind='call']    { background: var(--c-cyan-bg);   color: var(--c-cyan); }
+.crm-content .tag[data-kind='showing'] { background: var(--c-violet-bg); color: var(--c-violet); }
+.crm-content .tag[data-kind='task']    { background: var(--c-amber-bg);  color: var(--c-amber); }
+.crm-content .tag[data-kind='note']    { background: var(--c-steel-bg);  color: var(--c-steel); }
+.crm-content .tag[data-kind='message'] { background: var(--c-blue-bg);   color: var(--c-blue); }
+/* Входящий и исходящий: разный цвет видно в списке на двести строк
+   раньше, чем прочитаешь слово. */
+.crm-content .tag[data-dir='in']       { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-dir='out']      { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-dir='unknown']  { background: var(--c-steel-bg);  color: var(--c-steel); }
+/* Заявка по объекту: новая требует ответа, взятая в работу — нет. */
+.crm-content .tag[data-lead='new']     { background: var(--c-amber-bg);  color: var(--c-amber); }
+.crm-content .tag[data-lead='in_work'] { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-lead='done']    { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-lead='spam']    { background: var(--c-steel-bg);  color: var(--c-steel); }
+/* Цветная метка не нуждается во второй рамке: своя подложка её уже
+   очерчивает, а рамка поверх цвета делает метку грязной. */
+.crm-content .tag[data-kind],
+.crm-content .tag[data-dir],
+.crm-content .tag[data-lead],
+.crm-content .tag[data-tone] { border-color: transparent; font-weight: 600; }
+
+/* ── Плитки дня ───────────────────────────────────────────
+   Цвет берёт на себя только число: подпись и пояснение остаются
+   читаемыми обычным текстом, а полоса слева повторяет оттенок, чтобы
+   плитка узнавалась и без числа — например, когда счётчик ноль. */
+.crm-content .tile[data-hue] { border-left: 3px solid var(--tile-c); }
+.crm-content .tile[data-hue] .tile-n { color: var(--tile-c); }
+.crm-content .tile[data-hue='blue']   { --tile-c: var(--c-blue); }
+.crm-content .tile[data-hue='violet'] { --tile-c: var(--c-violet); }
+.crm-content .tile[data-hue='amber']  { --tile-c: var(--c-amber); }
+.crm-content .tile[data-hue='cyan']   { --tile-c: var(--c-cyan); }
+.crm-content a.tile[data-hue]:hover { border-color: var(--tile-c); }
+
+/* ── Воронка потребностей ─────────────────────────────────
+   Те же оттенки и в том же порядке, что на досках: сверху вниз от
+   холодного к зелёному. Последняя ступень — закрытые — зелёная, и это
+   единственное место воронки, где цвет означает «получилось». */
+.dash-funnel li[data-step='0'] .dash-funnel-track span { background: var(--c-steel); opacity: 1; }
+.dash-funnel li[data-step='1'] .dash-funnel-track span { background: var(--c-blue); opacity: 1; }
+.dash-funnel li[data-step='2'] .dash-funnel-track span { background: var(--c-violet); opacity: 1; }
+.dash-funnel li[data-step='3'] .dash-funnel-track span { background: var(--c-amber); opacity: 1; }
+.dash-funnel li[data-step='4'] .dash-funnel-track span { background: var(--c-green); opacity: 1; }
+/* Прежнее правило красило последнюю строку фирменным красным. Красный
+   остаётся за действием, а не за этапом, иначе «Закрыты» выглядит как
+   ошибка. */
+.dash-funnel li:last-child .dash-funnel-track span { background: var(--c-green); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ПЕРЕХОДЫ
+
+   Раньше кабинет менял состояния мгновенно: наведение, выбор фильтра,
+   раскрытие — всё скачком. Скачок глаз замечает как рывок и каждый раз
+   перепроверяет, что произошло. Переход в полторы десятых секунды
+   показывает то же самое как движение, и перепроверять не нужно.
+
+   Две длительности на весь кабинет: быстрая для наведения и нажатия,
+   средняя для появления и раскрытия. Разнобой длительностей заметнее
+   их отсутствия.
+
+   Переходят только дешёвые для браузера свойства — цвет, тень,
+   прозрачность и сдвиг. Ширину и высоту не анимируем: на таблице в
+   тысячу строк это видно как подтормаживание.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-shell {
+  --t-1: 120ms;
+  --t-2: 220ms;
+  --t-ease: cubic-bezier(.2, .6, .3, 1);
+}
+
+.crm-shell .card,
+.crm-shell .tile,
+.crm-shell .chip,
+.crm-shell .tag,
+.crm-shell .btn,
+.crm-shell button,
+.crm-shell summary,
+.crm-shell .seg a,
+.crm-shell .crm-link,
+.crm-shell .board-col,
+.crm-shell .board-card,
+.crm-shell input,
+.crm-shell select,
+.crm-shell textarea {
+  transition:
+    background-color var(--t-1) var(--t-ease),
+    border-color var(--t-1) var(--t-ease),
+    color var(--t-1) var(--t-ease),
+    box-shadow var(--t-1) var(--t-ease),
+    transform var(--t-1) var(--t-ease),
+    opacity var(--t-1) var(--t-ease);
+}
+
+/* Поднятие под курсором — на один пиксель и с тенью. Карточку, на
+   которую можно нажать, видно до нажатия; та, что не нажимается, не
+   шевелится. */
+.crm-content a.tile:hover,
+.crm-content .board-card[data-grab='true']:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--sh-md);
+}
+.crm-content .chip:hover { transform: translateY(-1px); }
+/* Нажатие возвращает на место: короткая отдача подтверждает щелчок
+   даже раньше, чем придёт ответ сервера. */
+.crm-content a.tile:active,
+.crm-content .chip:active,
+.crm-shell .btn:active,
+.crm-shell button:active { transform: translateY(0); }
+
+/* Колонка под перетаскиваемой карточкой: подсветка въезжает, а не
+   вспыхивает, и глаз успевает понять, какая колонка приняла.
+
+   БЕЗ transform, и это не мелочь. Карточку тащат как position: fixed,
+   а она остаётся внутри своей колонки. Колонка с transform становится
+   для неё точкой отсчёта вместо окна — и карточка отъезжает от курсора
+   на всё смещение колонки: на сотни пикселей, стоит провести ею над
+   той колонкой, из которой её взяли. То есть в начале каждого переноса.
+   Подъём на два пикселя этого не стоил; рамка, фон и тень остались.
+   Держит это tests/check-board-drag.mjs. */
+.board-col[data-over='true'] {
+  box-shadow: var(--sh-md);
+}
+
+/* Появление страницы. Содержимое кабинета въезжает на четыре пикселя
+   за одну пятую секунды — ровно столько, чтобы переход между
+   разделами читался как движение, а не как подмена экрана. */
+@keyframes crm-rise {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+/* backwards, а не both. С both анимация, отыграв, продолжает держать
+   конечный кадр — и transform у страницы остаётся навсегда, пусть и
+   единичный. А элемент с transform становится точкой отсчёта для всего
+   position: fixed внутри: карточка, которую тащат по доске, вставала
+   не под курсор, а правее и ниже — на ширину меню и высоту шапки.
+   Замерено на живой доске: left: 100px давало 411.
+   Конечный кадр совпадает с обычным видом страницы, так что держать
+   его незачем; backwards оставляет только начальный, до старта.
+   Держит это tests/check-board-drag.mjs. */
+.crm-page { animation: crm-rise var(--t-2) var(--t-ease) backwards; }
+
+/* Кому движение мешает — не получает его. Это не настройка «для
+   галочки»: при вестибулярных расстройствах анимация интерфейса
+   вызывает тошноту, и системный флаг — единственный способ об этом
+   сказать. */
+@media (prefers-reduced-motion: reduce) {
+  .crm-shell *,
+  .crm-shell *::before,
+  .crm-shell *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .crm-content a.tile:hover,
+  .crm-content .chip:hover,
+  .crm-content .board-card[data-grab='true']:hover { transform: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ЗАГРУЗКА
+
+   До сих пор о загрузке можно было догадаться только по тому, что
+   ничего не происходит: щелчок по разделу, секунда-две пустоты и
+   готовая страница. Человек в этот момент не знает, нажалось ли, и
+   нажимает ещё раз.
+
+   Три разных знака на три разных ожидания, потому что ждут здесь
+   разного:
+   — скелетон, когда известно, какой формы будет страница;
+   — полоса наверху, когда ждём ответа на переход или отправку;
+   — занятая кнопка, когда ждёт одно конкретное действие.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Скелетон: серая плашка с бегущим бликом. Блик — не украшение: без
+   движения плашка выглядит как сломанная вёрстка, а не как ожидание. */
+.sk {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--sunk);
+}
+.sk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg,
+    transparent,
+    color-mix(in srgb, var(--panel) 70%, transparent),
+    transparent);
+  animation: sk-shine 1.4s infinite;
+}
+@keyframes sk-shine { to { transform: translateX(100%); } }
+
+.sk-line { height: 12px; margin: 8px 0; }
+.sk-line.w90 { width: 90%; } .sk-line.w70 { width: 70%; }
+.sk-line.w50 { width: 50%; } .sk-line.w30 { width: 30%; }
+.sk-title { height: 26px; width: 40%; margin: 0 0 18px; border-radius: var(--r-md); }
+.sk-card { height: 86px; margin-bottom: 10px; border-radius: var(--r-md); }
+.sk-row { height: 44px; margin-bottom: 6px; border-radius: var(--r-sm); }
+.sk-tile { height: 92px; border-radius: var(--r-lg); }
+/* Скелетон доски повторяет её сетку, включая цвет этапов: пока данные
+   идут, уже видно, сколько колонок будет и какие. Иначе доска
+   «прыгает» из одного столбца в четыре. */
+.sk-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 12px; }
+.sk-board > div { border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg); padding: 10px;
+  background: var(--sunk); border: 1px solid var(--line); border-top: 3px solid var(--c-steel); }
+.sk-board > div:nth-child(2) { border-top-color: var(--c-blue); }
+.sk-board > div:nth-child(3) { border-top-color: var(--c-violet); }
+.sk-board > div:nth-child(4) { border-top-color: var(--c-amber); }
+.sk-board > div:nth-child(5) { border-top-color: var(--c-green); }
+
+/* Невидящему экран скелетон не говорит ничего, поэтому у него есть
+   подпись для чтения вслух — и она же страхует, если анимация
+   отключена системно. */
+.sk-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Полоса перехода. Идёт поверх всего, тонкая, фирменного цвета: здесь
+   красный к месту — это и есть единственное, что сейчас происходит.
+   Ползёт до девяноста процентов и ждёт: врать, что загрузка кончилась,
+   полоса не должна, а конец ей ставит пришедшая страница. */
+.crm-bar {
+  position: fixed; inset: 0 auto auto 0; z-index: 60;
+  height: 3px; width: 0;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 45%, var(--c-amber)));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent);
+  transition: width 400ms var(--t-ease), opacity 250ms linear;
+  pointer-events: none;
+}
+.crm-bar[data-on='true'] { width: 90%; opacity: 1; }
+.crm-bar[data-on='done'] { width: 100%; opacity: 0; transition: width 140ms linear, opacity 300ms linear 120ms; }
+
+/* Занятая кнопка. Кружок крутится в самой кнопке, подпись остаётся на
+   месте: подменять её на «Подождите» значит отнимать у человека то,
+   что он только что нажал, — а он ещё смотрит на эти слова. */
+.crm-shell button[aria-busy='true'],
+.crm-shell [data-busy='true'] > button {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.crm-shell button[aria-busy='true']::after {
+  content: '';
+  position: absolute; inset: 50% auto auto 50%;
+  width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  border-top-color: transparent;
+  color: var(--accent-fg);
+  animation: sk-spin 700ms linear infinite;
+}
+.crm-shell .btn.ghostlink[aria-busy='true']::after,
+.crm-shell button.ghost[aria-busy='true']::after { color: var(--accent); }
+@keyframes sk-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sk::after { animation: none; }
+  .crm-bar { transition: none; }
+}
+
+/* Метка этапа сделки — тем же цветом, что колонка этого этапа на доске.
+   Одна сделка показывается в трёх местах (доска, список, дашборд), и
+   этап должен узнаваться во всех одинаково. */
+.crm-content .tag[data-stage='deposit']    { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-stage='documents']  { background: var(--c-violet-bg); color: var(--c-violet); }
+.crm-content .tag[data-stage='signing']    { background: var(--c-amber-bg);  color: var(--c-amber); }
+.crm-content .tag[data-stage='settlement'] { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-stage='closed']     { background: var(--c-green-bg);  color: var(--c-green); }
+.crm-content .tag[data-stage='failed']     { background: var(--c-steel-bg);  color: var(--c-steel); }
+.crm-content .tag[data-stage] { border-color: transparent; font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДОСКА ВО ВЕСЬ ЭКРАН
+
+   Было так: шапка раздела — заголовок, пояснение, форма фильтров и
+   вкладки — занимала больше половины экрана, а доска под ней
+   прокручивалась внутри себя. Колесо над доской двигало карточки в
+   колонке, а не страницу, поэтому шапка не уезжала никогда: в колонке
+   было видно две-три карточки из шестидесяти.
+
+   Теперь страница с доской — ровно в экран, без прокрутки самой
+   страницы, а доска занимает всё, что осталось после шапки. Прокрутка
+   остаётся одна, внутри колонок, и она же — единственная, которой
+   человек пользуется на доске.
+
+   Только на широком экране. На телефоне доска листается как обычная
+   страница, и отнимать у неё высоту ради того, чтобы прибить шапку,
+   там нечем.
+   ═══════════════════════════════════════════════════════════════════ */
+@media (min-width: 860px) {
+  .crm-content:has(.crm-page .board) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    /* auto, а не hidden: если шапка раздела окажется выше экрана — узкое
+       окно, крупный шрифт, — доска не схлопнется в ноль, а страница
+       прокрутится, как раньше. Прятать то, до чего нельзя добраться,
+       хуже, чем вернуть вторую прокрутку в редком случае. */
+    overflow: auto;
+    padding-bottom: 12px;
+  }
+  /* min-height: 0 — иначе потомок flex не даёт родителю стать ниже
+     содержимого, и доска вылезает за экран вместо прокрутки. */
+  .crm-content:has(.crm-page .board) .crm-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .crm-content:has(.crm-page .board) .board-scroller {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+  }
+  .crm-content:has(.crm-page .board) .board {
+    flex: 1 1 auto;
+    min-height: 280px;
+    max-height: none;
+  }
+  /* Шапка раздела ужимается: на доске она подпись к работе, а не сама
+     работа. Пояснение остаётся — его читают один раз и больше не
+     вспоминают, но первый раз без него не обойтись. */
+  .crm-content:has(.crm-page .board) .crm-page > h1 { margin-bottom: 4px; }
+  .crm-content:has(.crm-page .board) .crm-page > .sub { margin: 0 0 8px; }
+  .crm-content:has(.crm-page .board) .tabs { margin-bottom: 8px; }
+}
+
+/* Фильтры доски под щелчком. Закрытые — одна строка вместо четверти
+   экрана; открытые ведут себя как прежняя форма. */
+.boardfilters { margin: 0 0 10px; }
+.boardfilters > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-full);
+  background: var(--panel);
+  font-size: 0.875rem;
+  font-weight: 600;
+  user-select: none;
+}
+.boardfilters > summary:hover { border-color: var(--accent); color: var(--accent); }
+.boardfilters[open] > summary { margin-bottom: 10px; }
+.boardfilters > summary .key { font-weight: 400; }
+
+/* ── Строка заголовка доски ───────────────────────────────
+   Заголовок раздела и кнопка фильтров стоят рядом: по отдельности это
+   две строки, а на доске каждая строка шапки — это ряд карточек,
+   которого не видно. */
+.boardtop { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+.boardtop > h1 { margin: 0; }
+.boardtop .boardfilters { margin: 0; }
+/* Раскрытые фильтры занимают свою строку целиком: форма в семь полей
+   рядом с заголовком не помещается. */
+.boardtop .boardfilters[open] { flex: 1 0 100%; }
+
+@media (min-width: 860px) {
+  /* На доске шапка ужимается ещё: подпись и вкладки — меньше кегль и
+     отступы. Это не экономия ради экономии — высвобожденные сто с
+     лишним пикселей это три-четыре карточки в каждой колонке. */
+  .crm-content:has(.crm-page .board) .boardtop > h1 { font-size: 1.5rem; }
+  .crm-content:has(.crm-page .board) .boardtop { margin-bottom: 6px; }
+  .crm-content:has(.crm-page .board) .crm-page > .sub { font-size: 0.8125rem; margin: 0 0 6px; }
+  .crm-content:has(.crm-page .board) .tabs { margin: 0 0 6px; }
+  .crm-content:has(.crm-page .board) .tab { padding-top: 8px; padding-bottom: 8px; }
+}
+
+/* ── Контур карточки ──────────────────────────────────────
+   Карточки были обведены той же бледной линией, что и разделители
+   таблиц, и на сером поле доски их края пропадали: десяток карточек
+   читался как одно сплошное полотно, и глазу не за что было зацепиться,
+   где кончается одна и начинается другая.
+
+   Контур берётся от цвета текста, а не задаётся чёрным: в тёмной теме
+   та же формула даёт светлую линию, тогда как чёрный там слился бы с
+   фоном. Полпрозрачности хватает, чтобы край читался как чёрный на
+   белом, и при этом карточка не превращалась в таблицу с жирной
+   сеткой. */
+.crm-shell { --line-ink: color-mix(in srgb, var(--fg) 55%, transparent); }
+
+.crm-content .card,
+.crm-content .board-card { border-color: var(--line-ink); }
+/* У карточки на доске слева цвет этапа — он остаётся, контур обводит
+   остальные три стороны. */
+.crm-content .board-card {
+  border-top-color: var(--line-ink);
+  border-right-color: var(--line-ink);
+  border-bottom-color: var(--line-ink);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: ПОРЯДОК И КОНТУРЫ
+
+   Карточки стояли в сетке и тянулись до высоты самой высокой в ряду.
+   Пока в «Комиссии по месяцам» нет данных, её текст в две строки
+   растягивался на всю высоту соседней карточки — четверть экрана
+   пустоты, которая читается как «тут что-то не загрузилось».
+
+   Границы внутри карточек были той же бледной линии, что и всё
+   остальное: строки «Требует внимания», строки таблиц и переключатели
+   сливались со своей подложкой. Контур здесь не украшение — он
+   отвечает на вопрос «где кончается одно и начинается другое», и без
+   него дашборд читается как сплошное полотно цифр.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Карточка занимает свою высоту, а не высоту соседа. */
+.dash-grid { align-items: start; }
+
+/* Таблицы дашборда: заголовок отбит плотной линией, строки — своей. */
+.dash-table th, .dash-table td {
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.dash-table thead th { border-bottom: 2px solid var(--line-ink); }
+.dash-table tbody tr:hover > * { background: var(--sunk); }
+
+/* Переключатели «Мои / Команда» и период — такой же контур, как у
+   карточек: это органы управления, а не подпись. */
+.dash-switches .seg { border-color: var(--line-ink); }
+.seg a[aria-current='page'] { border: 1px solid var(--line-ink); padding: 5px 11px; }
+
+/* Основание столбцов — линия, а не намёк на линию. */
+.dash-bar-col { border-bottom-color: var(--line-ink); }
+
+/* Строка сделки «Ближе всего к закрытию» — разделитель виднее. */
+
+/* ═══════════════════════════════════════════════════════════════════
+   РАЗДЕЛЫ В РАМКЕ
+
+   Карточки на дашборде отличались от фона только тенью, а заголовки
+   внутри них стояли без пояснения: «Воронка потребностей» — и сразу
+   цифры, из которых непонятно, что считается. Разделы читались как
+   один длинный лист, а не как набор ответов на разные вопросы.
+
+   Три приёма, все из одного примера:
+   — у каждого раздела рамка и свой заголовок с подзаголовком;
+   — у таблиц шапка залита, а не просто подчёркнута;
+   — главный блок — заливкой, своим цветом, чтобы на экране было одно
+     место, куда смотрят первым.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Заголовок раздела: название и строка под ним о том, что здесь
+   считается. Подзаголовок — не украшение: без него у половины цифр на
+   дашборде нет определения. */
+.dash .head { margin-bottom: 12px; }
+.dash .head h2 { margin: 0; }
+/* Строка под заголовком всегда своей строкой: .head — flex, и в широкой
+   карточке подзаголовок вставал справа от названия, как будто это
+   подпись к чему-то в правом углу. Полная основа переносит его вниз и
+   при этом не трогает легенду и ссылку «все →», которым место справа. */
+.dash .head > .key { flex: 1 0 100%; margin: 2px 0 0; order: 2; }
+
+/* Шапка таблицы — полосой. Заливка отделяет названия столбцов от
+   значений надёжнее, чем линия: строки таблицы тоже разделены
+   линиями, и шапка среди них терялась. */
+.dash-table thead th {
+  background: var(--sunk);
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-ink);
+}
+.dash-table thead th:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); padding-left: 10px; }
+.dash-table thead th:last-child { border-radius: 0 var(--r-sm) var(--r-sm) 0; padding-right: 10px; }
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД ПО ПРАВИЛАМ МАКЕТА
+
+   Семь правил, по которым собран утверждённый макет. Записаны здесь,
+   потому что следующая правка будет их нарушать, если их не видно:
+
+   1. Один акцент. Фирменный красный — только на главном действии и на
+      полосе закрытой комиссии. Нигде больше.
+   2. Цвет означает, а не украшает: важность строки — полосой слева,
+      этап воронки — своим тоном, остальное нейтральное.
+   3. Иерархию держит типографика: 44 — главное число, 30 —
+      показатели, 16 — заголовки разделов, 13 — подписи. Цифры
+      табличные, чтобы стояли в колонку.
+   4. Никаких залитых блоков во весь экран. Вес даёт размер и воздух.
+      Прежняя графитовая заливка главного блока снята отсюда же.
+   5. Сетка в 4 пикселя: отступы 8/12/16/20, два радиуса, одна тень.
+   6. Строка таблицы 48 пикселей, числа вправо, инициалы кружком.
+   7. Пусто — тоже состояние: одна строка с объяснением вместо поля.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── 1 и 4. Главный блок без заливки ─────────────────────
+   Акцентная полоса в три пикселя вместо прямоугольника в пол-экрана:
+   столько же внимания, в сто раз меньше краски. */
+
+/* Шкала тоньше и в рамке: это полоса-показатель, а не поле ввода. */
+
+/* ── 3. Размеры показателей ──────────────────────────────── */
+.dash-kpi-value { font-size: 1.875rem; }
+.dash-spark-fill { fill: color-mix(in srgb, var(--c-green) 12%, transparent); stroke: none; }
+.dash-spark polyline { stroke: var(--c-green); }
+.dash-spark circle { fill: var(--c-green); }
+
+/* ── 6. Таблицы: строка 48, числа вправо, кружок с инициалами ── */
+.dash-table th, .dash-table td { height: 48px; padding: 0 10px; }
+.dash-table thead th {
+  height: 38px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 0 10px;
+}
+/* Числа — вправо и в колонку. Иначе пять строк с «$0» читаются как
+   лесенка, и сравнить их нельзя. */
+.dash-table td { text-align: right; }
+.dash-table thead th + th { text-align: right; }
+.dash-table tbody th { text-align: left; }
+.who { display: inline-flex; align-items: center; gap: 10px; }
+.av {
+  width: 28px; height: 28px; flex: none;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-ink);
+  background: var(--sunk);
+  font-size: 0.71875rem; font-weight: 700; color: var(--muted);
+}
+
+/* ── Переключатели: выбранное — заливкой чернилами ──────────
+   Белая плашка на светло-сером читалась как «ничего не выбрано».
+   Чернила вместо фирменного красного: это не действие, а положение
+   переключателя, и красный тут означал бы тревогу. */
+.dash-switches .seg a[aria-current='page'] {
+  background: var(--fg);
+  color: var(--panel);
+  border-color: var(--fg);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДОСКИ ПО ТЕМ ЖЕ ПРАВИЛАМ
+
+   Колонки были залиты оттенком этапа по всей высоте. На экране с
+   шестью колонками это шесть больших пятен краски — ровно то, что
+   правило 4 запрещает: вес должен давать размер и воздух, а не
+   прямоугольник другого цвета. Хуже того, залитая колонка спорила с
+   карточками внутри себя: карточка белая, фон цветной, и глаз читает
+   фон раньше содержимого.
+
+   Цвет этапа никуда не делся, он переехал туда, где работает лучше:
+   полоса сверху, название колонки и счётчик. Это край и текст — то,
+   что ловит боковое зрение, и то, что человек и так читает.
+   ═══════════════════════════════════════════════════════════════════ */
+.board-col {
+  background: var(--sunk);
+  border-radius: var(--r-md);
+}
+
+/* Карточка на доске: белая, с полосой этапа слева. Полоса —
+   единственное место, где цвет этапа встречается внутри колонки, и
+   этого достаточно, чтобы вытащенная карточка не теряла принадлежности. */
+.board-card { background: var(--panel); }
+
+/* ── Заголовок раздела внутри карточки ────────────────────
+   Та же пара, что на дашборде: название и строка под ним о том, что
+   здесь считается или решается. До этого заголовок на карточке объекта
+   стоял то снаружи карточки, то внутри, и одинаковые по сути разделы
+   выглядели разными сущностями. */
+.crm-content .card > .head { margin-bottom: 14px; }
+.crm-content .card > .head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.crm-content .card > .head > .key { margin: 3px 0 0; }
+
+/* ── Длинный текст в ячейке ───────────────────────────────
+   Пожелание клиента бывает в абзац. Одна такая ячейка растягивала
+   строку таблицы до трёхсот пикселей, и соседние строки уезжали с
+   экрана: правило 6 макета (строка таблицы — 48 пикселей) держится
+   только если длинный текст обрезан.
+
+   Три строки, а не одна: по одной строке пожелание не понять, а
+   полностью оно есть по наведению и на карточке потребности. */
+.clamp3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── Один красный на экране ───────────────────────────────
+   Правило 1 макета: фирменный красный — только на главном действии.
+   «Фильтр» рядом с «Новая потребность» делал два красных
+   прямоугольника в одном углу, и глаз не знал, какой из них главный.
+   Фильтр — второстепенное действие: он не создаёт ничего, а только
+   перечитывает тот же список. */
+.crm-content form.filters button[type='submit'].ghost { font-weight: 600; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   БЛОК «ПУБЛИКАЦИЯ И ДОГОВОР»
+
+   Был набором строк, в которых подписи и значения шли вперемешку в
+   одну линию: подпись, значение, подпись, значение. Прочитать можно,
+   но каждый раз приходится разбирать, где кончается одна пара и
+   начинается следующая, — а в этот блок смотрят, чтобы за секунду
+   решить, можно ли предлагать объект.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Полоса фактов: подпись сверху мелким, значение снизу. Колонки
+   выравниваются сами и переносятся на узком экране. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px 24px;
+  margin: 0 0 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.facts > div { min-width: 0; }
+.facts dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.facts dd {
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Строка «подпись — длинное значение»: подпись в своей колонке, и все
+   три подписи блока стоят по одной линии. Раньше каждая начиналась
+   там, где кончилась предыдущая строка. */
+.factrow {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  margin-top: 10px;
+}
+@media (max-width: 560px) {
+  .factrow { grid-template-columns: 1fr; }
+}
+/* Значения строки идут одним потоком во второй колонке: их бывает
+   несколько — метка, дата, пояснение. */
+.factrow > :not(.key):first-of-type ~ * { grid-column: 2; }
+.factrow > :not(.key) { grid-column: 2; justify-self: start; }
+.factrow > .key { grid-column: 1; }
+
+/* Сводка одной фразой: части — одинаковыми метками, а не вперемешку
+   голым текстом и плашками. Цвет по смыслу и только в контуре. */
+.statusline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 14px;
+}
+.statusline > span {
+  display: inline-block;
+  padding: 3px 10px;
+  border: 1px solid var(--line-ink);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.statusline .warn { border-color: var(--c-amber); color: var(--c-amber); background: var(--panel); }
+.statusline .ok { border-color: var(--c-green); color: var(--c-green); background: var(--panel); }
+
+/* Главное действие страницы, когда фирменный красный уже занят кнопкой
+   «Создать» в шапке.
+   Была заливка чернилами. Чёрный прямоугольник не говорит ничего: он не
+   фирменный, не статусный и не опасный — просто тёмное пятно над полосой
+   этапов. Теперь контур фирменным: цвет называет действие, а заливки
+   нет, и второго красного прямоугольника на экране не появляется.
+   Контур 2 px, а не 1: на 1 px рядом с полосой этапов кнопка читалась
+   как ещё один этап. Отступ уменьшен на те же 2 px с каждой стороны,
+   чтобы коробка совпала с остальными кнопками в ряду. Дробная ширина
+   (1.5 px) не годится: Chrome округляет её до целого пикселя, и высота
+   кнопки разошлась бы с соседями. */
+.crm-content .btn.ink {
+  background: var(--panel);
+  border: 2px solid var(--accent);
+  padding: 5px 10px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.crm-content .btn.ink:hover {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+/* Раскрывающийся блок условий договора: это кнопка-переключатель, а не
+   ссылка на действие, — поэтому без фирменного красного. */
+.crm-content details.terms > summary { color: var(--fg); }
+.crm-content details.terms > summary:hover { color: var(--accent); }
+
+/* Кнопка «Расшифровать» под записью: действие второстепенное — запись
+   уже можно послушать, — поэтому контурная и мелкая. */
+.transcribe-ask { margin-top: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.transcribe-ask button { font-size: 0.8125rem; padding: 5px 12px; }
+
+/* ── Записка для своих ────────────────────────────────────
+   Знание агентства об объекте: код домофона, у кого ключ, о чём
+   договорились на словах. Живёт на карточке отдельной панелью, а не
+   заметкой в хронологии: хронология отвечает на «что происходило», а
+   это не событие, и в ленте оно к декабрю уезжает на двадцать записей
+   вниз.
+
+   Замок и тёплая подложка — чтобы случайно не прочесть это вслух
+   клиенту, открыв карточку при нём. Не красная: это не тревога и не
+   ошибка, а обычная рабочая тайна. */
+.obj-private { background: var(--sunk); border-color: var(--line); }
+
+.obj-private h3 { display: flex; align-items: center; gap: 7px; }
+.obj-private h3 svg { color: var(--muted); flex: none; }
+
+/* pre-wrap: записку пишут строками — код, ключ, подъезд, — и склеенная в
+   абзац она перестаёт быть списком. */
+.obj-private-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 12px;
+}
+
+.obj-private textarea { width: 100%; resize: vertical; }
+.obj-private .actions { margin-top: 10px; }
+
+/* Кому видно — мелким и в самом низу. Это не то, что читают каждый раз,
+   но ровно то, что нужно знать, когда пишешь сюда в первый раз. */
+.obj-private-who {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* ------------------------------------------------------------------
+   ВЫБОР ОБЪЯВЛЕНИЯ: список найденного
+
+   Первой версией это были обычные .btn — и выдача встала рядом пятью
+   залитыми акцентом плашками. Акцент на экране один и достаётся
+   главному действию; пять красных кнопок подряд читаются как пять
+   тревог. Плюс подписи не помещались в кнопку и обрезались на
+   «Гоголя/Фрунзе · 205…», то есть именно там, где адрес и кончается
+   полезной частью.
+
+   Поэтому — строки во всю ширину, контуром, с переносом: выдача, а не
+   набор действий.
+   ------------------------------------------------------------------ */
+.crm-shell .pickhits {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.crm-shell .pickhits button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+  font: inherit;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line-ink);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background var(--t-1) var(--t-ease),
+              border-color var(--t-1) var(--t-ease);
+}
+
+.crm-shell .pickhits button:hover {
+  background: var(--sunk);
+  border-color: var(--fg);
+}
+
+/* «Убрать» — отмена выбора, а не действие: ссылкой, рядом с выбранным. */
+.crm-shell button.linklike {
+  padding: 0;
+  font: inherit;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------------
+   ОТБОР ОБЪЕКТОВ В КП
+
+   Строка — это строка, а не карточка: агент пробегает список глазами
+   сверху вниз и сравнивает цены в одном столбце. Карточки заставили бы
+   искать цену в разных местах.
+
+   Отмеченная строка подсвечивается подложкой, а не рамкой: рамка
+   сдвигала бы текст на пиксель, и список дёргался бы на каждой галочке.
+   ------------------------------------------------------------------ */
+.crm-shell .picklist {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.crm-shell .pickrow {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  background: var(--panel);
+  cursor: pointer;
+  transition: background var(--t-1) var(--t-ease);
+}
+
+.crm-shell .pickrow:hover { background: var(--sunk); }
+.crm-shell .pickrow[data-on='true'] { background: var(--c-blue-bg); }
+
+.crm-shell .pickrow input { margin: 0; }
+
+.crm-shell .pickmain {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.crm-shell .pickmain b { font-weight: 600; }
+
+.crm-shell .pickprice {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------
+   СВЯЗЬ С КЛИЕНТОМ: позвонить, WhatsApp, Telegram
+
+   Кнопки в строку и переносятся: на телефоне три штуки в один ряд не
+   помещаются, а резать «WhatsApp» многоточием некуда — слово и есть
+   вся кнопка.
+
+   Звонок залит, мессенджеры контуром. По заявке сначала звонят, и
+   три одинаковых кнопки заставляли бы выбирать там, где выбора нет.
+   ------------------------------------------------------------------ */
+.crm-shell .writelinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 0;
+}
+
+/* Мессенджеры: контуром и своим цветом.
+
+   Залитыми они были бы двумя акцентами рядом со звонком — а красный на
+   экране один и принадлежит действию, которое меняет данные. Цвет всё
+   же свой у каждого: WhatsApp и Telegram различают по нему быстрее, чем
+   по слову, и зелёное с синим рядом не спорят со звонком. */
+.crm-shell .writelinks a.msg {
+  background: var(--panel);
+  border: 1px solid currentColor;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crm-shell .writelinks a.msg.wa { color: var(--c-green); }
+.crm-shell .writelinks a.msg.tg { color: var(--c-blue); }
+
+.crm-shell .writelinks a.msg.wa:hover { background: var(--c-green-bg); }
+.crm-shell .writelinks a.msg.tg:hover { background: var(--c-blue-bg); }
+
+/* Поля отбора: сетка, которая сама решает, сколько полей в ряд.
+
+   Фиксированных колонок нет нарочно: на ноутбуке помещается пять, на
+   телефоне одно, и перечислять каждый случай в media-запросах значило
+   бы править их при каждом новом поле. */
+.crm-shell .pickfilters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.crm-shell .pickfilters .field { margin: 0; }
+.crm-shell .pickfilters input,
+.crm-shell .pickfilters select { width: 100%; }
+
+/* ------------------------------------------------------------------
+   ЛЕНТА СОБЫТИЙ: контур по виду записи
+
+   Карточки стояли одинаково серыми, и лента читалась сплошной стеной:
+   звонок, показ и заметка различались только подписью, которую нужно
+   прочесть. Цвет узнаётся раньше слова — в ленте на сорок записей это
+   разница между «просмотреть» и «прочитать всё».
+
+   Цвета те же, что у метки вида рядом: один смысл — один цвет, иначе
+   метка и рамка спорили бы между собой.
+
+   Рамка целиком — приглушённый тон, левая полоса — полный. Залить
+   карточку целиком нельзя: лента стала бы пёстрой, а читают в ней
+   текст, а не рамки.
+
+   border-color идёт ДО border-left-color: сокращённое свойство после
+   частного молча затирает его — этим уже однажды стёрло полосы
+   «требует внимания» на дашборде.
+   ------------------------------------------------------------------ */
+.crm-content .act[data-kind] {
+  border-color: color-mix(in srgb, var(--act) 40%, var(--edge));
+  border-left-color: var(--act);
+}
+
+.crm-content .act[data-kind='call']    { --act: var(--c-cyan); }
+.crm-content .act[data-kind='showing'] { --act: var(--c-violet); }
+.crm-content .act[data-kind='task']    { --act: var(--c-amber); }
+.crm-content .act[data-kind='note']    { --act: var(--c-steel); }
+.crm-content .act[data-kind='message'] { --act: var(--c-blue); }
+
+/* Просроченная задача — красная рамка поверх вида: срок важнее того,
+   чем запись была задумана. Это единственное место в ленте, где цвет
+   значит тревогу, и поэтому он тут один. */
+.crm-content .act[data-kind]:has(.warn) {
+  border-color: color-mix(in srgb, var(--c-rose) 45%, var(--edge));
+  border-left-color: var(--c-rose);
+}
+
+/* ------------------------------------------------------------------
+   РАЗДЕЛЫ ФОРМЫ: контур по смыслу раздела
+
+   Четыре одинаковых белых блока читались как один длинный список, и
+   «Бюджет» искали глазами сверху вниз, хотя он всегда в одном и том же
+   разделе. Цвет возвращает разделу место: его узнают, не читая
+   заголовка, и правят то, за чем пришли.
+
+   Цвета взяты из той же палитры, что ленте событий и доске, и по тому
+   же правилу: левая полоса полным тоном, рамка приглушённым, заливки
+   нет. Четыре залитых блока на одном экране спорили бы с полями,
+   которые в них лежат, — а форму открывают ради полей.
+
+   Раздел называет свою роль сам (data-sec), а не порядковым номером:
+   «Деньги и место» останутся деньгами, даже если встанут третьими.
+
+   border-color до border-left-color — сокращённое свойство после
+   частного молча затирает полосу.
+   ------------------------------------------------------------------ */
+.crm-shell .form-sec[data-sec] {
+  border-color: color-mix(in srgb, var(--sec) 40%, var(--line));
+  border-left-width: 3px;
+  border-left-color: var(--sec);
+}
+
+/* Что ищет — сам запрос. */
+.crm-shell .form-sec[data-sec='search']  { --sec: var(--c-blue); }
+/* Деньги и место — числа, которыми подбор отсекает. */
+.crm-shell .form-sec[data-sec='money']   { --sec: var(--c-cyan); }
+/* Подробности — то, что решает дело на показе. */
+.crm-shell .form-sec[data-sec='details'] { --sec: var(--c-violet); }
+/* Состояние — то, что требует решения агента. */
+.crm-shell .form-sec[data-sec='state']   { --sec: var(--c-amber); }
+
+/* Отметка коллеги в записи: строка выбора и уже отмеченные. */
+.crm-shell .mention-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.crm-shell .mention-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Отмеченный — кнопка снятия, а не метка: отметить не того случается
+   чаще, чем кажется, а уведомление уже не вернуть. Поэтому снять её
+   можно до отправки, одним нажатием и без подтверждения. */
+.crm-shell .mention-box .chip {
+  padding: 2px 8px;
+  font: inherit;
+  font-size: .85rem;
+  color: var(--c-blue);
+  background: var(--c-blue-bg);
+  border: 1px solid color-mix(in srgb, var(--c-blue) 40%, transparent);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.crm-shell .act-mentions { margin-top: 6px; }
+
+/* ------------------------------------------------------------------
+   КОНТУРЫ КАРТОЧЕК
+   Блоки кабинета — белая заливка на почти белом фоне, и держал их один
+   разделитель --line. На карточке заявки это читалось как текст,
+   разлитый по странице: где кончается справка и начинается клиент,
+   глазом было не поймать. Контур у всех поверхностей один — --edge, —
+   поэтому карточка, лента и плитка выглядят одним материалом.
+   Перечислены именно поверхности. Строки таблиц, поля и чипы остаются
+   на --line: контур там нужен тоньше того, что обводит карточку.
+   ------------------------------------------------------------------ */
+.crm-content :is(.card, .req-facts, .req-client, .obj-panel, .tile) {
+  border-color: var(--edge);
+}
+
+/* Комиссия в карточке закрытой заявки. */
+.crm-shell .feeform { margin: 0 0 12px; }
+.crm-shell .feeform .inline { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.crm-shell .feeform input { max-width: 140px; }
+.crm-shell .feeform select { max-width: 90px; }
+
+
+/* ------------------------------------------------------------------
+   РЯД ДЕЙСТВИЙ НА КАРТОЧКЕ: видимый контур
+
+   Рамка у этих кнопок была и раньше — в цвет --line, то есть той же
+   линии, которой разделяют строки таблицы. На белой карточке она
+   пропадала, и «Опубликовать», «Завершить», «Подтвердить актуальность»
+   читались как подписи, а не как кнопки: на них не нажимали, потому
+   что не видели, что можно.
+
+   Контур берётся --line-ink — та же линия, которой обведены карточки
+   на доске. Заливки по-прежнему нет: главное действие на странице
+   одно, и это «Редактировать»; остальные обязаны остаться тише.
+
+   Красный не трогаем: он принадлежит удалению, и перепутать соседнюю
+   кнопку с ним нельзя.
+   ------------------------------------------------------------------ */
+.crm-content button.ghost:not(.danger) {
+  border-color: var(--line-ink);
+  font-weight: 500;
+}
+
+.crm-content button.ghost:not(.danger):hover {
+  background: var(--sunk);
+  border-color: var(--fg);
+}
+
+/* Ряд действий дышит: кнопки стояли впритык и сливались в полосу
+   текста, из-за чего граница между «Сдано нами» и «Завершить» была
+   не видна вовсе. */
+.crm-content .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ------------------------------------------------------------------
+   ЦВЕТ ДЕЙСТВИЯ — по смыслу, контуром
+
+   Ряд из шести одинаковых кнопок требовал прочесть каждую, чтобы
+   выбрать одну. Цвет отвечает раньше слова: зелёное подтверждает,
+   янтарное меняет условия, синее выводит наружу, стальное убирает из
+   работы, бирюзовое отдаёт человеку.
+
+   Те же цвета, что у этапов на доске и у меток в ленте: «подтвердить
+   актуальность» в карточке и «договор подписан» на доске — родственные
+   события, и выглядеть они обязаны одинаково.
+
+   Только контур и текст. Заливки нет ни у одной: залитая кнопка на
+   странице одна — «Редактировать», — и шесть цветных плашек спорили бы
+   с ней и между собой. Красный не трогаем: он принадлежит удалению.
+   ------------------------------------------------------------------ */
+.crm-content button.ghost[data-tone] {
+  border-color: color-mix(in srgb, var(--tone) 55%, transparent);
+  color: var(--tone);
+  font-weight: 600;
+}
+
+.crm-content button.ghost[data-tone]:hover {
+  background: var(--tone-bg);
+  border-color: var(--tone);
+}
+
+.crm-content button.ghost[data-tone='ok']   { --tone: var(--c-green);  --tone-bg: var(--c-green-bg); }
+.crm-content button.ghost[data-tone='warn'] { --tone: var(--c-amber);  --tone-bg: var(--c-amber-bg); }
+.crm-content button.ghost[data-tone='info'] { --tone: var(--c-blue);   --tone-bg: var(--c-blue-bg); }
+.crm-content button.ghost[data-tone='calm'] { --tone: var(--c-steel);  --tone-bg: var(--c-steel-bg); }
+.crm-content button.ghost[data-tone='hand'] { --tone: var(--c-cyan);   --tone-bg: var(--c-cyan-bg); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   НЕ ШИРЕ ЭКРАНА
+
+   Три места раздвигали страницу на телефоне, и вместе со страницей
+   раздвигалась нижняя панель: вкладка «Ещё» уезжала за край.
+   Замерено на живом сайте при ширине 375.
+
+   Лента на дашборде — запись с длинной ссылкой (wa.me/…) не
+   переносилась: +18 px. Карточка объекта — форма «Завершить» стояла в
+   одну строку, список с кнопкой не помещались: +67 px; а список
+   контактов в «Связать с заявкой» растягивался по самой длинной
+   строке: +233 px.
+   ═══════════════════════════════════════════════════════════════════ */
+.digest > li { min-width: 0; }
+.digest-main { overflow-wrap: anywhere; }
+.finish-object { flex-wrap: wrap; max-width: 100%; }
+.finish-object select { flex: 1 1 10rem; min-width: 0; }
+.crm-content select { max-width: 100%; }
+
+/* ПАЛЕЦ: кнопки и поля кабинета. Кнопки были 28–35 px высотой, стали
+   не ниже 40. Ссылки-кнопки в тексте (.linklike) не тронуты — им высота
+   сломала бы строку. Кнопки на карточках доски тоже: там плотность
+   важнее, а этап меняют списком и ручкой. Поля — кеглем 16 px, чтобы
+   iOS не приближал страницу на фокусе. */
+@media (pointer: coarse), (max-width: 760px) {
+  .crm-content button:not(.linklike) { min-height: 40px; }
+  .crm-content .board-card button { min-height: 0; }
+  .crm-content .chip { padding-block: 9px; }
+  .crm-content select,
+  .crm-content textarea,
+  .crm-content input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']) {
+    font-size: 1rem;
+  }
+}
+
+/* ПАЛЕЦ: переключатели дашборда («Мои / Команда», «Неделя / Месяц /
+   Квартал»). Это ссылки, а не кнопки, и под общее правило для кнопок
+   не попали: остались 34 px. Стали 40. У выбранного своя рамка в 1 px,
+   поэтому поле на пиксель меньше — высота у всех одна. */
+@media (pointer: coarse), (max-width: 760px) {
+  .seg a { padding-block: 9px; }
+  .seg a[aria-current='page'] { padding-block: 8px; }
+}
+
+/* НЕ ШИРЕ ЭКРАНА, админка. Два места, где страницу раздвигало одно
+   неразрывное слово, а с ней и нижнюю панель. Замерено при ширине 375.
+   «Агенты», планы: имя агента, записанное адресом почты, не давало
+   столбцу сузиться — +18 px. «Threads»: адрес возврата в <code> — +36. */
+.dash-table tbody th { overflow-wrap: anywhere; }
+.crm-content code { overflow-wrap: anywhere; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: СВОДКА СЛЕВА, ЗАДАЧИ И ЛЕНТА СПРАВА
+
+   Правая колонка появляется только когда ей есть место: уже 1400 px
+   воронке и «Требует внимания» рядом с ней стало бы тесно.
+   На экране уже колонка уходит под сводку — порядок чтения тот же.
+   ═══════════════════════════════════════════════════════════════════ */
+.dash-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.dash-main, .dash-side, .dash-below { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.dash-shell .card { margin-bottom: 0; }
+.dash-below .tiles, .dash-below .dash-sub-head, .dash-shell .cab-digest { margin-top: 0; margin-bottom: 0; }
+/* На широком экране колонка задач стоит справа и тянется на обе строки:
+   сводка и «остальное» слева одна под другой. В разметке она между
+   ними — так на телефоне задачи идут сразу после сводки, а не в самом
+   низу, и порядок Tab совпадает с тем, что видит глаз. */
+@media (min-width: 1400px) {
+  /* Строки — auto и 1fr: колонка задач обычно выше обеих левых частей,
+     и лишнюю высоту сетка делила между строками поровну — между
+     сводкой и «остальным» открывалась дыра в 167 px. Теперь вся
+     лишняя высота уходит вниз, под «остальное». */
+  .dash-shell { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); grid-template-rows: auto 1fr; }
+  .dash-main { grid-column: 1; grid-row: 1; }
+  .dash-below { grid-column: 1; grid-row: 2; }
+  .dash-side { grid-column: 2; grid-row: 1 / span 2; }
+}
+/* Телефон: пять плиток по 170 px в ряд не встают, и auto-fit складывал
+   их в один столбец — пять экранов прокрутки до воронки. Две в ряд,
+   «Новые звонки» во всю ширину сверху. */
+@media (max-width: 560px) {
+  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-kpis > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+}
+
+/* Ссылка действия под числом плитки: «Разобрать →». */
+.dash-kpi-link { align-self: flex-start; font-size: 0.875rem; font-weight: 700; }
+
+/* Таблица с рамкой у каждой ячейки. Обычная .dash-table делит только
+   строки; здесь столбцов пять и значения разного рода, без вертикалей
+   они сливались. */
+.dash-table-cells th, .dash-table-cells td {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.dash-table-cells tr:last-child > * { border-bottom: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); }
+.dash-table-cells thead th { background: var(--sunk); border-bottom: 2px solid var(--line-ink); }
+.dash-table-cells tbody th a { color: var(--fg); font-weight: 700; text-decoration: none; }
+.dash-table-cells tbody th a:hover { text-decoration: underline; }
+.dash-table-cells { min-width: 560px; }
+
+/* ── Сводка дашборда ведёт в разделы ──────────────────────
+   Плитка и строка воронки — ссылки целиком: число само по себе тупик,
+   за ним всегда хотят увидеть записи. Вид у них прежний, меняется
+   только отклик на наведение — по нему и видно, что сюда можно нажать. */
+.crm-content a.dash-kpi { color: inherit; text-decoration: none; }
+.crm-content a.dash-kpi:hover { border-color: var(--fg); box-shadow: var(--sh-md); }
+.crm-content a.dash-kpi .dash-kpi-link { color: var(--accent); text-decoration: underline; }
+.dash-funnel li:has(> .dash-funnel-go) { display: block; }
+.crm-content a.dash-funnel-go {
+  display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 5.5em;
+  align-items: center; gap: 10px;
+  margin: -4px -8px; padding: 4px 8px; border-radius: var(--r-md);
+  color: inherit; text-decoration: none;
+}
+.crm-content a.dash-funnel-go:hover { background: var(--sunk); }
+@media (max-width: 560px) {
+  .crm-content a.dash-funnel-go { grid-template-columns: 7.5em minmax(0, 1fr) 4.5em; }
+}
+
+/* Плитки сводки не оставляют одиночку в углу. В сетке пятая плитка,
+   не поместившись в ряд, уходила на вторую строку и занимала там одну
+   колонку из четырёх — рядом пустота на три четверти ширины. Гибкий ряд
+   делит последнюю строку между теми, кто в ней оказался. На телефоне
+   остаётся сетка по две: там своё правило выше. */
+@media (min-width: 561px) {
+  .dash-kpis { display: flex; flex-wrap: wrap; }
+  .dash-kpis > * { flex: 1 1 170px; min-width: 0; }
+}
+
+/* На телефоне строки сводки, ставшие ссылками, — под палец: 40 px.
+   Строка воронки была 30 px, ссылка источника — 19: соседние строки
+   легко перепутать. */
+@media (pointer: coarse), (max-width: 760px) {
+  .crm-content a.dash-funnel-go { min-height: 40px; }
+  .dash-funnel:has(.dash-funnel-go) { gap: 2px; }
+}
+
+/* КАРТОЧКА ОБЪЕКТА, мелочи.
+   «Посчитано … пересчитать»: форма жила внутри абзаца, чего разметка не
+   допускает, — браузер разрывал абзац, и страница собиралась дважды. */
+.market-at { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; }
+
+/* Палец: раскрывашки, телефон и выбор в карточке были 22–38 px. */
+@media (pointer: coarse), (max-width: 760px) {
+  .obj-more > summary, .obj-panel summary,
+  .crm-content details.terms > summary { min-height: 40px; display: flex; align-items: center; gap: 6px; }
+  /* Здесь стрелка браузерная, и flex её убрал бы. */
+  .fits > summary { padding-block: 8px; }
+  .crm-content select, .crm-content .actions .btn, .people li > .btn { min-height: 40px; }
+  .crm-content .actions .btn, .people li > .btn { display: inline-flex; align-items: center; }
+  .fits-list li { margin: 0; }
+  .fits-list a { display: inline-block; padding: 9px 0; }
+}
+/* Четыре коротких факта столбцом занимали пол-экрана телефона. */
+@media (max-width: 560px) {
+  .crm-content .facts { grid-template-columns: 1fr 1fr; }
+  /* Одна колонка в сетке, а значения просились во вторую: она возникала
+     сама и уезжала к правому краю, у каждой строки на своё место. */
+  .crm-content .factrow { grid-template-columns: 5.5rem minmax(0, 1fr); }
+  /* Снимки по два в ряд: столбцом их листали пять экранов. */
+  .crm-content .shots-list li { width: calc(50% - 6px); }
+  .crm-content .shots-list img { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+}
+/* Метка-ответ в абзаце — по ширине слов, а не полосой через карточку. */
+.crm-content .card > p.ok { width: fit-content; }
+
+/* КАРТОЧКА ПОТРЕБНОСТИ. Заголовок и «Редактировать» одной строкой:
+   кнопка стояла своим рядом и отодвигала этапы вниз. */
+.req-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 14px; }
+.req-top > div { min-width: 0; }
+.req-top .req-wish { margin: 0; font-size: clamp(1.35rem, 2vw, 1.75rem); overflow-wrap: anywhere; }
+.req-top > .btn { flex: none; }
+@media (max-width: 560px) { .req-top { flex-direction: column; } }
+.req-from { margin: 0 0 12px; }
+.obj-facts + .req-gaps { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.req-gaps p { margin: 0 0 6px; }
+.req-gaps a { font-weight: 600; }
+/* Две колонки: в четырёх «коммерческая» налезала на соседа, а бюджет
+   ломался на три строки. */
+.obj-facts.req-params { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.req-params dd { overflow-wrap: anywhere; }
+.req-track { margin: 0; }
+.crm-content .obj-panel .req-client-name { margin: 0 0 10px; }
+.crm-content .card > h2:first-child { margin-top: 0; }
+@media (pointer: coarse), (max-width: 760px) {
+  .crm-content .req-top > .btn, .crm-content .writelinks .btn { min-height: 40px; display: inline-flex; align-items: center; }
+  .req-gaps a { display: inline-block; padding: 9px 0; }
+}
+
+/* ФОРМА ПОТРЕБНОСТИ. Две стопки, а не сетка рядами: короткий «Клиент»
+   рядом с длинным «Что ищет» оставлял под собой дыру в пол-экрана. */
+/* Набор полей по умолчанию не ужимается уже содержимого: ряд «от — до»
+   распирал форму до 690 px на экране в 390. */
+.crm-content .form-wide { grid-template-columns: minmax(0, 1fr); }
+.crm-content .form-sec fieldset { min-width: 0; }
+@media (min-width: 1100px) { .crm-content .form-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.req-col { display: grid; gap: 14px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+/* Все поля одной ширины: 340, 400 и во всю строку подряд читались как
+   разная важность, а важность у них одна. */
+.crm-shell .req-form .field > input,
+.crm-shell .req-form .field > select,
+.crm-shell .req-form .range,
+.crm-shell .req-form .suggest { width: 100%; max-width: 440px; }
+.crm-shell .req-form .suggest input { max-width: none; }
+.crm-shell .req-form .form-sec { padding: 18px 20px 20px; }
+.crm-shell .req-form .field + .field { margin-top: 18px; }
+/* В ряду отступ ставит сетка: иначе второе поле съезжало ниже первого. */
+.crm-shell .req-form .grid2 > .field { margin-top: 0; }
+.crm-shell .req-form .grid2 { row-gap: 16px; }
+.crm-shell .req-form .grid2 + .field,
+.crm-shell .req-form .field + .grid2 { margin-top: 18px; }
+.crm-shell .req-form .range > * { margin: 0; }
+.zone-more { margin-top: 12px; }
+.req-deal { margin: 4px 0 0; font-weight: 600; }
+.req-need { margin: 0 0 0 auto; color: var(--muted); font-size: .9rem; }
+@media (max-width: 760px) {
+  .crm-shell .req-form .form-sec { padding: 14px 14px 16px; }
+  .crm-shell .req-form .choice { min-height: 40px; }
+  /* Первой строкой: под кнопками её закрывало нижнее меню. */
+  .req-need { margin: 0; flex-basis: 100%; order: -1; }
+}
+/* Полоса — над нижними вкладками (52 + 8 отступов + черта): у самого
+   края экрана они закрывали «Сохранить». */
+@media (max-width: 900px) {
+  .crm-content .form-bar { bottom: calc(61px + env(safe-area-inset-bottom)); }
+}
+/* Фотографии в форме объекта: снимок, подпись и три кнопки одной строкой
+   не помещаются, и «убрать» уезжала за край телефона. */
+@media (max-width: 760px) {
+  .crm-content .photolist li { flex-wrap: wrap; }
+  .crm-content .photolist .photo-caption { flex: 1 1 100%; max-width: none; }
+}
+
+/* ФОРМА ОБЪЕКТА. Снимки: кнопки контуром. Залитые красным, по три на
+   каждый снимок, они были самым громким на экране — громче «Сохранить». */
+.crm-content .photolist .key { flex: none; width: 4.5rem; margin: 0; }
+.crm-content .photolist .photo-caption { max-width: none; }
+.crm-content .photolist button { min-height: 32px; font-weight: 500; }
+.filepick { display: inline-flex; position: relative; margin: 10px 0 6px; cursor: pointer; }
+.filepick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.filepick span {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px;
+  border: 1px solid var(--accent); border-radius: var(--r-sm);
+  color: var(--accent); font-weight: 600; background: var(--panel);
+}
+.filepick input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filepick[data-busy] { opacity: .6; }
+#photos_sec:focus { outline: none; }
+@media (max-width: 760px) {
+  .crm-content .photolist button { min-height: 40px; }
+}
+
+/* КАРТОЧКА ОБЪЕКТА. Публикация и договор — рядом: два разных вопроса,
+   и у каждого свои кнопки. */
+.obj-duo { display: grid; gap: 24px 40px; grid-template-columns: minmax(0, 1fr); }
+.obj-duo > section { min-width: 0; }
+.crm-content .obj-duo h2 { margin: 0 0 12px; }
+.obj-duo .actions { margin-top: 14px; }
+@media (min-width: 1000px) { .obj-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.obj-page > .statusline { margin: 12px 0 16px; }
+/* «Обратите внимание» — красной точкой, а не жёлтой плашкой: плашек на
+   карточке набиралось семь, и глаз переставал их различать. */
+.obj-page > .statusline .warn,
+.obj-page > .card .warn,
+.obj-page .obj-panel .warn {
+  color: var(--fg); background: none; border-color: var(--line); font-weight: 500;
+}
+.obj-page > .card .warn, .obj-page .obj-panel .warn { padding-inline: 0; font-size: inherit; }
+.obj-page .req-client-name .warn { font-size: 1rem; }
+.obj-page > .statusline > span { border-color: var(--line); font-weight: 500; }
+.obj-page > .statusline .warn::before,
+.obj-page > .card .warn::before,
+.obj-page .obj-panel .warn::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px;
+  border-radius: 50%; background: var(--accent); vertical-align: middle;
+}
+.obj-fold > summary { cursor: pointer; font-weight: 600; }
+.obj-fold[open] > summary { margin-bottom: 14px; }
+
+/* КАРТОЧКА КЛИЕНТА. */
+.crm-content .client-first { margin-top: 0; }
+.client-phone + .client-phone { margin-top: 10px; }
+.client-note { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); overflow-wrap: anywhere; }
+.client-edit { margin-top: 12px; }
+.crm-content .client-edit .grid2 { grid-template-columns: minmax(0, 1fr); }
+.client-object { padding: 10px 0; border-top: 1px solid var(--line); }
+.client-object:first-of-type { border-top: 0; padding-top: 0; }
+.client-object summary { margin-top: 4px; cursor: pointer; color: var(--muted); font-size: .9rem; }
+/* Строка потребности нажимается целиком: ссылкой был один бюджет, и у
+   пустого попасть надо было в прочерк. */
+.need-list { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 8px; }
+.need-list a {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--panel); color: var(--fg); text-decoration: none;
+}
+.need-list a:hover { border-color: var(--accent); }
+.need-list a > span:first-child { min-width: 0; display: grid; gap: 2px; }
+.need-list strong { overflow-wrap: anywhere; }
+.need-list .tag { flex: none; }
+
+/* СПИСОК ПОТРЕБНОСТЕЙ. Первый столбец — что ищет, ему и ширина. */
+.need-table td:first-child { min-width: 230px; }
+@media (min-width: 761px) {
+  .crm-content .need-table th, .crm-content .need-table td { padding-inline: 8px; }
+  .crm-content .need-table thead th { font-size: .75rem; letter-spacing: .02em; }
+}
+.need-table td:nth-child(2) { min-width: 96px; white-space: normal; }
+.crm-content .need-table { font-size: .9375rem; }
+.need-table .num { font-family: inherit; }
+.crm-content .need-table a.tbl-note { color: var(--fg); white-space: nowrap; }
+@media (max-width: 760px) {
+  .need-table td:first-child { min-width: 0; margin-bottom: 4px; }
+  /* Ноль подборов и показов — не сведение: на телефоне строка из десяти
+     полей занимала пол-экрана, и половина из них молчала. */
+  .need-table td[data-zero] { display: none; }
+}
+/* СПИСОК ОБЪЕКТОВ. Первый столбец здесь снимок, а не название, и общая
+   нижняя граница первого столбца раздвигала его вдвое: таблица из десяти
+   столбцов уезжала вбок даже на широком экране. */
+@media (min-width: 761px) {
+  .obj-table :is(th, td).tbl-pic { width: 76px; min-width: 76px; }
+  .crm-content .obj-table :is(th, td) { padding-inline: 7px; }
+  .crm-content .obj-table thead th { font-size: .75rem; letter-spacing: .02em; }
+  .crm-content .obj-table { font-size: .9375rem; }
+  .obj-table td:nth-child(2) { min-width: 180px; }
+  .obj-table .num { font-family: inherit; font-variant-numeric: tabular-nums; }
+  /* Чтобы «частный агент» стоял одной строкой. */
+  .obj-table td[data-l='Ведёт'] { min-width: 118px; }
+  .obj-table a.tbl-sub { white-space: nowrap; font-family: inherit; font-variant-numeric: tabular-nums; }
+  .obj-table .tbl-note { font-size: .8125rem; }
+  /* Перенос только между словами: имена и названия по слогам не рвём. */
+  .obj-table td { overflow-wrap: normal; word-break: normal; hyphens: none; }
+}
+/* Ноутбук: ещё немного плотнее, чтобы влезли все десять столбцов. */
+@media (min-width: 761px) and (max-width: 1500px) {
+  .crm-content .obj-table { font-size: .875rem; }
+  .crm-content .obj-table :is(th, td) { padding-inline: 5px; }
+  .crm-content .obj-table thead th { font-size: .6875rem; letter-spacing: 0; }
+  .crm-content .obj-table .tbl-sub { font-size: .8125rem; }
+  .crm-content .obj-table .tbl-note { font-size: .75rem; }
+  .obj-table td:nth-child(2) { min-width: 160px; }
+}
+
+/* 1280 — самый узкий ноутбук. Место под стрелку порядка держит только
+   столбец, по которому сортируют. */
+@media (min-width: 761px) and (max-width: 1300px) {
+  .crm-content .obj-table :is(th, td) { padding-inline: 4px; }
+  .obj-table :is(th, td).tbl-pic { width: 72px; min-width: 72px; }
+  .obj-table .th-arrow:empty { display: none; }
+  .obj-table td:nth-child(2) { min-width: 146px; }
+  .crm-content .obj-table .tbl-note .warn { padding-inline: 5px; }
+}
+
+/* Когда таблице тесно, второстепенные столбцы сворачиваются строчкой под
+   соседние, а не уезжают за край. Мерка — ширина самой таблицы, а не окна:
+   закреплённое меню отнимает место, и окно о нём не знает. */
+.obj-table .fold { display: none; }
+@media (min-width: 761px) {
+  .tbl-wrap:has(> .obj-table) { container: obj-list / inline-size; }
+  /* 1450, а не 1120: меню со значками и подписями шире прежней полосы. */
+  @container obj-list (max-width: 1450px) {
+    .obj-table :is(.col-deal, .col-match) { display: none; }
+    .obj-table .fold-1 { display: block; }
+  }
+  @container obj-list (max-width: 1000px) {
+    .obj-table .col-actual { display: none; }
+    .obj-table .fold-2 { display: block; }
+  }
+  @container obj-list (max-width: 890px) {
+    .obj-table .col-fee { display: none; }
+    .obj-table .fold-3 { display: block; }
+    .obj-table td:nth-child(2) { min-width: 96px; }
+    .obj-table td[data-l='Ведёт'] { min-width: 100px; }
+    .obj-table :is(th, td).tbl-pic { width: 56px; min-width: 56px; }
+    .obj-table .tbl-thumb { width: 48px; height: 40px; }
+  }
+}
+
+/* Чего не хватает — тише условий, но своей строкой. */
+.board-gap { color: var(--muted); }
+
+/* ОТКАЗ СОХРАНЕНИЯ — рамкой и своей строкой. Серая строчка рядом с
+   «отмена» осталась незамеченной 16 декабря, и объект пропал. */
+.crm-shell .save-failed {
+  flex: 1 0 100%;
+  order: -1;
+  margin: 0 0 4px;
+  padding: 10px 12px;
+  color: var(--error-fg);
+  background: color-mix(in srgb, var(--error-fg) 8%, var(--panel));
+  border: 1px solid var(--error-fg);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+/* ЗАЯВКИ КЛИЕНТОВ. Кнопка «Взять в работу» обязана быть на экране:
+   столбец галочки раздувался общей границей первого столбца, пустые
+   «Пожелания» забирали треть ширины, и кнопка уезжала за край. */
+.crm-content .late-line { margin: 0 0 12px; color: var(--error-fg); font-weight: 600; }
+.inbox-tabs b { font-weight: 700; }
+/* Не ссылка — не синим: по названию заявки пробовали щёлкать. */
+.crm-content .inbox-table .tbl-main { color: var(--fg); }
+.inbox-terms { display: block; margin-top: 2px; }
+.inbox-table .tbl-text { margin-top: 4px; max-width: 60ch; color: var(--muted); overflow-wrap: anywhere; }
+.inbox-table .tag { margin-top: 4px; }
+.inbox-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.crm-content a.inbox-phone { white-space: nowrap; color: var(--info-fg); }
+.inbox-do button { white-space: nowrap; }
+/* Кнопки взятой заявки — в столбик, а не строкой на пол-экрана. */
+.inbox-do .actions { max-width: 340px; }
+.inbox-call { display: none; }
+@media (min-width: 761px) {
+  .inbox-table :is(th, td).tbl-check { width: 36px; min-width: 36px; }
+  .inbox-table td:nth-child(2) { min-width: 220px; }
+  .inbox-table .inbox-do { min-width: 170px; }
+}
+@media (max-width: 760px) {
+  .inbox-intro { display: none; }
+  :is(.inbox-table, .people-table) .inbox-phone { display: inline-block; padding: 4px 0; }
+  .inbox-table td + td { margin-top: 6px; }
+  :is(.inbox-table, .people-table) .inbox-call { display: flex; gap: 8px; margin-top: 4px; }
+  .crm-content :is(.inbox-table, .people-table) .inbox-call .btn {
+    flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+  }
+  .inbox-table .inbox-do .actions form:only-child, .inbox-table .inbox-do .actions form:only-child button { width: 100%; }
+  .inbox-do .actions { max-width: none; }
+  .inbox-table .inbox-do button { min-height: 44px; }
+  .inbox-do form.inline { width: 100%; }
+  .inbox-do form.inline input { flex: 1 1 100%; }
+  /* Кому и кнопка — в одну строку: панель занимала четверть экрана. */
+  .inbox-tabs + .bulk-bar .bulk-all { flex-basis: 100%; }
+  .inbox-tabs + .bulk-bar select { flex: 1 1 0; min-width: 0; }
+  .inbox-tabs + .bulk-bar .btn { flex: 0 0 auto; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   МЕНЮ: ЗНАЧОК СВОЕГО ЦВЕТА
+
+   Одна деталь на всё меню и весь дашборд — .nav-mark, значок в цветной
+   плашке. Цвет берётся у ближайшего data-hue и у раздела всегда один:
+   воронка синяя, входящее янтарное, работа зелёная. Раздел узнаётся по
+   цвету и силуэту раньше, чем прочтётся подпись.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-shell [data-hue='steel']  { --hue: var(--c-steel);  --hue-bg: var(--c-steel-bg); }
+.crm-shell [data-hue='blue']   { --hue: var(--c-blue);   --hue-bg: var(--c-blue-bg); }
+.crm-shell [data-hue='cyan']   { --hue: var(--c-cyan);   --hue-bg: var(--c-cyan-bg); }
+.crm-shell [data-hue='violet'] { --hue: var(--c-violet); --hue-bg: var(--c-violet-bg); }
+.crm-shell [data-hue='amber']  { --hue: var(--c-amber);  --hue-bg: var(--c-amber-bg); }
+.crm-shell [data-hue='green']  { --hue: var(--c-green);  --hue-bg: var(--c-green-bg); }
+.crm-shell [data-hue='rose']   { --hue: var(--c-rose);   --hue-bg: var(--c-rose-bg); }
+.nav-mark {
+  position: relative; flex: none;
+  display: inline-grid; place-items: center;
+  width: 42px; height: 42px; border-radius: 13px;
+  color: var(--hue, var(--muted)); background: var(--hue-bg, var(--sunk));
+}
+.nav-badge {
+  min-width: 22px; height: 22px; padding: 0 6px;
+  display: inline-grid; place-items: center;
+  border-radius: var(--r-full);
+  background: var(--hue, var(--c-steel)); color: var(--panel);
+  font-size: 0.75rem; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.nav-mark > .nav-badge { position: absolute; top: -7px; right: -11px; box-shadow: 0 0 0 2px var(--panel); }
+
+/* ── Полоса разделов: широкий экран, меню не закреплено ── */
+.crm-rail { display: none; }
+@media (min-width: 901px) {
+  .crm-shell { --crm-rail-w: 7.25rem; }
+  .crm-shell:has(> .crm-rail[data-off='false']) { grid-template-columns: var(--crm-rail-w) minmax(0, 1fr); }
+  .crm-shell:has(> .crm-rail[data-off='false']) > .crm-sidebar { display: none; }
+  /* overflow не ставим: карточка раздела выходит за край полосы, и любая
+     обрезка спрятала бы её целиком. Низкий экран — см. ниже. */
+  .crm-rail[data-off='false'] {
+    position: sticky; top: 0; z-index: 30; align-self: start;
+    height: 100vh; padding: 16px 8px 12px;
+    display: flex; flex-direction: column; gap: 14px;
+    background: var(--panel); border-right: 1px solid var(--line);
+  }
+}
+/* Логотип — тот же файл: надпись обрезана, остаётся знак. */
+.rail-logo { display: block; flex: none; align-self: center; width: 36px; height: 40px; padding: 0; overflow: hidden; }
+.rail-logo img { height: 40px; width: auto; max-width: none; }
+/* Промежуток растёт с высотой окна: на обычном мониторе разделы стоят
+   просторно, на низком сжимаются, чтобы поместиться без прокрутки. */
+.rail-nav, .rail-foot { display: flex; flex-direction: column; gap: var(--rail-gap); }
+.crm-rail { --rail-gap: clamp(4px, (100vh - 800px) / 7, 24px); }
+.rail-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.rail-item { position: relative; }
+.crm-shell .rail-tile {
+  width: 100%; padding: 9px 2px 8px; border: 0; border-radius: 18px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: none; color: var(--muted); box-shadow: none;
+  font: inherit; text-align: center; text-decoration: none; cursor: pointer;
+}
+.rail-name {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 0.875rem; font-weight: 600; line-height: 1.2;
+}
+.crm-shell .rail-tile:hover, .crm-shell .rail-tile[aria-expanded='true'] { background: var(--sunk); color: var(--fg); }
+.rail-item[data-here='true'] > .rail-tile { background: var(--hue-bg); color: var(--hue); }
+.crm-shell .rail-item[data-here='true'] > .rail-tile:hover { background: var(--hue-bg); color: var(--hue); }
+.rail-item[data-here='true'] > .rail-tile > .rail-name { font-weight: 800; }
+/* Где стоим — значок залит, а не только подкрашен: разница видна и тому,
+   кто цветов не различает. */
+.rail-item[data-here='true'] > .rail-tile > .nav-mark { background: var(--hue); color: var(--panel); }
+.rail-ava { font-size: 1.125rem; font-weight: 800; }
+
+/* Карточка раздела. Отступ слева внутри обёртки, а не снаружи: курсор
+   идёт по ней без разрыва, и карточка не гаснет на полпути. */
+.rail-fly { position: absolute; left: 100%; top: -8px; padding-left: 12px; z-index: 1; }
+.rail-item[data-up] > .rail-fly { top: auto; bottom: 0; }
+.rail-card {
+  width: 340px; padding: 14px 10px 10px; border: 1px solid var(--edge, var(--line)); border-radius: 22px;
+  background: var(--panel); box-shadow: 0 24px 48px -20px rgba(40, 34, 28, .45), var(--sh-md);
+  animation: rail-in .14s ease-out;
+}
+@keyframes rail-in { from { opacity: 0; transform: translateX(-6px); } }
+.rail-title { margin: 0; padding: 0 10px; font-size: 1.1875rem; font-weight: 800; letter-spacing: -.01em; }
+.rail-say { margin: 2px 0 0; padding: 0 10px; font-size: 0.875rem; font-weight: 600; color: var(--hue); }
+/* Красный счётчик один — просроченные дела. Остальные цветом раздела. */
+.nav-badge[data-late] { background: var(--accent); color: var(--accent-fg); }
+.rail-say[data-late] { color: var(--accent); }
+.rail-title + .rail-link, .rail-say + .rail-link { margin-top: 8px; }
+.crm-shell .rail-link, .crm-shell .rail-card form button.ghost {
+  width: 100%; padding: 8px 10px; border: 0; border-radius: 14px;
+  display: flex; align-items: center; gap: 12px;
+  background: none; color: var(--fg); box-shadow: none;
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.rail-link b { display: block; font-size: 1rem; font-weight: 700; line-height: 1.3; }
+.rail-link small { display: block; margin-top: 1px; font-size: 0.8125rem; line-height: 1.35; color: var(--muted); }
+.crm-shell .rail-link:hover, .crm-shell .rail-card form button.ghost:hover { background: var(--sunk); }
+.crm-shell .rail-link[aria-current='page'] { background: var(--hue-bg); }
+.rail-link[aria-current='page'] > .nav-mark { background: var(--hue); color: var(--panel); }
+.rail-card form { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--line); }
+.crm-shell .rail-card form button.ghost { min-height: 44px; font-weight: 600; }
+
+/* Низкий экран: плитки ниже, у пунктов нет пояснений. Прокрутки у полосы
+   нет, поэтому все разделы обязаны поместиться. */
+@media (max-height: 960px) {
+  .crm-rail { gap: 8px; --rail-gap: clamp(2px, (100vh - 660px) / 9, 20px); }
+  .crm-shell .rail-tile { padding: 6px 2px 5px; gap: 3px; }
+  .rail-tile .nav-mark { width: 36px; height: 36px; border-radius: 11px; }
+  .rail-tile .nav-mark > svg { width: 22px; height: 22px; }
+  .rail-link small { display: none; }
+}
+@media (max-height: 660px) {
+  .crm-rail[data-off='false'] { padding-block: 8px; }
+  .rail-tile .nav-mark { width: 30px; height: 30px; }
+  .rail-tile .nav-mark > svg { width: 19px; height: 19px; }
+  .rail-name { font-size: 0.8125rem; }
+  .rail-foot { padding-top: 4px; }
+  .crm-shell .rail-tile { padding-block: 4px 3px; }
+  .crm-shell .rail-link { padding-block: 4px; }
+  .rail-link .nav-mark { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .rail-card { animation: none; } }
+
+/* ── Меню списком: закреплённое и на телефоне ── */
+.crm-pin { display: none; }
+@media (min-width: 901px) {
+  .crm-shell { --crm-side-w: 18.5rem; }
+  .crm-pin {
+    width: 36px; height: 36px; padding: 0; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: var(--r-md); background: none; color: var(--muted); cursor: pointer;
+  }
+  .crm-pin:hover { background: var(--crm-link-hover-bg); color: var(--fg); }
+}
+@media (max-width: 900px) { .crm-sidebar { width: min(320px, 88vw); } }
+.crm-sidebar .nav-mark { width: 36px; height: 36px; border-radius: 11px; }
+.crm-shell button.crm-nav-sep {
+  margin: 6px 0 0; padding: 6px 8px; gap: 12px; border-radius: 14px;
+  font-size: 1.0625rem; color: var(--fg);
+}
+.crm-shell button.crm-nav-sep:hover { background: var(--crm-link-hover-bg); color: var(--fg); }
+.crm-nav-chevron { margin-left: auto; color: var(--muted); }
+.crm-nav-sep > .nav-badge { margin-left: auto; }
+.crm-nav-sep > .nav-badge + .crm-nav-chevron { margin-left: 0; }
+.crm-nav-items { margin-left: 25px; padding-left: 10px; border-left-color: color-mix(in srgb, var(--hue) 35%, transparent); }
+.crm-sidebar .crm-link { font-size: 1.0625rem; gap: 12px; }
+.crm-nav-items .crm-link svg { color: var(--hue); }
+.crm-nav-group .crm-link[aria-current='page'] { background: var(--hue-bg); box-shadow: none; }
+.crm-nav-group .crm-link[aria-current='page'] svg { color: var(--hue); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: КРУПНЫЕ КАРТОЧКИ СО ЗНАЧКАМИ
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-content .dash .card { padding: 22px 24px; }
+.crm-content .dash .head h2 { font-size: 1.25rem; letter-spacing: -.01em; }
+.dash-kpi { gap: 10px; }
+.dash-kpi-label { display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 0.9375rem; line-height: 1.25; color: var(--fg); }
+.dash-kpi-value { font-size: 2.25rem; line-height: 1.1; }
+.dash-delta { font-size: 0.875rem; }
+.dash-kpi .dash-spark polyline { stroke: var(--hue); }
+.dash-kpi .dash-spark circle { fill: var(--hue); }
+.dash-kpi .dash-spark-fill { fill: color-mix(in srgb, var(--hue) 14%, transparent); }
+
+/* Ширину меряем у колонки сводки, а не у окна: рядом может стоять
+   колонка задач, а может и не стоять. */
+.dash-main { container-type: inline-size; }
+.dash-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.dash-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; }
+.today ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.crm-content a.today-row {
+  display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 14px;
+  border: 1px solid var(--edge, var(--line)); border-radius: 18px;
+  background: var(--panel); color: var(--fg); text-decoration: none;
+}
+.crm-content a.today-row:hover { border-color: var(--hue); background: var(--hue-bg); }
+.today-text { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; }
+.today-chip {
+  flex: none; padding: 4px 11px; border-radius: var(--r-full);
+  background: var(--hue-bg); color: var(--hue); font-size: 0.8125rem; font-weight: 700;
+}
+.crm-content a.today-row:hover .today-chip { background: var(--panel); }
+.today-go { flex: none; color: var(--muted); }
+.dash-calm { font-size: 1.0625rem; }
+
+.dial-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: center; }
+.dial svg:not(.dial-sky) { width: 100%; max-width: 360px; height: auto; }
+.dial-ring { fill: none; stroke: var(--line); }
+.dial-none { fill: var(--edge, var(--line)); }
+.dial-taken { fill: var(--c-blue); background: var(--c-blue); }
+.dial-missed { fill: var(--c-rose); background: var(--c-rose); }
+.dial-out { fill: var(--c-cyan); background: var(--c-cyan); opacity: .55; }
+.dial g:hover > path { opacity: .7; }
+.dial text { text-anchor: middle; font-variant-numeric: tabular-nums; }
+.dial-hour { fill: var(--muted); font-size: 13px; font-weight: 600; dominant-baseline: central; }
+.dial-sky { color: var(--muted); }
+.dial-n { fill: var(--fg); font-size: 46px; font-weight: 800; letter-spacing: -.02em; }
+.dial-t { fill: var(--muted); font-size: 14px; font-weight: 600; }
+.dial-side { width: 100%; }
+.crm-content .dial-legend { display: flex; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 0.875rem; color: var(--muted); }
+.dial-legend li { display: inline-flex; align-items: center; gap: 7px; }
+.dial-legend i { width: 11px; height: 11px; border-radius: 50%; }
+.dial-legend b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.dial-say { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--sunk); text-align: center; line-height: 1.45; }
+
+.crm-content .sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.crm-content a.source {
+  display: flex; align-items: center; gap: 14px; margin: 0 -10px; padding: 8px 10px;
+  border-radius: 14px; color: inherit; text-decoration: none;
+}
+.crm-content a.source:hover { background: var(--sunk); }
+.source-main { flex: 1; min-width: 0; }
+.source-line { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+.source-line b { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.source-track { display: block; height: 10px; margin-top: 5px; border-radius: var(--r-full); background: var(--sunk); overflow: hidden; }
+.source-track > span { display: block; height: 100%; border-radius: inherit; background: var(--hue); }
+.source small { color: var(--muted); }
+
+.crm-content a.dash-funnel-go { font-size: 1rem; min-height: 40px; }
+.dash-funnel-track { height: 18px; }
+.dash-funnel-n { font-size: 1.0625rem; }
+
+/* Узкому столбцу метка не нужна: важность уже видна по значку и цвету,
+   а текст без неё занимает две строки вместо пяти. */
+@container (max-width: 520px) { .today-chip { display: none; } }
+@container (min-width: 780px) {
+  .dash-cols { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .crm-content .dash .card { padding: 16px; }
+  .dash-kpi-value { font-size: 1.75rem; }
+  .dash-kpi .nav-mark { width: 36px; height: 36px; }
+  .dash-kpi-label { gap: 9px; font-size: 0.875rem; }
+  .crm-content a.today-row { gap: 11px; padding: 10px 12px; }
+  .crm-content a.dash-funnel-go { font-size: 0.9375rem; grid-template-columns: 8.6em minmax(0, 1fr) 4.5em; }
+}
+
+/* КОНТАКТЫ */
+.people-phone { display: block; width: fit-content; }
+.people-table .num { font-family: inherit; font-variant-numeric: tabular-nums; }
+@media (min-width: 761px) {
+  .people-table td:first-child { min-width: 230px; }
+}
+/* Окно в пол-экрана: плотнее, иначе «Источник» уезжал за край. */
+@media (min-width: 761px) and (max-width: 1240px) {
+  .crm-content .people-table { font-size: .9375rem; }
+  .crm-content .people-table :is(th, td) { padding-inline: 5px; }
+  .crm-content .people-table thead th { font-size: .6875rem; letter-spacing: 0; }
+  .people-table td:first-child { min-width: 150px; }
+  .people-table .th-arrow:empty { display: none; }
+}
+@media (max-width: 760px) {
+  /* Пустое и нулевое молчит: на экран помещался один контакт. */
+  .people-table td[data-zero] { display: none; }
+  .people-table .people-phone { display: block; }
+}
+
+/* НОУТБУК. Меню со значками и подписями шире прежней полосы на 60 px, и
+   брать их у таблиц нельзя: крайние столбцы уезжали за край. Место дают
+   поля страницы, а список потребностей становится плотнее — как список
+   объектов на той же ширине. */
+@media (min-width: 901px) and (max-width: 1600px) {
+  .crm-shell { --crm-gap: 20px; }
+}
+@media (min-width: 761px) and (max-width: 1500px) {
+  .crm-content .need-table { font-size: .875rem; }
+  .crm-content .need-table :is(th, td) { padding-inline: 5px; }
+  .crm-content .need-table thead th { font-size: .6875rem; letter-spacing: 0; }
+  .need-table .th-arrow:empty { display: none; }
+  .need-table td:first-child { min-width: 180px; }
+}
+@media (min-width: 761px) and (max-width: 1060px) {
+  .crm-content .people-table { font-size: .875rem; }
+  .crm-content .people-table :is(th, td) { padding-inline: 4px; }
+  .crm-content .people-table thead th { font-size: .625rem; }
+  .people-table td:first-child { min-width: 120px; }
+}
+
+/* ── Дашборд: «Команда сегодня» ─────────────────────────────
+   Ширину меряем по самой колонке, а не по окну: справа от неё стоит
+   колонка задач, и окно о ней не знает. */
+/* Имя переносится между словами, но не по буквам; числа не переносятся. */
+.team-today .dash-table tbody th { min-width: 112px; overflow-wrap: normal; }
+.team-today .dash-table th, .team-today .dash-table td { padding-block: 8px; }
+.team-today .dash-table td:nth-child(2) .tag { white-space: normal; }
+.team-today .dash-table td:nth-child(2), .team-today .dash-table th:nth-child(2) { text-align: left; }
+.team-today > p.key { margin: 10px 0 0; }
+@container (max-width: 760px) {
+  .team-today .dash-table, .team-today .dash-table tbody, .team-today .dash-table tr,
+  .team-today .dash-table th, .team-today .dash-table td { display: block; height: auto; }
+  .team-today .dash-table thead { display: none; }
+  .team-today .dash-table tbody tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .team-today .dash-table tbody tr:last-child { border-bottom: 0; }
+  .team-today .dash-table tbody th { padding: 0 0 6px; border: 0; font-size: 1rem; }
+  .team-today .dash-table tbody td {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    min-height: 32px; padding: 0; border: 0; text-align: right;
+  }
+  .team-today .dash-table tbody td::before { content: attr(data-l); color: var(--muted); text-align: left; }
+  .team-today .dash-table tbody tr:hover > * { background: none; }
+  /* «Ничего» в карточке — лишняя строка: нет строки, значит не разбирал. */
+  .team-today .dash-table tbody td[data-none] { display: none; }
+}
+
+/* ── Дашборд: «Гонка недели» ────────────────────────────────
+   Сцена — на фоне карточки, поэтому свечение здесь не белое по чёрному,
+   а цветное: ореол и полупрозрачная обводка видны и на светлом. В тёмной
+   теме бегуны светлеют. Золото — у чемпиона, первого места и огня за
+   звонки: единственное место кабинета, где цвет награждает, а не
+   предупреждает. */
+.race {
+  --gold: #8A5A00; --gold-bg: #FFF4D6; --gold-line: #E8C46A; --gold-bar: #F2A900;
+  --run: #55637D; --run-halo: rgba(85, 99, 125, .16);
+  --blaze: #F08C00; --blaze-halo: rgba(255, 150, 30, .34);
+  --ice: #1F86E5; --ice-halo: rgba(40, 140, 255, .26); --jet: #A9DBFF;
+  --fire: #FF6A13; --flame: #FFC22E;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .race {
+    --gold: #FFC83D; --gold-bg: #2B210D; --gold-line: #6B4E10; --gold-bar: #FFC83D;
+    --run: #F4F1EA; --run-halo: rgba(244, 241, 234, .2);
+    --blaze: #FFC83D; --blaze-halo: rgba(255, 160, 40, .42);
+    --ice: #C4ECFF; --ice-halo: rgba(60, 160, 255, .38); --jet: #D8F6FF;
+  }
+}
+:root[data-theme='dark'] .race {
+  --gold: #FFC83D; --gold-bg: #2B210D; --gold-line: #6B4E10; --gold-bar: #FFC83D;
+  --run: #F4F1EA; --run-halo: rgba(244, 241, 234, .2);
+  --blaze: #FFC83D; --blaze-halo: rgba(255, 160, 40, .42);
+  --ice: #C4ECFF; --ice-halo: rgba(60, 160, 255, .38); --jet: #D8F6FF;
+}
+/* clip, а не hidden: ореол крайнего бегуна не должен раздвигать страницу. */
+.race-stage { overflow: clip; overflow-clip-margin: 12px; color: var(--fg); }
+.race-champion {
+  display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 14px 14px 12px;
+  border: 1px solid var(--gold-line); border-radius: 16px; background: var(--gold-bg);
+}
+.race-champion > div { display: flex; flex-direction: column; min-width: 0; }
+.race-champion b { font-size: 1.125rem; color: var(--gold); overflow-wrap: break-word; }
+.race-champion small { color: var(--fg); }
+.race-cup { position: relative; width: 60px; height: 64px; flex: none; display: grid; place-items: end center; }
+.race-cup > .lucide { position: relative; margin-bottom: 8px; color: #2B1B00; stroke-width: 2.5; }
+.race-flame { position: absolute; left: -2px; bottom: 0; overflow: visible; }
+.race-flame .f1, .race-trail .f1 { fill: var(--fire); }
+.race-flame .f2, .race-trail .f2 { fill: var(--flame); }
+.race-flame path { transform-origin: 32px 70px; animation: race-flame 0.9s ease-in-out infinite alternate; }
+.race-flame .f2 { animation-duration: 0.6s; animation-delay: -0.3s; }
+.race-soon { margin: 0 0 14px; color: var(--muted); }
+
+.race-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.race-line { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.race-place { width: 16px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.race-name { flex: 1; min-width: 0; }
+.race-name em { font-style: normal; font-weight: 400; color: var(--muted); }
+.race-line b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.race-list > li[data-first] .race-line b { color: var(--gold); }
+.race-badge {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 6px;
+  border-radius: 50%; background: var(--gold-bar); color: #2B1B00; vertical-align: middle;
+}
+
+/* Дорожка. Место бегуна — доля от ведущего. Фигура нарисована на 88 px и
+   уменьшена до 57: рисунок один, а размер сцены меняется здесь. */
+.race-lane { position: relative; height: 66px; }
+.race-runner {
+  position: absolute; left: 0; bottom: 5px; width: 88px; height: 93px;
+  margin-left: calc(var(--at) * (100% - 57px)); transform: scale(.65); transform-origin: 0 100%;
+  animation: race-in 1.2s cubic-bezier(.2, .7, .3, 1) backwards;
+}
+.race-ground { position: absolute; inset: auto 0 0; height: 5px; border-radius: 999px; background: var(--sunk); overflow: hidden; }
+.race-ground > span {
+  display: block; height: 100%; border-radius: inherit;
+  width: calc(28px + var(--at) * (100% - 57px)); background: var(--run);
+}
+.race-list > li[data-first] .race-ground > span { background: var(--gold-bar); }
+
+/* Ореол — готовым градиентом, а не размытием: он не пересчитывается. */
+.race-runner::before {
+  content: ''; position: absolute; inset: -14px; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--run-halo), transparent);
+}
+.race-list > li[data-nitro] .race-runner::before { background: radial-gradient(closest-side, var(--ice-halo), transparent); }
+.race-list > li[data-fire] .race-runner::before { background: radial-gradient(closest-side, var(--blaze-halo), transparent); }
+
+.runner { position: relative; display: block; overflow: visible; fill: none; stroke: var(--run); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.runner .glow { stroke-width: 10; stroke-opacity: .2; }
+.runner .glow.wide { stroke-width: 18; stroke-opacity: .09; }
+.runner .rf-face { stroke-width: 2.6; }
+.runner .rf-band { stroke: #6FB7FF; stroke-width: 3.6; }
+.runner .rf-tail { stroke-width: 2.8; }
+/* Цвет бегуна — чем он берёт: звонками — золотой и в огне, сделкой —
+   ледяной. Есть и то и другое — огонь поверх азота. */
+.race-list > li[data-nitro] .runner { stroke: var(--ice); }
+.race-list > li[data-fire] .runner { stroke: var(--blaze); }
+.race-list > li[data-fire] .rf-band { stroke: #FF5A36; }
+.runner .rf-far { opacity: .6; }
+.rf-body { transform-origin: 44px 97px; animation: rf-bob calc(var(--step) / 2) ease-in-out infinite alternate; }
+.rf-thigh { transform-origin: 44px 60px; animation: rf-thigh var(--step) linear infinite; }
+.rf-shin { transform-origin: 44px 79px; animation: rf-shin var(--step) linear infinite; }
+.rf-arm { transform-origin: 51px 39px; animation: rf-arm var(--step) ease-in-out infinite; }
+.rf-tail { transform-origin: 45px 15.5px; animation: rf-tail .35s ease-in-out infinite alternate; }
+.rf-thigh.rf-far, .rf-far .rf-shin, .rf-arm.rf-near { animation-delay: calc(var(--step) / -2); }
+.race-trail { position: absolute; right: 44px; top: 8px; overflow: visible; }
+.race-trail path { transform-origin: 62px 4px; animation: race-trail .5s ease-in-out infinite alternate; }
+.race-trail .f1 { opacity: .85; }
+.race-trail .f2 { --len: .58; animation-duration: .34s; }
+/* Азот — у закрывших сделку на этой неделе. Синий, чтобы не спорил с
+   огнём за звонки: у кого есть и то и другое, горит и то и другое. */
+.race-nitro {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 9px;
+  border-radius: 999px; background: #DCEEFF; color: #0B5394; font-size: 0.8125rem; font-weight: 700;
+}
+.race-jets { position: absolute; right: 50px; top: 33px; overflow: visible; }
+.race-jets path { transform-origin: 80px 4px; animation: race-jet .16s linear infinite alternate; }
+.race-jets .j1 { fill: #2E9BFF; opacity: .85; }
+.race-jets .j2 { --len: .62; fill: var(--jet); animation-delay: -.08s; }
+.rf-tank rect { fill: #1C6FB8; stroke: #9BE1FF; stroke-width: 2.4; }
+.rf-tank path { stroke: #9BE1FF; stroke-width: 3; }
+@keyframes race-jet {
+  from { transform: scale(calc(var(--len, 1) * .86), calc(var(--len, 1) * .9)); }
+  to { transform: scale(calc(var(--len, 1) * 1.06), var(--len, 1)); }
+}
+
+/* Скамейка: у кого очков ещё нет. Без ореола и неярко — они не в игре,
+   но на виду. */
+.race-bench { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.race-list:empty + .race-bench { margin-top: 0; padding-top: 0; border-top: 0; }
+.race-bench p { margin: 0 0 8px; color: var(--muted); font-size: 0.875rem; }
+.race-bench ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px 10px; }
+.race-bench li { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 0.875rem; font-weight: 600; }
+.race-bench em { font-style: normal; font-weight: 400; color: var(--muted); }
+.sitter { overflow: visible; fill: none; stroke: var(--muted); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.sitter .glow { stroke-width: 9; stroke-opacity: .14; }
+.sitter .seat { stroke: var(--edge, var(--line)); stroke-width: 3.5; }
+.sitter .rf-face { stroke-width: 2.3; }
+.sitter .rf-band { stroke: #6FB7FF; stroke-width: 2.8; }
+.st-body { transform-origin: 32px 52px; animation: st-breathe 3s ease-in-out calc(var(--i) * -.9s) infinite alternate; }
+.st-leg { transform-origin: 48px 54px; animation: st-swing 1.4s ease-in-out calc(var(--i) * -.5s) infinite alternate; }
+@keyframes st-breathe { from { transform: rotate(-2deg); } to { transform: rotate(5deg); } }
+@keyframes st-swing { from { transform: rotate(7deg); } to { transform: rotate(-20deg); } }
+
+@keyframes rf-bob { from { transform: rotate(8deg) translateY(1px); } to { transform: rotate(8deg) translateY(-4px); } }
+/* Минус — нога вперёд. Колено сильнее всего согнуто на переносе. */
+@keyframes rf-thigh {
+  0%, 100% { transform: rotate(-52deg); } 25% { transform: rotate(-14deg); }
+  50% { transform: rotate(34deg); } 75% { transform: rotate(-20deg); }
+}
+@keyframes rf-shin {
+  0%, 100% { transform: rotate(28deg); } 25% { transform: rotate(8deg); }
+  50% { transform: rotate(38deg); } 75% { transform: rotate(104deg); }
+}
+@keyframes rf-arm { 0%, 100% { transform: rotate(-42deg); } 50% { transform: rotate(56deg); } }
+@keyframes race-in { from { margin-left: 0; } }
+@keyframes race-flame { from { transform: scale(.94, .9) skewX(-3deg); } to { transform: scale(1.05, 1.08) skewX(4deg); } }
+@keyframes race-trail {
+  from { transform: scale(calc(var(--len, 1) * .62), calc(var(--len, 1) * .8)) rotate(-3deg); }
+  to { transform: scale(calc(var(--len, 1) * 1.08), var(--len, 1)) rotate(3deg); }
+}
+@keyframes rf-tail { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) {
+  /* !important: у отдельных частей правила точнее, и их пришлось бы
+     перечислять все до одной. */
+  .race-stage * { animation: none !important; }
+  .race-trail .f2 { transform: scale(.58); }
+  .race-jets .j2 { transform: scale(.62); }
+  .rf-body { transform: rotate(8deg); }
+  .rf-thigh.rf-near { transform: rotate(-46deg); } .rf-near > .rf-shin { transform: rotate(30deg); }
+  .rf-thigh.rf-far { transform: rotate(30deg); } .rf-far > .rf-shin { transform: rotate(50deg); }
+  .rf-arm.rf-near { transform: rotate(50deg); } .rf-arm.rf-far { transform: rotate(-40deg); }
+}
+
+.race-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; color: var(--muted); font-size: 0.875rem; }
+.race-facts > span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.race-facts > span[data-best] { color: var(--gold); font-weight: 700; }
+.race-gap { margin-left: auto; }
+.crm-content .race-rule { margin: 14px 0 0; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: ПЛОТНОСТЬ
+
+   Дашборд дорос до пяти экранов: карточки крупные, под короткими —
+   дыры, в ленте письма целиком. Здесь размеры собраны в одном месте:
+   меньше воздуха внутри карточек, подпись рядом с заголовком, длинное —
+   выжимкой. Размер текста, который читают, не уменьшен.
+   ═══════════════════════════════════════════════════════════════════ */
+/* Низ — во всю ширину: колонка задач кончается раньше сводки, и справа
+   от графика агентов оставалась пустая полоса. */
+@media (min-width: 1400px) {
+  .dash-side { grid-row: 1; }
+  .dash-below { grid-column: 1 / -1; }
+}
+.dash .digest .row { flex-wrap: wrap; gap: 0 8px; }
+.dash-kpis, .dash-shell, .dash-main, .dash-side, .dash-below, .dash-cols, .dash-stack, .dash-grid { gap: 12px; }
+.crm-content .dash .card { padding: 14px 16px; }
+.crm-content .dash .card .head > :is(h2, .key, .dash-legend) { flex: 0 1 auto; width: auto; order: 0; }
+.crm-content .dash .card > .head, .crm-content .dash .dial > .head, .crm-content .dash .ag-head > div:first-child {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0 10px; margin-bottom: 10px;
+}
+.crm-content .dash .head h2 { margin: 0; font-size: 1.0625rem; }
+.crm-content .dash .head > .key { margin: 0; font-size: 0.8125rem; }
+.crm-content .dash .cab-digest .head > a.key { margin-left: auto; }
+
+/* Плитки: число и подпись, без третьего этажа. */
+.dash-kpi { gap: 4px; }
+.dash-kpi-label { min-height: 32px; gap: 9px; font-size: 0.875rem; }
+.dash-kpi .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
+.dash-kpi .nav-mark svg { width: 17px; height: 17px; }
+.dash-kpi-value { font-size: 1.625rem; }
+.dash-delta { font-size: 0.8125rem; }
+
+.crm-content a.today-row { min-height: 46px; padding: 7px 10px; gap: 10px; border-radius: 13px; }
+.today ul { gap: 7px; }
+.today-row .nav-mark, .source .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
+.today-row .nav-mark svg, .source .nav-mark svg { width: 17px; height: 17px; }
+.today-text { font-size: 0.9375rem; line-height: 1.3; }
+
+.crm-content a.dash-funnel-go { min-height: 30px; font-size: 0.9375rem; }
+.dash-funnel-track { height: 12px; }
+.dash-funnel-n { font-size: 0.9375rem; }
+.crm-content a.source { padding: 4px 10px; gap: 10px; }
+.crm-content .sources { gap: 2px; }
+.source-line { font-size: 0.9375rem; }
+.source-line b { font-size: 1rem; }
+.source-track { height: 6px; margin-top: 3px; }
+
+.dash .dash-table th, .dash .dash-table td { height: 36px; font-size: 0.875rem; }
+.dash .dash-table thead th { height: 28px; font-size: 0.6875rem; }
+.team-today .dash-table th, .team-today .dash-table td { padding-block: 4px; }
+.team-today > p.key { margin-top: 8px; font-size: 0.8125rem; }
+.crm-content .dash-quiet { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+
+/* Круг и числа рядом, когда есть место. Цифры часов крупнее внутри
+   рисунка: он уменьшился, а читаться они должны по-прежнему. */
+@container (min-width: 340px) {
+  .dial-body { grid-template-columns: 184px minmax(0, 1fr); align-items: center; gap: 14px; }
+  .dial-hour { font-size: 21px; }
+  .dial-n { font-size: 64px; }
+  .dial-t { font-size: 24px; }
+  .crm-content .dial-legend { flex-direction: column; justify-content: flex-start; gap: 6px; }
+  .dial-say { margin-top: 10px; padding: 9px 11px; text-align: left; font-size: 0.875rem; }
+}
+
+/* Лента и задачи: две строки текста. Целиком — на карточке, куда ведёт
+   ссылка; вставленные в заметку адреса занимали по пол-экрана. */
+.dash .digest-main {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 0.875rem; line-height: 1.4;
+}
+.dash .digest { gap: 8px; }
+.dash .digest > li + li { padding-top: 8px; }
+
+/* Плитки «Работа»: число и слово в строку. */
+.dash-below .tiles { gap: 12px; }
+.crm-content .dash .tile { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 8px; padding: 10px 14px; }
+.crm-content .dash .tile .tile-n { font-size: 1.375rem; }
+.crm-content .dash .tile .key { grid-column: 1 / -1; font-size: 0.8125rem; }
+
+/* Гонка: чемпион строкой, бегуны ниже, скамейка в ряд. */
+.race-champion { gap: 10px; margin-bottom: 10px; padding: 6px 10px; border-radius: 12px; }
+.race-champion b { font-size: 1rem; line-height: 1.25; }
+.race-champion small { font-size: 0.8125rem; }
+.race-cup { width: 38px; height: 42px; }
+.race-flame { width: 38px; height: 43px; left: 0; }
+.race-cup > .lucide { width: 17px; height: 17px; margin-bottom: 5px; }
+.race-list { gap: 10px; }
+.race-line { gap: 8px; }
+.race-line b { font-size: 1.0625rem; }
+.race-facts { margin-top: 5px; font-size: 0.8125rem; }
+.race-bench { margin-top: 10px; padding-top: 8px; }
+.race-bench p { margin-bottom: 4px; font-size: 0.8125rem; }
+.race-bench ul { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.race-bench li { flex-direction: row; gap: 6px; text-align: left; font-size: 0.8125rem; line-height: 1.25; }
+.race-bench .sitter { width: 44px; height: 49px; flex: none; }
+.crm-content .race-rule { margin: 8px 0 0; font-size: 0.8125rem; }
+.race-rule summary { cursor: pointer; color: var(--muted); }
+.race-rule p { margin: 4px 0 0; font-size: inherit; }
+
+@media (max-width: 560px) {
+  .crm-content .dash .card { padding: 12px 14px; }
+  .dash-kpi-value { font-size: 1.5rem; }
+}
+.crm-content .dash .ag-card { margin: 0; padding: 0; }
+.dial-body svg { overflow: visible; }
+@container (min-width: 340px) and (max-width: 400px) {
+  .dial-body { grid-template-columns: 156px minmax(0, 1fr); }
+}
+
+/* В одну колонку гонка идёт сразу после «Требует внимания», а не после
+   воронки и каналов. Стопки раскрываются, ширину меряет общая сетка. */
+@media (max-width: 779px) {
+  .dash-cols { display: flex; flex-direction: column; align-items: stretch; container-type: inline-size; }
+  .dash-cols > .dash-stack { display: contents; container-type: normal; }
+  .dash-cols > .dash-stack > * { order: 2; min-width: 0; }
+  .dash-cols > .dash-stack > .today { order: 0; }
+  .dash-cols > .dash-stack > .race { order: 1; }
+}
+
+/* Отдыхающие — сиреневые: огонь оранжевый, азот синий, а красный и
+   зелёный в кабинете уже значат «срочно» и «готово». */
+.race { --rest: #7C4DDB; --rest-bg: #F4EEFF; --rest-line: #D3BFF7; --rest-seat: #BFA6EE; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .race { --rest: #C9AEFF; --rest-bg: #2C2440; --rest-line: #55447C; --rest-seat: #7C68A8; }
+}
+:root[data-theme='dark'] .race { --rest: #C9AEFF; --rest-bg: #2C2440; --rest-line: #55447C; --rest-seat: #7C68A8; }
+.race-bench li { padding: 6px 8px; border: 1px solid var(--rest-line); border-radius: 12px; background: var(--rest-bg); }
+.sitter { stroke: var(--rest); }
+.sitter .glow { stroke-opacity: .2; }
+.sitter .seat { stroke: var(--rest-seat); }
+.sitter .rf-band { stroke: #FF8FB8; }
+
+/* Яблоко над головой: «Алма быш, оозума түш». */
+.race-bench .sitter { width: 50px; height: 75px; }
+.sitter .st-twig { stroke: #8A6A45; stroke-width: 2.6; }
+.sitter .st-leaf { fill: #4E9F3D; stroke: none; }
+.sitter .st-red { fill: #E0242E; stroke: none; }
+.sitter .st-shine { stroke: #FFC2C2; stroke-width: 2.2; }
+.st-apple { transform-origin: 56px -23px; animation: st-apple 2.6s ease-in-out infinite alternate; }
+@keyframes st-apple { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@media (prefers-reduced-motion: reduce) { .st-apple { animation: none !important; } }
+
+/* Дашборд: у БЕЛЫХ карточек рамка чёрная — так просил Мирбек. Цветные
+   плитки сверху и строки внутри карточек остаются цветными. Цвет текста,
+   а не #000: в тёмной теме рамка обязана быть светлой. */
+.crm-shell.crm-shell .crm-content .dash :is(.card:not(.dash-kpi), .tile, .tile[data-hue]) { border: 1.5px solid var(--fg); }
+
+/* «Взять» и «Закрыть» у свободной заявки — в одну строку: столбиком они
+   вдвое поднимали высоту каждой строки ленты. */
+@media (min-width: 1100px) { .inbox-table .inbox-do { min-width: 320px; } }
+
+/* Аналоги под оценкой: рядом стоит история, и таблица обязана поместиться
+   в свою колонку, а не уехать под неё. */
+.value-table th, .value-table td { min-width: 0; width: auto; }
+.value-table .tbl-sub { white-space: normal; }
+@media (min-width: 761px) { .value-table { width: 100%; font-size: 0.875rem; } }

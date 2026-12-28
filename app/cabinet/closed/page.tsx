@@ -74,7 +74,7 @@ export default async function ClosedObjects({
             <option value="rent">аренда</option>
           </select>
         </label>
-        <button type="submit">Фильтр</button>
+        <button type="submit" className="ghost">Фильтр</button>
         {f.deal || f.q ? (
           <Link href={BASE} className="key reset">сбросить</Link>
         ) : null}

@@ -38,7 +38,7 @@ function Card({ r }: { r: NewCallRow }) {
   return (
     <article className="card call-new">
       <div className="act-head">
-        <span className="tag">{DIRECTION_RU[r.last_direction]}</span>
+        <span className="tag" data-dir={r.last_direction}>{DIRECTION_RU[r.last_direction]}</span>
         <span className="act-when">{activityWhen(r.last_at)}</span>
         {r.times > 1 ? <span className="warn">звонил {r.times} раза и больше</span> : null}
       </div>

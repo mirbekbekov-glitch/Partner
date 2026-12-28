@@ -1,3 +1,4 @@
+import { isStubName } from '@/lib/call-name';
 /**
  * Контакт, закрытый инвариантом 4.
  *
@@ -7,6 +8,10 @@
  * «один человек — одна запись».
  */
 export function ContactCell({ name }: { name: string | null }) {
+  // Заглушка вместо имени — не имя: в карточке заявки «Без имени»
+  // жирным читалось как клиент, которого так зовут. Тот же серый
+  // пропуск, что на доске и в списках; номер стоит строкой ниже.
+  if (isStubName(name)) return <span className="stub-name">без имени</span>;
   if (name) return <strong>{name}</strong>;
   return (
     <span className="hidden-contact" title="Контакт доступен агенту, который его привёл, участникам активной сделки и администратору">

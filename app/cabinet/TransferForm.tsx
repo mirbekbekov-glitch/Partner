@@ -44,7 +44,9 @@ export function TransferForm({
 
   if (!open) {
     return (
-      <button type="button" className="ghost" onClick={() => setOpen(true)}>
+      // Бирюзовый: передача — про людей, а не про состояние объекта.
+      <button type="button" className="ghost" data-tone="hand"
+              onClick={() => setOpen(true)}>
         Передать {what} коллеге
       </button>
     );
