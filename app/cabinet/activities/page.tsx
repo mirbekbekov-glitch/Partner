@@ -11,6 +11,8 @@ import {
 import { KIND_RU } from '@/lib/activity-kinds';
 import { activityWhen } from '@/lib/activity-format';
 import { pageHref, parseFilters } from '@/lib/list-params';
+import { MANY_FINDS } from '@/lib/track-finds';
+import { Finds } from '../Finds';
 import { Pager } from '../Pager';
 
 export const metadata = { title: 'Задачи' };
@@ -210,7 +212,7 @@ function Section({
 
   return (
     <div className="tbl-wrap">
-        <table className="tbl">
+        <table className="tbl task-table">
           <thead>
             <tr>
               <th>К чему</th>
@@ -231,7 +233,8 @@ function Section({
               return (
                 <tr key={a.id}>
                   <td>
-                    {a.entity_title && a.entity_type && ENTITY_PATH[a.entity_type] ? (
+                    {a.entity_title && a.entity_title !== MANY_FINDS
+                      && a.entity_type && ENTITY_PATH[a.entity_type] ? (
                       <Link
                         className="tbl-main"
                         href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}
@@ -246,7 +249,13 @@ function Section({
                     <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
                   </td>
                   <td data-l="Запись">
-                    {a.body ? <span className="tbl-text">{a.body}</span> : '—'}
+                    {/* Строки текста повторяют список находок ниже. */}
+                    {a.body ? (
+                      <span className="tbl-text">
+                        {a.finds?.length ? a.body.split('\n')[0] : a.body}
+                      </span>
+                    ) : '—'}
+                    {a.finds?.length ? <Finds finds={a.finds} /> : null}
                   </td>
                   <td data-l="Состояние">
                     {a.done ? (

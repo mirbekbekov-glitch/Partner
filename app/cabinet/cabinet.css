@@ -573,6 +573,10 @@ a.tbl-sub:hover { color: var(--accent); }
 /* Свободный текст в ячейке — заметка, сообщение с сайта, пожелания.
    Ограничен по ширине: одна длинная запись иначе растянет колонку и
    сожмёт все остальные. Переносы строк сохраняются, их автор ставил. */
+/* Находки отслеживания в задаче: объект, под ним клиенты. */
+.finds-box summary { margin-top: 10px; cursor: pointer; font-size: 0.875rem; color: var(--info-fg); }
+.finds { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.finds-who { display: block; font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .tbl-text {
   display: block;
   max-width: 36ch;
@@ -851,6 +855,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    характеристик. Без нижней границы он отдаёт ширину соседям и рвётся
    по слогам, а строка таблицы раздувается на четыре строки текста. */
 .tbl td:nth-child(2) { min-width: 210px; }
+/* В задачах второй стоит метка «задача», а широко нужно записи. */
+@media (min-width: 701px) {
+  .task-table td:nth-child(2) { min-width: 0; }
+  .task-table td:nth-child(3) { min-width: 230px; }
+}
 .tbl-thumb { display: block; width: 64px; height: 48px; border-radius: var(--r-md);
   overflow: hidden; background: var(--sunk); border: 1px solid var(--line); }
 .tbl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }

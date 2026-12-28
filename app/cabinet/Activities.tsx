@@ -18,6 +18,8 @@ export type Colleague = { id: string; full_name: string };
    падала с 500. Здесь он только переэкспортируется для своих же нужд. */
 export { KIND_RU } from '@/lib/activity-kinds';
 import { KIND_RU, isTask } from '@/lib/activity-kinds';
+import type { Find } from '@/lib/track-finds';
+import { Finds } from './Finds';
 
 export type ActivityRow = {
   id: string;
@@ -37,6 +39,7 @@ export type ActivityRow = {
   entity_id?: string;
   files?: Array<{ id: string; note: string | null; mine: boolean }>;
   mentions?: Array<{ id: string; name: string; delivered: boolean }>;
+  finds?: Find[];
 };
 
 import { activityWhen as when } from '@/lib/activity-format';
@@ -155,7 +158,11 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
         <ActivityMeta a={a} />
       </div>
 
-      {a.body ? <p className="act-body">{a.body}</p> : null}
+      {/* У дневной задачи робота строки текста повторяют список находок. */}
+      {a.body ? (
+        <p className="act-body">{a.finds?.length ? a.body.split('\n')[0] : a.body}</p>
+      ) : null}
+      {a.finds?.length ? <Finds finds={a.finds} /> : null}
 
       {/* Кому ушло. Строка нужна не ради порядка, а ради честности: у
           коллеги без привязанного бота отметка останется только здесь,

@@ -5,14 +5,17 @@ import {
   objectMatchesRequirement, requirementNarrows,
   type MatchObject, type Requirement,
 } from '@/lib/match/requirement';
+import { publicPlace } from '../address';
+import { money } from '../list-params';
+import { plural } from '../plural';
 
 /**
- * Трек-прогон: новые подходящие объекты становятся задачами агенту.
+ * Трек-прогон: новые подходящие объекты становятся задачей агенту.
  *
  * Отслеживаемая заявка — «живой запрос» из разбора LeoHub. Раз в сутки
  * расписание смотрит: не появился ли в каталоге объект, подходящий под
- * заявку. Появился — агенту заводится задача «посмотрите объект», и
- * дальше её подхватывают обычные напоминания и бот. Своего канала
+ * заявку. Появились — агенту заводится ОДНА задача на прогон со всеми
+ * находками, и дальше её подхватывают обычные напоминания и бот. Своего канала
  * доставки трек не заводит: задача и есть канал, а конвейер напоминаний
  * уже построен.
  *
@@ -20,6 +23,11 @@ import {
  * «к сведению», а повод позвонить клиенту сегодня. Задача ставит его в
  * тот же список дел, где агент и так живёт, а не в отдельную вкладку,
  * которую надо не забыть открыть.
+ *
+ * ПОЧЕМУ ОДНА. Задача заводилась на каждую пару «объект и заявка», и три
+ * новых объекта при четырёхстах отслеживаемых заявках давали агенту
+ * двести семьдесят задач за день. Список, который нельзя разобрать, не
+ * разбирают вовсе, и настоящие дела терялись под ним.
  *
  * НОВЫМ СЧИТАЕТСЯ ОПУБЛИКОВАННЫЙ ПОЗЖЕ отметки tracked_checked_at.
  * published_at ставится один раз и не меняется (инвариант 5), поэтому
@@ -37,13 +45,42 @@ import {
  *  ближайшую рассылку как «скоро срок», а не «просрочено». */
 const TASK_DUE_MS = 2 * 60 * 60 * 1000;
 
-/** Сколько свежих объектов смотрим на заявку за прогон. */
-const PER_REQUIREMENT = 100;
+/** Сколько свежих объектов смотрим за прогон. */
+const PER_RUN = 100;
+
+/** Сколько объектов назвать в тексте задачи: он уходит и в Telegram. */
+const NAMED = 10;
 
 export type TrackReport = {
   requirements: number;
+  /** Задач заведено — по одной на агента с находками. */
   tasks: number;
+  /** Пар «объект и заявка» в них. */
+  finds: number;
 };
+
+type Fresh = {
+  id: string; deal_type: 'rent' | 'sale'; kind: string; address: string;
+  zone: string | null; landmark: string | null; city: string | null;
+  rooms: number | null; area: number | null; price: number; currency: string;
+};
+
+/** «5 новых объектов по вашим заявкам» и строка на каждый. */
+function taskBody(found: Array<{ object: Fresh; clients: number }>): string {
+  const n = found.length;
+  const lines = found.slice(0, NAMED).map(({ object: o, clients }) => [
+    `• ${publicPlace(o)}`,
+    o.rooms ? `, ${o.rooms}-комн.` : '',
+    o.area ? `, ${o.area} м²` : '',
+    `, ${money(Math.round(o.price), o.currency)}`,
+    ` — подходит ${clients} ${plural(clients, 'клиенту', 'клиентам', 'клиентам')}`,
+  ].join(''));
+  if (n > NAMED) lines.push(`…и ещё ${n - NAMED}`);
+  return [
+    `${n} ${plural(n, 'новый объект', 'новых объекта', 'новых объектов')} по вашим заявкам`,
+    ...lines,
+  ].join('\n');
+}
 
 /** Курс доллара: бюджет заявки в долларах, цена объекта бывает в сомах. */
 async function usdRate(): Promise<number | null> {
@@ -75,7 +112,35 @@ export async function trackRequirements(): Promise<TrackReport> {
       where tracked = 1 and status not in ('closed', 'lost', 'in_deal')`,
   );
 
-  let tasks = 0;
+  // Свежие объекты спрашиваются один раз на отметку и вид сделки: у почти
+  // всех заявок отметка одна, от прошлого прогона, и девятьсот заявок
+  // задавали бы базе девятьсот одинаковых вопросов.
+  const cache = new Map<string, Promise<Fresh[]>>();
+  const freshSince = (since: string, deal: string) => {
+    const key = `${deal} ${since}`;
+    let hit = cache.get(key);
+    if (!hit) {
+      hit = all<Fresh>(
+        `select o.id, o.deal_type, o.kind, o.address, o.zone, o.landmark, o.city,
+                o.rooms, o.area, o.price_minor / 100.0 as price, o.currency
+           from objects o
+          where o.publication_state = 'published'
+            and o.published_at is not null and o.published_at > ?
+            and o.deal_type = ?
+          order by o.published_at
+          limit ?`,
+        since, deal, PER_RUN,
+      );
+      cache.set(key, hit);
+    }
+    return hit;
+  };
+
+  type AgentRun = {
+    checked: string[];
+    found: Map<string, { object: Fresh; reqs: string[] }>;
+  };
+  const byAgent = new Map<string, AgentRun>();
 
   for (const r of reqs) {
     const since = r.tracked_checked_at ?? r.created_at;
@@ -106,60 +171,67 @@ export async function trackRequirements(): Promise<TrackReport> {
     // Только опубликованные ПОЗЖЕ отметки — то есть новые с прошлого
     // прогона. Объект, который уже был в каталоге, когда включили
     // отслеживание, — это история, а не новость.
-    const objects = !narrows ? [] : await all<{
-      id: string; deal_type: 'rent' | 'sale'; kind: string; address: string;
-      zone: string | null; rooms: number | null; area: number | null;
-      price: number; currency: string;
-    }>(
-      `select o.id, o.deal_type, o.kind, o.address, o.zone, o.rooms, o.area,
-              o.price_minor / 100.0 as price, o.currency
-         from objects o
-        where o.publication_state = 'published'
-          and o.published_at is not null and o.published_at > ?
-          and o.deal_type = ?
-        order by o.published_at
-        limit ?`,
-      since, r.deal_type, PER_REQUIREMENT,
-    );
+    const objects = narrows ? await freshSince(since, r.deal_type) : [];
 
-    const writes = [];
+    const mine: AgentRun = byAgent.get(r.agent_id) ?? { checked: [], found: new Map() };
+    byAgent.set(r.agent_id, mine);
+    mine.checked.push(r.id);
+
     for (const o of objects) {
       const obj: MatchObject = {
         deal_type: o.deal_type, kind: o.kind, address: o.address, zone: o.zone,
         rooms: o.rooms, area: o.area, price: o.price, currency: o.currency,
       };
       if (!objectMatchesRequirement(req, obj, rate)) continue;
-
-      const body = [
-        'Новый объект по заявке: ',
-        o.address,
-        o.rooms ? `, ${o.rooms}-комн.` : '',
-        `, ${Math.round(o.price).toLocaleString('ru-RU')} ${o.currency}`,
-        '. Нашло отслеживание — посмотрите, подходит ли клиенту.',
-      ].join('');
-
-      writes.push(stmt(
-        `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
-                                 due_at, done, is_shared, created_at, updated_at)
-         values (?, 'task', 'requirement', ?, ?, ?, ?, 0, 0, ?, ?)`,
-        newId(), r.id, r.agent_id, body, due, at, at,
-      ));
-      tasks++;
-    }
-
-    // Отметку двигаем всегда, даже когда совпадений не было: иначе каждый
-    // прогон пересматривал бы одни и те же свежие объекты заново.
-    writes.push(stmt(
-      `update requirements set tracked_checked_at = ? where id = ?`, at, r.id,
-    ));
-
-    // Батч на заявку: задачи и сдвиг отметки одной транзакцией. Если
-    // прогон оборвётся между заявками, уже обработанные останутся
-    // обработанными, а не повторятся.
-    for (let i = 0; i < writes.length; i += 100) {
-      await batch(writes.slice(i, i + 100));
+      const hit = mine.found.get(o.id) ?? { object: o, reqs: [] };
+      hit.reqs.push(r.id);
+      mine.found.set(o.id, hit);
     }
   }
 
-  return { requirements: reqs.length, tasks };
+  let tasks = 0;
+  let finds = 0;
+
+  for (const [agentId, { checked, found }] of byAgent) {
+    // Отметку двигаем всегда, даже когда совпадений не было: иначе каждый
+    // прогон пересматривал бы одни и те же свежие объекты заново.
+    const writes = [stmt(
+      `update requirements set tracked_checked_at = ?
+        where id in (select value from json_each(?))`,
+      at, JSON.stringify(checked),
+    )];
+
+    if (found.size > 0) {
+      // Первым — объект, который подошёл большему числу клиентов.
+      const list = [...found.values()].sort((a, b) => b.reqs.length - a.reqs.length);
+      const id = newId();
+      const pairs = list.flatMap((f) => f.reqs.map((req) => [f.object.id, req]));
+
+      writes.push(
+        stmt(
+          `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                                   due_at, done, is_shared, created_at, updated_at)
+           values (?, 'task', 'object', ?, ?, ?, ?, 0, 0, ?, ?)`,
+          id, list[0].object.id, agentId,
+          taskBody(list.map((f) => ({ object: f.object, clients: f.reqs.length }))),
+          due, at, at,
+        ),
+        stmt(
+          `insert into track_finds (activity_id, object_id, requirement_id)
+           select ?, json_extract(value, '$[0]'), json_extract(value, '$[1]')
+             from json_each(?)`,
+          id, JSON.stringify(pairs),
+        ),
+      );
+      tasks++;
+      finds += pairs.length;
+    }
+
+    // Батч на агента: задача, находки и сдвиг отметок одной транзакцией.
+    // Если прогон оборвётся между агентами, обработанные останутся
+    // обработанными, а не повторятся.
+    await batch(writes);
+  }
+
+  return { requirements: reqs.length, tasks, finds };
 }

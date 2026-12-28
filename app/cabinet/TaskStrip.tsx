@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { taskStrip } from '@/lib/db/cabinet';
+import { MANY_FINDS } from '@/lib/track-finds';
 import { KIND_RU } from '@/lib/activity-kinds';
 import { whenShort } from '@/lib/when';
 
@@ -47,7 +48,7 @@ export async function TaskStrip() {
         {strip.rows.map((a) => (
           <li key={a.id}>
             <Link
-              href={href(a.entity_type, a.entity_id)}
+              href={a.entity_title === MANY_FINDS ? '/cabinet/activities' : href(a.entity_type, a.entity_id)}
               className={a.overdue ? 'crm-strip-item late' : 'crm-strip-item'}
             >
               <b>{whenShort(a.due_at)}</b>
