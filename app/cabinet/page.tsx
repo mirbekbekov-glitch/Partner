@@ -13,6 +13,8 @@ import { dashboard, type DashMode, type DashPeriod } from '@/lib/db/dashboard';
 import { newCallsCount } from '@/lib/db/calls';
 import { teamToday } from '@/lib/db/team-digest';
 import { TeamToday } from './TeamToday';
+import { weekRace } from '@/lib/db/week-race';
+import { WeekRace } from './WeekRace';
 import { Dashboard } from './Dashboard';
 import { DigestRow } from './DigestRow';
 
@@ -40,7 +42,7 @@ export default async function CabinetHome({
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
   // отрисовки.
-  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting, stats, team] = await Promise.all([
+  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting, stats, team, race] = await Promise.all([
     // Дашборд сверху: сколько заработано, что будет и что горит. Режим
     // «Команда» он проверяет сам и молча отдаёт «Мои» не-админу.
     // Сбой дашборда не должен отнимать у агента главную: списки ниже
@@ -71,6 +73,8 @@ export default async function CabinetHome({
     agentMonths(6).catch((): AgentMonths | null => null),
     // Тоже только администратору, и отказ — тоже обычный исход.
     teamToday().catch(() => null),
+    // Гонка — украшение: её сбой главную не роняет.
+    weekRace().catch((e) => { console.error('гонка недели', e); return null; }),
   ]);
 
   // Сначала просроченное, потом ближайшее по сроку, и только если ни того
@@ -273,6 +277,7 @@ export default async function CabinetHome({
           d={dash}
           newCalls={callsWaiting}
           team={team ? <TeamToday t={team} /> : null}
+          race={race ? <WeekRace r={race} /> : null}
           side={side}
           extra={[
             ...(leads.total ? [{

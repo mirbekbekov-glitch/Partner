@@ -4222,3 +4222,132 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   /* «Ничего» в карточке — лишняя строка: нет строки, значит не разбирал. */
   .team-today .dash-table tbody td[data-none] { display: none; }
 }
+
+/* ── Дашборд: «Гонка недели» ────────────────────────────────
+   Сцена тёмная в обеих темах, поэтому цвета здесь свои, а не общие.
+   Золото и огонь — только у чемпиона и первого места: это единственное
+   место кабинета, где цвет награждает, а не предупреждает. */
+.race-stage {
+  --gold: #FFC83D; --fire: #FF7A1A; --lit: #F4F1EA; --dim: #B5AFA5;
+  padding: 16px; border-radius: 20px; background: #12100E; color: var(--lit); overflow: hidden;
+}
+.race-champion {
+  display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 14px 14px 12px;
+  border: 1px solid #6B4E10; border-radius: 16px; background: #241B0A;
+}
+.race-champion > div { display: flex; flex-direction: column; min-width: 0; }
+.race-champion b { font-size: 1.125rem; color: var(--gold); overflow-wrap: break-word; }
+.race-champion small { color: var(--lit); }
+.race-cup { position: relative; width: 60px; height: 64px; flex: none; display: grid; place-items: end center; }
+.race-cup > .lucide { position: relative; margin-bottom: 8px; color: #2B1B00; stroke-width: 2.5; }
+.race-flame { position: absolute; left: -2px; bottom: 0; overflow: visible; }
+.race-flame .f1, .race-trail .f1 { fill: var(--fire); }
+.race-flame .f2, .race-trail .f2 { fill: var(--gold); }
+.race-flame path { transform-origin: 32px 70px; animation: race-flame 0.9s ease-in-out infinite alternate; }
+.race-flame .f2 { animation-duration: 0.6s; animation-delay: -0.3s; }
+.race-soon { margin: 0 0 14px; color: var(--dim); }
+
+.race-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+.race-line { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.race-place { width: 16px; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.race-name { flex: 1; min-width: 0; }
+.race-name em { font-style: normal; font-weight: 400; color: var(--dim); }
+.race-line b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.race-list > li[data-first] .race-line b { color: var(--gold); }
+.race-badge {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 6px;
+  border-radius: 50%; background: var(--gold); color: #2B1B00; vertical-align: middle;
+}
+
+/* Дорожка. Место бегуна — доля от ведущего; 88 px — его ширина. */
+.race-lane { position: relative; height: 100px; }
+.race-runner {
+  position: absolute; left: 0; bottom: 5px; width: 88px; height: 93px;
+  margin-left: calc(var(--at) * (100% - 88px));
+  animation: race-in 1.2s cubic-bezier(.2, .7, .3, 1) backwards;
+}
+.race-ground { position: absolute; inset: auto 0 0; height: 5px; border-radius: 999px; background: #3A3631; overflow: hidden; }
+.race-ground > span {
+  display: block; height: 100%; border-radius: inherit;
+  width: calc(44px + var(--at) * (100% - 88px)); background: var(--lit);
+}
+.race-list > li[data-first] .race-ground > span { background: var(--gold); }
+
+/* Ореол — готовым градиентом, а не размытием: он не пересчитывается. */
+.race-runner::before {
+  content: ''; position: absolute; inset: -14px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(244, 241, 234, .2), transparent);
+}
+.race-list > li[data-first] .race-runner::before { background: radial-gradient(closest-side, rgba(255, 160, 40, .42), transparent); }
+
+.runner { position: relative; display: block; overflow: visible; fill: none; stroke: var(--lit); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.runner .glow { stroke-width: 10; stroke-opacity: .2; }
+.runner .glow.wide { stroke-width: 18; stroke-opacity: .09; }
+.runner .rf-face { stroke-width: 2.6; }
+.runner .rf-band { stroke: #6FB7FF; stroke-width: 3.6; }
+.runner .rf-tail { stroke-width: 2.8; }
+.race-list > li[data-first] .runner { stroke: var(--gold); }
+.race-list > li[data-first] .rf-band { stroke: #FF5A36; }
+.runner .rf-far { opacity: .6; }
+.rf-body { transform-origin: 44px 97px; animation: rf-bob calc(var(--step) / 2) ease-in-out infinite alternate; }
+.rf-thigh { transform-origin: 44px 60px; animation: rf-thigh var(--step) linear infinite; }
+.rf-shin { transform-origin: 44px 79px; animation: rf-shin var(--step) linear infinite; }
+.rf-arm { transform-origin: 51px 39px; animation: rf-arm var(--step) ease-in-out infinite; }
+.rf-tail { transform-origin: 45px 15.5px; animation: rf-tail .35s ease-in-out infinite alternate; }
+.rf-thigh.rf-far, .rf-far .rf-shin, .rf-arm.rf-near { animation-delay: calc(var(--step) / -2); }
+.race-trail { position: absolute; right: 44px; top: 8px; overflow: visible; }
+.race-trail path { transform-origin: 62px 4px; animation: race-trail .5s ease-in-out infinite alternate; }
+.race-trail .f1 { opacity: .85; }
+.race-trail .f2 { --len: .58; animation-duration: .34s; }
+/* Скамейка: у кого очков ещё нет. Без ореола и неярко — они не в игре,
+   но на виду. */
+.race-bench { margin-top: 18px; padding-top: 14px; border-top: 1px solid #3A3631; }
+.race-list:empty + .race-bench { margin-top: 0; padding-top: 0; border-top: 0; }
+.race-bench p { margin: 0 0 8px; color: var(--dim); font-size: 0.875rem; }
+.race-bench ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px 10px; }
+.race-bench li { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 0.875rem; font-weight: 600; }
+.race-bench em { font-style: normal; font-weight: 400; color: var(--dim); }
+.sitter { overflow: visible; fill: none; stroke: #CFC9BE; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.sitter .glow { stroke-width: 9; stroke-opacity: .14; }
+.sitter .seat { stroke: #6B645A; stroke-width: 3.5; }
+.sitter .rf-face { stroke-width: 2.3; }
+.sitter .rf-band { stroke: #6FB7FF; stroke-width: 2.8; }
+.st-body { transform-origin: 32px 52px; animation: st-breathe 3s ease-in-out calc(var(--i) * -.9s) infinite alternate; }
+.st-leg { transform-origin: 48px 54px; animation: st-swing 1.4s ease-in-out calc(var(--i) * -.5s) infinite alternate; }
+@keyframes st-breathe { from { transform: rotate(-2deg); } to { transform: rotate(5deg); } }
+@keyframes st-swing { from { transform: rotate(7deg); } to { transform: rotate(-20deg); } }
+
+@keyframes rf-bob { from { transform: rotate(8deg) translateY(1px); } to { transform: rotate(8deg) translateY(-4px); } }
+/* Минус — нога вперёд. Колено сильнее всего согнуто на переносе. */
+@keyframes rf-thigh {
+  0%, 100% { transform: rotate(-52deg); } 25% { transform: rotate(-14deg); }
+  50% { transform: rotate(34deg); } 75% { transform: rotate(-20deg); }
+}
+@keyframes rf-shin {
+  0%, 100% { transform: rotate(28deg); } 25% { transform: rotate(8deg); }
+  50% { transform: rotate(38deg); } 75% { transform: rotate(104deg); }
+}
+@keyframes rf-arm { 0%, 100% { transform: rotate(-42deg); } 50% { transform: rotate(56deg); } }
+@keyframes race-in { from { margin-left: 0; } }
+@keyframes race-flame { from { transform: scale(.94, .9) skewX(-3deg); } to { transform: scale(1.05, 1.08) skewX(4deg); } }
+@keyframes race-trail {
+  from { transform: scale(calc(var(--len, 1) * .62), calc(var(--len, 1) * .8)) rotate(-3deg); }
+  to { transform: scale(calc(var(--len, 1) * 1.08), var(--len, 1)) rotate(3deg); }
+}
+@keyframes rf-tail { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) {
+  /* !important: у отдельных частей правила точнее, и их пришлось бы
+     перечислять все до одной. */
+  .race-stage * { animation: none !important; }
+  .race-trail .f2 { transform: scale(.58); }
+  .rf-body { transform: rotate(8deg); }
+  .rf-thigh.rf-near { transform: rotate(-46deg); } .rf-near > .rf-shin { transform: rotate(30deg); }
+  .rf-thigh.rf-far { transform: rotate(30deg); } .rf-far > .rf-shin { transform: rotate(50deg); }
+  .rf-arm.rf-near { transform: rotate(50deg); } .rf-arm.rf-far { transform: rotate(-40deg); }
+}
+
+.race-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; color: var(--dim); font-size: 0.875rem; }
+.race-facts > span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.race-facts > span[data-best] { color: var(--gold); font-weight: 700; }
+.race-gap { margin-left: auto; }
+.crm-content .race-rule { margin: 14px 0 0; }
