@@ -26,8 +26,10 @@ import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
 import {
-  bishkekDay, dailyDigests, DIGEST_MAX, markDigestFailed, markDigestRead, markDigestSent,
+  bishkekDay, dailyDigests, DIGEST_MAX, digestMarks, markDigestFailed, markDigestRead,
+  markDigestSent, remindDigestAt, takeDueReminders,
 } from '@/lib/db/digest';
+import { askedDay, askTime, digestAction, laterButtons, parseTime, timeProblem } from '@/lib/digest-buttons';
 import { keepTeamDigest, teamDigest, teamDigestMessages } from '@/lib/db/team-digest';
 import { dashboard } from '@/lib/db/dashboard';
 import { lostConnection } from '@/lib/db/errors';
@@ -2451,6 +2453,61 @@ export default {
       await markDigestRead(777222, today);
       await markDigestSent([kl]);
       check('быстрое нажатие не теряется', (await rowOf('Звонкова')).includes('прочитал в'));
+
+      /* НАПОМНИТЬ ПОЗЖЕ. */
+      await db.prepare('delete from digest_sent where agent_id = ?').bind(kl).run();
+      await markDigestSent([kl]);
+      const inHour = new Date(Date.now() + 3600_000).toISOString();
+      check('чужой Telegram ничего не откладывает',
+        (await remindDigestAt(999999, today, inHour)) === false);
+      check('агент отложил', (await remindDigestAt(777222, today, inHour)) === true);
+      check('и администратор это видит', (await rowOf('Звонкова')).includes('отложил до'),
+        await rowOf('Звонкова'));
+      check('раньше срока не напоминаем', (await takeDueReminders()).length === 0);
+      const later = new Date(Date.now() + 2 * 3600_000).toISOString();
+      const due = await takeDueReminders(later);
+      check('в срок — напоминаем ему одному',
+        due.length === 1 && due[0].agent_id === kl && Number(due[0].telegram_id) === 777222,
+        JSON.stringify(due));
+      check('и ровно один раз', (await takeDueReminders(later)).length === 0);
+      const repeat = await dailyDigests(noon, kl);
+      check('напоминание собирается, хотя утренняя сводка уже ушла',
+        repeat.length === 1 && repeat[0].agent_id === kl && repeat[0].body.includes('Напоминаю'));
+      check('после напоминания отметки всё ещё нет',
+        (await rowOf('Звонкова')).includes('напомнили в'), await rowOf('Звонкова'));
+      await remindDigestAt(777222, today, inHour);
+      await markDigestRead(777222, today);
+      check('прочитал, но напоминание осталось',
+        (await digestMarks(777222, today))?.remind_at === inHour
+        && (await rowOf('Звонкова')).includes('просил напомнить'), await rowOf('Звонкова'));
+
+      const d = '2026-12-29';
+      const nine = new Date('2026-12-29T09:10:00+06:00');
+      const says = (t: string) => parseTime(t, d, nine);
+      check('время понимается, как его пишут',
+        ['14:30', '14.30', '14 30', '1430', 'в 14:30'].every((t) => says(t) === '2026-12-29T08:30:00.000Z')
+        && says('9') === '2026-12-29T03:00:00.000Z'
+        && says('в 15 часов') === '2026-12-29T09:00:00.000Z'
+        && says('через 2 часа') === '2026-12-29T05:10:00.000Z'
+        && says('через час') === '2026-12-29T04:10:00.000Z'
+        && says('через 40 минут') === '2026-12-29T03:50:00.000Z'
+        && says('через полчаса') === '2026-12-29T03:40:00.000Z');
+      check('непонятное не угадывается',
+        ['потом', '25:00', '14:75', 'завтра в 9', '', '+996700123456'].every((t) => says(t) === null));
+      check('прошедшее время и чужой день отклоняются',
+        timeProblem(says('9') as string, d, nine)?.includes('прошло') === true
+        && timeProblem(says('через 20 часов') as string, d, nine)?.includes('только сегодня') === true
+        && timeProblem(says('14:30') as string, d, new Date('2026-12-30T09:10:00+06:00'))?.includes('прошлый') === true
+        && timeProblem(says('14:30') as string, d, nine) === null);
+      check('вопрос узнаётся по ответу, и повторный тоже',
+        askedDay(askTime(d)) === d && askedDay(`Не понял время.\n${askTime(d)}`) === d
+        && askedDay('Во сколько встреча?') === null);
+      const menu = laterButtons(d, nine);
+      check('готовые времена — впереди и разбираются обратно',
+        menu[0].map((b) => b.text).join() === '10:15,12:00,14:00,16:00'
+        && menu.flat().every((b) => digestAction(b.data) !== null), JSON.stringify(menu));
+      check('поздно вечером остаётся только своё время',
+        laterButtons(d, new Date('2026-12-29T23:20:00+06:00')).length === 1);
 
       await keepTeamDigest(777222, today, 5);
       check('не администратору сводка по команде не обновляется',

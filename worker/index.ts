@@ -167,6 +167,9 @@ export default {
     }
 
     if (controller.cron === ARCHIVE) {
+      // Напоминание «позже» — первым: его ждут к названной минуте, а
+      // почти всегда это один пустой запрос в свою базу.
+      await run('/api/cron/digest-later', 'напомнить позже', secret, env, ctx);
       await run('/api/cron/call-archive', 'перенос записей', secret, env, ctx);
       return;
     }

@@ -5,7 +5,7 @@ import { supportAdminIds } from '@/lib/db/support';
 import { keepTeamDigest, teamDigest } from '@/lib/db/team-digest';
 import { denyCron } from '@/lib/cron-auth';
 import { sendTelegramButtons, sendTelegramKept } from '@/lib/telegram-send';
-import { digestButton, teamButton } from '@/lib/digest-buttons';
+import { digestButtons, teamButton } from '@/lib/digest-buttons';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   const day = bishkekDay();
 
   for (const d of digests) {
-    const error = await sendTelegramButtons(d.telegram_id, d.body, [digestButton(day)]);
+    const error = await sendTelegramButtons(d.telegram_id, d.body, digestButtons(day));
     if (error) {
       failed++;
       reasons[error] = (reasons[error] ?? 0) + 1;

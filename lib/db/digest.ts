@@ -1,5 +1,5 @@
 import 'server-only';
-import { all, batch, now, one, stmt } from './sql';
+import { all, batch, now, one, run, stmt } from './sql';
 import { siteUrl } from '@/lib/site';
 import { plural } from '@/lib/plural';
 import { phoneText } from '@/lib/contact-links';
@@ -58,7 +58,7 @@ const SHOW_LATE = 5;
 const SHOW_TODAY = 12;
 
 /** Предел с запасом: у Telegram он 4096 знаков. */
-export const DIGEST_MAX = 3900;
+export const DIGEST_MAX = 3750;
 
 /** Текст дела одной короткой строкой. */
 function brief(text: string, max = 110): string {
@@ -121,7 +121,9 @@ export type Digest = { agent_id: string; telegram_id: number; body: string };
  * отправки: упади отправщик посередине, непосланная сводка должна
  * уйти следующим прогоном, а не считаться доставленной.
  */
-export async function dailyDigests(now?: Date): Promise<Digest[]> {
+export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]> {
+  // only — сводка одному агенту по его просьбе: ему утренняя уже ушла, и
+  // отметка об этом не должна помешать напоминанию.
   /* Точка отсчёта — доводом, а не только из часов.
      Сводка собирает дела ДО конца бишкекского дня, и тест, ставивший
      задачу «через два часа», после 22:00 получал задачу на завтра и
@@ -174,12 +176,13 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
         and a.due_at < ?1
         and ag.status = 'approved'
         and ag.telegram_id is not null
+        and (?3 is null or a.agent_id = ?3)
         -- Сегодня этому агенту уже писали — второй раз не пишем.
-        and not exists (select 1 from digest_sent d
-                         where d.agent_id = a.agent_id and d.day = ?2
-                           and d.error is null)
+        and (?3 is not null or not exists (
+              select 1 from digest_sent d
+               where d.agent_id = a.agent_id and d.day = ?2 and d.error is null))
       order by a.agent_id, a.due_at`,
-    bound, day,
+    bound, day, only ?? null,
   );
 
   // Те же условия, что у колонки «Новые звонки» в воронках: сводка не
@@ -197,12 +200,13 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
                          where p.phone_normalized = c.client_phone_normalized)
         and ag.status = 'approved'
         and ag.telegram_id is not null
-        and not exists (select 1 from digest_sent d
-                         where d.agent_id = c.agent_id and d.day = ?1
-                           and d.error is null)
+        and (?2 is null or c.agent_id = ?2)
+        and (?2 is not null or not exists (
+              select 1 from digest_sent d
+               where d.agent_id = c.agent_id and d.day = ?1 and d.error is null))
       group by c.agent_id, c.client_phone_normalized
       order by c.agent_id, max(c.started_at) desc`,
-    day,
+    day, only ?? null,
   );
 
   type Mine = { telegram_id: number; tasks: typeof rows; calls: WaitingCall[] };
@@ -238,7 +242,8 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
       return `\n${name} (${all_.length}):\n${lines.join('\n')}`;
     };
 
-    const parts = ['Доброе утро! Что ждёт вас сегодня.'];
+    const parts = [only ? '⏰ Напоминаю, как просили. Что ещё ждёт вас сегодня.'
+      : 'Доброе утро! Что ждёт вас сегодня.'];
     if (calls.length > 0) parts.push(callsPart(calls, at));
     if (today.length > 0) parts.push(list('Сегодня', today, SHOW_TODAY, false));
     if (late.length > 0) parts.push(list('Просрочено', late, SHOW_LATE, true));
@@ -251,7 +256,8 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
     }
 
     // Агент должен знать, что отметку видят: тайная слежка хуже открытой.
-    body += '\n\nПрочитали — нажмите кнопку ниже, администратор увидит отметку.';
+    body += '\n\nПрочитали — нажмите кнопку ниже. Некогда — отложите, напомню. '
+      + 'Отметку видит администратор.';
 
     return { agent_id: agentId, telegram_id, body };
   });
@@ -294,17 +300,18 @@ export async function markDigestFailed(
  */
 export async function markDigestRead(
   telegramId: number, day: string,
-): Promise<{ first: boolean; at: string } | null> {
+): Promise<{ first: boolean; at: string; remind_at: string | null } | null> {
   const who = await one<{ id: string }>(
     `select id from agents where telegram_id = ? and status = 'approved'`, telegramId,
   );
   if (!who) return null;
 
   const at = now();
-  const had = await one<{ read_at: string | null }>(
-    'select read_at from digest_sent where agent_id = ? and day = ?', who.id, day,
+  const had = await one<{ read_at: string | null; remind_at: string | null }>(
+    'select read_at, remind_at from digest_sent where agent_id = ? and day = ?', who.id, day,
   );
-  if (had?.read_at) return { first: false, at: had.read_at };
+  const remind_at = had?.remind_at ?? null;
+  if (had?.read_at) return { first: false, at: had.read_at, remind_at };
 
   await batch([stmt(
     `insert into digest_sent (agent_id, day, sent_at, read_at) values (?, ?, ?, ?)
@@ -312,5 +319,55 @@ export async function markDigestRead(
         set read_at = coalesce(digest_sent.read_at, excluded.read_at), error = null`,
     who.id, day, at, at,
   )]);
-  return { first: true, at };
+  return { first: true, at, remind_at };
+}
+
+/** Что агент уже отметил за этот день — для кнопок под сводкой. */
+export async function digestMarks(
+  telegramId: number, day: string,
+): Promise<{ read_at: string | null; remind_at: string | null } | null> {
+  return one<{ read_at: string | null; remind_at: string | null }>(
+    `select d.read_at, d.remind_at from agents a
+       left join digest_sent d on d.agent_id = a.id and d.day = ?2
+      where a.telegram_id = ?1 and a.status = 'approved'`,
+    telegramId, day,
+  );
+}
+
+/**
+ * Агент попросил напомнить позже. Новая просьба заменяет прежнюю.
+ *
+ * Возвращает false, если этот Telegram ни к кому не привязан.
+ */
+export async function remindDigestAt(
+  telegramId: number, day: string, at: string,
+): Promise<boolean> {
+  const done = await run(
+    `insert into digest_sent (agent_id, day, sent_at, remind_at)
+     select id, ?2, ?3, ?4 from agents where telegram_id = ?1 and status = 'approved'
+     on conflict (agent_id, day) do update set remind_at = excluded.remind_at`,
+    telegramId, day, now(), at,
+  );
+  return done > 0;
+}
+
+/**
+ * Забрать напоминания, которым пора.
+ *
+ * Просьба снимается ДО отправки, одним запросом: прогон раз в пять минут
+ * может наложиться на предыдущий, а два одинаковых напоминания подряд
+ * отучают читать оба.
+ */
+export async function takeDueReminders(
+  at: string = now(),
+): Promise<Array<{ agent_id: string; telegram_id: number }>> {
+  return all<{ agent_id: string; telegram_id: number }>(
+    `update digest_sent set remind_at = null, reminded_at = ?1
+      where remind_at is not null and remind_at <= ?1
+        and agent_id in (select id from agents
+                          where status = 'approved' and telegram_id is not null)
+      returning agent_id, (select telegram_id from agents a
+                            where a.id = digest_sent.agent_id) as telegram_id`,
+    at,
+  );
 }

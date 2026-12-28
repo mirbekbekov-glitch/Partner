@@ -31,12 +31,13 @@ export async function teamDigest(day = bishkekDay(), at = new Date()): Promise<s
     all<{
       name: string; linked: number;
       sent_at: string | null; read_at: string | null; error: string | null;
+      remind_at: string | null; reminded_at: string | null;
       calls: number; late: number;
       calls_before: number; calls_today: number; tasks_before: number; tasks_today: number;
     }>(
       `select coalesce(nullif(trim(a.full_name), ''), a.email, 'Без имени') as name,
               a.telegram_id is not null as linked,
-              d.sent_at, d.read_at, d.error,
+              d.sent_at, d.read_at, d.error, d.remind_at, d.reminded_at,
               (select count(distinct c.client_phone_normalized) from calls c
                 where c.agent_id = a.id and c.handled_at is null
                   and c.client_phone_normalized <> ''
@@ -76,9 +77,12 @@ export async function teamDigest(day = bishkekDay(), at = new Date()): Promise<s
   ].filter(Boolean).join(', '));
 
   const state = (p: typeof people[number]) => {
-    if (p.read_at) return `✅ прочитал в ${hhmm(p.read_at)}`;
+    const later = p.remind_at ? `, просил напомнить в ${hhmm(p.remind_at)}` : '';
+    if (p.read_at) return `✅ прочитал в ${hhmm(p.read_at)}${later}`;
     if (!p.linked) return '⚠️ Telegram не привязан';
     if (p.error) return '⚠️ сводка не дошла';
+    if (p.remind_at) return `⏰ отложил до ${hhmm(p.remind_at)}`;
+    if (p.reminded_at) return `🕓 напомнили в ${hhmm(p.reminded_at)}, ещё не отметил`;
     if (p.sent_at) return `🕓 получил в ${hhmm(p.sent_at)}, ещё не отметил`;
     return 'сводки не было: утром ничего не ждало';
   };

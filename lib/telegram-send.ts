@@ -160,28 +160,40 @@ export type Button = { text: string; data: string };
  * нажав.
  */
 export async function sendTelegramButtons(
-  chatId: number | string, text: string, buttons: Button[],
+  chatId: number | string, text: string, buttons: Button[] | Button[][],
 ): Promise<string | null> {
   return (await sendTelegramKept(chatId, text, buttons)).error;
 }
 
 /** То же, но с номером сообщения: им его потом переписывают на месте. */
 export async function sendTelegramKept(
-  chatId: number | string, text: string, buttons: Button[],
+  chatId: number | string, text: string, buttons: Button[] | Button[][],
 ): Promise<{ error: string | null; messageId: number | null }> {
   return send('sendMessage', { chat_id: chatId, text, reply_markup: keyboard(buttons) });
 }
 
-function keyboard(buttons: Button[]) {
+/** Плоский список — одна строка кнопок, вложенный — строка на каждый. */
+function keyboard(buttons: Button[] | Button[][]) {
+  const rows = (Array.isArray(buttons[0]) ? buttons : [buttons]) as Button[][];
   return {
-    inline_keyboard: buttons.length === 0
-      ? [] : [buttons.map((b) => ({ text: b.text, callback_data: b.data }))],
+    inline_keyboard: rows.filter((r) => r.length > 0)
+      .map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))),
   };
+}
+
+/** Вопрос, на который ждут ответа: поле ответа открывается само. */
+export async function askTelegram(
+  chatId: number | string, text: string, hint: string,
+): Promise<string | null> {
+  return call('sendMessage', {
+    chat_id: chatId, text,
+    reply_markup: { force_reply: true, input_field_placeholder: hint },
+  });
 }
 
 /** Сменить кнопки под сообщением, не трогая текст. */
 export async function editTelegramButtons(
-  chatId: number | string, messageId: number, buttons: Button[],
+  chatId: number | string, messageId: number, buttons: Button[] | Button[][],
 ): Promise<string | null> {
   return call('editMessageReplyMarkup', {
     chat_id: chatId, message_id: messageId, reply_markup: keyboard(buttons),
