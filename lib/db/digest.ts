@@ -1,6 +1,8 @@
 import 'server-only';
 import { all, batch, now, stmt } from './sql';
 import { siteUrl } from '@/lib/site';
+import { plural } from '@/lib/plural';
+import { phoneText } from '@/lib/contact-links';
 
 /**
  * УТРЕННЯЯ СВОДКА ЗАДАЧ: каждому агенту свои.
@@ -13,6 +15,14 @@ import { siteUrl } from '@/lib/site';
  * Поэтому — одно сообщение в начале рабочего дня, списком: просроченное
  * сверху, сегодняшнее следом. Агент видит свой день целиком и решает,
  * с чего начать, а не получает пять требований без порядка.
+ *
+ * НЕРАЗОБРАННЫЕ ЗВОНКИ — первыми. Они копятся молча: у звонка нет срока,
+ * и в просроченном он не всплывёт никогда, сколько бы ни ждал.
+ *
+ * ДЛИННЫЕ СПИСКИ — ВЫЖИМКОЙ. Telegram не принимает сообщения длиннее
+ * 4096 знаков и отказывает целиком. У агента со 170 просроченными делами
+ * сводка поэтому не доходила ни разу — то есть молчала как раз у того,
+ * кому нужнее всех.
  *
  * Пустых сводок не бывает. «У вас нет задач» каждое утро приучает
  * пролистывать бота не глядя — и тогда непрочитанным окажется то
@@ -40,6 +50,62 @@ function hhmm(iso: string): string {
   return new Date(iso).toLocaleString('ru-RU', {
     timeZone: 'Asia/Bishkek', hour: '2-digit', minute: '2-digit',
   });
+}
+
+/** Сколько строк каждого списка помещается в сводку. */
+const SHOW_CALLS = 5;
+const SHOW_LATE = 5;
+const SHOW_TODAY = 12;
+
+/** Предел с запасом: у Telegram он 4096 знаков. */
+export const DIGEST_MAX = 3900;
+
+/** Текст дела одной короткой строкой. */
+function brief(text: string, max = 110): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+}
+
+/** Время звонка: «28.12 13:32». */
+function callTime(iso: string): string {
+  return new Date(iso).toLocaleString('ru-RU', {
+    timeZone: 'Asia/Bishkek', day: '2-digit', month: '2-digit',
+    hour: '2-digit', minute: '2-digit',
+  }).replace(',', '');
+}
+
+type WaitingCall = {
+  agent_id: string; telegram_id: number; phone: string;
+  times: number; first_at: string; last_at: string;
+  answered: number; incoming: number;
+};
+
+/** Звонки, которые ждут разбора, — по номеру, а не по звонку. */
+function callsPart(calls: WaitingCall[], at: Date): string {
+  const missed = (c: WaitingCall) => c.incoming === 1 && c.answered === 0;
+  const lost = calls.filter(missed).length;
+  const oldest = calls.reduce((m, c) => (c.first_at < m ? c.first_at : m), calls[0].first_at);
+  const days = Math.floor((at.getTime() - Date.parse(oldest)) / 86_400_000);
+
+  const facts = [
+    lost > 0 ? `без ответа: ${lost}` : null,
+    days > 0 ? `самый старый ждёт ${days} ${plural(days, 'день', 'дня', 'дней')}` : null,
+  ].filter(Boolean).join(', ');
+
+  // Сначала те, кто звонил сам и не дозвонился ни разу: с остальными хотя
+  // бы говорили. Внутри — свежие первыми, как пришли из запроса.
+  const order = [...calls.filter(missed), ...calls.filter((c) => !missed(c))];
+  const lines = order.slice(0, SHOW_CALLS).map((c) => {
+    const what = missed(c) ? 'звонил, не ответили' : c.incoming === 1 ? 'звонил' : 'звонили вы';
+    const times = c.times > 1
+      ? `, ${c.times} ${plural(c.times, 'звонок', 'звонка', 'звонков')}` : '';
+    return `• ${phoneText(c.phone) ?? c.phone} — ${callTime(c.last_at)}, ${what}${times}`;
+  });
+  const rest = calls.length - lines.length;
+  if (rest > 0) lines.push(`…и ещё ${rest}`);
+
+  return `\nНеразобранные звонки (${calls.length})${facts ? ` — ${facts}` : ''}:\n`
+    + `${lines.join('\n')}\nРазобрать: ${siteUrl('/cabinet/funnels?f=calls')}`;
 }
 
 export type Digest = { agent_id: string; telegram_id: number; body: string };
@@ -115,38 +181,74 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
     bound, day,
   );
 
-  const byAgent = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const list = byAgent.get(r.agent_id) ?? [];
-    list.push(r);
-    byAgent.set(r.agent_id, list);
-  }
+  // Те же условия, что у колонки «Новые звонки» в воронках: сводка не
+  // должна звать разбирать то, чего агент там не найдёт.
+  const callRows = await all<WaitingCall>(
+    `select c.agent_id, ag.telegram_id, min(c.client_phone) as phone,
+            count(*) as times, min(c.started_at) as first_at,
+            max(c.started_at) as last_at, max(c.answered) as answered,
+            max(c.direction = 'in') as incoming
+       from calls c
+       join agents ag on ag.id = c.agent_id
+      where c.handled_at is null
+        and c.client_phone_normalized <> ''
+        and not exists (select 1 from contact_phones p
+                         where p.phone_normalized = c.client_phone_normalized)
+        and ag.status = 'approved'
+        and ag.telegram_id is not null
+        and not exists (select 1 from digest_sent d
+                         where d.agent_id = c.agent_id and d.day = ?1)
+      group by c.agent_id, c.client_phone_normalized
+      order by c.agent_id, max(c.started_at) desc`,
+    day,
+  );
 
-  return [...byAgent.entries()].map(([agentId, list]) => {
-    const late = list.filter((r) => r.due_at < iso);
-    const today = list.filter((r) => r.due_at >= iso);
+  type Mine = { telegram_id: number; tasks: typeof rows; calls: WaitingCall[] };
+  const byAgent = new Map<string, Mine>();
+  const mine = (r: { agent_id: string; telegram_id: number }): Mine => {
+    const had = byAgent.get(r.agent_id);
+    if (had) return had;
+    const fresh: Mine = { telegram_id: r.telegram_id, tasks: [], calls: [] };
+    byAgent.set(r.agent_id, fresh);
+    return fresh;
+  };
+  for (const r of rows) mine(r).tasks.push(r);
+  for (const c of callRows) mine(c).calls.push(c);
 
-    const line = (r: typeof list[number]) => {
+  return [...byAgent.entries()].map(([agentId, { telegram_id, tasks, calls }]) => {
+    // Просроченное — от свежего к старому: недельное ещё можно спасти, а
+    // трёхнедельное, скорее всего, пора закрыть.
+    const late = tasks.filter((r) => r.due_at < iso).reverse();
+    const today = tasks.filter((r) => r.due_at >= iso);
+
+    const line = (r: typeof tasks[number], withDate: boolean) => {
       const what = r.kind === 'showing' ? 'показ' : 'задача';
-      const title = r.title ? ` — ${r.title}` : '';
-      const text = r.body ? `\n   ${r.body}` : '';
+      const title = r.title ? ` — ${brief(r.title, 60)}` : '';
+      const text = r.body ? `\n   ${brief(r.body)}` : '';
       const link = r.path ? `\n   ${siteUrl(r.path)}` : '';
-      return `• ${hhmm(r.due_at)} ${what}${title}${text}${link}`;
+      return `• ${withDate ? callTime(r.due_at) : hhmm(r.due_at)} ${what}${title}${text}${link}`;
     };
 
-    const parts = [`Ваши дела на сегодня: ${list.length}.`];
-    if (late.length > 0) {
-      parts.push(`\nПросрочено (${late.length}):\n${late.map(line).join('\n')}`);
-    }
-    if (today.length > 0) {
-      parts.push(`\nСегодня (${today.length}):\n${today.map(line).join('\n')}`);
+    const list = (name: string, all_: typeof tasks, show: number, withDate: boolean) => {
+      const lines = all_.slice(0, show).map((r) => line(r, withDate));
+      const rest = all_.length - lines.length;
+      if (rest > 0) lines.push(`…и ещё ${rest}: ${siteUrl('/cabinet/activities')}`);
+      return `\n${name} (${all_.length}):\n${lines.join('\n')}`;
+    };
+
+    const parts = ['Доброе утро! Что ждёт вас сегодня.'];
+    if (calls.length > 0) parts.push(callsPart(calls, at));
+    if (today.length > 0) parts.push(list('Сегодня', today, SHOW_TODAY, false));
+    if (late.length > 0) parts.push(list('Просрочено', late, SHOW_LATE, true));
+
+    // Последняя страховка: лучше сводка без хвоста, чем никакой.
+    let body = parts.join('\n');
+    if (body.length > DIGEST_MAX) {
+      const cut = body.slice(0, DIGEST_MAX);
+      body = `${cut.slice(0, cut.lastIndexOf('\n'))}\n…остальное в кабинете: ${siteUrl('/cabinet')}`;
     }
 
-    return {
-      agent_id: agentId,
-      telegram_id: list[0].telegram_id,
-      body: parts.join('\n'),
-    };
+    return { agent_id: agentId, telegram_id, body };
   });
 }
 

@@ -25,7 +25,7 @@ import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login'
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
-import { bishkekDay, dailyDigests, markDigestSent } from '@/lib/db/digest';
+import { bishkekDay, dailyDigests, DIGEST_MAX, markDigestSent } from '@/lib/db/digest';
 import { dashboard } from '@/lib/db/dashboard';
 import { lostConnection } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
@@ -2353,6 +2353,70 @@ export default {
       ).bind(crypto.randomUUID(), forSale.id, noBot, 'без бота', soon, iso(), iso()).run();
       check('агенту без Telegram сводка не собирается',
         !(await dailyDigests(noon)).some((d) => d.agent_id === noBot));
+
+      /* НЕРАЗОБРАННЫЕ ЗВОНКИ в той же сводке. У звонка нет срока, и в
+         просроченном он не всплывёт, сколько бы ни ждал. */
+      const kl = await seedAgent(db, 'Звонкова');
+      await db.prepare('update agents set telegram_id = 777222 where id = ?').bind(kl).run();
+      const ring = (agent: string, digits: string, opts: {
+        direction?: string; answered?: number; ago?: number; handled?: boolean;
+      } = {}) => {
+        const when = new Date(noon.getTime() - (opts.ago ?? 1) * 86_400_000).toISOString();
+        return db.prepare(
+          `insert into calls (id, external_id, direction, client_phone, client_phone_normalized,
+                              agent_id, answered, started_at, created_at, updated_at, handled_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(crypto.randomUUID(), crypto.randomUUID(), opts.direction ?? 'in',
+          // В базе номер лежит без кода страны — как его пишет normalizePhone.
+          `+${digits}`, digits.slice(3), agent, opts.answered ?? 0, when, when, when,
+          opts.handled ? when : null).run();
+      };
+      const digestOf = async (id: string) =>
+        (await dailyDigests(noon)).find((d) => d.agent_id === id)?.body ?? '';
+
+      check('нет ни звонков, ни дел — нет и сводки', (await digestOf(kl)) === '');
+
+      await ring(kl, '996770000001', { ago: 3 });
+      await ring(kl, '996770000001', { ago: 2 });
+      await ring(kl, '996770000002', { answered: 1 });
+      await ring(kl, '996770000003', { handled: true });
+      await ring(sv, '996770000004');
+      const known = await createContact({ name: 'Знакомый', phone: '+996770000005', roles: ['client'] });
+      await ring(kl, '996770000005');
+
+      const calls = await digestOf(kl);
+      check('звонки приходят и тому, у кого дел нет', calls.includes('Неразобранные звонки (2)'), calls);
+      check('два звонка с одного номера — одна строка',
+        calls.split('+996 770 00 00 01').length === 2 && calls.includes('2 звонка'), calls);
+      check('пропущенный назван пропущенным, и давность видна',
+        calls.includes('без ответа: 1') && calls.includes('ждёт 3 дня'), calls);
+      check('не дозвонившийся стоит выше того, с кем говорили',
+        calls.indexOf('00 00 01') < calls.indexOf('00 00 02'), calls);
+      check('разобранный, чужой и знакомый номер в сводку не идут',
+        !/00 0[345]/.test(calls), `${known.id} ${calls}`);
+      check('и есть ссылка на разбор', calls.includes('/cabinet/funnels?f=calls'), calls);
+
+      /* ДЛИНА. Telegram отказывает сообщению длиннее 4096 знаков целиком:
+         агент со 170 просроченными не получил ни одной сводки. */
+      for (let i = 0; i < 60; i++) await ring(kl, `99677100${1000 + i}`);
+      for (let i = 0; i < 180; i++) {
+        await db.prepare(
+          `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                                   due_at, done, is_shared, created_at, updated_at)
+           values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
+        ).bind(crypto.randomUUID(), forSale.id, kl, `дело ${i} ${'очень длинный текст '.repeat(30)}`,
+          i < 160 ? late : soon, iso(), iso()).run();
+      }
+      const long = await digestOf(kl);
+      check('длинная сводка помещается в сообщение Telegram',
+        long.length > 0 && long.length <= DIGEST_MAX + 100, String(long.length));
+      check('и честно называет полные числа',
+        long.includes('Неразобранные звонки (62)') && long.includes('…и ещё 57')
+        && long.includes('Сегодня (20)'), long);
+
+      // Прибрать за собой: дальше прогон считает звонки и просроченное.
+      await db.prepare("delete from calls where client_phone_normalized like '7700000%' or client_phone_normalized like '77100%'").run();
+      await db.prepare('delete from activities where agent_id = ?').bind(kl).run();
     }
 
     /* КОМИССИЯ НА ЗАЯВКЕ. Сделка отдельной сущностью у агентства не
