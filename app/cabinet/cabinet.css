@@ -3960,7 +3960,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Логотип — тот же файл: надпись обрезана, остаётся знак. */
 .rail-logo { display: block; flex: none; align-self: center; width: 36px; height: 40px; padding: 0; overflow: hidden; }
 .rail-logo img { height: 40px; width: auto; max-width: none; }
-.rail-nav, .rail-foot { display: flex; flex-direction: column; gap: 4px; }
+/* Промежуток растёт с высотой окна: на обычном мониторе разделы стоят
+   просторно, на низком сжимаются, чтобы поместиться без прокрутки. */
+.rail-nav, .rail-foot { display: flex; flex-direction: column; gap: var(--rail-gap); }
+.crm-rail { --rail-gap: clamp(4px, (100vh - 800px) / 7, 24px); }
 .rail-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
 .rail-item { position: relative; }
 .crm-shell .rail-tile {
@@ -4011,12 +4014,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 
 /* Низкий экран: плитки ниже, у пунктов нет пояснений. Прокрутки у полосы
    нет, поэтому все разделы обязаны поместиться. */
-@media (max-height: 820px) {
-  .crm-rail { gap: 8px; }
+@media (max-height: 960px) {
+  .crm-rail { gap: 8px; --rail-gap: clamp(2px, (100vh - 660px) / 9, 20px); }
   .crm-shell .rail-tile { padding: 6px 2px 5px; gap: 3px; }
   .rail-tile .nav-mark { width: 36px; height: 36px; border-radius: 11px; }
   .rail-tile .nav-mark > svg { width: 22px; height: 22px; }
-  .rail-nav, .rail-foot { gap: 2px; }
   .rail-link small { display: none; }
 }
 @media (max-height: 660px) {
