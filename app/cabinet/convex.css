@@ -15,23 +15,26 @@
    ================================================================== */
 
 .crm-shell.crm-shell {
-  --bg: #E9E6E1;
-  --panel: #F8F6F3;
-  --sunk: #E2DED8;
-  --line: #D9D4CC;
-  --edge: #D2CCC3;
+  /* Фон белый по просьбе хозяина; первый, тёплый серый, читался
+     темноватым. На белом карточку держат рамка и тень, а не разница
+     заливок, поэтому --edge заметнее, чем нужно было бы на сером. */
+  --bg: #FFFFFF;
+  --panel: #FFFFFF;
+  --sunk: #F3F2F0;
+  --line: #E6E3DF;
+  --edge: #DAD6D0;
   --fg: #2B2A28;
   --muted: #615B53;
 
   /* Материал: верх и низ заливки, грань, тень. */
   --cx-up-a: #FFFFFF;
-  --cx-up-b: #EFECE7;
-  --cx-in-a: #DBD7D0;
-  --cx-in-b: #E8E5DF;
-  --cx-btn-b: #E6E2DC;
+  --cx-up-b: #F8F7F5;
+  --cx-in-a: #EBE9E6;
+  --cx-in-b: #F5F4F2;
+  --cx-btn-b: #F0EEEB;
   --cx-shine: rgba(255, 255, 255, .95);
-  --cx-shade: rgba(62, 56, 49, .5);
-  --cx-inner: rgba(62, 56, 49, .2);
+  --cx-shade: rgba(62, 56, 49, .42);
+  --cx-inner: rgba(62, 56, 49, .13);
 
   --cx-ok-a: #BBDDC9;    --cx-ok-b: #92BFA3;    --cx-ok-fg: #17382A;
   --cx-wait-a: #EADDB8;  --cx-wait-b: #D2BF90;  --cx-wait-fg: #4A3C1C;
@@ -117,7 +120,7 @@
 .crm-shell.crm-shell .crm-content :is(input, select, textarea)::placeholder { color: var(--muted); }
 
 /* ── Кнопки-пилюли ── */
-.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn) {
+.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn) {
   border-radius: 999px;
   padding-inline: 16px;
 }
@@ -127,7 +130,7 @@
   border-color: var(--edge);
   box-shadow: var(--cx-key);
 }
-.crm-shell.crm-shell .crm-content :is(.actions button:not(.ghost), button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), button.btn:not(.ghost, .ink), .crm-create-btn) {
+.crm-shell.crm-shell .crm-content :is(.actions button:not(.ghost), button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), .crm-create-btn) {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
   border-color: color-mix(in srgb, var(--accent) 80%, #000);
   box-shadow: 0 8px 14px -8px color-mix(in srgb, var(--accent) 70%, #000),
@@ -152,11 +155,11 @@
   color: var(--cx-late-fg); border-color: var(--cx-late-b);
   background: linear-gradient(180deg, var(--cx-late-a), var(--cx-late-b));
 }
-.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn):hover:not(:disabled) {
+.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn):hover:not(:disabled) {
   filter: brightness(1.04);
 }
 /* Нажатое утопает: это и есть обещание выпуклой кнопки. */
-.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn):active:not(:disabled) {
+.crm-shell.crm-shell .crm-content :is(.actions button, button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), button.ghost, a.btn, a.msg, .crm-create-btn):active:not(:disabled) {
   box-shadow: inset 0 3px 6px var(--cx-inner);
   transform: translateY(1px);
 }
@@ -346,3 +349,7 @@
   }
   .crm-shell.crm-shell .crm-content .tabs { margin-bottom: 10px; }
 }
+
+/* Бледность задана стрелке «откроется в новой вкладке» в меню; ссылкам
+   в тексте с тем же классом она мешала читаться. */
+.crm-shell.crm-shell .crm-content .crm-link-out { opacity: 1; }
