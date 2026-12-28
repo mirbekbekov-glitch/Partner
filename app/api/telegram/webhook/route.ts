@@ -3,11 +3,18 @@ import { supportAdminIds } from '@/lib/db/support';
 import { explain } from '@/lib/db/report';
 import { decideAgent } from '@/lib/db/moderation';
 import {
-  answerTelegramCallback, askTelegramPhone, copyTelegramMessage, editTelegramText,
-  sendTelegram, sendTelegramPlain,
+  answerTelegramCallback, askTelegram, askTelegramPhone, copyTelegramMessage, editTelegramText,
+  editTelegramButtons, sendTelegram, sendTelegramPlain,
 } from '@/lib/telegram-send';
 import { rememberBotText, takeBotText } from '@/lib/db/bot-pending';
 import { submitRequest } from '@/lib/db/requests';
+import { digestMarks, markDigestRead, remindDigestAt } from '@/lib/db/digest';
+import { teamDigestMessages } from '@/lib/db/team-digest';
+import { refreshTeamDigest } from '@/lib/refresh-team-digest';
+import {
+  askedDay, askTime, clock, digestAction, digestButtons, laterButtons, momentOf,
+  parseTime, timeProblem,
+} from '@/lib/digest-buttons';
 
 /**
  * Обработчик бота: сюда Telegram шлёт сообщения.
@@ -261,6 +268,123 @@ async function takePhone(message: Message, from: number, chat: number): Promise<
 }
 
 /**
+ * Кнопки сводок: агент отметил прочтение или отложил, администратор просит
+ * обновить.
+ *
+ * Возвращает false, если нажата другая кнопка.
+ */
+async function handleDigestButton(callback: Callback): Promise<boolean> {
+  const id = callback.id;
+  const from = callback.from?.id;
+  const action = digestAction(String(callback.data ?? ''));
+  if (!action || !id || typeof from !== 'number') return false;
+
+  const chat = callback.message?.chat?.id;
+  const messageId = callback.message?.message_id;
+  const { day } = action;
+
+  /** Кнопки под сводкой — по тому, что уже отмечено. */
+  const redraw = async (buttons?: ReturnType<typeof digestButtons>) => {
+    if (typeof chat !== 'number' || typeof messageId !== 'number') return;
+    await editTelegramButtons(chat, messageId,
+      buttons ?? digestButtons(day, await digestMarks(from, day) ?? {}));
+  };
+
+  try {
+    if (action.kind === 'refresh') {
+      // Право — по списку получателей: он собран из нынешних администраторов.
+      const mine = (await teamDigestMessages(day)).some((m) => m.chat_id === from);
+      if (!mine) {
+        await answerTelegramCallback(id, 'Сводку по команде видит только администратор');
+        return true;
+      }
+      await refreshTeamDigest(day);
+      await answerTelegramCallback(id, 'Обновлено');
+      return true;
+    }
+
+    if (!await digestMarks(from, day)) {
+      await answerTelegramCallback(id, 'Этот Telegram не привязан к кабинету');
+      return true;
+    }
+
+    if (action.kind === 'back') {
+      await answerTelegramCallback(id);
+      await redraw();
+      return true;
+    }
+
+    if (action.kind === 'later' || action.kind === 'other' || action.kind === 'at') {
+      const at = action.kind === 'at' ? momentOf(day, action.time) : null;
+      // Для меню проверяем только день: время ещё не выбрано.
+      const problem = timeProblem(at ?? momentOf(day, '23:59'), day, new Date());
+      if (problem) {
+        await answerTelegramCallback(id, problem);
+        return true;
+      }
+      if (action.kind === 'later') {
+        await answerTelegramCallback(id);
+        await redraw(laterButtons(day, new Date()));
+      } else if (action.kind === 'other') {
+        await answerTelegramCallback(id);
+        await redraw();
+        if (typeof chat === 'number') await askTelegram(chat, askTime(day), 'например 14:30');
+      } else if (at) {
+        await remindDigestAt(from, day, at);
+        await answerTelegramCallback(id, `Напомню в ${clock(at)}`);
+        await redraw();
+        await refreshTeamDigest(day);
+      }
+      return true;
+    }
+
+    const read = await markDigestRead(from, day);
+    if (!read) return true;
+    await answerTelegramCallback(id, read.first
+      ? 'Отмечено. Хорошего дня!' : `Уже отмечено в ${clock(read.at)}`);
+    if (read.first) {
+      await redraw();
+      await refreshTeamDigest(day);
+    }
+  } catch (e) {
+    await answerTelegramCallback(id, explain(e));
+  }
+  return true;
+}
+
+/**
+ * Агент написал своё время в ответ на вопрос бота.
+ *
+ * Возвращает false, если это не ответ на тот вопрос. Стоит раньше
+ * поддержки: иначе «14:30» ушло бы администратору обращением.
+ */
+async function takeReminderTime(message: Message, from: number, chat: number): Promise<boolean> {
+  const day = askedDay(String(message.reply_to_message?.text ?? ''));
+  if (!day) return false;
+
+  if (!await digestMarks(from, day)) {
+    await sendTelegram(chat, 'Этот Telegram не привязан к кабинету.');
+    return true;
+  }
+
+  const now = new Date();
+  const at = parseTime(String(message.text ?? ''), day, now);
+  const problem = at ? timeProblem(at, day, now) : 'Не понял время.';
+
+  if (!at || problem) {
+    // Прошлый день переспрашивать незачем: ответ ничего не изменит.
+    if (timeProblem(momentOf(day, '23:59'), day, now)) await sendTelegram(chat, String(problem));
+    else await askTelegram(chat, `${problem}\n${askTime(day)}`, 'например 14:30');
+    return true;
+  }
+
+  await remindDigestAt(from, day, at);
+  await sendTelegram(chat, `Хорошо, напомню в ${clock(at)}.`);
+  await refreshTeamDigest(day);
+  return true;
+}
+
+/**
  * Решение админа по новичку.
  *
  * Отвечаем Telegram ВСЕГДА — и при удаче, и при отказе: пока ответа нет,
@@ -334,7 +458,9 @@ export async function POST(request: Request) {
   }
 
   if (update.callback_query) {
-    await handleCallback(update.callback_query);
+    if (!await handleDigestButton(update.callback_query)) {
+      await handleCallback(update.callback_query);
+    }
     return Response.json({ ok: true });
   }
 
@@ -357,6 +483,10 @@ export async function POST(request: Request) {
      поддержку её пересылать нечего. */
   if (message.contact) {
     await takePhone(message, from, chat);
+    return Response.json({ ok: true });
+  }
+
+  if (text && await takeReminderTime(message, from, chat)) {
     return Response.json({ ok: true });
   }
 
