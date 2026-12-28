@@ -3947,6 +3947,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-content .obj-table { font-size: .9375rem; }
   .obj-table td:nth-child(2) { min-width: 180px; }
   .obj-table .num { font-family: inherit; font-variant-numeric: tabular-nums; }
+  /* Чтобы «частный агент» стоял одной строкой. */
+  .obj-table td[data-l='Ведёт'] { min-width: 118px; }
   .obj-table a.tbl-sub { white-space: nowrap; font-family: inherit; font-variant-numeric: tabular-nums; }
   .obj-table .tbl-note { font-size: .8125rem; }
   /* Перенос только между словами: имена и названия по слогам не рвём. */
