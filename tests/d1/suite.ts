@@ -13,6 +13,7 @@ import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
 import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
+import { withSecurity } from '@/lib/security-headers';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
 import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
@@ -7579,6 +7580,23 @@ export default {
       cityOf('с. Бостери') === 'Бостери' && cityOf('', 'с. Кош-Коль') === 'Кош-Коль'
       && cityOf('Бишкек', 'с. Бостери') === 'Бишкек' && cityOf('с. Неведомое') === 'с. Неведомое'
       && cityOf('', 'Чужая 1') === '');
+    {
+      const plain = new Response('тело', { status: 201, headers: { 'content-security-policy': 'своя' } });
+      plain.headers.append('set-cookie', 'a=1');
+      plain.headers.append('set-cookie', 'b=2');
+      const safe = withSecurity(plain);
+      check('защитные заголовки не теряют ни тела, ни кода, ни двух cookie',
+        safe.status === 201 && safe.headers.getSetCookie().length === 2 && await safe.text() === 'тело'
+        && safe.headers.get('x-content-type-options') === 'nosniff');
+      check('заголовок, поставленный маршрутом, не перебивается',
+        safe.headers.get('content-security-policy') === 'своя');
+      check('пустой ответ и переход остаются собой',
+        withSecurity(new Response(null, { status: 304 })).status === 304
+        && withSecurity(Response.redirect('https://liberterra.kg/ru', 302)).headers.get('location') === 'https://liberterra.kg/ru');
+      check('кабинет нельзя вставить в чужую страницу, а Telegram можно',
+        withSecurity(new Response('')).headers.get('content-security-policy')
+          ?.includes("frame-ancestors 'self' https://*.telegram.org;") === true);
+    }
     check('а на площадку село уходит её словами',
       townOf('Сары-Ой') === 'с. Сары-Ой' && townOf('Бишкек') === 'Бишкек');
 
