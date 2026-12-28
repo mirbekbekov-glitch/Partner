@@ -23,6 +23,7 @@ import { FindButton } from '../FindButton';
 import { SearchConsole } from './SearchConsole';
 import { consoleData } from './console-data';
 import { RequestPitch } from '../RequestPitch';
+import { EstimateBand } from '../EstimateBand';
 import { CatalogFooter } from '../CatalogFooter';
 import { Facade } from '../Facade';
 import { FavButton } from '../FavButton';
@@ -593,6 +594,7 @@ async function CatalogBody({
         ) : null}
       </div>
 
+      <EstimateBand lang={lang} />
       <RequestPitch lang={lang} />
 
       <CatalogFooter lang={lang} />

@@ -12,6 +12,7 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
+import { PER_HOUR, estimateHome, estimateNote, homeSpec } from '@/lib/db/public-estimate';
 import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
 import { withSecurity } from '@/lib/security-headers';
 import { offerOf, watchHouse } from '@/lib/market/house-watch';
@@ -7199,6 +7200,48 @@ export default {
     // Город, которого в индексе нет вовсе. Типы здесь ограничены теми,
     // которые обход умеет брать: оценивать гараж нечем, и это запрещено
     // типом, а не проверкой во время работы.
+    // Оценка для собственника на публичной странице.
+    {
+      const form = (o: Record<string, string>) => homeSpec((k) => o[k] ?? '');
+      check('без площади или комнат оценка на сайте не считается',
+        form({ rooms: '2' }) === null && form({ area: '60' }) === null
+        && form({ rooms: '2', area: '5' }) === null);
+      check('чужое место и чужое состояние не роняют разбор',
+        JSON.stringify(form({ rooms: '2', area: '60,4', place: 'Марс', condition: 'x' }))
+        === '{"deal":"sale","place":null,"rooms":2,"area":60,"floor":null,"condition":null}');
+
+      await seedMarket(6, 'sale', 'flat', 'Бишкек', 700000, null, 500, 7, 'Молл 1', null, iso());
+      await db.prepare(`update market_listings set place_code = 122 where address = 'Молл 1'`).run();
+      const big = form({ rooms: '7', area: '500', place: 'Азия Молл' })!;
+      const got = await estimateHome(big);
+      check('оценка на сайте считает по месту и отдаёт только выводы',
+        got.state === 'ok' && got.answer.scope === 'place' && got.answer.count === 6
+        && got.answer.currency === 'USD' && !JSON.stringify(got).includes('http'),
+        JSON.stringify(got));
+
+      const far = await estimateHome({ ...big, place: 'Юбилейка' });
+      check('нет района — сказано, что посчитано по городу',
+        far.state === 'ok' && far.answer.scope === 'city', JSON.stringify(far));
+
+      // Комнатность пришлось бы снять: собственнику такое число не отдаём.
+      const odd = await estimateHome({ ...big, rooms: 10 });
+      check('по чужой комнатности цифру не называем', odd.state === 'few', JSON.stringify(odd));
+
+      check('в записке агенту числа из базы',
+        /Азия Молл, 7-комн\., 500 м².*Показали: .*объявлений: 6/.test(await estimateNote(big)),
+        await estimateNote(big));
+
+      await db.prepare(
+        `with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
+         insert into public_estimates select 'x' || i, 'null', ? from n`,
+      ).bind(PER_HOUR, iso()).run();
+      check('сверх предела новое не считается, а посчитанное отдаётся',
+        (await estimateHome({ ...big, area: 480 })).state === 'busy'
+        && (await estimateHome(big)).state === 'ok');
+      await db.prepare('delete from public_estimates').run();
+      await db.prepare(`delete from market_listings where address = 'Молл 1'`).run();
+    }
+
     const emptySegment = await estimate({
       deal: 'sale', kind: 'flat', city: 'Нарын', zone: null,
       rooms: 2, area: 60, currency: 'USD', period: null,

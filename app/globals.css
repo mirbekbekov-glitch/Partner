@@ -2976,3 +2976,38 @@ a.agent-row:hover { background: var(--sunk); }
   .objpage .share-btn { width: 40px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
   .objpage .agent-card, .objpage .panel-card, .objpage .callout { padding: 18px; border-radius: 20px; }
 }
+
+/* --- Оценка квартиры ------------------------------------------------------ */
+.es-out { outline: none; scroll-margin-top: 90px; }
+.es-out:not(:empty) { display: grid; gap: 14px; margin-top: 26px; }
+.es-card { padding: clamp(18px, 3vw, 28px); border: 1px solid var(--edge); border-radius: 22px; }
+.es-card h2 { margin: 0; font-size: 1.375rem; letter-spacing: -.02em; }
+.es-card p { margin: 0; line-height: 1.5; }
+.es-card:not(.es-lead):not(.es-none) { border-color: color-mix(in srgb, var(--ok-fg) 40%, var(--panel)); background: var(--ok-bg); }
+.es-none p, .es-lead > div p { margin-top: 6px; color: var(--muted); }
+.es-over { color: var(--muted); font-size: 0.9375rem; font-weight: 600; }
+.es-card h2.es-range { margin-top: 4px; font-size: clamp(26px, 4.4vw, 44px); line-height: 1.15; font-weight: 700; }
+.es-range small { margin-left: 8px; font-size: 1rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.es-scale { position: relative; display: flex; justify-content: space-between; margin: 20px 0 14px; padding-top: 16px; font-size: 0.8125rem; color: var(--muted); }
+.es-scale::before { content: ""; position: absolute; inset: 0 0 auto; height: 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--ok-fg) 32%, var(--panel)); }
+.es-scale i { position: absolute; top: -5px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;
+  background: var(--ok-fg); border: 3px solid var(--panel); }
+.es-mid { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 1.0625rem; }
+.es-mid b { font-size: 1.375rem; }
+.es-mid span { color: var(--muted); font-size: 0.9375rem; }
+.es-card .es-basis { margin-top: 14px; font-size: 0.9375rem; }
+.es-card .es-honest { margin-top: 8px; font-size: 0.875rem; color: var(--muted); }
+.es-how { max-width: 940px; margin: 0 auto 56px; }
+.es-how h2 { margin: 0 0 14px; font-size: 1.375rem; }
+.es-how ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: es; }
+.es-how li { counter-increment: es; display: grid; align-content: start; gap: 4px; padding: 18px; border: 1px solid var(--edge); border-radius: 18px; background: var(--panel); }
+.es-how li::before { content: counter(es); font-weight: 700; color: var(--ok-fg); }
+.es-how span { color: var(--muted); font-size: 0.9375rem; }
+.es-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; margin: 32px 0;
+  padding: clamp(20px, 3vw, 32px); border: 1px solid color-mix(in srgb, var(--ok-fg) 40%, var(--panel)); border-radius: 24px; background: var(--ok-bg); }
+.es-band > div { flex: 1 1 320px; }
+.es-band h2 { margin: 0; font-size: clamp(22px, 2.6vw, 30px); letter-spacing: -.02em; }
+.es-band p { margin: 8px 0 0; color: var(--muted); }
+.es-band a { padding: 15px 28px; border-radius: 14px; background: var(--ok-fg); color: var(--panel); font-weight: 700; text-decoration: none; }
+@media (min-width: 900px) { .es-box > .reqform .reqgrid > .pick { grid-column: span 2; } }
