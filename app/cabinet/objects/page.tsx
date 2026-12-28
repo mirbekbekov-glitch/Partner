@@ -359,18 +359,42 @@ export default async function ObjectsList({
                     адресу: адресов на экране десять, и все похожи. */}
                 <th className="tbl-pic" />
                 <SortTh base={BASE} f={f} col="address" label="Адрес" />
-                <SortTh base={BASE} f={f} col="deal" label="Сделка" />
+                <SortTh base={BASE} f={f} col="deal" label="Сделка" className="col-deal" />
                 <SortTh base={BASE} f={f} col="state" label="Состояние" />
                 <SortTh base={BASE} f={f} col="price" label="Цена" className="num" />
-                <th className="num">Комиссия</th>
-                <SortTh base={BASE} f={f} col="matches" label="Подборов" className="num" />
+                <th className="num col-fee">Комиссия</th>
+                <SortTh base={BASE} f={f} col="matches" label="Подборов" className="num col-match" />
                 <th>Собственник</th>
                 <SortTh base={BASE} f={f} col="agent" label="Ведёт" />
-                <SortTh base={BASE} f={f} col="actual" label="Актуально" />
+                <SortTh base={BASE} f={f} col="actual" label="Актуально" className="col-actual" />
               </tr>
             </thead>
             <tbody>
-              {rows.map((o) => (
+              {rows.map((o) => {
+                // Доля партнёра стоит под комиссией, а в узкой таблице,
+                // где столбца комиссии нет, — под ценой.
+                const share = (
+                <span className="tbl-sub tbl-partner">
+                  <span className="nowrap">
+                    {partnerZero(o.partner_rate, o.partner_amount) ? NO_SHARE
+                      : o.partner_rate !== null
+                      ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
+                      : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру:'}
+                  </span>
+                  {' '}
+                  {o.partner_rate === null && o.partner_fee_minor === null
+                    && !partnerZero(o.partner_rate, o.partner_amount) ? (
+                    <span className="nowrap">не указано</span>
+                  ) : null}
+                  {o.partner_amount !== null
+                    && !partnerZero(o.partner_rate, o.partner_amount) ? (
+                    <span className="nowrap">
+                      {money(o.partner_amount, o.currency)}
+                    </span>
+                  ) : null}
+                </span>
+                );
+                return (
                 <RowLink key={o.id} href={`/cabinet/objects/${o.id}`}>
                   <td className="tbl-pic">
                     {/* Миниатюра, а не полный снимок: в списке из
@@ -403,8 +427,12 @@ export default async function ObjectsList({
                         o.floor ? `этаж ${o.floor}` : null,
                       ].filter(Boolean).join(' · ') || 'без характеристик'}
                     </span>
+                    <span className="tbl-sub fold fold-1">
+                      {o.deal_type === 'sale' ? 'продажа' : 'аренда'}
+                      {o.matches_count > 0 ? ` · подборов ${o.matches_count}` : ''}
+                    </span>
                   </td>
-                  <td data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
+                  <td className="col-deal" data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
                   <td data-l="Состояние">
                     <span className="tag" data-tone={
                       o.publication_state === 'published' ? 'ok'
@@ -437,9 +465,29 @@ export default async function ObjectsList({
                         </span>
                       </span>
                     ) : null}
+                    {o.actual_at ? (
+                      <span className="tbl-note fold fold-2">
+                        <span className={
+                          o.publication_state === 'published' && staleAge(o.actual_at) ? 'warn' : 'nowrap'
+                        }>
+                          актуально {day(o.actual_at)}
+                        </span>
+                      </span>
+                    ) : null}
                   </td>
-                  <td className="num" data-l="Цена">{money(o.price, o.currency)}</td>
-                  <td className="num" data-l="Комиссия">
+                  <td className="num" data-l="Цена">
+                    {money(o.price, o.currency)}
+                    <span className="fold fold-3">
+                      {o.commission_total !== null ? (
+                        <span className="tbl-sub">
+                          <span className="nowrap">комиссия</span>{' '}
+                          <span className="nowrap">{money(o.commission_total, o.currency)}</span>
+                        </span>
+                      ) : null}
+                      {share}
+                    </span>
+                  </td>
+                  <td className="num col-fee" data-l="Комиссия">
                     {money(o.commission_total, o.currency)}
                     {/* Доля партнёра — то, ради чего в этот список
                         заглядывает агент из другого агентства: она
@@ -454,27 +502,9 @@ export default async function ObjectsList({
 
                         Поэтому условие и сумма разведены нарочно, и каждое
                         не переносится. */}
-                    <span className="tbl-sub tbl-partner">
-                      <span className="nowrap">
-                        {partnerZero(o.partner_rate, o.partner_amount) ? NO_SHARE
-                          : o.partner_rate !== null
-                          ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
-                          : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру:'}
-                      </span>
-                      {' '}
-                      {o.partner_rate === null && o.partner_fee_minor === null
-                        && !partnerZero(o.partner_rate, o.partner_amount) ? (
-                        <span className="nowrap">не указано</span>
-                      ) : null}
-                      {o.partner_amount !== null
-                        && !partnerZero(o.partner_rate, o.partner_amount) ? (
-                        <span className="nowrap">
-                          {money(o.partner_amount, o.currency)}
-                        </span>
-                      ) : null}
-                    </span>
+                    {share}
                   </td>
-                  <td className="num" data-l="Подборов">{o.matches_count}</td>
+                  <td className="num col-match" data-l="Подборов">{o.matches_count}</td>
                   <td data-l="Собственник">
                     {o.owner_name ?? <span className="hidden-contact">скрыт</span>}
                     {/* Телефон под именем, а не отдельным столбцом:
@@ -504,14 +534,15 @@ export default async function ObjectsList({
                   {/* Срок с пометкой: дата сама по себе ничего не
                       говорит — «04.12» читается как «недавно», пока не
                       посчитаешь дни. */}
-                  <td className="nowrap" data-l="Актуально">
+                  <td className="nowrap col-actual" data-l="Актуально">
                     {day(o.actual_at)}
                     {o.publication_state === 'published' && staleAge(o.actual_at) ? (
                       <span className="tbl-sub warn">{staleAge(o.actual_at)}</span>
                     ) : null}
                   </td>
                 </RowLink>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

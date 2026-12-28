@@ -3974,6 +3974,30 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-content .obj-table .tbl-note .warn { padding-inline: 5px; }
 }
 
+/* Когда таблице тесно, второстепенные столбцы сворачиваются строчкой под
+   соседние, а не уезжают за край. Мерка — ширина самой таблицы, а не окна:
+   закреплённое меню отнимает место, и окно о нём не знает. */
+.obj-table .fold { display: none; }
+@media (min-width: 761px) {
+  .tbl-wrap:has(> .obj-table) { container: obj-list / inline-size; }
+  @container obj-list (max-width: 1120px) {
+    .obj-table :is(.col-deal, .col-match) { display: none; }
+    .obj-table .fold-1 { display: block; }
+  }
+  @container obj-list (max-width: 980px) {
+    .obj-table .col-actual { display: none; }
+    .obj-table .fold-2 { display: block; }
+  }
+  @container obj-list (max-width: 890px) {
+    .obj-table .col-fee { display: none; }
+    .obj-table .fold-3 { display: block; }
+    .obj-table td:nth-child(2) { min-width: 96px; }
+    .obj-table td[data-l='Ведёт'] { min-width: 100px; }
+    .obj-table :is(th, td).tbl-pic { width: 56px; min-width: 56px; }
+    .obj-table .tbl-thumb { width: 48px; height: 40px; }
+  }
+}
+
 /* Чего не хватает — тише условий, но своей строкой. */
 .board-gap { color: var(--muted); }
 
