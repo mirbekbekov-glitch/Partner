@@ -4,6 +4,7 @@ import { requireAgent } from '@/lib/db/session';
 import { estimate, marketCities, marketUpdatedAt, type ValueSpec } from '@/lib/db/market';
 import { awayFromMarket, type Comparable } from '@/lib/market/valuation';
 import { freshness } from '@/lib/market/freshness';
+import { BISHKEK, placePick } from '@/lib/market/bishkek-places';
 import { newSince, type Condition, type Novelty } from '@/lib/market/house-attrs';
 import HistoryAside from '../HistoryAside';
 import { recordAsk } from '@/lib/db/assistant-history';
@@ -44,6 +45,7 @@ const NOVELTY: Record<Novelty, string> = { new: 'новый дом', old: 'вт�
 
 const WIDENING_NOTE: Record<string, string> = {
   'точно': 'тот же район, та же комнатность, близкая площадь',
+  'соседние': 'место и соседние с ним, та же комнатность, близкая площадь',
   'без района': 'район пришлось снять — в нём похожих не набралось',
   'комнаты ±1': 'комнатность расширена на соседнюю',
   'без комнат': 'комнатность снята — считано по площади',
@@ -114,6 +116,7 @@ export default async function AssistantPage({
   const kind = (KINDS.find(([k]) => k === str('kind'))?.[0] ?? 'flat') as ValueSpec['kind'];
   const city = str('city') || cities[0] || 'Бишкек';
   const zone = str('zone')?.trim() || null;
+  const place = city === 'Бишкек' ? placePick(str('place')) : null;
   const rooms = num(str('rooms'));
   const area = num(str('area'));
   // У участка нет ни этажа, ни ремонта: оставшиеся в адресе от прошлой
@@ -129,7 +132,7 @@ export default async function AssistantPage({
   const period = deal === 'rent' ? (str('period') === 'day' ? 'day' : 'month') : null;
 
   const result = area === null ? null : await estimate({
-    deal, kind, city, zone, rooms, area, currency, period, floor, condition, novelty,
+    deal, kind, city, zone, rooms, area, currency, period, floor, condition, novelty, place,
   });
 
   // Что из названного учтено, а что пришлось снять. Молча посчитать без
@@ -143,8 +146,11 @@ export default async function AssistantPage({
   const kept = asked.filter((x) => !relaxed.includes(x.key)).map((x) => x.text);
   const widening = result?.valuation?.basis.widening ?? 'точно';
   // Район не называли — и «тот же район» было бы неправдой.
-  const wideningNote = widening === 'точно' && !zone
-    ? `весь город, ${rooms ? 'та же комнатность, ' : ''}близкая площадь`
+  const wideningNote = widening === 'соседние' && place
+    ? `${place.name} и соседние места (${place.near.slice(0, 6).map((p) => p.name).join(', ')}${
+      place.near.length > 6 ? ` и ещё ${place.near.length - 6}` : ''}), та же комнатность, близкая площадь`
+    : widening === 'точно' && !zone
+    ? `${place?.name ?? 'весь город'}, ${rooms ? 'та же комнатность, ' : ''}близкая площадь`
     : WIDENING_NOTE[widening];
   const conditionsNote = [
     kept.length ? `Учтено: ${kept.join(', ')}. ` : '',
@@ -153,6 +159,7 @@ export default async function AssistantPage({
   // Поля появились позже самих объявлений, и обход заполняет их за круг.
   const thin = result?.described && result.pool > 0 && (
     (relaxed.includes('состояние') && result.described.condition < result.pool / 2)
+    || (place && !['точно', 'соседние'].includes(widening) && result.described.place < result.pool / 2)
     || (relaxed.includes('возраст дома') && result.described.novelty < result.pool / 2)
   );
 
@@ -175,6 +182,7 @@ export default async function AssistantPage({
           condition ? CONDITION[condition] : null,
           novelty ? NOVELTY[novelty] : null,
           deal === 'rent' ? 'аренда' : 'продажа',
+          place?.name,
           zone,
         ].filter(Boolean).join(', '),
         extra: city,
@@ -219,8 +227,22 @@ export default async function AssistantPage({
             ))}
           </select>
         </label>
+        {city === 'Бишкек' ? (
+          <label className="fld">
+            <span>Район</span>
+            <select name="place" defaultValue={place ? str('place') : ''}>
+              <option value="">весь город</option>
+              {BISHKEK.map((d) => (
+                <optgroup key={d.id} label={d.name}>
+                  <option value={`d${d.id}`}>{d.name}, весь</option>
+                  {d.places.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="fld">
-          <span>Район или ориентир</span>
+          <span>Улица</span>
           <input name="zone" type="search" defaultValue={zone ?? ''} />
         </label>
         <label className="fld">
@@ -321,7 +343,7 @@ export default async function AssistantPage({
             </p>
             {thin ? (
               <p className="tbl-note">
-                Состояние и год дома известны пока у {result.described!.condition} объявлений
+                Район, состояние и год дома известны пока у {result.described!.place} объявлений
                 из {result.pool}: индекс ещё дочитывает их с площадки.
               </p>
             ) : null}

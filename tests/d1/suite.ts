@@ -12,6 +12,7 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
+import { placePick } from '@/lib/market/bishkek-places';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
 import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
@@ -6841,7 +6842,7 @@ export default {
     const comp = (priceMinor: number, area: number, rooms = 2): Comparable => ({
       id: crypto.randomUUID(), url: 'https://www.house.kg/details/x',
       priceMinor, area, rooms, address: null, sellerKind: 'unknown', bumpedAt: null,
-      postedAt: null, firstSeenAt: null, dropPercent: 0, risePercent: 0, floor: null, condition: null, novelty: null, year: null,
+      postedAt: null, firstSeenAt: null, dropPercent: 0, risePercent: 0, floor: null, condition: null, novelty: null, year: null, place: null,
     });
 
     check('медиана берёт середину, а не среднее',
@@ -6941,9 +6942,12 @@ export default {
 
     // Этаж, состояние и возраст дома.
     {
-      const page = (slug: string, cond: string, serie: string, year: string) =>
-        `{\\"slug\\":\\"${slug}\\",\\"serie\\":${serie},\\"material\\":null,\\"year\\":${year},`
-        + `\\"condition\\":${cond},\\"description\\":\\"врёт: \\"condition\\":1,\\"}`;
+      // Описание — как у площадки: кавычки внутри текста экранированы дважды.
+      const page = (slug: string, cond: string, serie: string, year: string) => JSON.stringify(
+        `{"slug":"${slug}","serie":${serie},"material":null,"year":${year},"condition":${cond},`
+        + `"description":${JSON.stringify('врёт: "condition":1, "micro_district":5,')},`
+        + '"district":5,"micro_district":122}',
+      ).slice(1, -1);
       const raw = `<script>self.__next_f.push([1,"${page('aa11-1', '9', '11', '2027')}`
         + `${page('bb22-2', 'null', '9', '2024')}"])</script>`;
       // Площадка режет данные посреди слова: рвём внутри «condition».
@@ -6951,7 +6955,7 @@ export default {
       const torn = raw.slice(0, cut) + '"])</script><script>self.__next_f.push([1,"' + raw.slice(cut);
       const attrs = attrsOf(torn);
       check('коды состояния, серии и года читаются и через разрыв данных',
-        JSON.stringify(attrs.get('aa11-1')) === '{"condition":9,"serie":11,"year":2027}',
+        JSON.stringify(attrs.get('aa11-1')) === '{"condition":9,"serie":11,"year":2027,"place":122}',
         JSON.stringify([...attrs]));
       check('слова продавца в описании за состояние не принимаются',
         attrs.get('bb22-2')?.condition === null, JSON.stringify(attrs.get('bb22-2')));
@@ -6992,6 +6996,27 @@ export default {
       check('этаж уступает первым, и это названо',
         high.valuation?.basis.relaxed.join() === 'этаж' && high.valuation.basis.count === 6,
         JSON.stringify(high.valuation?.basis));
+      // Место из списка и его соседи.
+      const mall = placePick('122');
+      check('у места из списка есть соседи, и «Азия Молл» — рядом с Госрегистром',
+        mall?.name === 'Азия Молл' && mall.near.some((p) => p.id === 96)
+        && !mall.near.some((p) => p.id === 145), JSON.stringify(mall?.near.map((p) => p.name)));
+      check('выдуманное место не принимается', placePick('9999') === null && placePick('x') === null
+        && placePick('d5')?.codes.has(122) === true);
+      await db.prepare(`update market_listings set place_code = 122 where address = 'Псошная 1'`).run();
+      await db.prepare(`update market_listings set place_code = 96 where address = 'Ремонтная 1'`).run();
+      const here = await ask({ place: mall });
+      check('оценка по месту берёт только его',
+        here.valuation?.basis.widening === 'точно' && here.valuation.basis.count === 6
+        && here.valuation.midMinor < 45_000_00, JSON.stringify(here.valuation?.basis));
+      const next = await ask({ place: mall, condition: 'repair' });
+      check('не хватило в месте — берутся соседние, и это названо',
+        next.valuation?.basis.widening === 'соседние' && next.valuation.basis.count === 6,
+        JSON.stringify(next.valuation?.basis));
+      const afar = await ask({ place: placePick('145') });
+      check('далёкое место соседями не прикидывается',
+        afar.valuation?.basis.widening === 'без района', JSON.stringify(afar.valuation?.basis));
+
       const none = await ask({ condition: 'shell', novelty: 'old' });
       check('несовместимые условия не молчат о снятом',
         (none.valuation?.basis.relaxed.length ?? 0) > 0, JSON.stringify(none.valuation?.basis));
@@ -7428,7 +7453,7 @@ export default {
       address: 'Медерова 44/2', city: 'Бишкек',
       sellerKind: 'agency', sellerName: 'Liberterra',
       views: 10, favorites: 1, bumped: false, bumpedText: null,
-      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027 },
+      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027, place: 122 },
     }], () => null);
 
     {
@@ -7440,19 +7465,19 @@ export default {
         sellerKind: 'agency' as const, sellerName: 'Liberterra',
         views: 10, favorites: 1, bumped: false, bumpedText: null,
         marketNote: null, kind: 'flat' as const,
-        attrs: { condition: 3, serie: null, year: null },
+        attrs: { condition: 3, serie: null, year: null, place: null },
       };
       const kept = () => db.prepare(
-        `select condition_code as c, serie_code as s, build_year as y
+        `select condition_code as c, serie_code as s, build_year as y, place_code as p
            from market_listings where source_id = 'своё-1'`,
-      ).first<{ c: number; s: number; y: number }>();
+      ).first<{ c: number; s: number; y: number; p: number }>();
       const was = await kept();
       check('коды состояния, серии и года записаны',
-        was?.c === 9 && was.s === 11 && was.y === 2027, JSON.stringify(was));
+        was?.c === 9 && was.s === 11 && was.y === 2027 && was.p === 122, JSON.stringify(was));
       await saveCards('sale', 'flat', 'Бишкек', [card], () => null);
       const next = await kept();
       check('новое обновляется, непрочитанное прежнее не стирает',
-        next?.c === 3 && next.s === 11 && next.y === 2027, JSON.stringify(next));
+        next?.c === 3 && next.s === 11 && next.y === 2027 && next.p === 122, JSON.stringify(next));
     }
 
     // Чужое объявление рядом: перенос обязан взять ТОЛЬКО своё. Возьми он
@@ -7465,7 +7490,7 @@ export default {
       address: 'Чужая 1', city: 'Бишкек',
       sellerKind: 'agency', sellerName: 'Этажи',
       views: 3, favorites: 0, bumped: false, bumpedText: null,
-      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027 },
+      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027, place: 122 },
     }], () => null);
 
     // Описание, снимки и координаты в выдаче поиска не показаны — за ними
@@ -7570,7 +7595,7 @@ export default {
       address: 'Боконбаева 100', city: 'Бишкек',
       sellerKind: 'agency', sellerName: 'Liberterra',
       views: 1, favorites: 0, bumped: false, bumpedText: null,
-      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027 },
+      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027, place: 122 },
     }], () => null);
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

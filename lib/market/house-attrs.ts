@@ -12,6 +12,8 @@ export type HouseAttrs = {
   condition: number | null;
   serie: number | null;
   year: number | null;
+  /** Микрорайон или ориентир, см. bishkek-places.ts. */
+  place: number | null;
 };
 
 /** 9 — под самоотделку; 3 — евроремонт, 1 — хорошее, 2 — среднее. */
@@ -70,14 +72,15 @@ export function attrsOf(html: string): Map<string, HouseAttrs> {
 
   heads.forEach((m, i) => {
     if (out.has(m[1])) return;
-    const end = Math.min(heads[i + 1]?.index ?? flat.length, m.index + 8000);
-    // До описания: дальше идёт текст продавца, а он может написать что угодно.
-    const part = flat.slice(m.index, end).split('\\"description\\"')[0];
+    const end = Math.min(heads[i + 1]?.index ?? flat.length, m.index + 30_000);
+    // Слова продавца сюда не попадут: внутри текста кавычки экранированы
+    // ещё раз, и «"condition":1» в описании под образец не подходит.
+    const part = flat.slice(m.index, end);
     const num = (key: string): number | null => {
       const v = part.match(new RegExp(`\\\\"${key}\\\\":(\\d{1,4})[,}]`));
       return v ? Number(v[1]) : null;
     };
-    out.set(m[1], { condition: num('condition'), serie: num('serie'), year: num('year') });
+    out.set(m[1], { condition: num('condition'), serie: num('serie'), year: num('year'), place: num('micro_district') });
   });
 
   return out;
