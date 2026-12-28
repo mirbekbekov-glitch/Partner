@@ -3,6 +3,7 @@ import { all, batch, now, one, run, stmt } from './sql';
 import { siteUrl } from '@/lib/site';
 import { plural } from '@/lib/plural';
 import { phoneText } from '@/lib/contact-links';
+import { HOUSE_GAP, type HouseGap } from '@/lib/house-gap';
 
 /**
  * УТРЕННЯЯ СВОДКА ЗАДАЧ: каждому агенту свои.
@@ -108,6 +109,25 @@ function callsPart(calls: WaitingCall[], at: Date): string {
     + `${lines.join('\n')}\nРазобрать: ${siteUrl('/cabinet/funnels?f=calls')}`;
 }
 
+type HouseRow = { agent_id: string; telegram_id: number; place: string; gap: HouseGap };
+
+/** Объекты, которые разошлись с house.kg: одной строкой на вид расхождения. */
+function housePart(rows: HouseRow[]): string {
+  const line = (gap: HouseGap, what: string) => {
+    const places = rows.filter((r) => r.gap === gap).map((r) => brief(r.place, 45));
+    if (places.length === 0) return null;
+    const rest = places.length - 3;
+    return `• ${what} (${places.length}): ${places.slice(0, 3).join('; ')}${rest > 0 ? ` и ещё ${rest}` : ''}`;
+  };
+  return [
+    `\nПроверьте с house.kg (${rows.length}):`,
+    line('off', 'там снято, у нас на сайте'),
+    line('up', 'у нас снято, там висит'),
+    line('price', 'разная цена'),
+    `Список: ${siteUrl('/cabinet/objects?house=1&src=me')}`,
+  ].filter(Boolean).join('\n');
+}
+
 export type Digest = { agent_id: string; telegram_id: number; body: string };
 
 /**
@@ -209,19 +229,45 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
     day, only ?? null,
   );
 
-  type Mine = { telegram_id: number; tasks: typeof rows; calls: WaitingCall[] };
+  // Кто отвечает за объект — как у напоминания об актуальности: агент
+  // действующего договора, а без договора тот, кто объект завёл.
+  const houseRows = await all<HouseRow>(
+    `select * from (
+       select ag.id as agent_id, ag.telegram_id,
+              coalesce(nullif(o.landmark, ''), o.address) as place,
+              ${HOUSE_GAP} as gap
+         from objects o
+         join house_checks hc on hc.object_id = o.id
+         join agents ag on ag.id = coalesce(
+                (select m.listing_agent_id from mandates m
+                  where m.object_id = o.id and m.status = 'active' limit 1),
+                o.created_by_agent_id)
+        where ag.status = 'approved' and ag.telegram_id is not null
+          and (?2 is null or ag.id = ?2)
+          and (?2 is not null or not exists (
+                select 1 from digest_sent d
+                 where d.agent_id = ag.id and d.day = ?1 and d.error is null)))
+      where gap is not null
+      order by agent_id, place`,
+    day, only ?? null,
+  );
+
+  type Mine = {
+    telegram_id: number; tasks: typeof rows; calls: WaitingCall[]; house: HouseRow[];
+  };
   const byAgent = new Map<string, Mine>();
   const mine = (r: { agent_id: string; telegram_id: number }): Mine => {
     const had = byAgent.get(r.agent_id);
     if (had) return had;
-    const fresh: Mine = { telegram_id: r.telegram_id, tasks: [], calls: [] };
+    const fresh: Mine = { telegram_id: r.telegram_id, tasks: [], calls: [], house: [] };
     byAgent.set(r.agent_id, fresh);
     return fresh;
   };
   for (const r of rows) mine(r).tasks.push(r);
   for (const c of callRows) mine(c).calls.push(c);
+  for (const h of houseRows) mine(h).house.push(h);
 
-  return [...byAgent.entries()].map(([agentId, { telegram_id, tasks, calls }]) => {
+  return [...byAgent.entries()].map(([agentId, { telegram_id, tasks, calls, house }]) => {
     // Просроченное — от свежего к старому: недельное ещё можно спасти, а
     // трёхнедельное, скорее всего, пора закрыть.
     const late = tasks.filter((r) => r.due_at < iso).reverse();
@@ -246,6 +292,7 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
       : 'Доброе утро! Что ждёт вас сегодня.'];
     if (calls.length > 0) parts.push(callsPart(calls, at));
     if (today.length > 0) parts.push(list('Сегодня', today, SHOW_TODAY, false));
+    if (house.length > 0) parts.push(housePart(house));
     if (late.length > 0) parts.push(list('Просрочено', late, SHOW_LATE, true));
 
     // Последняя страховка: лучше сводка без хвоста, чем никакой.

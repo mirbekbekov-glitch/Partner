@@ -6703,6 +6703,16 @@ export default {
         (await objectList({ view: 'all', house: true, perPage: 200 })).rows
           .filter((r) => r.address.startsWith('Сверочная')).map((r) => r.id).sort().join()
           === [off, cheaper, up].sort().join());
+      check('без Telegram расхождения в сводку не собираются',
+        !(await dailyDigests()).some((x) => x.agent_id === watcher));
+      await db.prepare('update agents set telegram_id = 555000444 where id = ?').bind(watcher).run();
+      const note = (await dailyDigests()).find((x) => x.agent_id === watcher)?.body ?? '';
+      check('расхождения с house.kg приходят в утренней сводке по видам, со ссылкой на свои',
+        note.includes('Проверьте с house.kg (3):')
+        && note.includes('там снято, у нас на сайте (1): Сверочная 1')
+        && note.includes('у нас снято, там висит (1)') && note.includes('разная цена (1)')
+        && note.includes('/cabinet/objects?house=1&src=me'), note);
+      await db.prepare('update agents set telegram_id = null where id = ?').bind(watcher).run();
       await db.prepare('update objects set actual_at = ? where id = ?').bind(iso(), off).run();
       check('агент подтвердил после снятия — больше не напоминаем', (await gaps())[off] === null);
       await db.prepare("delete from objects where address = 'Сверочная 1'").run();
