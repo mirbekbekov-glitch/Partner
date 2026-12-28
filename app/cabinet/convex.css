@@ -420,3 +420,18 @@
 /* Нижние вкладки телефона — теми же цветами, что разделы меню. */
 .crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'],
 .crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'] svg { color: var(--hue); }
+
+/* Контуры дашборда: на почти белом фоне прежняя рамка терялась, и карточки
+   держались одной тенью. Плитка обведена своим цветом, остальное — тёплым
+   серым, внутренние строки на тон тише внешней рамки. */
+.crm-shell.crm-shell .crm-content .dash { --edge: #BDB6AA; }
+.crm-shell.crm-shell .crm-content .dash .card { border-width: 1.5px; }
+.crm-shell.crm-shell .crm-content .dash a.dash-kpi { border-color: color-mix(in srgb, var(--hue) 60%, var(--panel)); }
+.crm-shell.crm-shell .crm-content .dash a.dash-kpi:hover { border-color: var(--hue); }
+.crm-shell.crm-shell .crm-content .dash a.today-row { border-color: color-mix(in srgb, var(--hue) 38%, var(--panel)); }
+.crm-shell.crm-shell .crm-content .dash a.today-row:hover { border-color: var(--hue); }
+.crm-shell.crm-shell .crm-content .dash .seg:has(> a) { border: 1px solid var(--edge); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell.crm-shell .crm-content .dash { --edge: #756D63; }
+}
+:root[data-theme='dark'] .crm-shell.crm-shell .crm-content .dash { --edge: #756D63; }
