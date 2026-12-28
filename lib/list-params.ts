@@ -156,6 +156,7 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.zone) p.set('zone', f.zone);
   if (f.state) p.set('state', f.state);
   if (f.status) p.set('status', f.status);
+  if (f.stage) p.set('stage', f.stage);
   if (f.outcome) p.set('outcome', f.outcome);
   if (f.q) p.set('q', f.q);
   if (f.kind) p.set('kind', f.kind);

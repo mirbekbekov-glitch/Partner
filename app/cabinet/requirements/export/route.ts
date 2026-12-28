@@ -1,4 +1,5 @@
 import { requirementList } from '@/lib/db/cabinet';
+import { requirementQuery } from '@/lib/requirement-query';
 import { parseFilters } from '@/lib/list-params';
 import { csvResponse, toCsv } from '@/lib/csv';
 import { KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
@@ -27,9 +28,7 @@ export async function GET(request: Request) {
 
   try {
     const { rows } = await requirementList({
-      status: f.status, deal: f.deal, zone: f.zone, q: f.q,
-      gap: f.gap, mine: f.src === 'me',
-      sort: f.sort, dir: f.dir, page: 1, perPage: EXPORT_LIMIT,
+      ...requirementQuery(f), page: 1, perPage: EXPORT_LIMIT,
     });
 
     const csv = toCsv(
