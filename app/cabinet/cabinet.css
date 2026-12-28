@@ -818,13 +818,16 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* --- Точка на карте ----------------------------------------------------- */
 .mappick { gap: 8px; }
 .mappick-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mappick-head .btn { border: 0; cursor: pointer; font-family: inherit; }
 .mappick-head .key { margin-right: auto; }
-/* Высота в пикселях, а не в долях экрана: карта стоит внутри длинной
-   формы, и доля экрана на ноутбуке съела бы всё поле зрения. 320 px —
-   это квартал вокруг дома на масштабе улицы. */
-.mappick-box { height: 320px; border: 1px solid var(--line); border-radius: var(--r-md);
+/* Высота растёт с экраном, но в границах: в полосе 320 px соседние
+   кварталы не помещались, и дом искали на ощупь. Верхняя граница не даёт
+   карте занять всё поле зрения в длинной форме. */
+.mappick-box {
+  height: clamp(360px, 54vh, 540px); border: 1px solid var(--line); border-radius: var(--r-md);
   overflow: hidden; background: var(--sunk); }
+/* На телефоне прежняя высота: палец на карте двигает карту, а не
+   страницу, и высокую карту не пролистнуть. */
+@media (max-width: 700px) { .mappick-box { height: 320px; } }
 .mappick-box:focus-within { border-color: var(--accent); }
 /* Метка — та же ступенька красного, что и везде, а не картинка из
    пакета: пути к картинкам при сборке ломаются, и метка пропадает молча. */
