@@ -60,10 +60,64 @@ export async function agentMonths(span = 6): Promise<AgentMonths> {
   const from = `${months[0]}-01`;
   const idx = new Map(months.map((m, i) => [m, i]));
 
-  const agents = await all<{ id: string; full_name: string | null; email: string }>(
+  const agentsSoon = all<{ id: string; full_name: string | null; email: string }>(
     `select id, full_name, email from agents
       where status = 'approved' order by coalesce(full_name, email)`,
   );
+
+  // Курс нужен, чтобы свести сомовые сделки к долларам: складывать сомы с
+  // долларами в одно число — врать. Истории курсов у нас нет, только
+  // текущий, поэтому пересчёт приблизителен, и страница это говорит.
+  const rateSoon = usdRate();
+
+  const dealsSoon = all<{
+    m: string; la: string; ca: string;
+    ls: number | null; cs: number | null; cur: string;
+  }>(
+    `select strftime('%Y-%m', d.closed_at) as m,
+            d.listing_agent_id as la, d.closing_agent_id as ca,
+            d.listing_share_minor as ls, d.closing_share_minor as cs,
+            o.currency as cur
+       from deals d join objects o on o.id = d.object_id
+      where d.status = 'closed' and d.closed_at >= ?`,
+    from,
+  );
+
+  const objectsSoon = all<{ m: string; a: string; n: number }>(
+    `select strftime('%Y-%m', created_at) as m, created_by_agent_id as a, count(*) as n
+       from objects where created_at >= ? group by 1, 2`,
+    from,
+  );
+
+  // Закрытые задачи, а не заведённые: заводятся они и сами, расписанием,
+  // а показателем работы агента служит закрытая.
+  const tasksSoon = all<{ m: string; a: string; n: number }>(
+    `select strftime('%Y-%m', done_at) as m, agent_id as a, count(*) as n
+       from activities where done = 1 and done_at >= ? group by 1, 2`,
+    from,
+  );
+
+  // Заявка принадлежит тому, кто отвечает за объект: listing-агенту
+  // активного мандата, иначе заведшему. Тот же порядок, что при заведении
+  // задачи по заявке.
+  const leadsSoon = all<{ m: string; a: string; n: number }>(
+    `select strftime('%Y-%m', l.created_at) as m,
+            coalesce((select mn.listing_agent_id from mandates mn
+                       where mn.object_id = l.object_id and mn.status = 'active' limit 1),
+                     o.created_by_agent_id) as a,
+            count(*) as n
+       from leads l join objects o on o.id = l.object_id
+      where l.created_at >= ? group by 1, 2`,
+    from,
+  );
+
+  // Запросы друг от друга не зависят и уходят разом: по очереди это было
+  // шесть дорог до базы на каждое открытие главной.
+  const [agents, usd, deals, objects, tasks, leads] = await Promise.all([
+    agentsSoon, rateSoon, dealsSoon, objectsSoon, tasksSoon, leadsSoon,
+  ]);
+  const rate = usd?.som_per_unit ?? null;
+  let skipped = 0;
 
   const zero = () => months.map(() => 0);
   const rows: AgentSeries[] = agents.map((a) => ({
@@ -79,25 +133,6 @@ export async function agentMonths(span = 6): Promise<AgentMonths> {
     r[metric][i] += n;
   };
 
-  // Курс нужен, чтобы свести сомовые сделки к долларам: складывать сомы с
-  // долларами в одно число — врать. Истории курсов у нас нет, только
-  // текущий, поэтому пересчёт приблизителен, и страница это говорит.
-  const rate = (await usdRate())?.som_per_unit ?? null;
-  let skipped = 0;
-
-  const deals = await all<{
-    m: string; la: string; ca: string;
-    ls: number | null; cs: number | null; cur: string;
-  }>(
-    `select strftime('%Y-%m', d.closed_at) as m,
-            d.listing_agent_id as la, d.closing_agent_id as ca,
-            d.listing_share_minor as ls, d.closing_share_minor as cs,
-            o.currency as cur
-       from deals d join objects o on o.id = d.object_id
-      where d.status = 'closed' and d.closed_at >= ?`,
-    from,
-  );
-
   for (const d of deals) {
     let k = 1;
     if (d.cur !== 'USD') {
@@ -108,35 +143,8 @@ export async function agentMonths(span = 6): Promise<AgentMonths> {
     if (d.cs) put('fee', d.ca, d.m, (d.cs / MINOR) * k);
   }
 
-  const objects = await all<{ m: string; a: string; n: number }>(
-    `select strftime('%Y-%m', created_at) as m, created_by_agent_id as a, count(*) as n
-       from objects where created_at >= ? group by 1, 2`,
-    from,
-  );
   objects.forEach((r) => put('objects', r.a, r.m, r.n));
-
-  // Закрытые задачи, а не заведённые: заводятся они и сами, расписанием,
-  // а показателем работы агента служит закрытая.
-  const tasks = await all<{ m: string; a: string; n: number }>(
-    `select strftime('%Y-%m', done_at) as m, agent_id as a, count(*) as n
-       from activities where done = 1 and done_at >= ? group by 1, 2`,
-    from,
-  );
   tasks.forEach((r) => put('tasks', r.a, r.m, r.n));
-
-  // Заявка принадлежит тому, кто отвечает за объект: listing-агенту
-  // активного мандата, иначе заведшему. Тот же порядок, что при заведении
-  // задачи по заявке.
-  const leads = await all<{ m: string; a: string; n: number }>(
-    `select strftime('%Y-%m', l.created_at) as m,
-            coalesce((select mn.listing_agent_id from mandates mn
-                       where mn.object_id = l.object_id and mn.status = 'active' limit 1),
-                     o.created_by_agent_id) as a,
-            count(*) as n
-       from leads l join objects o on o.id = l.object_id
-      where l.created_at >= ? group by 1, 2`,
-    from,
-  );
   leads.forEach((r) => put('leads', r.a, r.m, r.n));
 
   return { months, agents: rows, rate, skipped };

@@ -195,13 +195,6 @@ export async function dashboard(
   const since = bs[0].from < ms[0].from ? bs[0].from : ms[0].from;
   const cur = bs.length - 1;
 
-  const rate = (await usdRate())?.som_per_unit ?? null;
-  const toUsd = (minor: number | null, currency: string): number | null => {
-    if (minor === null) return null;
-    if (currency === 'USD') return minor / MINOR;
-    return rate ? minor / MINOR / rate : null;
-  };
-
   // Доля «в мою пользу»: в «Моих» — то, что принадлежит этому агенту
   // (обе доли, если он и listing, и closing), в «Команде» — вся комиссия.
   const shareOf = (la: string, ca: string, ls: number | null, cs: number | null) => {
@@ -213,8 +206,13 @@ export async function dashboard(
   const party = team ? '' : 'and (d.listing_agent_id = ?2 or d.closing_agent_id = ?2)';
   const partyParams = team ? [] : [me];
 
+  const nowMs = ref.getTime();
+  const norm = new Date(nowMs - RESPONSE_NORM_MIN * 60000).toISOString();
+
+  // Всё разом: ни один запрос не нуждается в ответе другого, а каждое
+  // ожидание по очереди — ещё одна дорога до базы.
   const [closed, open, targets, leadRows, requestRows, callRows,
-         closedNeeds, dealStarts, reqFunnel] =
+         closedNeeds, dealStarts, reqFunnel, usd, late, lateLeads, overdue, people] =
     await Promise.all([
       all<ClosedRow>(
         `select d.closed_at, d.listing_agent_id as la, d.closing_agent_id as ca,
@@ -278,8 +276,10 @@ export async function dashboard(
       ),
       all<{ started_at: string; agent_id: string | null; direction: string; answered: number }>(
         `select started_at, agent_id, direction, answered from calls
-          where started_at >= ?1`,
-        bs[0].from,
+          where started_at >= ?1 and started_at < ?2`,
+        // Только текущий период: прошлые в числах звонков не участвуют, а
+        // полгода — это восемь тысяч строк на каждое открытие главной.
+        bs[cur].from, bs[cur].to,
       ),
       /* Комиссия из воронки. Сделка отдельной сущностью у агентства не
          прижилась — ноль заведённых при 274 закрытых заявках, — и
@@ -311,7 +311,42 @@ export async function dashboard(
           group by status`,
         bs[cur].from, bs[cur].to, ...partyParams,
       ),
+      usdRate(),
+      // Что требует внимания: без ответа дольше нормы и просроченные дела.
+      one<{ n: number }>(
+        `select count(*) as n from requests
+          where status in ('new', 'in_work') and first_response_at is null and created_at < ?1
+            ${team ? '' : 'and (agent_id = ?2 or agent_id is null)'}`,
+        norm, ...partyParams,
+      ),
+      one<{ n: number }>(
+        `select count(*) as n from leads l join objects o on o.id = l.object_id
+          where l.status = 'new' and l.created_at < ?1
+            ${team ? '' : `and ?2 = coalesce((select mn.listing_agent_id from mandates mn
+                             where mn.object_id = l.object_id and mn.status = 'active' limit 1),
+                           o.created_by_agent_id)`}`,
+        norm, ...partyParams,
+      ),
+      one<{ n: number }>(
+        `select count(*) as n from activities
+          where done = 0 and due_at is not null and due_at < ?1 ${team ? '' : 'and agent_id = ?2'}`,
+        ref.toISOString(), ...partyParams,
+      ),
+      // Список людей нужен только «Команде».
+      team
+        ? all<{ id: string; full_name: string | null; email: string | null }>(
+          `select id, full_name, email from agents where status = 'approved'
+            order by coalesce(full_name, email)`,
+        )
+        : [],
     ]);
+
+  const rate = usd?.som_per_unit ?? null;
+  const toUsd = (minor: number | null, currency: string): number | null => {
+    if (minor === null) return null;
+    if (currency === 'USD') return minor / MINOR;
+    return rate ? minor / MINOR / rate : null;
+  };
 
   // ── Комиссия: факт по периодам и по месяцам ────────────────────────
   let skipped = 0;
@@ -348,7 +383,6 @@ export async function dashboard(
   }
 
   // ── Прогноз: открытые сделки × вес этапа ───────────────────────────
-  const nowMs = ref.getTime();
   const openDeals: Array<DashDeal & { weighted: number }> = open.map((d) => {
     const price = d.final_price_minor ?? d.price_minor;
     const total = commissionTotal(d.deal_type, price, parseRule(d.commission_rule));
@@ -477,13 +511,6 @@ export async function dashboard(
 
   // ── Что требует внимания ───────────────────────────────────────────
   const attention: Dashboard['attention'] = [];
-  const norm = new Date(nowMs - RESPONSE_NORM_MIN * 60000).toISOString();
-  const late = await one<{ n: number }>(
-    `select count(*) as n from requests
-      where status in ('new', 'in_work') and first_response_at is null and created_at < ?1
-        ${team ? '' : 'and (agent_id = ?2 or agent_id is null)'}`,
-    norm, ...partyParams,
-  );
   if (late?.n) {
     // «Заявка» в кабинете — два разных потока: с сайта на подбор (requests,
     // страница «Заявки клиентов») и с карточки объекта (leads, страница
@@ -492,23 +519,10 @@ export async function dashboard(
     attention.push({ tone: 'bad', href: '/cabinet/requests',
       text: `${late.n} ${plural(late.n, 'заявка клиента ждёт', 'заявки клиентов ждут', 'заявок клиентов ждут')} ответа дольше часа` });
   }
-  const lateLeads = await one<{ n: number }>(
-    `select count(*) as n from leads l join objects o on o.id = l.object_id
-      where l.status = 'new' and l.created_at < ?1
-        ${team ? '' : `and ?2 = coalesce((select mn.listing_agent_id from mandates mn
-                         where mn.object_id = l.object_id and mn.status = 'active' limit 1),
-                       o.created_by_agent_id)`}`,
-    norm, ...partyParams,
-  );
   if (lateLeads?.n) {
     attention.push({ tone: 'bad', href: '/cabinet/leads',
       text: `${lateLeads.n} ${plural(lateLeads.n, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа дольше часа` });
   }
-  const overdue = await one<{ n: number }>(
-    `select count(*) as n from activities
-      where done = 0 and due_at is not null and due_at < ?1 ${team ? '' : 'and agent_id = ?2'}`,
-    ref.toISOString(), ...partyParams,
-  );
   if (overdue?.n) {
     attention.push({ tone: 'bad', href: '/cabinet/activities',
       text: `${overdue.n} ${plural(overdue.n, 'задача просрочена', 'задачи просрочены', 'задач просрочено')}` });
@@ -528,10 +542,6 @@ export async function dashboard(
 
   let agents: Dashboard['agents'] = [];
   if (team) {
-    const people = await all<{ id: string; full_name: string | null; email: string | null }>(
-      `select id, full_name, email from agents where status = 'approved'
-        order by coalesce(full_name, email)`,
-    );
     agents = people.map((p) => {
       let feeSum = 0; let n = 0;
       for (const d of closed) {
