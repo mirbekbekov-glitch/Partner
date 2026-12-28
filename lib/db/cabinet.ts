@@ -13,7 +13,7 @@ import { publicPlace } from '../address';
 import { streetPatterns } from '../street-renames';
 import { normalizePhone, searchText } from './normalize';
 import { captionsFrom } from '../photo-captions';
-import { PAGE_SIZE } from '../list-params';
+import { EXPORT_LIMIT, PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
 import {
@@ -51,14 +51,14 @@ type Params = (string | number)[];
  * запросах считаются вручную, и ещё два сдвинули бы всю нумерацию. Оба
  * значения целые и обрезаны по границам, подставить через них нечего.
  *
- * Верхняя граница размера страницы — 5000. Столько берёт выгрузка в CSV:
+ * Верхняя граница размера страницы — EXPORT_LIMIT, выгрузка в CSV:
  * файл должен содержать весь список, а не его первую страницу. Страницы
  * кабинета просят двадцать, и граница защищает не от злого умысла, а от
  * случайного большого числа в адресе: размер приходит из кода, а не из
  * строки запроса.
  */
 function limitOffset(page?: number | null, perPage?: number | null) {
-  const size = Math.min(Math.max(Math.trunc(perPage ?? PAGE_SIZE) || PAGE_SIZE, 1), 5000);
+  const size = Math.min(Math.max(Math.trunc(perPage ?? PAGE_SIZE) || PAGE_SIZE, 1), EXPORT_LIMIT);
   const p = Math.min(Math.max(Math.trunc(page ?? 1) || 1, 1), 100_000);
   return `limit ${size} offset ${(p - 1) * size}`;
 }
