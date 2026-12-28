@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { all, flag, from_now, now, one, run, stmt, batch } from './sql';
 import { randomToken, sha256 } from './hash';
@@ -57,8 +58,14 @@ export type Agent = {
  *
  * Нужен страницам входа и ожидания одобрения: человек вошёл, но CRM ему
  * ещё не открыта, и сказать ему об этом можно только зная, кто он.
+ *
+ * Ответ помнится НА ОДНУ ОТРИСОВКУ (cache из React). Право спрашивает
+ * каждая функция слоя доступа, и карточка объекта одиннадцать раз
+ * подряд узнавала, кто вошёл, — каждый раз отдельной дорогой до базы.
+ * Между запросами и между людьми память не живёт. В действиях форм и в
+ * маршрутах cache не запоминает ничего: там право проверяется заново.
  */
-export async function sessionAgent(): Promise<Agent | null> {
+export const sessionAgent = cache(async (): Promise<Agent | null> => {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
@@ -71,7 +78,7 @@ export async function sessionAgent(): Promise<Agent | null> {
   );
 
   return agent;
-}
+});
 
 /**
  * Агент, которому открыта CRM. Это перенос app.current_agent_id().

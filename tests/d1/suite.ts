@@ -12,6 +12,14 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
+import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
+import { withSecurity } from '@/lib/security-headers';
+import { offerOf, watchHouse } from '@/lib/market/house-watch';
+import { HOUSE_GAP } from '@/lib/house-gap';
+import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
+import { sameFloor } from '@/lib/market/valuation';
+import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
+import { missingTerms } from '@/lib/requirement-title';
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
 import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
 import {
@@ -23,15 +31,23 @@ import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login'
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
-import { bishkekDay, dailyDigests, markDigestSent } from '@/lib/db/digest';
+import {
+  bishkekDay, dailyDigests, DIGEST_MAX, digestMarks, markDigestFailed, markDigestRead,
+  markDigestSent, remindDigestAt, takeDueReminders,
+} from '@/lib/db/digest';
+import { askedDay, askTime, digestAction, laterButtons, parseTime, timeProblem } from '@/lib/digest-buttons';
+import { keepTeamDigest, teamDay, teamDigest, teamDigestMessages, teamToday } from '@/lib/db/team-digest';
 import { dashboard } from '@/lib/db/dashboard';
+import { lostConnection } from '@/lib/db/errors';
+import { explain } from '@/lib/db/report';
+import { buildFile } from '@/lib/db/static-files';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
 import { outbox, tokenFromLastLetter } from './stubs/email';
 import {
   confirmActual, createObject, deleteObject, getObject, publishObject, restoreObject,
-  setObjectIntakeStage, setObjectNote, updateObject, withdrawObject,
+  setObjectIntakeStage, setObjectNote, stampTimestamps, updateObject, withdrawObject,
 } from '@/lib/db/objects';
 import {
   createMandate, expireMandates, setMandateContract, setMandateTerms,
@@ -55,6 +71,7 @@ import {
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
+  archiveRequest, restoreRequest,
   convertRequest, idleRequests, markRequestNudged, markUnclaimedNudged,
   requestCounts, requestFeed, submitRequest, takeRequest, unclaimedRequests,
 } from '@/lib/db/requests';
@@ -87,9 +104,16 @@ import { sameStreet, streetAliases } from '@/lib/street-renames';
 import { OSM_TILES, pickTiles } from '@/lib/map-tiles';
 import {
   COMMERCIAL_TYPE, RENTAL_TERM, commercialCode, mhouseCommercial, mhouseTerm,
+  townOf,
 } from '@/lib/mhouse';
 import { refreshRates, usdRate } from '@/lib/db/fx';
 import { GET as exportContacts } from '@/app/cabinet/contacts/export/route';
+import { GET as exportRequirements } from '@/app/cabinet/requirements/export/route';
+import { GET as exportObjects } from '@/app/cabinet/objects/export/route';
+import { tooLong } from '@/app/cabinet/export-response';
+import { objectQuery } from '@/lib/object-query';
+import { assetReply } from '@/lib/asset-reply';
+import { requirementQuery } from '@/lib/requirement-query';
 import {
   allPhotos, catalogHref, firstPhoto, hasAnyFilter, parseCatalogFilters,
 } from '@/lib/catalog-params';
@@ -115,13 +139,16 @@ import {
 } from '@/lib/threads/api';
 import { CALLBACK_PATH, OAUTH_COOKIE, readOauthCookie, writeOauthCookie } from '@/lib/threads/oauth';
 import { GET as threadsCallback } from '@/app/api/threads/callback/route';
-import { citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
+import { cityOf, citiesOf, regionOf, regions, zoneMatch, zonesOf } from '@/lib/geo';
 import {
   completeTelegramLink, startTelegramLink, sweepTelegramLinks, unlinkTelegram,
 } from '@/lib/db/telegram';
 import { POST as telegramWebhook } from '@/app/api/telegram/webhook/route';
 import { supportAdminIds } from '@/lib/db/support';
-import { hideUnconfirmed, markActualityNudged, staleObjects } from '@/lib/db/actuality';
+import {
+  PER_LETTER, actualButton, actualFrom, actualityLetters, confirmFromBot,
+  hideUnconfirmed, markActualityNudged, staleObjects,
+} from '@/lib/db/actuality';
 import { CLOSE_OUTCOMES, reasonLabel } from '@/lib/object-state';
 import {
   applicationGaps, decideAgent, markAgentNoticed, moderationAdmins, pendingAgents,
@@ -133,7 +160,7 @@ import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, activityFeed, cabinetCounters, contactCard, contactDuplicates,
   contactList, contactObjects,
-  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList,
+  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList, objectMatches,
   objectTally, taskStrip,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
@@ -151,6 +178,7 @@ import {
   indicativeCommission, setDealStatus,
 } from '@/lib/db/deals';
 import {
+  knownClient,
   addPhone, contactPhones, createContact, findContactByPhone,
   addObjectContact, mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
   updateContact,
@@ -162,6 +190,8 @@ import { importCatalog, IMPORT_SOURCE } from '@/lib/db/catalog-import';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/errors';
 import { sendGroupMessage } from '@/lib/db/notify';
 import { agentMonths } from '@/lib/db/stats';
+import { weekRace } from '@/lib/db/week-race';
+import { champions, onFire, standings } from '@/lib/race';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -227,6 +257,7 @@ import { priceAdvice } from '@/lib/price-advice';
 import { catalogKindCounts, catalogTrust, trustWorthShowing } from '@/lib/db/catalog';
 import { viewHref } from '@/lib/catalog-params';
 import { statusParts } from '@/lib/object-status';
+import { partnerLabel, partnerWords } from '@/lib/partner-label';
 import { AGENCY_PHONES, agencyLines, agencyPhonesBesides } from '@/lib/agency';
 import {
   decideProposal, proposalByToken, proposalsOf, proposePrice,
@@ -972,6 +1003,127 @@ export default {
       !(await requirementList({ q: 'поисковый' })).rows.some((r) => r.id === searchNeed.id));
     await loginAs(db, anna);
 
+    /* Номер уже в базе. Раньше отказывал индекс, и агент читал «Не
+       получилось» — без причины и без подсказки. */
+    const samePhone = async () => {
+      try {
+        await createRequirement({
+          deal_type: 'rent', client_name: 'Второй Такой Же', client_phone: '+996 555 10 20 35',
+        });
+        return 'завелась';
+      } catch (e) { return (e as Error).message; }
+    };
+    const ownAnswer = await samePhone();
+    check('занятый номер: своему агенту названо, чей он',
+      ownAnswer.includes('уже записан') && ownAnswer.includes('Гульназ'), ownAnswer);
+    await loginAs(db, boris);
+    const foreignAnswer = await samePhone();
+    check('занятый номер: чужому имя клиента не названо',
+      foreignAnswer.includes('уже есть у коллеги') && !foreignAnswer.includes('Гульназ'),
+      foreignAnswer);
+    await loginAs(db, anna);
+    const annaClient = searchNeed.contact_id;
+    const secondNeed = await createRequirement({ deal_type: 'sale', contact_id: annaClient });
+    check('знакомому клиенту вторая потребность заводится',
+      secondNeed.contact_id === annaClient && (await knownClient(annaClient))?.name === 'Гульназ');
+    await loginAs(db, boris);
+    let foreignNeed = 'завелась';
+    try {
+      await createRequirement({ deal_type: 'sale', contact_id: annaClient });
+    } catch (e) { foreignNeed = (e as Error).message; }
+    check('чужого закрытого клиента по ссылке не подставить',
+      foreignNeed === 'Клиент не найден' && (await knownClient(annaClient)) === null, foreignNeed);
+    await loginAs(db, anna);
+    /* «Не заполнено» считает то же, что пишет карточка. */
+    const live = (await requirementList({ perPage: 200 })).rows
+      .filter((r) => r.status !== 'closed' && r.status !== 'lost');
+    const byRule = (word: string | null) => live
+      .filter((r) => (word ? missingTerms(r).includes(word) : missingTerms(r).length > 0))
+      .map((r) => r.id).sort().join();
+    const byQuery = async (gap: string) => (await requirementList({ gap, perPage: 200 })).rows
+      .map((r) => r.id).sort().join();
+    check('отбор «не заполнено» совпадает с тем, что пишет карточка',
+      byRule(null) !== '' && byRule('бюджет') !== byRule('тип')
+        && await byQuery('any') === byRule(null)
+        && await byQuery('budget') === byRule('бюджет')
+        && await byQuery('zone') === byRule('район')
+        && await byQuery('area') === byRule('площадь')
+        && await byQuery('kind') === byRule('тип'));
+    const gapUrl = parseFilters({ gap: 'budget', src: 'me', page: '2' });
+    check('«не заполнено» и «мои» держатся на следующей странице',
+      pageHref('/x', gapUrl, 3) === '/x?gap=budget&src=me&page=3'
+        && parseFilters({ gap: 'чушь' }).gap === null);
+
+    /* CSV и экран — один отбор. Каждое условие обязано что-то отсечь,
+       иначе совпадение ничего не доказывает. */
+    const csvRows = async (qs: string) => {
+      const res = await exportRequirements(
+        new Request(`https://x/cabinet/requirements/export?${qs}`));
+      // Перевод строки внутри кавычек — не новая запись.
+      return (await res.text()).replace(/"(?:[^"]|"")*"/g, '""').trim().split(/\r?\n/).length - 1;
+    };
+    // Одна запись, не похожая на остальные: чужая, на 900 м², в сомах.
+    const oddNeed = secondNeed.id;
+    const asWas = await db.prepare(
+      `select agent_id, area_min, budget_max_minor, budget_currency, kinds
+         from requirements where id = ?`).bind(oddNeed).first<Record<string, unknown>>();
+    const setOdd = (v: Record<string, unknown>) => db.prepare(
+      `update requirements set agent_id = ?, area_min = ?, budget_max_minor = ?,
+              budget_currency = ?, kinds = ? where id = ?`)
+      .bind(v.agent_id, v.area_min, v.budget_max_minor, v.budget_currency, v.kinds, oddNeed).run();
+    await setOdd({ agent_id: boris, area_min: 900, budget_max_minor: 100,
+      budget_currency: 'KGS', kinds: '["land"]' });
+    const everything = (await requirementList({ perPage: 5000 })).total;
+    const wrong: string[] = [];
+    for (const qs of ['bmin=5&cur=KGS', 'amax=50', 'rooms=2', 'kind=none', 'kind=land',
+      'stage=new', 'gap=kind', 'src=me']) {
+      const shown = (await requirementList({
+        ...requirementQuery(parseFilters(Object.fromEntries(new URLSearchParams(qs)))),
+        perPage: 5000,
+      })).total;
+      const filed = await csvRows(qs);
+      if (filed !== shown || shown >= everything) wrong.push(`${qs}: ${filed}/${shown}/${everything}`);
+    }
+    await setOdd(asWas!);
+    check(`CSV потребностей отбирает то же, что экран ${wrong.join('; ')}`, wrong.length === 0);
+    const staged = parseFilters({ stage: 'showing', deal: 'rent' });
+    check('этап держится при листании, сортировке и в CSV',
+      [pageHref('/x', staged, 2), sortHref('/x', staged, 'budget'), exportHref('/x', staged)]
+        .every((h) => h.includes('stage=showing')));
+
+    /* Тёзка: в его карточке — только его потребности. */
+    const twin = await createRequirement({
+      deal_type: 'rent', client_name: 'Гульназ', client_phone: '0555 41 42 43',
+    });
+    const twinNeeds = (await requirementList({ contactId: twin.contact_id })).rows;
+    const annaNeeds = (await requirementList({ contactId: annaClient, perPage: 200 })).rows;
+    check('карточка клиента не смешивает тёзок',
+      twinNeeds.length === 1 && twinNeeds[0].id === twin.id
+        && annaNeeds.some((r) => r.id === secondNeed.id)
+        && annaNeeds.every((r) => r.id !== twin.id));
+    await mergeContacts(annaClient, twin.contact_id);
+    check('и второй клиент не завёлся',
+      (await requirementList({ q: 'Второй Такой Же' })).rows.length === 0);
+
+    /* Номер бывает и в самом тексте заявки: так сделку назвала АТС. Из
+       этого списка живут доска, таблица и выгрузка. */
+    const textNeed = await createRequirement({
+      deal_type: 'rent', contact_id: searchNeed.contact_id,
+      requirements_text: 'витражная мастерская, +996 555 313 233 - Входящий звонок',
+    });
+    const textSeen = async () => (await requirementList({ q: 'витражная' })).rows
+      .find((r) => r.id === textNeed.id)?.requirements_text ?? '';
+    check('своему агенту номер в тексте заявки виден',
+      (await textSeen()).includes('+996 555 313 233'));
+    await loginAs(db, boris);
+    const textHidden = await textSeen();
+    check('чужому номер в тексте скрыт, а слова клиента остаются',
+      textHidden.includes('витражная') && textHidden.includes('номер скрыт')
+        && !/313.?233/.test(textHidden), textHidden);
+    await loginAs(db, anna);
+    check('в самой записи номер цел: скрыт он только при показе',
+      (await requirementCard(textNeed.id))?.requirements_text?.includes('+996 555 313 233') === true);
+
     /* Карточка объекта и инвариант 4. В списке собственник чужого
        объекта был скрыт, а карточка отдавала его имя любому, кто её
        открыл: щелчок по строке обходил запрет. */
@@ -1124,6 +1276,20 @@ export default {
     // мутацией, она так и прошла.
     await createContact({ name: 'абрамов Клиент', phone: '0555 10 20 38' });
     await createContact({ name: 'Яковлев Клиент', phone: '0555 10 20 39' });
+
+    // «Только мои» и «есть в работе»: тот же счёт, что в строках списка.
+    const everyone = (await contactList(null, null, 'desc', 1, null, 5000)).rows;
+    const contactIds = (l: Array<{ id: string }>) => l.map((c) => c.id).sort().join();
+    const picks = async (only: { mine?: boolean; open?: boolean }) =>
+      contactIds((await contactList(null, null, 'desc', 1, null, 5000, only)).rows);
+    check('отбор контактов «только мои» и «есть в работе» совпадает со строками',
+      await picks({ mine: true }) === contactIds(everyone.filter((c) => c.mine))
+        && await picks({ open: true }) === contactIds(everyone.filter((c) => c.open_requirements > 0))
+        && await picks({ mine: true, open: true })
+          === contactIds(everyone.filter((c) => c.mine && c.open_requirements > 0)),
+      `ВСЕГО/МОИ/В РАБОТЕ ${everyone.length}/${everyone.filter((c) => c.mine).length}/${everyone.filter((c) => c.open_requirements > 0).length}`);
+    check('отбор контактов держится при листании и в CSV',
+      pageHref('/x', parseFilters({ src: 'me', open: '1' }), 2) === '/x?open=1&src=me&page=2');
 
     const order = (await contactList(null, 'name', 'asc')).rows.map((c) => c.name);
     const abramov = order.indexOf('абрамов Клиент');
@@ -1490,6 +1656,58 @@ export default {
     // Объявления рынка убираются: иначе их порог отсекал бы заявки
     // следующих разделов, где речь не о деньгах вовсе.
     await db.prepare(`delete from market_listings where source_id like 'src-%'`).run();
+
+    // -----------------------------------------------------------------
+    // Администратор убирает свободные заявки в архив
+    // -----------------------------------------------------------------
+    {
+      const cleaner = await seedAgent(db, 'archive-admin', 'admin');
+      const helper = await seedAgent(db, 'archive-agent', 'agent');
+      const stale = await submitRequest({ phone: '0555 41 00 01', deal: 'rent' });
+      const taken = await submitRequest({ phone: '0555 41 00 02', deal: 'rent' });
+      const rowOf = (id: string) => db.prepare(
+        'select status, agent_id, archive_reason from requests where id = ?',
+      ).bind(id).first<{ status: string; agent_id: string | null; archive_reason: string | null }>();
+
+      await loginAs(db, helper);
+      await throws('агент свободную заявку не закрывает',
+        () => archiveRequest(stale, 'overdue'), Forbidden);
+      await takeRequest(taken);
+
+      await loginAs(db, cleaner);
+      const freeBefore = (await requestCounts()).free;
+      await archiveRequest(stale, 'found_self');
+      const gone = await rowOf(stale);
+      check('закрытая админом заявка ушла в архив с причиной',
+        gone?.status === 'expired' && gone.archive_reason === 'found_self', JSON.stringify(gone));
+      check('и ни на кого не записана', gone?.agent_id === null);
+      check('счётчик свободных уменьшился', (await requestCounts()).free === freeBefore - 1);
+      check('она видна среди закрытых',
+        (await requestFeed('closed')).rows.some((r) => r.id === stale));
+      check('и бот о ней не напоминает',
+        !((await unclaimedRequests(0, new Date(Date.now() + 1000)))?.request_ids ?? []).includes(stale));
+
+      await throws('взятую заявку из-под агента не убрать',
+        () => archiveRequest(taken, 'overdue'), Conflict);
+      check('она осталась у агента', (await rowOf(taken))?.agent_id === helper);
+      await throws('без известной причины не закрыть',
+        () => archiveRequest(stale, 'toString' as never), Invalid);
+
+      await loginAs(db, helper);
+      await throws('агент из архива не возвращает', () => restoreRequest(stale), Forbidden);
+      await loginAs(db, cleaner);
+      await restoreRequest(stale);
+      const back = await rowOf(stale);
+      check('возврат из архива делает заявку свободной',
+        back?.status === 'new' && back.archive_reason === null, JSON.stringify(back));
+      await throws('взятую возвратом не отнять', () => restoreRequest(taken), Conflict);
+
+      await db.prepare('delete from requests where id in (?, ?)').bind(stale, taken).run();
+      // Вместе с журналом: иначе сторож сочтёт их пропавшими.
+      await db.prepare('delete from audit_log where entity_id in (?, ?)').bind(stale, taken).run();
+      await db.prepare(`update agents set status = 'blocked' where id in (?, ?)`).bind(cleaner, helper).run();
+      await loginAs(db, anna);
+    }
 
     // -----------------------------------------------------------------
     // Застоявшаяся заявка: бот пишет агенту, который её взял
@@ -1882,6 +2100,27 @@ export default {
     check('в выгрузке есть свой контакт', exported.includes('Пётр Петров'));
     check('а чужого в выгрузке нет', !exported.includes('Клиент Бориса'));
 
+    // База переросла прежний предел в 5000: файл обязан быть полным.
+    await db.prepare(
+      `with recursive n(i) as (select 1 union all select i + 1 from n where i < 5200)
+       insert into contacts (id, kind, name, search_text, owner_agent_id, created_at, updated_at)
+       select 'bulk-' || i, 'person', 'Массовый ' || i, 'массовый ' || i, ?,
+              '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z' from n`,
+    ).bind(anna).run();
+    const bulk = await (await exportContacts(
+      new Request('https://liberterra.kg/cabinet/contacts/export?q=массовый'),
+    )).text();
+    await db.prepare(`delete from contacts where id like 'bulk-%'`).run();
+    check('в файл попадает больше пяти тысяч строк',
+      bulk.split('Массовый ').length - 1 === 5200, String(bulk.split('Массовый ').length - 1));
+    const year = { 'cache-control': 'public, max-age=31536000, immutable' };
+    check('файл сборки хранится год, а его отсутствие браузер не запоминает',
+      assetReply(new Response('css', { headers: year })).headers.get('cache-control') === year['cache-control']
+        && assetReply(new Response(null, { status: 404, headers: year })).headers.get('cache-control') === 'no-store');
+    check('список длиннее предела — отказ словами, а не обрезанный файл',
+      tooLong({ rows: [1], total: 1 }) === null
+        && tooLong({ rows: [1], total: 2 })?.status === 400);
+
     resetCookies();
     const refused = await exportContacts(
       new Request('https://liberterra.kg/cabinet/contacts/export'),
@@ -1949,6 +2188,9 @@ export default {
 
     await loginAs(db, anna);
     const match = await createMatch(forSale.id, need.id);
+    check('подбор в карточке объекта знает валюту бюджета',
+      (await objectMatches(forSale.id)).find((m) => m.match_id === match.id)?.budget_currency
+        === (await requirementCard(need.id))?.budget_currency);
     check('инв.3: closing-агент берётся из потребности, а не из того, кто нажал',
       match.closing_agent_id === boris,
       `вышло ${match.closing_agent_id === anna ? 'Анна' : match.closing_agent_id}`);
@@ -2182,6 +2424,169 @@ export default {
       ).bind(crypto.randomUUID(), forSale.id, noBot, 'без бота', soon, iso(), iso()).run();
       check('агенту без Telegram сводка не собирается',
         !(await dailyDigests(noon)).some((d) => d.agent_id === noBot));
+
+      /* НЕРАЗОБРАННЫЕ ЗВОНКИ в той же сводке. У звонка нет срока, и в
+         просроченном он не всплывёт, сколько бы ни ждал. */
+      const kl = await seedAgent(db, 'Звонкова');
+      await db.prepare('update agents set telegram_id = 777222 where id = ?').bind(kl).run();
+      const ring = (agent: string, digits: string, opts: {
+        direction?: string; answered?: number; ago?: number; handled?: boolean;
+      } = {}) => {
+        const when = new Date(noon.getTime() - (opts.ago ?? 1) * 86_400_000).toISOString();
+        return db.prepare(
+          `insert into calls (id, external_id, direction, client_phone, client_phone_normalized,
+                              agent_id, answered, started_at, created_at, updated_at, handled_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(crypto.randomUUID(), crypto.randomUUID(), opts.direction ?? 'in',
+          // В базе номер лежит без кода страны — как его пишет normalizePhone.
+          `+${digits}`, digits.slice(3), agent, opts.answered ?? 0, when, when, when,
+          opts.handled ? when : null).run();
+      };
+      const digestOf = async (id: string) =>
+        (await dailyDigests(noon)).find((d) => d.agent_id === id)?.body ?? '';
+
+      check('нет ни звонков, ни дел — нет и сводки', (await digestOf(kl)) === '');
+
+      await ring(kl, '996770000001', { ago: 3 });
+      await ring(kl, '996770000001', { ago: 2 });
+      await ring(kl, '996770000002', { answered: 1 });
+      await ring(kl, '996770000003', { handled: true });
+      await ring(sv, '996770000004');
+      const known = await createContact({ name: 'Знакомый', phone: '+996770000005', roles: ['client'] });
+      await ring(kl, '996770000005');
+
+      const calls = await digestOf(kl);
+      check('звонки приходят и тому, у кого дел нет', calls.includes('Неразобранные звонки (2)'), calls);
+      check('два звонка с одного номера — одна строка',
+        calls.split('+996 770 00 00 01').length === 2 && calls.includes('2 звонка'), calls);
+      check('пропущенный назван пропущенным, и давность видна',
+        calls.includes('без ответа: 1') && calls.includes('ждёт 3 дня'), calls);
+      check('не дозвонившийся стоит выше того, с кем говорили',
+        calls.indexOf('00 00 01') < calls.indexOf('00 00 02'), calls);
+      check('разобранный, чужой и знакомый номер в сводку не идут',
+        !/00 0[345]/.test(calls), `${known.id} ${calls}`);
+      check('и есть ссылка на разбор', calls.includes('/cabinet/funnels?f=calls'), calls);
+
+      /* ДЛИНА. Telegram отказывает сообщению длиннее 4096 знаков целиком:
+         агент со 170 просроченными не получил ни одной сводки. */
+      for (let i = 0; i < 60; i++) await ring(kl, `99677100${1000 + i}`);
+      for (let i = 0; i < 180; i++) {
+        await db.prepare(
+          `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                                   due_at, done, is_shared, created_at, updated_at)
+           values (?, 'task', 'object', ?, ?, ?, ?, 0, 1, ?, ?)`,
+        ).bind(crypto.randomUUID(), forSale.id, kl, `дело ${i} ${'очень длинный текст '.repeat(30)}`,
+          i < 160 ? late : soon, iso(), iso()).run();
+      }
+      const long = await digestOf(kl);
+      check('длинная сводка помещается в сообщение Telegram',
+        long.length > 0 && long.length <= DIGEST_MAX + 100, String(long.length));
+      check('и честно называет полные числа',
+        long.includes('Неразобранные звонки (62)') && long.includes('…и ещё 57')
+        && long.includes('Сегодня (20)'), long);
+
+      /* ПРОЧИТАЛ ЛИ. Галочек Telegram боту не показывает — отмечает агент. */
+      const today = bishkekDay();
+      const rowOf = async (name: string) =>
+        (await teamDigest(today)).split('\n').find((l) => l.startsWith(name)) ?? '';
+
+      await markDigestFailed([{ agent_id: kl, error: 'Telegram ответил 400' }]);
+      check('недоставленная сводка видна администратору', (await rowOf('Звонкова')).includes('не дошла'),
+        await teamDigest(today));
+      check('и повторный прогон её не считает отправленной',
+        (await dailyDigests(noon)).some((d) => d.agent_id === kl));
+      await markDigestSent([kl]);
+      check('доставлена, но не отмечена', (await rowOf('Звонкова')).includes('ещё не отметил'));
+      check('чужой Telegram отметку не ставит', (await markDigestRead(999999, today)) === null);
+      const read = await markDigestRead(777222, today);
+      const again = await markDigestRead(777222, today);
+      check('первое нажатие отмечает, второе время не сдвигает',
+        read?.first === true && again?.first === false && again.at === read.at);
+      check('администратор видит, что прочитано', (await rowOf('Звонкова')).includes('прочитал в'));
+      check('без Telegram — так и сказано', (await rowOf('Безбота')).includes('Telegram не привязан'),
+        await teamDigest(today));
+
+      await db.prepare(
+        `update calls set handled_at = ?, handled_by = ?, handled_as = 'skip'
+          where client_phone_normalized = '770000001'`,
+      ).bind(iso(), kl).run();
+      const team = await teamDigest(today);
+      check('разобранное сегодня посчитано', /Звонкова[^]*?сегодня: 1 звонок/.test(team), team);
+      check('номеров клиентов в сводке по команде нет', !/77000|\+996/.test(team), team);
+      const klDay = (await teamDay(today)).people.find((p) => p.id === kl);
+      check('дашборд и бот берут одни числа',
+        klDay?.callsToday === 1 && klDay.state.text.startsWith('прочитал')
+        && team.includes(`ждёт: ${klDay.calls} `), JSON.stringify(klDay));
+
+      // Нажал раньше, чем дошла отметка об отправке, — прочтение не теряется.
+      await db.prepare('delete from digest_sent where agent_id = ?').bind(kl).run();
+      await markDigestRead(777222, today);
+      await markDigestSent([kl]);
+      check('быстрое нажатие не теряется', (await rowOf('Звонкова')).includes('прочитал в'));
+
+      /* НАПОМНИТЬ ПОЗЖЕ. */
+      await db.prepare('delete from digest_sent where agent_id = ?').bind(kl).run();
+      await markDigestSent([kl]);
+      const inHour = new Date(Date.now() + 3600_000).toISOString();
+      check('чужой Telegram ничего не откладывает',
+        (await remindDigestAt(999999, today, inHour)) === false);
+      check('агент отложил', (await remindDigestAt(777222, today, inHour)) === true);
+      check('и администратор это видит', (await rowOf('Звонкова')).includes('отложил до'),
+        await rowOf('Звонкова'));
+      check('раньше срока не напоминаем', (await takeDueReminders()).length === 0);
+      const later = new Date(Date.now() + 2 * 3600_000).toISOString();
+      const due = await takeDueReminders(later);
+      check('в срок — напоминаем ему одному',
+        due.length === 1 && due[0].agent_id === kl && Number(due[0].telegram_id) === 777222,
+        JSON.stringify(due));
+      check('и ровно один раз', (await takeDueReminders(later)).length === 0);
+      const repeat = await dailyDigests(noon, kl);
+      check('напоминание собирается, хотя утренняя сводка уже ушла',
+        repeat.length === 1 && repeat[0].agent_id === kl && repeat[0].body.includes('Напоминаю'));
+      check('после напоминания отметки всё ещё нет',
+        (await rowOf('Звонкова')).includes('напомнили в'), await rowOf('Звонкова'));
+      await remindDigestAt(777222, today, inHour);
+      await markDigestRead(777222, today);
+      check('прочитал, но напоминание осталось',
+        (await digestMarks(777222, today))?.remind_at === inHour
+        && (await rowOf('Звонкова')).includes('просил напомнить'), await rowOf('Звонкова'));
+
+      const d = '2026-12-29';
+      const nine = new Date('2026-12-29T09:10:00+06:00');
+      const says = (t: string) => parseTime(t, d, nine);
+      check('время понимается, как его пишут',
+        ['14:30', '14.30', '14 30', '1430', 'в 14:30'].every((t) => says(t) === '2026-12-29T08:30:00.000Z')
+        && says('9') === '2026-12-29T03:00:00.000Z'
+        && says('в 15 часов') === '2026-12-29T09:00:00.000Z'
+        && says('через 2 часа') === '2026-12-29T05:10:00.000Z'
+        && says('через час') === '2026-12-29T04:10:00.000Z'
+        && says('через 40 минут') === '2026-12-29T03:50:00.000Z'
+        && says('через полчаса') === '2026-12-29T03:40:00.000Z');
+      check('непонятное не угадывается',
+        ['потом', '25:00', '14:75', 'завтра в 9', '', '+996700123456'].every((t) => says(t) === null));
+      check('прошедшее время и чужой день отклоняются',
+        timeProblem(says('9') as string, d, nine)?.includes('прошло') === true
+        && timeProblem(says('через 20 часов') as string, d, nine)?.includes('только сегодня') === true
+        && timeProblem(says('14:30') as string, d, new Date('2026-12-30T09:10:00+06:00'))?.includes('прошлый') === true
+        && timeProblem(says('14:30') as string, d, nine) === null);
+      check('вопрос узнаётся по ответу, и повторный тоже',
+        askedDay(askTime(d)) === d && askedDay(`Не понял время.\n${askTime(d)}`) === d
+        && askedDay('Во сколько встреча?') === null);
+      const menu = laterButtons(d, nine);
+      check('готовые времена — впереди и разбираются обратно',
+        menu[0].map((b) => b.text).join() === '10:15,12:00,14:00,16:00'
+        && menu.flat().every((b) => digestAction(b.data) !== null), JSON.stringify(menu));
+      check('поздно вечером остаётся только своё время',
+        laterButtons(d, new Date('2026-12-29T23:20:00+06:00')).length === 1);
+
+      await keepTeamDigest(777222, today, 5);
+      check('не администратору сводка по команде не обновляется',
+        !(await teamDigestMessages(today)).some((m) => m.chat_id === 777222));
+      await db.prepare('delete from team_digest').run();
+
+      // Прибрать за собой: дальше прогон считает звонки и просроченное.
+      await db.prepare("delete from calls where client_phone_normalized like '7700000%' or client_phone_normalized like '77100%'").run();
+      await db.prepare('delete from activities where agent_id = ?').bind(kl).run();
     }
 
     /* КОМИССИЯ НА ЗАЯВКЕ. Сделка отдельной сущностью у агентства не
@@ -2234,6 +2639,18 @@ export default {
       const dash = await dashboard('team', 'month');
       check('комиссия с заявки попала в факт дашборда',
         dash.fee.fact >= 250, `факт ${dash.fee.fact}`);
+
+      /* Круг звонков. В «Откуда приходят» считаются только входящие —
+         запрос теперь отдаёт и исходящие, и без отбора они молча
+         попали бы в источники обращений. */
+      check('источник «звонки» совпадает со входящими на круге',
+        dash.sources[2].n === dash.dial.totalIn,
+        `источник ${dash.sources[2].n}, круг ${dash.dial.totalIn}`);
+      /* Здесь спрашивает обычный агент. Команду он попросил, но видеть
+         чужие звонки ему нельзя, даже когда своих нет. */
+      check('агенту круг чужих звонков не показан',
+        !dash.isAdmin && dash.mode === 'mine' && dash.dial.whose === 'mine',
+        `режим ${dash.mode}, круг ${dash.dial.whose}`);
 
       /* Выработку по агентам отдельно не проверяем: она складывается
          из того же массива, что и факт, но видна только админу, а
@@ -2475,6 +2892,14 @@ export default {
     // Админ может всё это, и последнего админа не разжаловать.
     await db.prepare(`update agents set role = 'admin' where id = ?`).bind(anna).run();
     await loginAs(db, anna);
+    // Администратор видит всех, поэтому «только мои» обязано отсечь чужих.
+    const adminAll = (await contactList(null, null, 'desc', 1, null, 5000)).rows;
+    const adminMine = (await contactList(null, null, 'desc', 1, null, 5000, { mine: true })).rows;
+    check('«только мои» у администратора отсекает чужие контакты',
+      adminMine.length > 0 && adminMine.length < adminAll.length
+        && adminMine.every((c) => c.mine)
+        && adminMine.length === adminAll.filter((c) => c.mine).length,
+      `${adminMine.length}/${adminAll.length}`);
     const approved = await approveAgent(newcomer.id);
     check('админ одобряет агента', approved.status === 'approved');
 
@@ -3253,16 +3678,48 @@ export default {
       check('валюта — валюта объекта', mine.get(flat.id)?.currency === 'KGS');
       check('без договора доли нет: делить нечего', !mine.has(noDeal.id));
 
-      // Условие не названо — половина комиссии: аренда, комиссия 50 000.
+      // Условие не названо: аренда, комиссия 50 000.
       const half = await createObject({
         kind: 'flat', deal_type: 'rent', address: 'Соброкеридж, половина',
         price_minor: 100_000_00, currency: 'KGS',
       });
       await createMandate({ object_id: half.id, kind: 'non_exclusive' });
       const halfOffer = (await partnerOffers([half.id])).get(half.id);
-      check('процент не назван — половина комиссии, 25 000',
-        halfOffer?.rate === null && halfOffer?.amount === 25_000,
+      check('условие не названо — витрина не обещает половину за агента',
+        halfOffer?.named === false && halfOffer.amount === null,
         JSON.stringify(halfOffer ?? null));
+
+      // Условие суммой: от цены не зависит и вытесняет процент.
+      const halfMandate = (await activeMandateOf(half.id))!;
+      await setMandateTerms(halfMandate.id, { partner_rate: 10, partner_fee_minor: 7_000_00 });
+      const feeOffer = (await partnerOffers([half.id])).get(half.id);
+      check('названа сумма — она и показана, процент не хранится',
+        feeOffer?.named === true && feeOffer.rate === null && feeOffer.amount === 7_000,
+        JSON.stringify(feeOffer ?? null));
+      // Ноль — это ответ, а не сбой; и с пустым полем он не путается.
+      for (const terms of [{ partner_rate: 0 }, { partner_fee_minor: 0 }]) {
+        await setMandateTerms(halfMandate.id, terms);
+        const none = (await partnerOffers([half.id])).get(half.id)!;
+        check(`ноль сказан словами: ${Object.keys(terms)[0]}`,
+          partnerLabel('ru', none) === 'комиссией не делится'
+          && partnerWords({ partner_rate: none.rate, partner_amount: none.amount }, 'KGS')
+            === 'комиссией не делится', JSON.stringify(none));
+      }
+      check('не названо — по-прежнему «не указано», а не ноль',
+        partnerLabel('ru', { named: false, rate: null, amount: null, currency: 'KGS' })
+          === 'партнёру: не указано');
+      await setMandateTerms(halfMandate.id, { partner_fee_minor: 7_000_00 });
+      const feeShares = commissionShares(50_000_00,
+        { priceMinor: 100_000_00, rate: null, fee: 7_000_00 });
+      check('в расчёте сделки партнёру уходит сумма, остальное нам',
+        feeShares.closing === 7_000_00 && feeShares.listing === 43_000_00);
+      await throws('сумма больше цены не принимается',
+        () => setMandateTerms(halfMandate.id, { partner_fee_minor: 100_001_00 }), Invalid);
+      await throws('сумма, которую не прочесть, — отказ, а не «пусто»',
+        () => setMandateTerms(halfMandate.id, { partner_fee_minor: Number.NaN }), Invalid);
+      await updateObject(half.id, { currency: 'USD' });
+      check('сменилась валюта — сумма снята: 7000 сомов не стали долларами',
+        (await partnerOffers([half.id])).get(half.id)?.named === false);
 
       // Главное условие: клиенту этих денег не видно.
       resetCookies();
@@ -3507,6 +3964,10 @@ export default {
       landmark: 'Чүй / Турусбекова',
       description: 'Светлая квартира, Чүй 200, рядом парк. 78 кв.м, 3 комнаты.',
     });
+    // Форма правки читает ориентир из карточки. Пока карточка его не
+    // отдавала, поле было пустым, и любое сохранение стирало его в базе.
+    check('карточка отдаёт ориентир форме правки',
+      (await objectCard(shown.id))?.landmark === 'Чүй / Турусбекова');
     const mhPlace = await mhouseXml('https://liberterra.kg');
     check('на площадку уходит ориентир, а не адрес',
       mhPlace.includes('<address>Чүй / Турусбекова</address>')
@@ -3621,6 +4082,40 @@ export default {
     check('со сроком аренда уходит в фид',
       withTerm.includes(rentNoTerm.id)
       && withTerm.includes('<rental-term>на долгий срок</rental-term>'));
+
+    // ПРИВЕЗЁННОЕ С ПЛОЩАДКИ НАЗАД НЕ УХОДИТ. Объявление, перенесённое
+    // импортом, на house.kg уже стоит: выгрузи его обратно — и у
+    // агентства будет две копии одного объявления. Решение владельца,
+    // 21.12.2026.
+    const broughtIn = await createObject({
+      kind: 'flat', deal_type: 'sale', address: 'Привезённая 4',
+      price_minor: 9_000_000, rooms: 2, area: 60, floor: 3, floors_total: 9,
+      latitude: 42.85, longitude: 74.61,
+      building_type: 'кирпичный', serie: 'элитка',
+      description: 'Перенесено с площадки', photos: ['/photos/i.jpg'],
+      source: HOUSE_SOURCE,
+    });
+    await createMandate({ object_id: broughtIn.id, kind: 'non_exclusive' });
+    await publishObject(broughtIn.id);
+
+    check('привезённое с house.kg в фид не уходит',
+      !(await mhouseXml('https://liberterra.kg')).includes(broughtIn.id));
+    // Пробелов у такой карточки нет — и в этом всё дело: по одному
+    // missingFields кабинет сказал бы «объявление уйдёт на площадки», а
+    // оно не уйдёт, и закрывать агенту нечего.
+    check('и дело не в пробелах: их нет',
+      missingFields({ ...broughtIn, photos: ['/photos/i.jpg'] }).length === 0,
+      JSON.stringify(missingFields({ ...broughtIn, photos: ['/photos/i.jpg'] })));
+    check('список говорит «уже на house.kg», а не «не хватает»',
+      (await objectList({ state: 'published' })).rows
+        .find((r) => r.id === broughtIn.id && r.feed_gaps.length === 0)?.on_house === true);
+    check('а заведённое руками остаётся в фиде',
+      (await mhouseXml('https://liberterra.kg')).includes(rentNoTerm.id));
+    // Убираем за собой совсем, а не в архив: дальше в наборе есть
+    // проверка переноса, и она ищет привезённую карточку запросом по
+    // источнику — чужая строка с тем же источником сбивает её с толку.
+    await withdrawObject(broughtIn.id);
+    await deleteObject(broughtIn.id);
 
     // Без контакта площадка не примет ни одного объявления: фид пустой.
     setEnv({ ...(env as unknown as Record<string, unknown>), FEED_PHONE: '' });
@@ -4072,6 +4567,66 @@ export default {
       toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
         && String(c.body.text).startsWith('✅')));
 
+    /* НОМЕР СПРАШИВАЕТСЯ СРАЗУ.
+       Переписка в боте жива, пока человек в неё заходит. Закроет — и
+       связи с ним нет: Telegram номера боту не отдаёт, ника может не
+       быть, а имя «Гость» ничего не ищет. Так и вышло 25 декабря. */
+    const ask = toTelegram.find((c) => c.method === 'sendMessage'
+      && c.body.chat_id === GUEST_TG);
+    check('у человека просят номер кнопкой, а не словами',
+      (ask?.body.reply_markup as { keyboard?: { request_contact?: boolean }[][] })
+        ?.keyboard?.[0]?.[0]?.request_contact === true);
+
+    // Номер приходит ОТДЕЛЬНЫМ сообщением, позже текста. Без памяти
+    // заявка завелась бы с номером и без единого слова о том, что
+    // человеку нужно.
+    toTelegram.length = 0;
+    await hit(JSON.stringify({
+      message: {
+        message_id: 43, from: { id: GUEST_TG, first_name: 'Гость' },
+        chat: { id: GUEST_TG, type: 'private' },
+        contact: { phone_number: '+996700112233', first_name: 'Гость', user_id: GUEST_TG },
+      },
+    }), 'настоящий-секрет');
+
+    const fromBot = await db.prepare(
+      "select name, phone, wishes, source, status, agent_id from requests where source = 'telegram-бот'",
+    ).all();
+    const row = fromBot.results?.[0] as Record<string, unknown> | undefined;
+    check('заявка завелась в общей ленте', Boolean(row));
+    check('в заявке стоит номер', String(row?.phone).includes('700112233'));
+    check('текст обращения не потерялся между сообщением и номером',
+      String(row?.wishes).includes('не открывается'));
+    check('заявка ничья, пока её не взяли', row?.agent_id === null);
+    check('записка о тексте стёрта вместе с заведением заявки',
+      ((await db.prepare('select count(*) as n from bot_pending').first()) as { n: number })
+        .n === 0);
+    check('человеку сказали, что записали',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).includes('Записали')));
+    check('администратору пришёл номер',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === ADMIN_TG
+        && String(c.body.text).includes('700112233')));
+
+    /* ЧУЖАЯ КАРТОЧКА — НЕ ЗАЯВКА. Переслать контакт друга проще
+       простого, а это номер человека, который нам не писал и согласия
+       не давал. */
+    toTelegram.length = 0;
+    await hit(JSON.stringify({
+      message: {
+        message_id: 44, from: { id: GUEST_TG, first_name: 'Гость' },
+        chat: { id: GUEST_TG, type: 'private' },
+        contact: { phone_number: '+996700999888', first_name: 'Чужой', user_id: 999777 },
+      },
+    }), 'настоящий-секрет');
+    check('чужой контакт в базу не попадает',
+      ((await db.prepare(
+        "select count(*) as n from requests where phone_normalized like '%700999888%'",
+      ).first()) as { n: number }).n === 0);
+    check('и человеку объяснили, почему',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).includes('чужой контакт')));
+
     // Ответ администратора. Узнаётся по метке в сообщении, на которое он
     // отвечает: пересылка от человека со скрытым профилем приходит
     // обезличенной, и отправителя в ней нет.
@@ -4158,6 +4713,8 @@ export default {
     check('«6 мкр», «6 м-н» и «6 микрорайон» — одно место',
       zoneMatch('6 микрорайон', '6 мкр') && zoneMatch('6 микрорайон', '6 м-н')
       && zoneMatch('6 микрорайон', '6микрорайон'));
+    check('недописанный «12 мик» уже находит район',
+      zoneMatch('12 микрорайон', '12 мик') && !zoneMatch('11 микрорайон', '12 мик'));
     check('дефисы и регистр не мешают', zoneMatch('Кок-Жар', 'кокжар'));
     check('чужой район не находится', !zoneMatch('Асанбай', 'джал'));
 
@@ -5006,6 +5563,13 @@ export default {
 
     check('объекты контакта видны владельцу записи',
       (await contactObjects(annaContact.id)).length === 1);
+    const ownedRow = (await contactObjects(annaContact.id))[0]!;
+    const ownedCard = await objectCard(ownedRow.object_id);
+    const ownedMandate = await activeMandateOf(ownedRow.object_id);
+    check('объект в карточке клиента назван своей сделкой и своим договором',
+      ownedRow.deal_type === ownedCard?.deal_type
+        && ownedRow.active_mandate_id === (ownedMandate?.id ?? null),
+      `${ownedRow.deal_type} / ${ownedRow.active_mandate_id}`);
     await loginAs(db, vera);
     check('объекты чужого контакта не видны',
       (await contactObjects(annaContact.id)).length === 0);
@@ -5265,6 +5829,12 @@ export default {
     check('чужая ссылка миниатюры не получает',
       thumbOf('https://чужой.хостинг/1.jpg') === 'https://чужой.хостинг/1.jpg'
       && !isOwnPhoto('https://чужой.хостинг/1.jpg'));
+    // Номер объекта с house.kg не шестнадцатеричный, снимок всё равно наш.
+    const hk = '/photos/objects/hk-20693456a7b0c37ac7aa6-22336938/2400bad0-1c6d-4e28-9ed7-06880636b3a5.webp';
+    check('снимок объекта, пришедшего с house.kg, узнаётся как свой',
+      isOwnPhoto(hk) && thumbOf(hk) === `${hk}@thumb.webp`
+      && photoKey(hk) === hk.slice('/photos/'.length)
+      && !isOwnPhoto('/photos/objects/../2400bad0.webp'));
 
     // Чужие хранилища, которые умеют отдавать мелкий кадр, — просим их об
     // этом адресом. Список объектов тянул 7,5 МБ снимков ради картинок
@@ -5444,31 +6014,31 @@ export default {
     // долей нашей комиссии: «отдаю 1 % с продажи» — это и есть то, как
     // условие звучит на рынке.
     const price = 55_000_000;
-    const onePercent = commissionShares(total, { priceMinor: price, rate: 1 });
+    const onePercent = commissionShares(total, { priceMinor: price, rate: 1, fee: null });
     check('партнёру — названный процент от цены',
       onePercent.closing === 550_000, `вышло ${onePercent.closing}`);
     check('остальное ведущему агенту, и итог сходится',
       (onePercent.listing ?? 0) + (onePercent.closing ?? 0) === onePercent.total);
 
-    const halfPercent = commissionShares(total, { priceMinor: price, rate: 0.5 });
+    const halfPercent = commissionShares(total, { priceMinor: price, rate: 0.5, fee: null });
     check('дробный процент считается, а не округляется до целого',
       halfPercent.closing === 275_000, `вышло ${halfPercent.closing}`);
 
-    const none = commissionShares(total, { priceMinor: price, rate: 0 });
+    const none = commissionShares(total, { priceMinor: price, rate: 0, fee: null });
     check('ноль значит ноль, а не умолчание',
       none.closing === 0 && none.listing === total);
 
     // Обещано больше, чем берём сами: итогом становится обещанное, и у
     // ведущего агента ноль. Отрицательная доля прятала бы ошибку в
     // условиях за арифметикой.
-    const tooMuch = commissionShares(total, { priceMinor: price, rate: 3 });
+    const tooMuch = commissionShares(total, { priceMinor: price, rate: 3, fee: null });
     check('обещанное сверх своей комиссии не даёт отрицательной доли',
       tooMuch.closing === 1_650_000 && tooMuch.listing === 0
       && tooMuch.total === 1_650_000,
       `${tooMuch.listing}/${tooMuch.closing}/${tooMuch.total}`);
 
     check('процент не назван — прежнее правило, пополам',
-      commissionShares(total, { priceMinor: price, rate: null }).closing
+      commissionShares(total, { priceMinor: price, rate: null, fee: null }).closing
         === commissionShares(total).closing);
 
     const odd = commissionTotal('rent', 30_001);
@@ -5648,6 +6218,24 @@ export default {
       const open = await requestFeed('open');
       check('заявка собственника не выпадает из общей ленты свободных',
         open.rows.some((r) => r.id === ownId));
+
+      // Дольше ждущая — выше, хотя она старше; отвеченная — после всех.
+      const setAt = (id: string, at: string, answered: string | null) => db.prepare(
+        'update requests set created_at = ?, first_response_at = ? where id = ?')
+        .bind(at, answered, id).run();
+      const was = await db.prepare(
+        'select id, created_at, first_response_at from requests where id in (?, ?)')
+        .bind(ownId, findId).all<{ id: string; created_at: string; first_response_at: string | null }>();
+      await setAt(findId, '2020-01-01T00:00:00.000Z', null);
+      await setAt(ownId, '2020-01-02T00:00:00.000Z', null);
+      const byWait = (await requestFeed('open')).rows.map((r) => r.id);
+      await setAt(findId, '2020-01-01T00:00:00.000Z', '2020-01-01T00:10:00.000Z');
+      const answeredLast = (await requestFeed('open')).rows.map((r) => r.id);
+      for (const w of was.results) await setAt(w.id, w.created_at, w.first_response_at);
+      check('первой стоит заявка, которая ждёт ответа дольше всех',
+        byWait[0] === findId && byWait[1] === ownId
+          && answeredLast[0] === ownId && answeredLast.at(-1) === findId,
+        JSON.stringify([byWait.slice(0, 3), answeredLast.slice(-2)]));
 
       const counts = await requestCounts();
       check('заявки собственников считаются отдельным числом',
@@ -6040,6 +6628,88 @@ export default {
       listingVerdict(200, '<script type="application/ld+json">{"@type":'
         + '"RealEstateListing"}</script>') === 'live', 'разметка есть');
     check('несуществующий адрес — снято', listingVerdict(404, '') === 'gone', '404');
+    check('страница «Объявление неактивно» — тоже снято',
+      listingVerdict(200, '{"@type":"RealEstateListing","offers":{"availability":'
+        + '"https://schema.org/OutOfStock"}}') === 'gone');
+
+    // --- Сверка своих объектов с house.kg -----------------------------
+    {
+      const keepFetch = globalThis.fetch;
+      const watcher = await seedAgent(db, 'watcher');
+      const past = '2026-12-01T00:00:00.000Z';
+      const put = async (n: string, state: string, cents: number, cur: string, source: string | null = HOUSE_SOURCE) => {
+        const id = `hk-abc${n}-10${n}`;
+        await db.prepare(
+          `insert into objects (id, kind, deal_type, address, price_minor, currency, publication_state,
+                                published_at, actual_at, source, created_by_agent_id, created_at, updated_at)
+           values (?, 'flat', 'sale', 'Сверочная 1', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(id, cents, cur, state, past, past, source, watcher, past, past).run();
+        return id;
+      };
+      // Как на площадке: данные кусками, рядом чужое похожее с другой ценой.
+      const pageOf = (id: string, live: boolean, usd: number, kgs: number, cur: 1 | 2) => {
+        const own = id.slice(3);
+        const q = (t: string) => t.replace(/"/g, '\\"');
+        return `<script type="application/ld+json">{"@type":"RealEstateListing","offers":{"price":${kgs},`
+          + `"availability":"https://schema.org/${live ? 'InStock' : 'OutOfStock'}"}}</script>`
+          + '<script>self.__next_f.push([1,"' + q(`{"slug":"${own}","currency_id":${cur},"status":1,"pri`)
+          + '"])</script><script>self.__next_f.push([1,"'
+          + q(`ces":[{"id":1,"price":${kgs},"m2_price":1},{"id":2,"price":${usd},"m2_price":2}]},`
+            + '{"slug":"ffff-999","currency_id":1,"prices":[{"id":1,"price":5},{"id":2,"price":6}]}') + '"])</script>';
+      };
+      check('цена читается своя, а не похожего объявления, и валюта продавца',
+        JSON.stringify(offerOf(pageOf('hk-abc0-100', true, 260000, 22776000, 2), 'abc0-100'))
+          === '{"kgs":2277600000,"usd":26000000,"currency":"USD"}',
+        JSON.stringify(offerOf(pageOf('hk-abc0-100', true, 260000, 22776000, 2), 'abc0-100')));
+
+      const same = await put('1', 'published', 9_000_000, 'USD');
+      const off = await put('2', 'published', 9_000_000, 'USD');
+      const cheaper = await put('3', 'published', 8_900_000, 'USD');
+      const near = await put('4', 'published', 35_040_000, 'KGS');
+      const up = await put('5', 'withdrawn', 9_000_000, 'USD');
+      const mute = await put('6', 'published', 9_000_000, 'USD');
+      const own = await put('7', 'published', 9_000_000, 'USD', null);
+      const draft = await put('8', 'draft', 9_000_000, 'USD');
+      const pages: Record<string, string> = {
+        [same]: pageOf(same, true, 90000, 7884000, 2),
+        [off]: pageOf(off, false, 90000, 7884000, 2),
+        [cheaper]: pageOf(cheaper, true, 90000, 7884000, 2),
+        [near]: pageOf(near, true, 4000, 350640, 2),
+        [up]: pageOf(up, true, 90000, 7884000, 2),
+      };
+      const asked: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const id = `hk-${String(input).split('/').pop()}`;
+        asked.push(id);
+        return pages[id] ? new Response(pages[id]) : new Response('', { status: 503 });
+      }) as typeof fetch;
+      const seen = await watchHouse(100);
+      const again = await watchHouse(100);
+      globalThis.fetch = keepFetch;
+      check('сверяются опубликованные и снятые, черновики и заведённые у нас — нет',
+        [same, off, cheaper, near, up, mute].every((id) => asked.includes(id))
+        && !asked.includes(own) && !asked.includes(draft) && seen.asked === asked.length,
+        JSON.stringify([seen, asked]));
+      check('второй раз за сутки страницы не спрашиваются', again.asked === 0);
+
+      const gaps = async () => Object.fromEntries((await db.prepare(
+        `select o.id, ${HOUSE_GAP} as gap from objects o where o.address = 'Сверочная 1'`,
+      ).all<{ id: string; gap: string | null }>()).results.map((r) => [r.id, r.gap]));
+      const g = await gaps();
+      check('расхождение названо верно, пересчёт по курсу и молчание площадки — не расхождение',
+        g[same] === null && g[off] === 'off' && g[cheaper] === 'price' && g[near] === null
+        && g[up] === 'up' && g[mute] === null && g[draft] === null, JSON.stringify(g));
+      check('фильтр списка показывает ровно их',
+        (await objectList({ view: 'all', house: true, perPage: 200 })).rows
+          .filter((r) => r.address.startsWith('Сверочная')).map((r) => r.id).sort().join()
+          === [off, cheaper, up].sort().join());
+      await db.prepare('update objects set actual_at = ? where id = ?').bind(iso(), off).run();
+      check('агент подтвердил после снятия — больше не напоминаем', (await gaps())[off] === null);
+      await db.prepare("delete from objects where address = 'Сверочная 1'").run();
+      check('сверка уходит вместе с объектом',
+        (await db.prepare("select count(*) as n from house_checks where object_id like 'hk-abc%'")
+          .first<{ n: number }>())?.n === 0);
+    }
     check('чужая неполадка не ответ про объявление',
       listingVerdict(500, '') === 'unknown' && listingVerdict(403, '') === 'unknown',
       'пятисотый и 403 — неизвестность, а не удаление');
@@ -6373,7 +7043,7 @@ export default {
     const comp = (priceMinor: number, area: number, rooms = 2): Comparable => ({
       id: crypto.randomUUID(), url: 'https://www.house.kg/details/x',
       priceMinor, area, rooms, address: null, sellerKind: 'unknown', bumpedAt: null,
-      postedAt: null, firstSeenAt: null, dropPercent: 0, risePercent: 0,
+      postedAt: null, firstSeenAt: null, dropPercent: 0, risePercent: 0, floor: null, condition: null, novelty: null, year: null, place: null,
     });
 
     check('медиана берёт середину, а не среднее',
@@ -6470,6 +7140,88 @@ export default {
       noZone.valuation?.basis.widening === 'без района'
       && noZone.valuation?.basis.count === 12,
       JSON.stringify(noZone.valuation?.basis));
+
+    // Этаж, состояние и возраст дома.
+    {
+      // Описание — как у площадки: кавычки внутри текста экранированы дважды.
+      const page = (slug: string, cond: string, serie: string, year: string) => JSON.stringify(
+        `{"slug":"${slug}","serie":${serie},"material":null,"year":${year},"condition":${cond},`
+        + `"description":${JSON.stringify('врёт: "condition":1, "micro_district":5,')},`
+        + '"district":5,"micro_district":122}',
+      ).slice(1, -1);
+      const raw = `<script>self.__next_f.push([1,"${page('aa11-1', '9', '11', '2027')}`
+        + `${page('bb22-2', 'null', '9', '2024')}"])</script>`;
+      // Площадка режет данные посреди слова: рвём внутри «condition».
+      const cut = raw.indexOf('condition') + 4;
+      const torn = raw.slice(0, cut) + '"])</script><script>self.__next_f.push([1,"' + raw.slice(cut);
+      const attrs = attrsOf(torn);
+      check('коды состояния, серии и года читаются и через разрыв данных',
+        JSON.stringify(attrs.get('aa11-1')) === '{"condition":9,"serie":11,"year":2027,"place":122}',
+        JSON.stringify([...attrs]));
+      check('слова продавца в описании за состояние не принимаются',
+        attrs.get('bb22-2')?.condition === null, JSON.stringify(attrs.get('bb22-2')));
+      const y26 = new Date('2026-12-28T00:00:00Z');
+      check('новый дом — по году, старая серия — вторичка при любом годе',
+        noveltyOf(2028, 11, y26) === 'new' && noveltyOf(2021, null, y26) === 'new'
+        && noveltyOf(2020, 11, y26) === 'old' && noveltyOf(2024, 9, y26) === 'old'
+        && noveltyOf(null, 2, y26) === 'old' && noveltyOf(null, 11, y26) === null);
+      check('не достроенное — ни ремонт, ни ПСО',
+        conditionOf(8) === null && conditionOf(9) === 'shell' && conditionOf(2) === 'repair');
+      check('первый этаж сравнивается только с первым',
+        sameFloor(1, 1) && !sameFloor(1, 2) && !sameFloor(2, 1) && sameFloor(5, 7)
+        && !sameFloor(5, 8) && !sameFloor(5, null));
+
+      await seedMarket(6, 'sale', 'flat', 'Талас', 40000, 3480000, 60, 2, 'Псошная 1', null, iso());
+      await seedMarket(6, 'sale', 'flat', 'Талас', 80000, 6960000, 60, 2, 'Ремонтная 1', null, iso());
+      await seedMarket(1, 'sale', 'flat', 'Талас', 107, 9309, 60, 2, 'Ремонтная 1', null, iso());
+      await db.prepare(`update market_listings set condition_code = 9, build_year = 2027, serie_code = 11, floor = 5 where address = 'Псошная 1'`).run();
+      await db.prepare(`update market_listings set condition_code = 3, serie_code = 9, floor = 1 where address = 'Ремонтная 1'`).run();
+      const ask = (more: Partial<Parameters<typeof estimate>[0]>) => estimate({
+        deal: 'sale', kind: 'flat', city: 'Талас', zone: null, rooms: 2, area: 60,
+        currency: 'USD', period: null, ...more,
+      });
+      const shell = await ask({ condition: 'shell' });
+      const repair = await ask({ condition: 'repair' });
+      check('ПСО оценивается по ПСО, ремонт — по ремонту',
+        (shell.valuation?.midMinor ?? 0) < 45_000_00 && (repair.valuation?.midMinor ?? 0) > 75_000_00,
+        JSON.stringify([shell.valuation?.midMinor, repair.valuation?.midMinor]));
+      check('квартира за 107 долларов в счёт и в список не идёт',
+        repair.valuation?.basis.count === 6
+        && repair.valuation.used.every((c) => c.priceMinor > 1000_00),
+        JSON.stringify(repair.valuation?.basis));
+      const fresh = await ask({ novelty: 'new', floor: 6 });
+      check('новый дом и этаж отбирают вместе',
+        fresh.valuation?.basis.count === 6 && fresh.valuation.basis.relaxed.length === 0,
+        JSON.stringify(fresh.valuation?.basis));
+      const high = await ask({ condition: 'shell', floor: 15 });
+      check('этаж уступает первым, и это названо',
+        high.valuation?.basis.relaxed.join() === 'этаж' && high.valuation.basis.count === 6,
+        JSON.stringify(high.valuation?.basis));
+      // Место из списка и его соседи.
+      const mall = placePick('122');
+      check('у места из списка есть соседи, и «Азия Молл» — рядом с Госрегистром',
+        mall?.name === 'Азия Молл' && mall.near.some((p) => p.id === 96)
+        && !mall.near.some((p) => p.id === 145), JSON.stringify(mall?.near.map((p) => p.name)));
+      check('выдуманное место не принимается', placePick('9999') === null && placePick('x') === null
+        && placePick('d5')?.codes.has(122) === true);
+      await db.prepare(`update market_listings set place_code = 122 where address = 'Псошная 1'`).run();
+      await db.prepare(`update market_listings set place_code = 96 where address = 'Ремонтная 1'`).run();
+      const here = await ask({ place: mall });
+      check('оценка по месту берёт только его',
+        here.valuation?.basis.widening === 'точно' && here.valuation.basis.count === 6
+        && here.valuation.midMinor < 45_000_00, JSON.stringify(here.valuation?.basis));
+      const next = await ask({ place: mall, condition: 'repair' });
+      check('не хватило в месте — берутся соседние, и это названо',
+        next.valuation?.basis.widening === 'соседние' && next.valuation.basis.count === 6,
+        JSON.stringify(next.valuation?.basis));
+      const afar = await ask({ place: placePick('145') });
+      check('далёкое место соседями не прикидывается',
+        afar.valuation?.basis.widening === 'без района', JSON.stringify(afar.valuation?.basis));
+
+      const none = await ask({ condition: 'shell', novelty: 'old' });
+      check('несовместимые условия не молчат о снятом',
+        (none.valuation?.basis.relaxed.length ?? 0) > 0, JSON.stringify(none.valuation?.basis));
+    }
 
     // Посуточная аренда не должна попадать в месячную оценку.
     await seedMarket(6, 'rent', 'flat', 'Ош', null, 60000, 50, 2, 'Асанбай 1', 'month', iso());
@@ -6902,8 +7654,32 @@ export default {
       address: 'Медерова 44/2', city: 'Бишкек',
       sellerKind: 'agency', sellerName: 'Liberterra',
       views: 10, favorites: 1, bumped: false, bumpedText: null,
-      marketNote: null, kind: 'flat',
+      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027, place: 122 },
     }], () => null);
+
+    {
+      const card = {
+        sourceId: 'своё-1', url: 'https://www.house.kg/details/своё-1',
+        rooms: 2, area: 58, floor: 3, floorsTotal: 9,
+        priceUsd: 72_000, priceKgs: null, period: null,
+        address: 'Медерова 44/2', city: 'Бишкек',
+        sellerKind: 'agency' as const, sellerName: 'Liberterra',
+        views: 10, favorites: 1, bumped: false, bumpedText: null,
+        marketNote: null, kind: 'flat' as const,
+        attrs: { condition: 3, serie: null, year: null, place: null },
+      };
+      const kept = () => db.prepare(
+        `select condition_code as c, serie_code as s, build_year as y, place_code as p
+           from market_listings where source_id = 'своё-1'`,
+      ).first<{ c: number; s: number; y: number; p: number }>();
+      const was = await kept();
+      check('коды состояния, серии и года записаны',
+        was?.c === 9 && was.s === 11 && was.y === 2027 && was.p === 122, JSON.stringify(was));
+      await saveCards('sale', 'flat', 'Бишкек', [card], () => null);
+      const next = await kept();
+      check('новое обновляется, непрочитанное прежнее не стирает',
+        next?.c === 3 && next.s === 11 && next.y === 2027 && next.p === 122, JSON.stringify(next));
+    }
 
     // Чужое объявление рядом: перенос обязан взять ТОЛЬКО своё. Возьми он
     // чужое — агентство завело бы в свой каталог объект, которого не
@@ -6915,7 +7691,7 @@ export default {
       address: 'Чужая 1', city: 'Бишкек',
       sellerKind: 'agency', sellerName: 'Этажи',
       views: 3, favorites: 0, bumped: false, bumpedText: null,
-      marketNote: null, kind: 'flat',
+      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027, place: 122 },
     }], () => null);
 
     // Описание, снимки и координаты в выдаче поиска не показаны — за ними
@@ -6957,7 +7733,7 @@ export default {
     const movedRow = await db.prepare(
       `select id, kind, deal_type, address, city, rooms, area, floor, floors_total,
               price_minor, currency, description, photos, latitude, longitude,
-              region, source, publication_state, published_at
+              region, source, publication_state, published_at, zone, search_text
          from objects where source = ?`,
     ).bind(HOUSE_SOURCE).first<Record<string, unknown>>();
 
@@ -6989,6 +7765,36 @@ export default {
     // выгрузка. Без него объявление в фид не идёт.
     check('регион выведен из города',
       movedRow?.region === 'Чуйская область / Бишкек', String(movedRow?.region));
+    check('район заполнен по коду места и находится поиском',
+      movedRow?.zone === 'Азия Молл' && String(movedRow?.search_text).includes('азия молл'),
+      JSON.stringify([movedRow?.zone, movedRow?.search_text]));
+    check('названия мест — те же, что в фильтре',
+      [10, 16, 205, 11, 66, 44, 35, 23, 145, 53, null, 99999].map(zoneOfPlace).join('|')
+        === '12 микрорайон|Кок-Жар|Кок-Жар|Асанбай|Нижний Джал|Верхний Джал|Аламедин-1|Достук|Магистраль|Рабочий городок||',
+      [10, 16, 205, 11, 66, 44, 35, 23, 145, 53, null, 99999].map(zoneOfPlace).join('|'));
+    check('село приводится к одному написанию, незнакомое остаётся как есть',
+      cityOf('с. Бостери') === 'Бостери' && cityOf('', 'с. Кош-Коль') === 'Кош-Коль'
+      && cityOf('Бишкек', 'с. Бостери') === 'Бишкек' && cityOf('с. Неведомое') === 'с. Неведомое'
+      && cityOf('', 'Чужая 1') === '');
+    {
+      const plain = new Response('тело', { status: 201, headers: { 'content-security-policy': 'своя' } });
+      plain.headers.append('set-cookie', 'a=1');
+      plain.headers.append('set-cookie', 'b=2');
+      const safe = withSecurity(plain);
+      check('защитные заголовки не теряют ни тела, ни кода, ни двух cookie',
+        safe.status === 201 && safe.headers.getSetCookie().length === 2 && await safe.text() === 'тело'
+        && safe.headers.get('x-content-type-options') === 'nosniff');
+      check('заголовок, поставленный маршрутом, не перебивается',
+        safe.headers.get('content-security-policy') === 'своя');
+      check('пустой ответ и переход остаются собой',
+        withSecurity(new Response(null, { status: 304 })).status === 304
+        && withSecurity(Response.redirect('https://liberterra.kg/ru', 302)).headers.get('location') === 'https://liberterra.kg/ru');
+      check('кабинет нельзя вставить в чужую страницу, а Telegram можно',
+        withSecurity(new Response('')).headers.get('content-security-policy')
+          ?.includes("frame-ancestors 'self' https://*.telegram.org;") === true);
+    }
+    check('а на площадку село уходит её словами',
+      townOf('Сары-Ой') === 'с. Сары-Ой' && townOf('Бишкек') === 'Бишкек');
 
     // ПОВТОРНЫЙ ПРОГОН НЕ ПРАВИТ ПЕРЕНЕСЁННОЕ. Карточка принадлежит
     // агентству: агент уточнит адрес и перезалил снимки, и ночное
@@ -7020,7 +7826,7 @@ export default {
       address: 'Боконбаева 100', city: 'Бишкек',
       sellerKind: 'agency', sellerName: 'Liberterra',
       views: 1, favorites: 0, bumped: false, bumpedText: null,
-      marketNote: null, kind: 'flat',
+      marketNote: null, kind: 'flat', attrs: { condition: 9, serie: 11, year: 2027, place: 122 },
     }], () => null);
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -7223,8 +8029,11 @@ export default {
       JSON.stringify(flats.map((o) => o.id)));
 
     const withMandate = flats.find((o) => o.id === 'pick-flat-1');
-    check('у объекта с мандатом считается комиссия и доля партнёра',
-      withMandate?.commission_total !== null && withMandate?.partner_amount !== null,
+    // Условие партнёру в этом договоре не названо: комиссию считаем, а
+    // долю за ведущего агента не обещаем.
+    check('у объекта с мандатом считается комиссия, а неназванная доля не выдумана',
+      withMandate !== undefined && withMandate.commission_total !== null
+      && withMandate.partner_amount === null,
       JSON.stringify({ c: withMandate?.commission_total, p: withMandate?.partner_amount }));
 
     check('подбор берёт ВЕСЬ пул, а не только свои объекты',
@@ -7400,6 +8209,100 @@ export default {
       check('после сессии чтение идёт прежним путём',
         (await one<{ name: string }>('select name from districts where id = ?', mark))
           ?.name === 'Сессионный');
+    }
+
+    // --- файлы сборки: узел на другой версии и открытая вкладка -------
+    {
+      const gone = { fetch: async () => new Response(null, {
+        status: 404, headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+      }) };
+      const ask = (path: string, method = 'GET') =>
+        new Request(`https://liberterra.kg${path}`, { method });
+      const css = '.а{content:"кириллица"}';
+      const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(css)));
+      await db.prepare(
+        'insert into static_files (path, type, body, seen_at) values (?, ?, ?, ?)',
+      ).bind('/_next/static/css/old.css', 'text/css; charset=utf-8', b64, now()).run();
+
+      const saved = await buildFile(ask('/_next/static/css/old.css'), gone);
+      check('файла нет в этой версии — отдаётся копия',
+        saved.status === 200 && saved.headers.get('content-type') === 'text/css; charset=utf-8');
+      check('и копия цела, с кириллицей', await saved.text() === css);
+
+      const head = await buildFile(ask('/_next/static/css/old.css', 'HEAD'), gone);
+      check('на HEAD тело не едет', head.status === 200 && await head.text() === '');
+
+      const none = await buildFile(ask('/_next/static/css/none.css'), gone);
+      check('нет нигде — 404, и браузер его не запоминает',
+        none.status === 404 && none.headers.get('cache-control') === 'no-store');
+
+      const own = await buildFile(ask('/_next/static/css/old.css'),
+        { fetch: async () => new Response('своё') });
+      check('свой файл важнее копии', await own.text() === 'своё');
+    }
+
+    /* --- обрыв связи при сохранении объекта --------------------------
+     *
+     * Привязка подменяется обёрткой, которая рвёт связь в нужном месте:
+     * до записи или после неё, когда база записала, но ответ потерялся.
+     */
+    {
+      await loginAs(db, anna);
+      const real = env.DB;
+      const cut = () => new Error('D1_ERROR: Network connection lost.');
+      const broken = (over: Partial<Record<'batch' | 'prepare', unknown>>) => setEnv({
+        ...(env as unknown as Record<string, unknown>),
+        DB: {
+          prepare: (q: string) => real.prepare(q),
+          batch: (w: D1PreparedStatement[]) => real.batch(w),
+          ...over,
+        },
+      });
+      const heal = () => setEnv(env as unknown as Record<string, unknown>);
+      const draftOf = (id: string) => ({
+        id, kind: 'flat' as const, deal_type: 'sale' as const, address: 'Обрывная 1',
+        price_minor: 5_000_000, currency: 'USD',
+        owner_name: `Хозяин ${id.slice(0, 8)}`, owner_phone: null,
+      });
+      const count = async (id: string) => (await real.prepare(
+        'select (select count(*) from objects where id = ?1) as o,'
+        + ' (select count(*) from contacts where name = ?2) as c',
+      ).bind(id, `Хозяин ${id.slice(0, 8)}`).first<{ o: number; c: number }>())!;
+
+      const after = newId();
+      broken({ batch: async (w: D1PreparedStatement[]) => { await real.batch(w); throw cut(); } });
+      const survived = await createObject(draftOf(after)).catch(() => null);
+      heal();
+      check('ответ потерялся после записи — объект признан сохранённым',
+        survived?.id === after);
+
+      const before = newId();
+      broken({ batch: async () => { throw cut(); } });
+      const failed = await createObject(draftOf(before)).then(() => null, (e: unknown) => e);
+      heal();
+      check('связь оборвалась до записи — отказ, а не молчание', lostConnection(failed));
+      check('и в базе пусто', (await count(before)).o === 0);
+
+      const again = await createObject(draftOf(before));
+      const twice = await createObject(draftOf(before));
+      const n = await count(before);
+      check('повторное нажатие сохраняет', again.id === before);
+      check('а третье не заводит ни второй объект, ни второго собственника',
+        twice.id === before && n.o === 1 && n.c === 1, JSON.stringify(n));
+
+      let reads = 0;
+      broken({ prepare: (q: string) => { if (reads++ === 0) throw cut(); return real.prepare(q); } });
+      const read = await one<{ x: number }>('select 1 as x').catch(() => null);
+      let writes = 0;
+      broken({ prepare: () => { writes++; throw cut(); } });
+      await one('update objects set zone = zone where id = ? returning id', before).catch(() => null);
+      heal();
+      check('оборвавшееся чтение повторяется', read?.x === 1 && reads === 2);
+      check('а запись не повторяется никогда', writes === 1, String(writes));
+
+      const said = explain(cut());
+      check('об обрыве сказано честно: не подтверждено, а не «не сохранилось»',
+        said.includes('не подтверждено') && !said.includes('ничего не сохранилось'), said);
     }
 
     // --- резкая перемена цены: исправление, а не уступка -------------
@@ -7777,6 +8680,20 @@ export default {
     const withdrawnSpec = { ...specOf('objects'), state: 'withdrawn' as const };
     const askWithdrawn = await answerAsk(withdrawnSpec);
     const withdrawnRows = (await objectList({ state: 'withdrawn', view: 'all' })).rows.length;
+    /* CSV объектов отбирает то же, что страница. */
+    const objTotal = (await objectList({ view: 'all', perPage: 5000 })).total;
+    const objWrong: string[] = [];
+    for (const qs of ['', 'state=withdrawn', 'kind=flat', 'kind=commercial', 'rooms=2',
+      'bmin=100000&cur=USD', 'amin=80', 'stale=1', 'src=me', 'deal=sale']) {
+      const shown = (await objectList({
+        ...objectQuery(parseFilters(Object.fromEntries(new URLSearchParams(qs)))), perPage: 5000,
+      })).total;
+      const res = await exportObjects(new Request(`https://x/cabinet/objects/export?${qs}`));
+      const filed = (await res.text()).replace(/"(?:[^"]|"")*"/g, '""')
+        .trim().split(/\r?\n/).length - 1;
+      if (filed !== shown || shown >= objTotal) objWrong.push(`${qs || 'без фильтра'}: ${filed}/${shown}/${objTotal}`);
+    }
+    check(`CSV объектов отбирает то же, что страница ${objWrong.join('; ')}`, objWrong.length === 0);
     check('вопрос о снятых смотрит в архив',
       askWithdrawn.facts.find((f) => f.label === 'Найдено')?.value
         === new Intl.NumberFormat('ru-RU').format(withdrawnRows),
@@ -9349,6 +10266,7 @@ export default {
     await loginAs(db, boris);
     await throws('обычный агент сводку по агентам не получает',
       () => agentMonths(6), Forbidden);
+    await throws('«Команда сегодня» закрыта для агента', () => teamToday(), Forbidden);
 
     await loginAs(db, anna);
     const stats = await agentMonths(6);
@@ -9380,6 +10298,69 @@ export default {
     const objByAgent = new Map(stats.agents.map((a) => [a.id, a.objects[curIdx]]));
     check('объекты разложены по тем, кто их завёл',
       (objByAgent.get(anna) ?? 0) > 0, `у Анны ${objByAgent.get(anna)}`);
+
+    // --- Гонка недели ---------------------------------------------------
+    {
+      const runner = await seedAgent(db, 'Гонщикова');
+      const rival = await seedAgent(db, 'Соперник');
+      // Далёкая неделя: чужих звонков и закрытий прогона в ней нет.
+      const wed = new Date('2031-03-05T12:00:00+06:00');
+      const ring = (agent: string, digits: string, dir: string, ok: number, when: string) =>
+        db.prepare(
+          `insert into calls (id, external_id, direction, client_phone, client_phone_normalized,
+                              agent_id, answered, started_at, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(crypto.randomUUID(), crypto.randomUUID(), dir, digits, digits, agent, ok,
+          new Date(when).toISOString(), iso(), iso()).run();
+
+      // Понедельник, минута после полуночи по Бишкеку — уже эта неделя.
+      await ring(runner, '880000001', 'in', 1, '2031-03-03T00:01:00+06:00');
+      await ring(runner, '880000001', 'in', 1, '2031-03-04T10:00:00+06:00');
+      await ring(runner, '880000002', 'in', 0, '2031-03-04T10:00:00+06:00');
+      await ring(runner, '880000003', 'out', 0, '2031-03-04T10:00:00+06:00');
+      await ring(rival, '880000004', 'out', 1, '2031-03-04T10:00:00+06:00');
+      // Воскресенье, минута до полуночи — ещё прошлая.
+      await ring(rival, '880000005', 'in', 1, '2031-03-02T23:59:00+06:00');
+
+      const need = await createRequirement({ client_name: 'Гоночный', deal_type: 'rent' });
+      const close = (at: string | null) => db.prepare(
+        "update requirements set agent_id = ?, status = ?, closed_at = ? where id = ?",
+      ).bind(rival, at ? 'closed' : 'new', at && new Date(at).toISOString(), need.id).run();
+
+      await loginAs(db, boris);
+      const open = await weekRace(wed);
+      const mine = open.now.find((a) => a.id === runner);
+      check('повторный номер считается раз, непринятый не считается, исходящий — да',
+        mine?.taken === 1 && mine.made === 1 && mine.points === 3, JSON.stringify(mine));
+      check('границы недели — по Бишкеку',
+        open.from === '2031-03-03' && open.to === '2031-03-09'
+        && open.last.find((a) => a.id === rival)?.taken === 1, `${open.from} ${open.to}`);
+      check('чемпион прошлой недели — кто набрал тогда',
+        champions(open.last).map((a) => a.id).join() === rival);
+      check('впереди пока Гонщикова, догнать — две',
+        open.now[0].id === runner && open.now.find((a) => a.id === rival)?.behind === 2);
+
+      await close('2031-03-05T09:00:00+06:00');
+      const after = await weekRace(wed);
+      check('закрытая сделка выводит вперёд',
+        after.now[0].id === rival && after.now[0].deals === 1 && after.now[0].points === 31,
+        JSON.stringify(after.now[0]));
+      check('денег в гонке нет', !/fee|share|minor|price/.test(JSON.stringify(after)));
+      await close(null);
+      await db.prepare("delete from calls where client_phone_normalized like '88000000%'").run();
+
+      const s = (id: string, deals: number, taken: number, made: number) =>
+        ({ id, name: id, deals, taken, made });
+      check('полное равенство — чемпионов двое, без очков — никого',
+        champions(standings([s('а', 0, 1, 0), s('б', 0, 0, 2), s('в', 0, 0, 1)])).length === 2
+        && champions(standings([s('а', 0, 0, 0)])).length === 0);
+      const mixed = standings([s('звонарь', 0, 5, 9), s('сделка', 1, 0, 1), s('тихий', 0, 0, 0)]);
+      check('сделка выводит вперёд, а огонь остаётся у того, кто больше звонит',
+        mixed[0].id === 'сделка' && onFire(mixed) === 'звонарь'
+        && onFire(standings([s('а', 1, 0, 0)])) === null);
+      check('при равных очках выше тот, у кого сделка',
+        standings([s('а', 0, 15, 0), s('б', 1, 0, 0)])[0].id === 'б');
+    }
 
     // --- Сообщение в группу ---------------------------------------------
     // Отправку видят сразу все, кто в группе, и отменить её нельзя. Поэтому
@@ -9436,9 +10417,43 @@ export default {
     const staleIds = overdue.map((row) => row.object_id);
     check('подтверждённое на днях напоминания не получает', !staleIds.includes(fresh));
     check('пролежавшее больше недели — получает', staleIds.includes(aged));
-    check('в напоминании есть адрес и ссылка на карточку',
-      Boolean(overdue.find((row) => row.object_id === aged
-        && row.body.includes('Проверочная 7') && row.body.includes(aged))));
+    {
+      const mine = overdue.filter((row) => row.telegram_id === 555000222);
+      const letters = actualityLetters([
+        ...mine, ...mine.map((row) => ({ ...row, telegram_id: 1 })),
+        ...Array.from({ length: PER_LETTER }, (_, i) => ({ ...mine[0], object_id: `o${i}` })),
+      ]);
+      check('агенту одно письмо, длинный список делится, чужое не подмешивается',
+        letters.length === 3 && letters.filter((l) => l.telegram_id === 1).length === 1
+        && letters.every((l) => l.object_ids.length <= PER_LETTER && l.body.length < 4000),
+        JSON.stringify(letters.map((l) => [l.telegram_id, l.object_ids.length, l.body.length])));
+      check('в письме адрес, сделка, цена и кнопка на каждый объект',
+        /Проверочная 7, продажа, 10\s000/.test(letters[0].body)
+        && letters[0].buttons.length === letters[0].object_ids.length, letters[0].body);
+      check('кнопка помнит объект и укладывается в предел Telegram',
+        actualFrom(actualButton(aged)) === aged && actualButton(aged).length <= 64
+        && actualFrom('actual:') === null && actualFrom('agent:approve:x') === null);
+
+      const other = await seedAgent(db, 'not-keeper');
+      await db.prepare('update agents set telegram_id = ? where id = ?').bind(555000223, other).run();
+      await throws('чужой объект кнопкой не подтвердить', () => confirmFromBot(555000223, aged), Forbidden);
+      await throws('посторонний Telegram не подтверждает', () => confirmFromBot(999, aged), Forbidden);
+      const pressed = await addObjectRow(ago(9), keeper);
+      await markActualityNudged(pressed);
+      check('кнопка называет подтверждённый адрес',
+        await confirmFromBot(555000222, pressed) === 'Проверочная 7');
+      await db.prepare('update objects set actuality_nudged_at = ? where id = ?').bind(ago(8), pressed).run();
+      check('подтверждённое кнопкой не снимается',
+        !(await hideUnconfirmed()).some((row) => row.object_id === pressed));
+      const moved = stampTimestamps(
+        { publication_state: 'draft', published_at: null, actual_at: ago(24), price_minor: 1, photos: '[]' },
+        { publication_state: 'published' }, iso());
+      check('публикация считается подтверждением', moved.actual_at === moved.published_at);
+      const again = stampTimestamps(
+        { publication_state: 'published', published_at: ago(20), actual_at: ago(9), price_minor: 1, photos: '[]' },
+        { publication_state: 'published' }, iso());
+      check('а повторное сохранение опубликованного — нет', again.actual_at !== iso() && again.actual_at < ago(8));
+    }
 
     await markActualityNudged(aged);
     check('второй раз за тот же период не напоминают',

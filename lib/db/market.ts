@@ -3,8 +3,10 @@ import { all, batch, from_now, newId, now, one, run, stmt } from './sql';
 import { searchText } from './normalize';
 import { MINOR } from './money';
 import type { DealType, Kind, MarketCard } from '@/lib/market/house-kg';
+import type { PlacePick } from '@/lib/market/bishkek-places';
+import { conditionOf, noveltyOf, type Condition, type Novelty } from '@/lib/market/house-attrs';
 import {
-  AREA_SPREAD, rateFromPairs, valuate,
+  AREA_SPREAD, closest, rateFromPairs, sameFloor, valuate, withoutAbsurd,
   type Comparable, type Valuation, type Widening,
 } from '@/lib/market/valuation';
 import { resembleAll, type Resemblance } from '@/lib/market/duplicate';
@@ -143,7 +145,11 @@ export async function saveCards(
                 seller_kind = ?, seller_name = ?,
                 views = ?, favorites = ?, bumped = ?, bumped_text = ?,
                 bumped_at = ?, market_note = ?, search_text = ?,
-                last_seen_at = ?, gone_at = null
+                last_seen_at = ?, gone_at = null,
+                condition_code = coalesce(?, condition_code),
+                serie_code = coalesce(?, serie_code),
+                build_year = coalesce(?, build_year),
+                place_code = coalesce(?, place_code)
           where id = ?`,
         card.url, card.city ?? city, card.address, card.rooms, card.area,
         card.floor, card.floorsTotal,
@@ -153,6 +159,9 @@ export async function saveCards(
         bumpedAtOf(card), card.marketNote,
         searchText(card.address, card.city ?? city),
         at,
+        // Не прочиталось — прежнее остаётся: перевёрстка площадки не
+        // должна за ночь стереть состояние у всего рынка.
+        card.attrs.condition, card.attrs.serie, card.attrs.year, card.attrs.place,
         was.id,
       ));
 
@@ -180,8 +189,9 @@ export async function saveCards(
           price_usd_minor, price_kgs_minor, rent_period,
           seller_kind, seller_name, views, favorites,
           bumped, bumped_text, bumped_at, market_note, search_text,
-          first_seen_at, last_seen_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          first_seen_at, last_seen_at, condition_code, serie_code, build_year,
+          place_code)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, HOUSE_KG, card.sourceId, card.url, deal, cardKind,
       card.city ?? city, card.address,
       card.rooms, card.area, card.floor, card.floorsTotal,
@@ -189,7 +199,8 @@ export async function saveCards(
       card.sellerKind, card.sellerName, card.views, card.favorites,
       card.bumped ? 1 : 0, card.bumpedText, bumpedAtOf(card), card.marketNote,
       searchText(card.address, card.city ?? city),
-      at, at,
+      at, at, card.attrs.condition, card.attrs.serie, card.attrs.year,
+      card.attrs.place,
     ));
 
     // Первая цена пишется сразу: иначе у объявления, которое больше
@@ -435,6 +446,11 @@ export type ValueSpec = {
   currency: 'USD' | 'KGS';
   /** Для аренды: месячная или посуточная. */
   period: 'month' | 'day' | null;
+  floor?: number | null;
+  condition?: Condition | null;
+  novelty?: Novelty | null;
+  /** Место из списка — точнее, чем zone словами. */
+  place?: PlacePick | null;
 };
 
 /** Почему оценки нет. Отказ — это ответ, а не пустота. */
@@ -450,6 +466,8 @@ export type EstimateResult = {
   rate: number | null;
   /** Сколько объявлений вообще было в сегменте до сужения. */
   pool: number;
+  /** У скольких из них известны состояние и возраст дома. */
+  described?: { condition: number; novelty: number; place: number };
 };
 
 /**
@@ -475,6 +493,12 @@ type Row = {
   posted_at: string | null;
   first_seen_at: string | null;
   search_text: string;
+  // У лалафо этих полей нет вовсе.
+  floor?: number | null;
+  condition_code?: number | null;
+  serie_code?: number | null;
+  build_year?: number | null;
+  place_code?: number | null;
 };
 
 /**
@@ -630,7 +654,8 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
 
   const houseRows = await all<Row>(
     `select id, url, price_usd_minor, price_kgs_minor, area, rooms, address,
-            seller_kind, bumped_at, posted_at, first_seen_at, search_text
+            seller_kind, bumped_at, posted_at, first_seen_at, search_text,
+            floor, condition_code, serie_code, build_year, place_code
        from market_listings
       where source = ? and deal_type = ? and kind = ? and city = ?
         and gone_at is null and area is not null and last_seen_at >= ?
@@ -665,12 +690,23 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
       firstSeenAt: row.first_seen_at,
       dropPercent: 0,
       risePercent: 0,
+      floor: row.floor ?? null,
+      condition: conditionOf(row.condition_code ?? null),
+      novelty: noveltyOf(row.build_year ?? null, row.serie_code ?? null),
+      year: row.build_year ?? null,
+      place: row.place_code ?? null,
     });
   }
 
   const zoneKey = spec.zone ? searchText(spec.zone) : '';
-  const byZone = (c: Comparable) =>
+  const byStreet = (c: Comparable) =>
     zoneKey === '' || searchText(c.address).includes(zoneKey);
+  const codes = spec.place?.codes;
+  const wider = new Set([...(codes ?? []), ...(spec.place?.near ?? []).map((p) => p.id)]);
+  const byZone = (c: Comparable) =>
+    byStreet(c) && (!codes || (c.place !== null && codes.has(c.place)));
+  const byNear = (c: Comparable) => c.place !== null && wider.has(c.place);
+  const nearby = (spec.place?.near.length ?? 0) > 0;
 
   const low = spec.area * (1 - AREA_SPREAD);
   const high = spec.area * (1 + AREA_SPREAD);
@@ -680,22 +716,65 @@ export async function estimate(spec: ValueSpec): Promise<EstimateResult> {
   const nearRooms = (c: Comparable) =>
     spec.rooms === null || (c.rooms !== null && Math.abs(c.rooms - spec.rooms) <= 1);
 
+  // Этаж, состояние и возраст дома отбирают, только если их назвали.
+  // Объявление, где поле не указано, под названное условие не подходит.
+  const floor = spec.floor ?? null;
+  const byFloor = (c: Comparable) => floor === null || sameFloor(floor, c.floor);
+  const byState = (c: Comparable) => !spec.condition || c.condition === spec.condition;
+  const byAge = (c: Comparable) => !spec.novelty || c.novelty === spec.novelty;
+
+  const described = {
+    condition: pool.filter((c) => c.condition !== null).length,
+    novelty: pool.filter((c) => c.novelty !== null).length,
+    place: pool.filter((c) => c.place !== null).length,
+  };
+
+  type Pick = (c: Comparable) => boolean;
+  const every = (...picks: Pick[]): Pick => (c) => picks.every((p) => p(c));
+  const relaxed = {
+    floor: floor === null ? [] : ['этаж'],
+    state: spec.condition ? ['состояние'] : [],
+    age: spec.novelty ? ['возраст дома'] : [],
+  };
+
   // Лестница: от точного к широкому. Первая ступень, на которой
-  // объявлений хватило, и становится ответом.
-  const ladder: Array<{ widening: Widening; pick: (c: Comparable) => boolean }> = [
-    { widening: 'точно', pick: (c) => byZone(c) && sameRooms(c) && byArea(c) },
-    { widening: 'без района', pick: (c) => sameRooms(c) && byArea(c) },
-    { widening: 'комнаты ±1', pick: (c) => nearRooms(c) && byArea(c) },
-    { widening: 'без комнат', pick: byArea },
-    { widening: 'широко', pick: () => true },
+  // объявлений хватило, и становится ответом. Этаж уступает первым — он
+  // двигает цену слабее всего; состояние и возраст держатся дольше
+  // района и комнатности: ПСО по всему городу ближе к ПСО, чем ремонт
+  // на той же улице.
+  const ladder: Array<{ widening: Widening; relaxed: string[]; pick: Pick }> = [
+    { widening: 'точно', relaxed: [], pick: every(byZone, sameRooms, byArea, byState, byAge, byFloor) },
+    { widening: 'точно', relaxed: relaxed.floor, pick: every(byZone, sameRooms, byArea, byState, byAge) },
+    ...(nearby ? [
+      { widening: 'соседние' as const, relaxed: [], pick: every(byNear, sameRooms, byArea, byState, byAge, byFloor) },
+      { widening: 'соседние' as const, relaxed: relaxed.floor, pick: every(byNear, sameRooms, byArea, byState, byAge) },
+    ] : []),
+    { widening: 'без района', relaxed: [], pick: every(sameRooms, byArea, byState, byAge, byFloor) },
+    { widening: 'без района', relaxed: relaxed.floor, pick: every(sameRooms, byArea, byState, byAge) },
+    { widening: 'комнаты ±1', relaxed: relaxed.floor, pick: every(nearRooms, byArea, byState, byAge) },
+    { widening: 'без комнат', relaxed: relaxed.floor, pick: every(byArea, byState, byAge) },
+    { widening: 'без района', relaxed: [...relaxed.floor, ...relaxed.age], pick: every(sameRooms, byArea, byState) },
+    { widening: 'без района', relaxed: [...relaxed.floor, ...relaxed.state], pick: every(sameRooms, byArea, byAge) },
+    ...([
+      ['точно', every(byZone, sameRooms, byArea)],
+      ...(nearby ? [['соседние', every(byNear, sameRooms, byArea)] as [Widening, Pick]] : []),
+      ['без района', every(sameRooms, byArea)],
+      ['комнаты ±1', every(nearRooms, byArea)],
+      ['без комнат', byArea],
+      ['широко', () => true],
+    ] as Array<[Widening, Pick]>).map(([widening, pick]) => ({
+      widening, pick, relaxed: [...relaxed.floor, ...relaxed.state, ...relaxed.age],
+    })),
   ];
 
   for (const step of ladder) {
-    const picked = pool.filter(step.pick);
-    const valuation = valuate(picked, spec.area, step.widening);
+    const picked = withoutAbsurd(pool.filter(step.pick));
+    const valuation = valuate(picked, spec.area, step.widening, step.relaxed);
     if (valuation) {
-      valuation.used = await withPriceTrend(valuation.used, rate);
-      return { valuation, reason: null, rate, pool: pool.length };
+      valuation.used = await withPriceTrend(
+        closest(valuation.used, spec.area, spec.rooms, floor), rate,
+      );
+      return { valuation, reason: null, rate, pool: pool.length, described };
     }
   }
 

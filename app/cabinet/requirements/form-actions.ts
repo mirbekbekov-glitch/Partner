@@ -9,17 +9,23 @@ import {
 import { objectList } from '@/lib/db/cabinet';
 import { toMinor } from '@/lib/db/money';
 import { attempt, explain } from '@/lib/db/report';
+import { Conflict } from '@/lib/db/errors';
+import { knownClient, type KnownClient } from '@/lib/db/contacts';
 
-export type FormResult = { error: string | null };
+/** `client` — чей номер занят: форма предложит записать потребность на него. */
+export type FormResult = { error: string | null; client?: KnownClient | null };
 
 const num = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim().replace(',', '.');
+  // Пробелы долой, как у денег: «1 200» молча становилось пустым.
+  const s = String(v ?? '').replace(/\s/g, '').replace(',', '.');
   if (s === '') return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };
 const str = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? '').trim();
+  // Форма шлёт переводы строк по-своему (\r\n): без замены нетронутый
+  // текст при каждом сохранении считался бы изменённым.
+  const s = String(v ?? '').replace(/\r\n/g, '\n').trim();
   return s === '' ? null : s;
 };
 
@@ -78,7 +84,10 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
     });
     id = created.id;
   } catch (e) {
-    return { error: explain(e) };
+    return {
+      error: explain(e),
+      client: e instanceof Conflict ? await knownClient(e.contactId).catch(() => null) : null,
+    };
   }
 
   revalidatePath('/cabinet/requirements');

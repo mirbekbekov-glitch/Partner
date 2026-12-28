@@ -80,6 +80,7 @@ export const GEO: Region[] = [
     cities: [
       { name: 'Чолпон-Ата' }, { name: 'Каракол' }, { name: 'Балыкчы' },
       { name: 'Бостери' }, { name: 'Тамчы' }, { name: 'Кара-Ой' },
+      { name: 'Сары-Ой' }, { name: 'Чон-Сары-Ой' }, { name: 'Кош-Коль' },
     ],
   },
   {
@@ -161,8 +162,25 @@ export function zoneKey(s: string): string {
     .replace(/[\s\-–—.,]/g, '');
 }
 
+/**
+ * Город по нашему словарю из того, как его пишет house.kg.
+ *
+ * Там «с. Бостери», у нас «Бостери», и в поиске это были два города. А у
+ * части объявлений город пуст, и село стоит в адресе. Незнакомое село
+ * остаётся как написано: угадывать область по названию нельзя.
+ */
+export function cityOf(city: string, address?: string | null): string {
+  const bare = (s: string) => s.trim().replace(/^с\.\s*/i, '');
+  const known = bare(city) || bare(address ?? '');
+  return regionOf(known) ? known : city.trim();
+}
+
 /** Подходит ли район под набранное. */
 export function zoneMatch(zone: string, query: string): boolean {
   const q = zoneKey(query);
-  return q === '' || zoneKey(zone).includes(q);
+  if (q === '' || zoneKey(zone).includes(q)) return true;
+  // Слово ещё не дописано: «12 мик» — уже не «12», но ещё не «12 мкр»,
+  // и подсказка пропадала на полуслове.
+  const raw = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[\s\-–—.,]/g, '');
+  return raw(zone).includes(raw(query));
 }

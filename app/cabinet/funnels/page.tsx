@@ -7,6 +7,7 @@ import { Board } from './Board';
 import { NewCalls } from './NewCalls';
 import { newCallAgents, newCalls, newCallsCount, type NewCallRow } from '@/lib/db/calls';
 import { SupplyBoard } from './SupplyBoard';
+import { TabStrip } from './TabStrip';
 import { DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { parseFilters } from '@/lib/list-params';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -324,7 +325,7 @@ export default async function Funnels({
         </p>
       ) : null}
 
-      <nav className="tabs" aria-label="Воронка">
+      <TabStrip active={onCalls ? CALLS_TAB : current.key}>
         <Link
           href={`${BASE}?f=${CALLS_TAB}`}
           className="tab"
@@ -342,7 +343,7 @@ export default async function Funnels({
             {f.label} <span className="key">{tallies[f.key]}</span>
           </Link>
         ))}
-      </nav>
+      </TabStrip>
 
       {error ? <p className="error">{error}</p> : null}
 

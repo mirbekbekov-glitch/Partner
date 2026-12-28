@@ -28,11 +28,14 @@ import { activityWhen } from '@/lib/activity-format';
 import { exportState } from '@/lib/db/feed-log';
 import { awayFromMarket } from '@/lib/market/valuation';
 import { missingFields } from '@/lib/mhouse-feed';
+import { fromHouse } from '@/lib/db/house-import';
 import { addressDoubt } from '@/lib/address-doubt';
 import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
 import { ContactCell } from '../../HiddenContact';
 import { ObjectActions } from '../ObjectActions';
+import { partnerWords } from '@/lib/partner-label';
+import { CURRENCY } from '@/lib/list-params';
 import { MandateForm } from '../MandateForm';
 import { TourEditor } from '../TourEditor';
 import { PhotoEditor } from '../PhotoEditor';
@@ -93,7 +96,7 @@ const ROLE_RU: Record<string, string> = {
 };
 
 const money = (v: number | null, c = 'USD') =>
-  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${c}`;
+  v == null ? '—' : `${new Intl.NumberFormat('ru-RU').format(v)} ${CURRENCY[c] ?? c}`;
 
 /** Зоны потребности лежат JSON-строкой: в базе нет типа массива. */
 const zonesOf = (v: string | null): string[] => {
@@ -113,10 +116,20 @@ const zonesOf = (v: string | null): string[] => {
  * браузера рубится в любом месте без потери смысла.
  *
  * Имени нет — и скобок нет: пустые скобки читались бы как поломка.
+ *
+ * «Mozilla/5.0 AppleWebKit…» — это обычный браузер, и так и сказано:
+ * строка с движком и версией агенту не сообщала ничего.
+ * Робот пишет имя в середине («…compatible; Claude-User/1.0; …»), и
+ * обрезка по началу прятала именно его.
  */
 const puller = (agent: string | null) => {
   const name = agent?.trim();
   if (!name) return '';
+  const robot = /compatible;\s*([^;/)]+)/i.exec(name)?.[1]?.trim();
+  if (robot) return ` (${robot})`;
+  if (/^Mozilla\/5\.0/.test(name) && !/bot|crawler|spider/i.test(name)) {
+    return ' (через браузер)';
+  }
   return ` (${name.length > 40 ? `${name.slice(0, 39)}…` : name})`;
 };
 
@@ -144,10 +157,15 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   const me = await currentAgent();
   const isAdmin = me?.role === 'admin';
 
+  // Каждый ждёт только СВОЕГО: звонкам нужны люди объекта, рынку — сам
+  // объект, и самого медленного из общего списка им ждать незачем.
+  const objectSoon = objectCard(id);
+  const peopleSoon = objectPeople(id);
+
   const [object, matches, requirements, mandate, canEdit, colleagues, activities, people,
-    views, demand, proposals] =
+    views, demand, proposals, callRows, exported, market] =
     await Promise.all([
-      objectCard(id),
+      objectSoon,
       objectMatches(id),
       // Открытые потребности для кнопки «создать подбор». Направление
       // сверяет слой доступа, но незачем показывать заведомо негодные.
@@ -158,7 +176,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       canEditObject(id),
       approvedColleagues(),
       activityFeed('object', id),
-      objectPeople(id),
+      peopleSoon,
       // Просмотры объявления: отличают «не смотрят» от «смотрят, но не
       // звонят» — выводы из этих двух случаев противоположные.
       objectViews(id, 7),
@@ -169,28 +187,36 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       // Предложения цены: отправленное ждёт ответа собственника, и пока
       // оно открыто, второе отправлять некуда.
       proposalsOf(id),
+      // Звонки по номерам людей объекта — собственника, совладельца,
+      // контактного лица. Скрытые контакты (инвариант 4) в выборку не идут:
+      // запись разговора не менее чувствительна, чем телефон, и открывать её
+      // шире, чем имя, значило бы обойти то же правило с другой стороны.
+      //
+      // Следом за списком людей: он нужен, чтобы знать, чьи номера
+      // спрашивать. Сбой не роняет карточку.
+      //
+      // Спрашиваем на один больше, чем покажем: лишний нужен только чтобы
+      // узнать, что разговоров больше, и сказать об этом. Без него счётчик
+      // «звонки (50)» у объекта, где их сто двадцать четыре, читался бы как
+      // полное число — и это было бы неправдой, а не сокращением.
+      peopleSoon
+        .then((list) => contactsCalls(
+          list.map((m) => m.contact_id).filter(Boolean) as string[],
+          CALLS_SHOWN + 1,
+        ))
+        .catch(() => []),
+      exportState(id).catch(() => null),
+      // Считанное по рынку берётся сохранённым: пересчёт читает 13 600
+      // живых объявлений и занимает секунды, а на каждой отрисовке он не
+      // нужен — рынок обновляется обходом раз в сутки. Пересчёт случится
+      // сам, если сменилась цена или площадь, и по кнопке «пересчитать».
+      objectSoon.then((o) => (o ? marketView(o) : null)),
     ]);
 
-  // Звонки по номерам людей объекта — собственника, совладельца,
-  // контактного лица. Скрытые контакты (инвариант 4) в выборку не идут:
-  // запись разговора не менее чувствительна, чем телефон, и открывать её
-  // шире, чем имя, значило бы обойти то же правило с другой стороны.
-  //
-  // Вторым запросом, а не внутри Promise.all: список людей нужен, чтобы
-  // знать, чьи номера спрашивать. Сбой не роняет карточку.
-  //
-  // Спрашиваем на один больше, чем покажем: лишний нужен только чтобы
-  // узнать, что разговоров больше, и сказать об этом. Без него счётчик
-  // «звонки (50)» у объекта, где их сто двадцать четыре, читался бы как
-  // полное число — и это было бы неправдой, а не сокращением.
-  const callRows = await contactsCalls(
-    people.map((m) => m.contact_id).filter(Boolean) as string[],
-    CALLS_SHOWN + 1,
-  ).catch(() => []);
   const calls = callRows.slice(0, CALLS_SHOWN);
   const moreCalls = callRows.length > CALLS_SHOWN;
 
-  if (!object) notFound();
+  if (!object || !market) notFound();
 
   /* КТО ДЕРЖИТ ЭТОТ ОБЪЕКТ — для того, кому правка закрыта. Правило
      («завёл, listing-агент договора, админ») само по себе не говорит,
@@ -203,7 +229,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       .map((agentId) => (agentId ? nameOf.get(agentId) : undefined))
       .filter((name): name is string => Boolean(name)),
   )];
-
 
   const rows = matches;
   const alreadyMatched = new Set(rows.map((r) => r.requirement_id));
@@ -218,7 +243,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
        пустоты. */
     .map((r) => {
       const budget = r.budget_min != null || r.budget_max != null
-        ? `${money(r.budget_min, object.currency)} – ${money(r.budget_max, object.currency)}`
+        ? `${money(r.budget_min, r.budget_currency)} – ${money(r.budget_max, r.budget_currency)}`
         : null;
       const kinds = zonesOf(r.kinds)
         .map((k) => KIND_LABEL[k] ?? k).join(', ');
@@ -231,7 +256,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       return { id: r.id, label };
     });
 
-  const feedGaps = missingFields(object);
+  // У привезённого с house.kg пробелов для площадки не спрашиваем: назад
+  // оно не уходит, и заполнять агенту было бы нечего.
+  const feedGaps = fromHouse(object.source) ? [] : missingFields(object);
 
   /* Описание называет не тот адрес, что в карточке. Приезжает с переносом
      из чужих площадок: там адрес условный, а настоящий — в тексте. Это
@@ -249,20 +276,6 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // Что известно о выгрузке на площадку. Три разных утверждения, и
   // путать их нельзя: «попал в выгрузку» и «площадка забрала фид» —
   // наши факты, а «объявление опубликовано» знает только площадка.
-  /* Вместе с рынком, а не следом за ним. База живёт в Калифорнии, а
-     агенты в Бишкеке: каждый запрос — около 150 мс дороги, и два
-     ожидания подряд стоят столько же, сколько десяток полезных.
-     Зависимостей друг от друга у них нет, ждать их по очереди было
-     нечем оправдать. */
-  //
-  // Считанное по рынку берётся сохранённым: пересчёт читает 13 600
-  // живых объявлений и занимает секунды, а на каждой отрисовке он не
-  // нужен — рынок обновляется обходом раз в сутки. Пересчёт случится
-  // сам, если сменилась цена или площадь, и по кнопке «пересчитать».
-  const [exported, market] = await Promise.all([
-    exportState(object.id).catch(() => null),
-    marketView(object),
-  ]);
   const { priced, lookalikes, computed_at: marketAt } = market;
 
   // Предложение по цене: всё то же, что агент и так видит на карточке,
@@ -310,6 +323,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       ? `Объект потерян${object.intake_lost_reason ? `: ${object.intake_lost_reason}` : ''}`
       : null;
 
+  const state = stateLabel(object.publication_state, object.withdrawn_reason,
+    object.deal_type as 'rent' | 'sale');
+
   // Пустые строки между фразами схлопываются: с ними описание с house.kg
   // занимало вдвое больше места, чем текста в нём.
   const desc = (object.description ?? '').replace(/\n\s*\n+/g, '\n').trim();
@@ -321,7 +337,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   //
   // Только заполненное: прочерк на месте этажа выглядел бы как данные.
   const objectFacts = [
-    { label: 'Площадь', value: object.area ? `${object.area} м²` : '' },
+    { label: 'Площадь', value: object.area ? `${String(object.area).replace('.', ',')} м²` : '' },
     { label: 'Комнат', value: object.rooms ? String(object.rooms) : '' },
     { label: 'Этаж', value: object.floor
       ? `${object.floor}${object.floors_total ? ` из ${object.floors_total}` : ''}` : '' },
@@ -336,7 +352,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
   // кому он не положен.
   const extraFacts = [
     { label: 'Вид', value: object.subkind ?? '' },
-    { label: 'Участок', value: object.land_area ? `${object.land_area} сот.` : '' },
+    { label: 'Участок', value: object.land_area ? `${String(object.land_area).replace('.', ',')} сот.` : '' },
     { label: 'Год постройки', value: object.build_year ? String(object.build_year) : '' },
     { label: 'Тип дома', value: object.building_type ?? '' },
     { label: 'Серия', value: object.serie ?? '' },
@@ -355,7 +371,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       {/* ШАПКА. Что за объект, сколько стоит и в каком он состоянии —
           тремя строками, а не третью экрана. Цена стоит рядом с
           названием: она важна, но это не второй заголовок. */}
-      <header className="obj-head">
+      <header className="obj-head req-top">
+        <div>
         <p className="req-eyebrow">
           {object.deal_type === 'sale' ? 'Продажа' : 'Аренда'}
           {' · '}
@@ -370,6 +387,14 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             {object.deal_type === 'rent' ? <span className="obj-per"> в месяц</span> : null}
           </p>
         </div>
+        </div>
+        {/* Самое частое действие — в шапке, как у потребности: ниже
+            публикации и договора его искали на третьем экране. */}
+        {canEdit === true ? (
+          <Link className="btn ink" href={`/cabinet/objects/${object.id}/edit`}>
+            Редактировать
+          </Link>
+        ) : null}
       </header>
 
       <StageBar
@@ -381,6 +406,31 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         action={moveObjectStage}
         canMove={canEdit === true}
       />
+
+      {/* СОСТОЯНИЕ ОДНОЙ СТРОКОЙ, сразу под этапами. Карточку открывают
+          чаще не чтобы править, а чтобы решить, можно ли предлагать этот
+          объект прямо сейчас. Публикация не повторяется: она стоит меткой
+          над названием. */}
+      <p className="statusline">
+        {statusParts({
+          published: object.publication_state === 'published',
+          stateLabel: stateLabel(object.publication_state, object.withdrawn_reason,
+            object.deal_type as 'rent' | 'sale'),
+          publishedAt: object.published_at,
+          actualAt: object.actual_at,
+          feedGaps,
+          mandate: mandate ? {
+            kind: mandate.kind === 'exclusive' ? 'exclusive' : 'non_exclusive',
+            confirmed: Boolean(mandate.contract_confirmed),
+            partner: partnerWords(mandate, object.currency),
+          } : null,
+          views: viewsTotal(views),
+        }).filter((part) => part.text !== state).map((part) => (
+          <span key={part.text} className={part.tone === 'plain' ? undefined : part.tone}>
+            {part.text}
+          </span>
+        ))}
+      </p>
 
       {/* ДВЕ КОЛОНКИ, как в карточке Битрикса: слева то, что за объект и
           кто за ним стоит, справа — что с ним делали и что сделать
@@ -486,6 +536,20 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                   && object.created_by_name !== object.responsible_name
                   ? ` · завёл ${object.created_by_name}` : ''}
               </p>
+              {/* Передать — рядом с тем, кто ведёт, как у потребности.
+                  Ниже удаления его не находили, а объекты с house.kg
+                  падают на того, кто их завёл, и передают такие чаще
+                  всего. */}
+              {canEdit === true ? (
+                <TransferForm
+                  action={transferObject}
+                  idField="object_id"
+                  idValue={object.id}
+                  colleagues={(colleagues ?? []) as Colleague[]}
+                  what="объект"
+                  warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
+                />
+              ) : null}
             </div>
           </section>
 
@@ -533,67 +597,25 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           половина внутри: одинаковые по сути куски выглядели разными
           сущностями. */}
       <div className="card">
-        <div className="head">
-          <h2>Публикация и договор</h2>
-          <p className="key">Где объект виден и на чём держатся условия</p>
-        </div>
-        {/* СОСТОЯНИЕ ОДНОЙ ФРАЗОЙ. Ниже те же факты по отдельности —
-            они нужны, когда что-то правят. Но открывают карточку чаще
-            не чтобы править, а чтобы решить: можно ли предлагать этот
-            объект прямо сейчас. Складывать ответ из восьми полей в
-            голове агент был вынужден каждый раз заново. */}
-        <p className="statusline">
-          {statusParts({
-            published: object.publication_state === 'published',
-            stateLabel: stateLabel(object.publication_state, object.withdrawn_reason,
-              object.deal_type as 'rent' | 'sale'),
-            publishedAt: object.published_at,
-            actualAt: object.actual_at,
-            feedGaps,
-            mandate: mandate ? {
-              kind: mandate.kind === 'exclusive' ? 'exclusive' : 'non_exclusive',
-              confirmed: Boolean(mandate.contract_confirmed),
-              partner: mandate.partner_rate !== null
-                ? `${String(mandate.partner_rate).replace('.', ',')}%`
-                  + (mandate.partner_amount !== null
-                    ? ` · ${money(mandate.partner_amount, object.currency)}` : '')
-                : 'половина комиссии',
-            } : null,
-            views: viewsTotal(views),
-          }).map((part) => (
-            // Точка-разделитель убрана: части стали метками, и между
-            // ними стоит пробел сетки, а не знак препинания.
-            <span key={part.text} className={part.tone === 'plain' ? undefined : part.tone}>
-              {part.text}
-            </span>
-          ))}
-        </p>
+        <div className="obj-duo">
+        <section>
+        <h2>Публикация</h2>
 
-        {/* Четыре факта полосой: подпись сверху, значение снизу. В одну
-            строку они шли вперемешку — подпись, значение, подпись,
-            значение, — и глазу приходилось разбирать, где кончается одна
-            пара и начинается следующая. */}
-        <dl className="facts">
-          <div>
-            <dt>Публикация</dt>
-            <dd><span className="tag">{stateLabel(object.publication_state, object.withdrawn_reason, object.deal_type as 'rent' | 'sale')}</span></dd>
-          </div>
-          <div>
-            <dt>Опубликован</dt>
-            <dd>{whenOrDash(object.published_at)}</dd>
-          </div>
-          <div>
-            <dt>Актуально на</dt>
-            <dd>{whenOrDash(object.actual_at)}</dd>
-          </div>
-          {/* Просмотры считаются с 9 декабря и задним числом не
-              добираются: у давних объявлений здесь ноль, и это не
-              поломка. */}
-          <div>
-            <dt>Просмотры за неделю</dt>
-            <dd>{viewsTotal(views)}</dd>
-          </div>
-        </dl>
+        <div className="factrow">
+          <span className="key">На сайте</span>
+          <span>{state}{object.published_at ? ` с ${whenDate(object.published_at)}` : ''}</span>
+        </div>
+        <div className="factrow">
+          <span className="key">Актуально на</span>
+          <span>{whenOrDash(object.actual_at)}</span>
+        </div>
+        {/* Просмотры считаются с 9 декабря и задним числом не
+            добираются: у давних объявлений здесь ноль, и это не
+            поломка. */}
+        <div className="factrow">
+          <span className="key">Просмотры</span>
+          <span>{viewsTotal(views)} за неделю</span>
+        </div>
         {/* Выгрузка на площадки. Две разные причины не доехать, и обе
             должны быть видны тому, кто может их закрыть: вид объекта,
             который яндексовский фид не берёт, и незаполненные поля, без
@@ -604,7 +626,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             Повторять их списки здесь значило бы однажды написать «не
             попадает» о том, что уже попадает. */}
         {doubt.length > 0 ? (
-          <div className="row" style={{ marginTop: 8 }}>
+          <div className="factrow">
             <span className="key">Адрес</span>
             <span className="warn">
               в описании названы другие улицы: {doubt.join(', ')} — проверьте,
@@ -613,13 +635,47 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           </div>
         ) : null}
         <div className="factrow">
-          <span className="key">Выгрузка</span>
-          {feedGaps.length === 0 ? (
-            <span className="ok">объявление уйдёт на площадки</span>
+          <span className="key">Площадки</span>
+          {/* Привезённое с house.kg назад не уходит, и перечень пробелов
+              здесь был бы вредным советом: заполни агент их все, объявление
+              на площадку всё равно не поедет — оно там уже стоит. */}
+          {fromHouse(object.source) ? (
+            <span>привезён с house.kg — второй раз туда не уходит</span>
+          ) : feedGaps.length === 0 ? (
+            <span>всё заполнено</span>
           ) : (
-            <span className="warn">не хватает: {feedGaps.join(', ')}</span>
+            <span className="warn">
+              не хватает: {feedGaps.join(', ')}
+              {canEdit === true ? (
+                <>
+                  {' · '}
+                  <Link href={`/cabinet/objects/${object.id}/edit`}>заполнить</Link>
+                </>
+              ) : null}
+            </span>
           )}
         </div>
+        {/* Сверка со своим объявлением на площадке, раз в сутки. */}
+        {object.house_checked_at ? (
+          <div className="factrow">
+            <span className="key">house.kg</span>
+            <span className={object.house_gap ? 'warn' : undefined}>
+              {object.house_gap === 'off'
+                ? 'объявление там уже снято. Если объект в силе, нажмите «Подтвердить актуальность», если нет — снимите его'
+                : object.house_gap === 'up'
+                  ? object.withdrawn_reason === 'unconfirmed'
+                    ? 'там ещё висит, а у нас снят без подтверждения. Если в силе, опубликуйте снова, если нет — снимите и там'
+                    : 'у нас объект снят, а там ещё висит: снимите и там'
+                  : object.house_gap === 'price'
+                    ? `другая цена: ${money(object.house_price, object.currency)}, у нас ${money(object.price, object.currency)}`
+                    : 'расхождений нет'}
+              {' · '}
+              <a href={`https://www.house.kg/details/${object.id.slice(3)}`}
+                 target="_blank" rel="noopener noreferrer">открыть</a>
+              <span className="tbl-note"> сверено {whenOrDash(object.house_checked_at)}</span>
+            </span>
+          </div>
+        ) : null}
         {/* Что произошло с выгрузкой на самом деле. Строка выше говорит,
             ГОДИТСЯ ли объект; эта — УХОДИЛ ли он и забирал ли кто-нибудь
             файл. До этого кабинет не знал ни того ни другого, и ответить
@@ -650,147 +706,120 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               </span>
             ) : (
               <span className="tbl-note">
-                фид ещё ни разу никто не забирал — ссылку площадке,
-                возможно, не передавали
+                файл ещё никто не забирал: возможно, ссылку не передавали
               </span>
             )}
           </div>
         ) : null}
         {exported?.exportedAt && exported.status === 'exported' ? (
           <p className="tbl-note" style={{ marginTop: 4 }}>
-            Это значит «объект ушёл в файл и файл кто-то забрал», а не
-            «объявление опубликовано»: публикацию подтверждает только сама
-            площадка, а она нам ничего не сообщает. Забравший назван так,
-            как назвался сам, — проверить это мы не можем.
+            Файл забрали, но вышло ли объявление, знает только площадка.
           </p>
         ) : null}
         {object.publication_state === 'published' && !inFeed(object.kind) ? (
-          <p className="warn" style={{ marginTop: 8 }}>
-            В выгрузку на Яндекс этот объект не попадает: формат для
-            коммерческой недвижимости пока не определён. На MHouse и на
-            сайте он показывается как обычно.
-          </p>
+          <div className="factrow">
+            <span className="key">Яндекс</span>
+            <span className="tbl-note">коммерческую недвижимость пока не выгружаем</span>
+          </div>
         ) : null}
+        {canEdit === true ? (
+          <ObjectActions
+            part="publication"
+            objectId={object.id}
+            dealType={object.deal_type as 'rent' | 'sale'}
+            publicationState={object.publication_state}
+            activeMandateId={mandate?.id ?? null}
+            canEdit={canEdit === true}
+            holders={holders}
+            feedGaps={feedGaps}
+          />
+        ) : null}
+        </section>
+
+        <section>
+        <h2>Договор</h2>
         <div className="factrow">
-          <span className="key">Договор</span>
+          <span className="key">Условия</span>
           {mandate ? (
             <>
-              <span className="tag">{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}</span>
+              <span>{mandate.kind === 'exclusive' ? 'эксклюзив' : 'неэксклюзив'}
+                {mandate.valid_to ? ` до ${whenDate(mandate.valid_to)}` : ''}</span>
               {!mandate.contract_confirmed ? (
                 <span className="warn">устно, без бумаги</span>
               ) : null}
-              {mandate.valid_to ? (
-                <>
-                  <span className="key">до</span>
-                  <span>{whenDate(mandate.valid_to)}</span>
-                </>
-              ) : null}
-              {/* Комиссия и доля партнёра — условие, ради которого
-                  коллега и открывает чужую карточку. Суммы индикативны:
-                  считаются от текущей цены, а не от цены сделки. */}
-              <span className="key">комиссия</span>
-              <span>{money(mandate.commission_total, object.currency)}</span>
-              <span className="key">партнёру</span>
-              <span>
-                {mandate.partner_rate !== null
-                  ? `${String(mandate.partner_rate).replace('.', ',')}%`
-                  : 'половина комиссии'}
-                {mandate.partner_amount !== null
-                  ? ` · ${money(mandate.partner_amount, object.currency)}`
-                  : ''}
-              </span>
             </>
           ) : (
-            // «не заключён», а не «договора нет»: подпись строки уже сказала
-            // слово «Договор», и вместе они читались как «Договор договора
-            // нет».
             <span className="warn">не заключён</span>
           )}
         </div>
+        {/* Комиссия и доля партнёра — условие, ради которого коллега и
+            открывает чужую карточку. Суммы индикативны: считаются от
+            текущей цены, а не от цены сделки. */}
+        {mandate ? (
+          <>
+            <div className="factrow">
+              <span className="key">Комиссия</span>
+              <span>{money(mandate.commission_total, object.currency)}</span>
+            </div>
+            <div className="factrow">
+              <span className="key">Партнёру</span>
+              {partnerWords(mandate, object.currency)
+                ? <span>{partnerWords(mandate, object.currency)}</span>
+                : <span className="warn">не указано</span>}
+            </div>
+          </>
+        ) : null}
         {/* Договор — формой прямо здесь, под строкой о нём: заключение,
             условия и подтверждение. Их называют один раз и иногда
             уточняют, а ради уточнения незачем расторгать договор и
             заключать заново. */}
         {canEdit === true ? (
-          <MandateForm
+          <>
+            <MandateForm
+              objectId={object.id}
+              dealType={object.deal_type as 'rent' | 'sale'}
+              price={object.price}
+              currency={object.currency}
+              mandate={mandate ? {
+                id: mandate.id,
+                kind: mandate.kind,
+                valid_to: mandate.valid_to,
+                document_url: mandate.document_url,
+                contract_confirmed: mandate.contract_confirmed === 1,
+                commission_percent: mandate.commission_percent,
+                partner_rate: mandate.partner_rate,
+                partner_fee: mandate.partner_fee_minor === null
+                  ? null : mandate.partner_fee_minor / 100,
+              } : null}
+            />
+            <ObjectActions
+              part="mandate"
+              objectId={object.id}
+              dealType={object.deal_type as 'rent' | 'sale'}
+              publicationState={object.publication_state}
+              activeMandateId={mandate?.id ?? null}
+              canEdit={canEdit === true}
+              holders={holders}
+              feedGaps={feedGaps}
+            />
+          </>
+        ) : null}
+        </section>
+        </div>
+        {/* Кому правка закрыта — один раз на оба раздела: к кому идти. */}
+        {canEdit === true ? null : (
+          <ObjectActions
+            part="publication"
             objectId={object.id}
             dealType={object.deal_type as 'rent' | 'sale'}
-            price={object.price}
-            currency={object.currency}
-            mandate={mandate ? {
-              id: mandate.id,
-              kind: mandate.kind,
-              valid_to: mandate.valid_to,
-              document_url: mandate.document_url,
-              contract_confirmed: mandate.contract_confirmed === 1,
-              commission_percent: mandate.commission_percent,
-              partner_rate: mandate.partner_rate,
-            } : null}
+            publicationState={object.publication_state}
+            activeMandateId={mandate?.id ?? null}
+            canEdit={false}
+            holders={holders}
+            feedGaps={feedGaps}
           />
-        ) : null}
+        )}
       </div>
-
-      {/* Правка стоит ПЕРВОЙ и кнопкой, а не строчной ссылкой под рядом
-          действий. Так было раньше, и владелец, глядя на свою же карточку,
-          спросил, как отредактировать объявление: самое частое действие
-          пряталось под тремя кнопками, две из которых снимают с публикации
-          и расторгают договор. Снимать с публикации ради правки не нужно —
-          изменения уходят в каталог сразу. */}
-      {canEdit === true ? (
-        <div className="actions" style={{ marginBottom: 4 }}>
-          {/* Контуром фирменного: заливка красным занята кнопкой
-              «Создать» в шапке. «Редактировать» — главное действие
-              карточки, и контур даёт ему цвет действия, не ставя на
-              экран второй красный прямоугольник. */}
-          <Link className="btn ink" href={`/cabinet/objects/${object.id}/edit`}>
-            Редактировать
-          </Link>
-        </div>
-      ) : null}
-
-      <ObjectActions
-        objectId={object.id}
-        dealType={object.deal_type as 'rent' | 'sale'}
-        publicationState={object.publication_state}
-        activeMandateId={mandate?.id ?? null}
-        canEdit={canEdit === true}
-        holders={holders}
-        feedGaps={feedGaps}
-      />
-
-      {/* ПЕРЕДАТЬ КОЛЛЕГЕ — в том же ряду, что остальные действия.
-          Стояло ниже удаления, через строку, и его не находили: ряд
-          действий кончался «Подтвердить актуальность», дальше шла
-          красная строка про удаление, и всё, что после неё, читалось
-          как хвост страницы. А объект, выгруженный с house.kg, падает
-          на того, кто его завёл, и передают такие чаще всего. */}
-      {canEdit === true ? (
-        <div className="actions" style={{ marginTop: 8 }}>
-          <TransferForm
-            action={transferObject}
-            idField="object_id"
-            idValue={object.id}
-            colleagues={(colleagues ?? []) as Colleague[]}
-            what="объект"
-            warning="Объект и договор перейдут коллеге — вместе с долей listing-агента в комиссии. Редактировать его вы больше не сможете."
-          />
-        </div>
-      ) : null}
-
-      {/* Удаление — отдельной строкой под остальными действиями и только
-          админу. Внизу и в стороне намеренно: это не продолжение ряда
-          «Опубликовать — Завершить», а выход из него. */}
-      {isAdmin ? (
-        <div className="actions danger-row">
-          <DeleteObject objectId={object.id} address={object.address} />
-          <span className="key">
-            Удаляет объект насовсем. Ушедший с рынка объект лучше завершить —
-            он останется в завершённых.
-          </span>
-        </div>
-      ) : null}
-
-
 
       {/* ПРОВЕРКА ПО ПЛОЩАДКАМ.
           Ради неё и собирался индекс рынка. «Проверен» — обещание, и
@@ -812,26 +841,28 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             уходит. Кнопка рядом, потому что первое желание при
             несогласии с числом — пересчитать. */}
         {marketAt ? (
-          <p className="key">
-            Посчитано {activityWhen(marketAt)}.{' '}
-            <form action={recountMarket} style={{ display: 'inline' }}>
+          <div className="key market-at">
+            <span>Посчитано {activityWhen(marketAt)}</span>
+            <form action={recountMarket}>
               <input type="hidden" name="id" value={object.id} />
               <button type="submit" className="ghost">пересчитать</button>
             </form>
-          </p>
+          </div>
         ) : (
           /* Рынок ещё не считали. Раньше он считался прямо здесь, и
              агент ждал секунд десять, глядя на пустую страницу. Теперь
              считает расписание, а пока — прямая речь: видно, что это
              не поломка, и видно, что делать, если нужно сейчас. */
-          <p className="key">
-            Рынок по этому объекту ещё не считали — расписание досчитает
-            в течение часа.{' '}
-            <form action={recountMarket} style={{ display: 'inline' }}>
+          <div className="key market-at">
+            <span>
+              Рынок по этому объекту ещё не считали — расписание досчитает
+              в течение часа.
+            </span>
+            <form action={recountMarket}>
               <input type="hidden" name="id" value={object.id} />
               <button type="submit" className="ghost">посчитать сейчас</button>
             </form>
-          </p>
+          </div>
         )}
 
         {/* ПРЕДЛОЖЕНИЕ ПО ЦЕНЕ — первым, причины под ним.
@@ -884,8 +915,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
                       {r.client_name ?? 'заявка'}
                     </Link>
                     {r.budget_max ? (
-                      <span className="mono"> · до {r.budget_max.toLocaleString('ru-RU')}
-                        {' '}{r.budget_currency}</span>
+                      <span className="mono"> · до {money(r.budget_max, r.budget_currency)}</span>
                     ) : <span className="hint"> · бюджет не назван</span>}
                   </li>
                 ))}
@@ -907,7 +937,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               : <strong>{away > 0 ? `на ${away}% выше рынка` : `на ${-away}% ниже рынка`}</strong>}
             {' '}— по {priced.valuation.basis.count} похожим объявлениям house.kg,
             середина {money(priced.valuation.midMinor / 100, object.currency)} —{' '}
-            <Link className="crm-link" href={`/cabinet/assistant?deal=${object.deal_type}&kind=${object.kind}&city=${encodeURIComponent(object.city)}&rooms=${object.rooms ?? ''}&area=${object.area ?? ''}&cur=${object.currency}${object.zone ? `&zone=${encodeURIComponent(object.zone)}` : ''}`}>
+            <Link href={`/cabinet/assistant?deal=${object.deal_type}&kind=${object.kind}&city=${encodeURIComponent(object.city)}&rooms=${object.rooms ?? ''}&area=${object.area ?? ''}&cur=${object.currency}${object.zone ? `&zone=${encodeURIComponent(object.zone)}` : ''}`}>
               смотреть весь расчёт
             </Link>.
           </p>
@@ -970,21 +1000,16 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       {/* Обработка снимков: свет и стирание лишнего. Блок для того, кто
           отвечает за объект, — он же и отвечает за то, что стёр. */}
       {canEdit === true && object.photos.length > 0 ? (
-        <>
-          <div className="card">
-            <div className="head">
-              <h2>Обработка снимков</h2>
-              <p className="key">Свет и стирание лишнего на фотографиях</p>
-            </div>
-            <PhotoEditor
+        <details className="card obj-fold">
+          <summary>Обработка снимков — свет и стирание лишнего</summary>
+          <PhotoEditor
               objectId={object.id}
               photos={object.photos.map((url) => ({
                 url,
                 edit: object.edits.find((e) => e.url === url),
               }))}
             />
-          </div>
-        </>
+        </details>
       ) : null}
 
       {/* Переходы между комнатами: расставляет их агент, и только он
@@ -1021,7 +1046,8 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               <ContactCell name={m.client_name} />
               <span className="key">бюджет</span>
               <span>
-                {money(m.budget_min)} – {money(m.budget_max)}
+                {/* Бюджет — в валюте клиента, комиссия ниже — в валюте объекта. */}
+                {money(m.budget_min, m.budget_currency)} – {money(m.budget_max, m.budget_currency)}
               </span>
               {m.rooms_wanted?.length ? (
                 <>
@@ -1037,7 +1063,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
               <span>{whenOrDash(m.showing_at)}</span>
               <span className="key">комиссия</span>
               <span>
-                {money(m.commission_total)}
+                {money(m.commission_total, object.currency)}
                 {m.deal_status !== 'closed' ? ' (индикативно)' : ''}
               </span>
               {m.deal_id ? (
@@ -1084,6 +1110,18 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           Завести потребность по звонку с этого объявления →
         </Link>
       </p>
+
+      {/* Удаление — отдельной строкой в самом низу страницы и
+          только админу: это не продолжение действий, а выход из них. */}
+      {isAdmin ? (
+        <div className="actions danger-row">
+          <DeleteObject objectId={object.id} address={object.address} />
+          <span className="key">
+            Удаляет объект насовсем. Ушедший с рынка объект лучше завершить —
+            он останется в завершённых.
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

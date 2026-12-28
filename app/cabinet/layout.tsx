@@ -6,7 +6,12 @@ import { SignOutButton } from './SignOutButton';
 import { CabinetSidebar } from './CabinetSidebar';
 import { CabinetOuterLayout } from './CabinetOuterLayout';
 import { TaskStrip } from './TaskStrip';
+import { requestCounts } from '@/lib/db/requests';
+import { newCallsCount } from '@/lib/db/calls';
+import { myActivityCounts } from '@/lib/db/cabinet';
+import { plural } from '@/lib/plural';
 import './cabinet.css';
+import './convex.css';
 import { ProfileForm } from './profile/ProfileForm';
 import { AvatarUpload } from './profile/AvatarUpload';
 
@@ -33,10 +38,6 @@ export default async function CabinetLayout({ children }: { children: React.Reac
 
   if (!agent) redirect('/login?next=/cabinet');
 
-  const organization = agent.organization_id
-    ? (await listOrganizations()).find((o) => o.id === agent.organization_id) ?? null
-    : null;
-
   if (agent.status === 'blocked') {
     return (
       <Shell email={agent.email}>
@@ -53,7 +54,11 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   }
 
   if (agent.status === 'pending') {
-    const knownOrgs = (await listOrganizations()).map((o) => o.name);
+    // Агентства нужны только здесь, в анкете. Прежде их читали до любой
+    // страницы кабинета, и каждая ждала лишнюю дорогу до базы.
+    const orgs = await listOrganizations();
+    const knownOrgs = orgs.map((o) => o.name);
+    const organization = orgs.find((o) => o.id === agent.organization_id) ?? null;
 
     // Чего не хватает в анкете. Пока не хватает — заявка админу НЕ ушла, и
     // заголовок «отправлена» был бы неправдой: человек ждал бы ответа,
@@ -122,10 +127,23 @@ export default async function CabinetLayout({ children }: { children: React.Reac
     );
   }
 
+  /* Счётчики на значках меню: что ждёт, видно с любой страницы. Меню
+     важнее своих чисел — не посчиталось, значка с числом просто нет. */
+  const [calls, requests, tasks] = await Promise.all([
+    newCallsCount().catch(() => 0),
+    requestCounts().then((c) => c.free).catch(() => 0),
+    myActivityCounts().then((c) => c.overdue).catch(() => 0),
+  ]);
+
   return (
     <CabinetOuterLayout
       sidebar={
         <CabinetSidebar
+          badges={{
+            Воронка: { n: calls, say: `${calls} ${plural(calls, 'новый звонок', 'новых звонка', 'новых звонков')}` },
+            Входящее: { n: requests, say: `${requests} ${plural(requests, 'заявку никто не взял', 'заявки никто не взял', 'заявок никто не взял')}` },
+            Работа: { n: tasks, say: `${tasks} ${plural(tasks, 'задача просрочена', 'задачи просрочены', 'задач просрочено')}` },
+          }}
           fullName={agent.full_name}
           isAdmin={agent.role === 'admin'}
           footer={<SignOutButton />}

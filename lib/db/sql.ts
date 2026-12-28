@@ -2,6 +2,7 @@ import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { env } from 'cloudflare:workers';
 import type { Anchor } from './anchor';
+import { lostConnection } from './errors';
 
 /**
  * Доступ к D1 и общие помощники запросов.
@@ -91,15 +92,46 @@ export function newId(): string {
 /** Значения, которые D1 принимает в параметрах запроса. */
 export type Param = string | number | null;
 
+/**
+ * Чтение, повторённое один раз при обрыве связи.
+ *
+ * Повторяем ТОЛЬКО чтение. Оборвавшаяся запись могла дойти до базы, и
+ * повтор вслепую завёл бы второй объект или второй договор. Поэтому
+ * запрос, в котором есть слово записи (скажем, «update … returning»),
+ * не повторяется, даже если его позвали через one() или all().
+ */
+async function readTwice<T>(sql: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (e) {
+    if (!lostConnection(e) || /\b(insert|update|delete|replace)\b/i.test(sql)) throw e;
+    return read();
+  }
+}
+
 /** Одна строка или ничего. */
 export async function one<T>(sql: string, ...params: Param[]): Promise<T | null> {
-  return (await conn().prepare(sql).bind(...params).first<T>()) ?? null;
+  return readTwice(sql, async () =>
+    (await conn().prepare(sql).bind(...params).first<T>()) ?? null);
+}
+
+/**
+ * Одна строка прямо из первоисточника, мимо сессии и её реплик.
+ *
+ * Для вопроса «дошла ли запись, на которую не ответили». Закладка сессии
+ * о такой записи не знает, и реплика вправе честно ответить «нет».
+ */
+export async function oneFromPrimary<T>(sql: string, ...params: Param[]): Promise<T | null> {
+  return readTwice(sql, async () =>
+    (await db().prepare(sql).bind(...params).first<T>()) ?? null);
 }
 
 /** Все строки. */
 export async function all<T>(sql: string, ...params: Param[]): Promise<T[]> {
-  const r = await conn().prepare(sql).bind(...params).all<T>();
-  return r.results ?? [];
+  return readTwice(sql, async () => {
+    const r = await conn().prepare(sql).bind(...params).all<T>();
+    return r.results ?? [];
+  });
 }
 
 /** Запрос без чтения. Возвращает число затронутых строк. */

@@ -11,17 +11,14 @@ import { AgentChart } from './AgentChart';
 import { telHref } from '@/lib/contact-links';
 import { dashboard, type DashMode, type DashPeriod } from '@/lib/db/dashboard';
 import { newCallsCount } from '@/lib/db/calls';
+import { teamToday } from '@/lib/db/team-digest';
+import { TeamToday } from './TeamToday';
+import { weekRace } from '@/lib/db/week-race';
+import { WeekRace } from './WeekRace';
 import { Dashboard } from './Dashboard';
+import { DigestRow } from './DigestRow';
 
 export const metadata = { title: 'Дашборд' };
-
-/* Куда ведёт запись. Тот же набор, что на странице задач: контакт, подбор
-   и мандат ссылкой не открываются и там. */
-const ENTITY_PATH: Record<string, string> = {
-  object: 'objects',
-  requirement: 'requirements',
-  deal: 'deals',
-};
 
 const LEAD_STATUS_RU: Record<string, string> = {
   new: 'новая', in_work: 'в работе', done: 'отработана', spam: 'спам',
@@ -45,7 +42,7 @@ export default async function CabinetHome({
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
   // отрисовки.
-  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting] = await Promise.all([
+  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting, stats, team, race] = await Promise.all([
     // Дашборд сверху: сколько заработано, что будет и что горит. Режим
     // «Команда» он проверяет сам и молча отдаёт «Мои» не-админу.
     // Сбой дашборда не должен отнимать у агента главную: списки ниже
@@ -70,12 +67,15 @@ export default async function CabinetHome({
     // Плитка «Новые звонки» на дашборде. Сбой телефонии не должен
     // ронять главную: без числа плитка просто не рисуется.
     newCallsCount().catch(() => null),
+    // Отказ — обычный исход для не-админа, а не авария: ловим его и просто
+    // не показываем блок. Улетевшее исключение показало бы агенту пятисотку
+    // на его собственной главной.
+    agentMonths(6).catch((): AgentMonths | null => null),
+    // Тоже только администратору, и отказ — тоже обычный исход.
+    teamToday().catch(() => null),
+    // Гонка — украшение: её сбой главную не роняет.
+    weekRace().catch((e) => { console.error('гонка недели', e); return null; }),
   ]);
-
-  // Отказ — обычный исход для не-админа, а не авария: ловим его и просто
-  // не показываем блок. Улетевшее исключение показало бы агенту пятисотку
-  // на его собственной главной.
-  const stats: AgentMonths | null = await agentMonths(6).catch(() => null);
 
   // Сначала просроченное, потом ближайшее по сроку, и только если ни того
   // ни другого нет — записи без срока. Порядок — по срочности, а не по
@@ -113,23 +113,11 @@ export default async function CabinetHome({
         ) : (
           <ul className="digest">
             {tasks.map((a) => (
-              <li key={a.id}>
-                <div className="row">
-                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
-                  {a.overdue ? <span className="warn">просрочено</span> : null}
-                  {a.due_at ? <span className="key">срок {when(a.due_at)}</span> : null}
-                </div>
-                <div className="digest-main">
-                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
-                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
-                      {a.entity_title}
-                    </Link>
-                  ) : (
-                    <span>{a.entity_title ?? 'запись'}</span>
-                  )}
-                  {a.body ? <span className="key"> — {a.body}</span> : null}
-                </div>
-              </li>
+              <DigestRow key={a.id} type={a.entity_type} id={a.entity_id} title={a.entity_title} body={a.body}>
+                <span>{KIND_RU[a.kind] ?? a.kind}</span>
+                {a.overdue ? <span className="warn">просрочено</span> : null}
+                {a.due_at ? <span>срок {when(a.due_at)}</span> : null}
+              </DigestRow>
             ))}
           </ul>
         )}
@@ -152,26 +140,10 @@ export default async function CabinetHome({
         ) : (
           <ul className="digest">
             {recent.map((a) => (
-              <li key={a.id}>
-                <div className="row">
-                  <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
-                  {a.done ? (
-                    <span className="key">выполнено {when(a.done_at)}</span>
-                  ) : (
-                    <span className="key">записано {when(a.created_at)}</span>
-                  )}
-                </div>
-                <div className="digest-main">
-                  {a.entity_title && ENTITY_PATH[a.entity_type] ? (
-                    <Link href={`/cabinet/${ENTITY_PATH[a.entity_type]}/${a.entity_id}`}>
-                      {a.entity_title}
-                    </Link>
-                  ) : (
-                    <span>{a.entity_title ?? 'запись'}</span>
-                  )}
-                  {a.body ? <span className="key"> — {a.body}</span> : null}
-                </div>
-              </li>
+              <DigestRow key={a.id} type={a.entity_type} id={a.entity_id} title={a.entity_title} body={a.body}>
+                <span>{KIND_RU[a.kind] ?? a.kind}</span>
+                <span>{a.done ? `выполнено ${when(a.done_at)}` : `записано ${when(a.created_at)}`}</span>
+              </DigestRow>
             ))}
           </ul>
         )}
@@ -182,7 +154,7 @@ export default async function CabinetHome({
   /* То, что идёт под сводкой в основной колонке. */
   const below = (
     <>
-      <div className="head dash-sub-head">
+      <div className="sr">
         <h2>Работа</h2>
         {/* Кнопки «Новый объект» и «Новая потребность» убраны: то же
             самое делает «Создать» в шапке, которое стоит на каждой
@@ -230,6 +202,8 @@ export default async function CabinetHome({
           с которого нечего делать. Здесь три списка, за которыми он сюда и
           приходит: что он должен, что ему пришло и что он уже сделал.
           Каждый — выжимка; полный список за ссылкой. */}
+      {/* Пусто — блока нет: сами заявки появляются и в «Требует внимания». */}
+      {leads.rows.length === 0 ? null : (
       <div className="cab-digest">
         <section className="card">
           <div className="head">
@@ -239,13 +213,6 @@ export default async function CabinetHome({
             <h2>Новые заявки по объектам</h2>
             <Link className="key" href="/cabinet/leads">все →</Link>
           </div>
-          {leads.rows.length === 0 ? (
-            <p className="key">
-              Неразобранных заявок по объектам нет. Такая заявка приходит с
-              карточки объекта на сайте — отвечать на неё норматив обещает в
-              течение часа. Заявки клиентов на подбор — в «Заявках клиентов».
-            </p>
-          ) : (
             <ul className="digest">
               {leads.rows.slice(0, 5).map((l) => (
                 <li key={l.id}>
@@ -268,12 +235,12 @@ export default async function CabinetHome({
                 </li>
               ))}
             </ul>
-          )}
           {leads.total > 5 ? (
             <p className="key">и ещё {leads.total - 5}</p>
           ) : null}
         </section>
       </div>
+      )}
 
       {/* Сравнение агентов — только админу, и это не оформление, а правило
           доступа: сделку видят её стороны или админ (isDealParty), и сводка
@@ -304,6 +271,8 @@ export default async function CabinetHome({
         <Dashboard
           d={dash}
           newCalls={callsWaiting}
+          team={team ? <TeamToday t={team} /> : null}
+          race={race ? <WeekRace r={race} /> : null}
           side={side}
           extra={[
             ...(leads.total ? [{

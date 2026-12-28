@@ -13,6 +13,7 @@ import {
 } from '@/lib/catalog-params';
 import { cardOf, isOwnPhoto } from '@/lib/photo-url';
 import { partnerOffers } from '@/lib/db/cobroke';
+import { partnerLabel } from '@/lib/partner-label';
 import type { Money } from '@/lib/fx';
 import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '@/lib/i18n';
 import { CatalogHeader } from '../CatalogHeader';
@@ -494,7 +495,7 @@ async function CatalogBody({
                       style={i < 8 ? ({ '--i': i } as React.CSSProperties) : undefined}>
                   <Stair />
                   <div className="pic">
-                    {photo ? <Photo src={photo} fallback={facade} /> : facade}
+                    {photo ? <Photo src={photo} fallback={facade} signed /> : facade}
                     {/* На фотографии ровно один бейдж — тип сделки. Второй
                         превращал пёструю фотографию в кашу, а свежесть всё
                         равно повторялась строкой ниже. */}
@@ -553,12 +554,7 @@ async function CatalogBody({
                       if (!offer) return null;
                       return (
                         <span className="cobroke" title={d.partnerOnlyAgents}>
-                          {offer.rate !== null
-                            ? d.partnerShare(String(offer.rate).replace('.', ','))
-                            : d.partnerHalf}
-                          {offer.amount !== null
-                            ? ` · ${publicMoney(lang, offer.amount, offer.currency)}`
-                            : ''}
+                          {partnerLabel(lang, offer)}
                         </span>
                       );
                     })()}

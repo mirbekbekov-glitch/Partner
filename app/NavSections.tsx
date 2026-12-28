@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { FavNav } from './FavNav';
 import { t, type Lang } from '@/lib/i18n';
 
@@ -12,16 +12,18 @@ import { t, type Lang } from '@/lib/i18n';
  * отбора: это вход в раздел, а не переключатель. Переключатель, который
  * отбор сохраняет, — вкладки на пульте поиска, и он остаётся там.
  *
- * На узком экране этих трёх нет: строка из шести слов не помещается, а
- * те же вкладки стоят в пульте на той же странице.
+ * Поэтому там, где пульт есть, — на главной и на карте — этих трёх в
+ * шапке нет: одни и те же слова стояли бы на экране дважды. На странице
+ * объекта, у агентов и в избранном пульта нет, и вход в раздел нужен.
+ *
+ * На узком экране их нет нигде: строка из шести слов не помещается.
  *
  * Клиентский компонент ради одного: выбранный раздел читается из адреса.
  */
 export function NavSections({ lang }: { lang: Lang }) {
   const d = t(lang);
   const path = usePathname();
-  const deal = useSearchParams().get('deal');
-  const home = path === `/${lang}`;
+  const hasConsole = path === `/${lang}` || path === `/${lang}/map`;
 
   const link = (href: string, label: string, on: boolean, extra = '') => (
     <Link href={href} className={`nav-link${extra}`} aria-current={on ? 'page' : undefined}>
@@ -31,9 +33,13 @@ export function NavSections({ lang }: { lang: Lang }) {
 
   return (
     <nav className="nav-sections">
-      {link(`/${lang}`, d.tabBuy, home && deal !== 'rent' && deal !== 'daily', ' nav-deal')}
-      {link(`/${lang}?deal=rent`, d.tabRent, home && deal === 'rent', ' nav-deal')}
-      {link(`/${lang}?deal=daily`, d.tabDaily, home && deal === 'daily', ' nav-deal')}
+      {hasConsole ? null : (
+        <>
+          {link(`/${lang}`, d.tabBuy, false, ' nav-deal')}
+          {link(`/${lang}?deal=rent`, d.tabRent, false, ' nav-deal')}
+          {link(`/${lang}?deal=daily`, d.tabDaily, false, ' nav-deal')}
+        </>
+      )}
       {/* Карта — не «ещё один раздел», а второй способ смотреть тот же
           каталог, поэтому стоит сразу за ним. */}
       {link(`/${lang}/map`, d.mapNav, path === `/${lang}/map`)}

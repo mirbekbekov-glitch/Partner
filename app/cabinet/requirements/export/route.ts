@@ -1,8 +1,9 @@
 import { requirementList } from '@/lib/db/cabinet';
-import { parseFilters } from '@/lib/list-params';
+import { requirementQuery } from '@/lib/requirement-query';
+import { EXPORT_LIMIT, parseFilters } from '@/lib/list-params';
 import { csvResponse, toCsv } from '@/lib/csv';
 import { KIND_LABEL, PURPOSE_LABEL } from '@/lib/request-labels';
-import { exportFailed, EXPORT_LIMIT } from '../../export-response';
+import { exportFailed, tooLong } from '../../export-response';
 
 /**
  * Выгрузка потребностей в CSV.
@@ -26,10 +27,13 @@ export async function GET(request: Request) {
   const f = parseFilters(Object.fromEntries(url.searchParams.entries()));
 
   try {
-    const { rows } = await requirementList({
-      status: f.status, deal: f.deal, zone: f.zone, q: f.q,
-      sort: f.sort, dir: f.dir, page: 1, perPage: EXPORT_LIMIT,
+    const page = await requirementList({
+      ...requirementQuery(f), page: 1, perPage: EXPORT_LIMIT,
     });
+
+    const refused = tooLong(page);
+    if (refused) return refused;
+    const { rows } = page;
 
     const csv = toCsv(
       ['Бюджет от', 'Бюджет до', 'Валюта', 'Сделка', 'Статус', 'Клиент', 'Ведёт',

@@ -16,6 +16,8 @@
 import handler from 'vinext/server/fetch-handler';
 import { anchorFor, type Anchor } from '@/lib/db/anchor';
 import { withSession } from '@/lib/db/sql';
+import { buildFile } from '@/lib/db/static-files';
+import { withSecurity } from '@/lib/security-headers';
 
 /**
  * Имя cookie с закладкой D1.
@@ -89,33 +91,41 @@ const ARCHIVE = '*/5 * * * *';
    очередь на старте задерживает именно то, что должно прийти вовремя. */
 const MORNING = '4 3 * * *';
 
+/**
+ * Запрос человека — в сессии D1, чтобы читать с ближней реплики, но
+ * никогда не показывать данные старше того, что человек уже видел.
+ */
+async function answer(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  // Прямо из хранилища: обработчик vinext файлов сборки не отдаёт.
+  if (path.startsWith('/_next/static/')) {
+    return buildFile(request, (env as { ASSETS: Fetcher }).ASSETS);
+  }
+  if (isAsset(path)) return handler.fetch(request, env, ctx);
+
+  const had = cookie(request, BOOKMARK);
+  const { value: response, bookmark } = await withSession<Response>(
+    anchorOf(request, had),
+    async () => (await handler.fetch(request, env, ctx)) as Response,
+  );
+
+  // Закладка не сдвинулась — незачем и трогать ответ.
+  if (!bookmark || bookmark === had) return response;
+
+  /* Заголовки ответа бывают неизменяемыми (так приходит всё, что Worker
+     получил по сети), поэтому пересобираем ответ вокруг того же тела. */
+  const out = new Response(response.body, response);
+  out.headers.append(
+    'set-cookie',
+    `${BOOKMARK}=${encodeURIComponent(bookmark)}; Path=/; Max-Age=${BOOKMARK_TTL}`
+    + '; HttpOnly; Secure; SameSite=Lax',
+  );
+  return out;
+}
+
 export default {
-  /**
-   * Запрос человека — в сессии D1, чтобы читать с ближней реплики, но
-   * никогда не показывать данные старше того, что человек уже видел.
-   */
   async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
-    const path = new URL(request.url).pathname;
-    if (isAsset(path)) return handler.fetch(request, env, ctx);
-
-    const had = cookie(request, BOOKMARK);
-    const { value: response, bookmark } = await withSession<Response>(
-      anchorOf(request, had),
-      async () => (await handler.fetch(request, env, ctx)) as Response,
-    );
-
-    // Закладка не сдвинулась — незачем и трогать ответ.
-    if (!bookmark || bookmark === had) return response;
-
-    /* Заголовки ответа бывают неизменяемыми (так приходит всё, что Worker
-       получил по сети), поэтому пересобираем ответ вокруг того же тела. */
-    const out = new Response(response.body, response);
-    out.headers.append(
-      'set-cookie',
-      `${BOOKMARK}=${encodeURIComponent(bookmark)}; Path=/; Max-Age=${BOOKMARK_TTL}`
-      + '; HttpOnly; Secure; SameSite=Lax',
-    );
-    return out;
+    return withSecurity(await answer(request, env, ctx));
   },
 
   async scheduled(
@@ -162,6 +172,9 @@ export default {
     }
 
     if (controller.cron === ARCHIVE) {
+      // Напоминание «позже» — первым: его ждут к названной минуте, а
+      // почти всегда это один пустой запрос в свою базу.
+      await run('/api/cron/digest-later', 'напомнить позже', secret, env, ctx);
       await run('/api/cron/call-archive', 'перенос записей', secret, env, ctx);
       return;
     }
@@ -178,6 +191,9 @@ export default {
       // тоже бессмысленно раз в сутки: человек не может работать, пока
       // его не одобрили, и сутки ожидания — это сутки простоя.
       await run('/api/cron/pending-agents', 'новички на одобрение', secret, env, ctx);
+      // Наши объекты против их объявлений на house.kg — по шесть штук, за
+      // сутки проходят все. Раньше проверки рынка: своё важнее чужого.
+      await run('/api/cron/house-watch', 'сверка с house.kg', secret, env, ctx);
       // Поимённая проверка исчезнувших объявлений — по двенадцать штук.
       // Стоит ЗДЕСЬ, а не в суточном прогоне, и это не вкусовщина:
       // обойти надо весь индекс, а не двести строк за ночь, и ночной

@@ -20,12 +20,14 @@ import { zoneMatch } from '@/lib/geo';
  */
 
 export function Suggest({
-  id, name, value, onChange, options, placeholder, hint,
+  id, name, value, onChange, onPick, options, placeholder, hint,
 }: {
   id: string;
   name: string;
   value: string;
   onChange: (v: string) => void;
+  /** Выбор из списка, если он значит не то же, что набор букв. */
+  onPick?: (v: string) => void;
   options: string[];
   placeholder?: string;
   /** Подпись под полем, когда набранного нет в словаре. */
@@ -54,7 +56,7 @@ export function Suggest({
       ?.scrollIntoView({ block: 'nearest' });
   }, [open, cursor]);
 
-  const pick = (v: string) => { onChange(v); setOpen(false); setCursor(-1); };
+  const pick = (v: string) => { (onPick ?? onChange)(v); setOpen(false); setCursor(-1); };
 
   return (
     <div className="suggest" ref={box}>

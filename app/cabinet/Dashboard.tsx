@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Clock, ArrowUpRight, ArrowDownRight } from 'lucide-react';
+import {
+  AlertTriangle, ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, ChevronRight, Clock,
+  Globe, Handshake, MailQuestion, Percent, PhoneIncoming, Timer, UserPlus, type LucideIcon,
+} from 'lucide-react';
+import { DayDial } from './DayDial';
 import type { Dashboard as Data, DashMode, DashPeriod, Kpi } from '@/lib/db/dashboard';
 import { OPEN_STAGE_RU as STAGE_RU } from '@/lib/deal-stages';
 import { plural } from '@/lib/plural';
@@ -86,17 +90,18 @@ function initials(name: string): string {
  */
 function CallsCard({ n }: { n: number }) {
   return (
-    <Link className="dash-kpi card" href="/cabinet/funnels?f=calls">
-      <span className="dash-kpi-label">Новые звонки</span>
+    <Link className="dash-kpi card" href="/cabinet/funnels?f=calls" data-hue="blue">
+      <span className="dash-kpi-label">
+        <span className="nav-mark"><PhoneIncoming size={22} aria-hidden /></span>Новые звонки
+      </span>
       <div className="dash-kpi-row">
         <span className="dash-kpi-value">{n}</span>
       </div>
       {n > 0 ? (
         <>
-          <span className="dash-delta down">
-            {plural(n, 'ждёт', 'ждут', 'ждут')} разбора
+          <span className="dash-delta wait">
+            {plural(n, 'ждёт', 'ждут', 'ждут')} разбора →
           </span>
-          <span className="dash-kpi-link">Разобрать →</span>
         </>
       ) : (
         <span className="dash-delta">все разобраны</span>
@@ -117,15 +122,31 @@ const KPI_HREF: Record<Kpi['id'], string> = {
   closed: '/cabinet/deals',
 };
 
+/** Свой значок и цвет: пять одинаковых плиток приходилось читать, чтобы
+ *  найти нужную, а не узнавать. */
+const KPI_LOOK: Record<Kpi['id'], { icon: LucideIcon; hue: string }> = {
+  leads: { icon: UserPlus, hue: 'violet' },
+  conversion: { icon: Percent, hue: 'cyan' },
+  response: { icon: Timer, hue: 'amber' },
+  closed: { icon: Handshake, hue: 'green' },
+};
+
+const SOURCE_LOOK: Array<{ icon: LucideIcon; hue: string }> = [
+  { icon: Globe, hue: 'violet' }, { icon: Building2, hue: 'amber' }, { icon: PhoneIncoming, hue: 'blue' },
+];
+
 /** То же для строк «Откуда приходят», в порядке, в котором их отдаёт база. */
 const SOURCE_HREF = ['/cabinet/requests', '/cabinet/leads', '/cabinet/funnels?f=calls'];
 
 function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   const good = k.delta === null || k.delta === 0 ? null
     : (k.delta > 0) !== k.lowerIsBetter;
+  const { icon: Icon, hue } = KPI_LOOK[k.id];
   return (
-    <Link className="dash-kpi card" href={KPI_HREF[k.id]}>
-      <span className="dash-kpi-label">{k.label}</span>
+    <Link className="dash-kpi card" href={KPI_HREF[k.id]} data-hue={hue}>
+      <span className="dash-kpi-label">
+        <span className="nav-mark"><Icon size={22} aria-hidden /></span>{k.label}
+      </span>
       <div className="dash-kpi-row">
         <span className="dash-kpi-value">
           {k.value === null ? '—' : k.value}
@@ -135,7 +156,7 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
       </div>
       <span className={`dash-delta ${good === null ? '' : good ? 'up' : 'down'}`}>
         {k.delta === null || k.delta === 0 ? (
-          k.value === null ? 'пока нет данных' : `без изменений ${PREV[period]}`
+          k.value === null ? 'пока нет данных' : 'без изменений'
         ) : (
           <>
             {k.delta > 0 ? <ArrowUpRight size={14} aria-hidden /> : <ArrowDownRight size={14} aria-hidden />}
@@ -147,12 +168,16 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   );
 }
 
-export function Dashboard({ d, extra, newCalls, side, children }: {
+export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
   d: Data;
   /** Строки «требует внимания», которые считает сама главная. */
   extra: Data['attention'];
   /** Сколько номеров ждут разбора; null — посчитать не удалось, плитки нет. */
   newCalls: number | null;
+  /** «Команда сегодня» — только у администратора. */
+  team?: ReactNode;
+  /** «Гонка недели» — у всех. */
+  race?: ReactNode;
   /** Правая колонка: задачи и лента. Их собирает главная. */
   side: ReactNode;
   /** Блоки главной, которые идут под сводкой в основной колонке. */
@@ -163,6 +188,10 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
   const first = d.funnel[0]?.n ?? 0;
+  // Сделок нет ни открытых, ни закрытых: две карточки «пока пусто» подряд
+  // занимали пол-экрана и говорили одно и то же — хватает строки.
+  const noDeals = d.mode !== 'team' && d.nearest.length === 0 && !anyMonths;
+  const topSource = Math.max(1, ...d.sources.map((x) => x.n));
 
   return (
     <div className="dash">
@@ -175,12 +204,12 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
         </div>
         <div className="dash-switches">
           {d.isAdmin ? (
-            <nav className="seg" aria-label="Чьи цифры">
+            <nav className="seg" aria-label="Чьи цифры" data-hue="green">
               <Link href={href('mine', d.period)} aria-current={d.mode === 'mine' ? 'page' : undefined}>Мои</Link>
               <Link href={href('team', d.period)} aria-current={d.mode === 'team' ? 'page' : undefined}>Команда</Link>
             </nav>
           ) : null}
-          <nav className="seg" aria-label="Период">
+          <nav className="seg" aria-label="Период" data-hue="green">
             {PERIODS.map((p) => (
               <Link key={p.id} href={href(d.mode, p.id)}
                 aria-current={d.period === p.id ? 'page' : undefined}>{p.label}</Link>
@@ -205,11 +234,36 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
       <div className="dash-shell">
       <div className="dash-main">
 
-      {/* Воронка и «Требует внимания» — одной строкой сразу под числами:
-          где застревает и что горит. Блок комиссии с планом, стоявший
-          здесь, убран по решению владельца: комиссия осталась в
-          «Комиссии по месяцам» и в таблице сделок ниже. */}
-      <div className="dash-top">
+      {/* ДВА СТОЛБЦА, каждый своей высоты. Слева — за что браться: что
+          горит и где застревает. Справа — откуда идёт работа: когда
+          звонят и каким каналом приходят. Одной сеткой по рядам короткий
+          список оставлял под собой пустоту в высоту круга. */}
+      <div className="dash-cols">
+        <div className="dash-stack">
+          <section className="card today">
+          <div className="head">
+            <h2>Требует внимания</h2>
+            <p className="key">Просроченное и то, что держит работу</p>
+          </div>
+          {attention.length === 0 ? (
+            <p className="dash-calm"><CheckCircle2 size={22} aria-hidden /> Всё под контролем</p>
+          ) : (
+            <ul>
+              {attention.map((a, i) => (
+                <li key={i}>
+                  <Link className="today-row" href={a.href} data-hue={a.tone === 'bad' ? 'rose' : 'amber'}>
+                    <span className="nav-mark">
+                      {a.tone === 'bad' ? <AlertTriangle size={22} aria-hidden /> : <Clock size={22} aria-hidden />}
+                    </span>
+                    <span className="today-text">{a.text}</span>
+                    <span className="today-chip">{a.tone === 'bad' ? 'Срочно' : 'Проверить'}</span>
+                    <ChevronRight size={18} aria-hidden className="today-go" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          </section>
         <section className="card">
           <div className="head">
             <h2>Воронка потребностей</h2>
@@ -227,7 +281,7 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
                   <Link className="dash-funnel-go" href="/cabinet/funnels">
                     <span className="dash-funnel-label">{f.label}</span>
                     <span className="dash-funnel-track">
-                      <span style={{ width: `${Math.max(1, (f.n / first) * 100)}%` }} />
+                      {f.n ? <span style={{ width: `${Math.max(2, (f.n / first) * 100)}%` }} /> : null}
                     </span>
                     <span className="dash-funnel-n">
                       {f.n}<small>{Math.round((f.n / first) * 100)}%</small>
@@ -237,28 +291,45 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
               ))}
             </ul>
           )}
-
         </section>
-
-        <section className="card dash-attn">
+        <section className="card">
           <div className="head">
-            <h2>Требует внимания</h2>
-            <p className="key">Просроченное и то, что держит работу</p>
+            <h2>Откуда приходят</h2>
+            <p className="key">Обращения за период по каналам</p>
           </div>
-          {attention.length === 0 ? (
-            <p className="dash-calm"><CheckCircle2 size={18} aria-hidden /> Всё под контролем</p>
-          ) : (
-            <ul>
-              {attention.map((a, i) => (
-                <li key={i} className={a.tone}>
-                  {a.tone === 'bad' ? <AlertTriangle size={16} aria-hidden /> : <Clock size={16} aria-hidden />}
-                  <Link href={a.href}>{a.text}</Link>
+          <ul className="sources">
+            {d.sources.map((x, i) => {
+              const { icon: Icon, hue } = SOURCE_LOOK[i] ?? { icon: MailQuestion, hue: 'steel' };
+              return (
+                <li key={x.label} data-hue={hue}>
+                  <Link className="source" href={SOURCE_HREF[i] ?? '/cabinet/requests'}>
+                    <span className="nav-mark"><Icon size={22} aria-hidden /></span>
+                    <span className="source-main">
+                      <span className="source-line"><span>{x.label}</span><b>{x.n}</b></span>
+                      <span className="source-track">
+                        {x.n ? <span style={{ width: `${(x.n / topSource) * 100}%` }} /> : null}
+                      </span>
+                      {x.deals ? (
+                        <small>{x.deals} {plural(x.deals, 'дошла', 'дошли', 'дошли')} до сделки</small>
+                      ) : null}
+                    </span>
+                  </Link>
                 </li>
-              ))}
-            </ul>
-          )}
+              );
+            })}
+          </ul>
         </section>
+        </div>
+        <div className="dash-stack">
+          {race}
+          <section className="card">
+            <DayDial d={d.dial} periodLabel={d.periodLabel} />
+          </section>
+        </div>
       </div>
+
+      {/* Гонка — под плитками, сводка команды — следом: так просил Мирбек. */}
+      {team}
 
       {d.mode === 'team' ? (
         <section className="card">
@@ -298,6 +369,11 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
             </div>
           )}
         </section>
+      ) : noDeals ? (
+        <p className="card dash-quiet">
+          Сделок пока нет: ни открытых, ни закрытых за полгода. Сделка начинается из
+          подбора. <Link href="/cabinet/deals">Все сделки →</Link>
+        </p>
       ) : (
         <section className="card">
           <div className="head">
@@ -341,6 +417,7 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
       )}
 
 
+      {noDeals ? null : (
       <div className="dash-grid">
         <section className="card">
           <div className="head">
@@ -387,36 +464,8 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
             </p>
           )}
         </section>
-
-        <div className="dash-col">
-        {/* «Откуда приходят» отделено от воронки. Это разные вопросы:
-            воронка говорит, где застревают потребности, источники — откуда
-            они берутся. В одной карточке второй заголовок читался как
-            часть воронки, а в пустой период висел под строкой «новых
-            потребностей нет» и выглядел её продолжением. */}
-        <section className="card">
-          <div className="head">
-            <h2>Откуда приходят</h2>
-            <p className="key">Источник потребности и доля дошедших до сделки</p>
-          </div>
-          <table className="dash-table">
-            <tbody>
-              {d.sources.map((s, i) => (
-                <tr key={s.label}>
-                  <th scope="row">
-                    {SOURCE_HREF[i] ? <Link href={SOURCE_HREF[i]}>{s.label}</Link> : s.label}
-                  </th>
-                  <td>{s.n}</td>
-                  <td className="key">
-                    {s.deals === null ? '' : `${s.deals} ${plural(s.deals, 'дошла', 'дошли', 'дошли')} до сделки`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        </div>
       </div>
+      )}
 
       </div>
 

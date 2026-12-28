@@ -8,6 +8,7 @@ import { BoardScroller } from './BoardScroller';
 import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
+import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-title';
 import {
   DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, areaText, demandStageOf,
   splitRequirementText,
@@ -136,7 +137,8 @@ const hasBudget = (r: RequirementListItem) => r.budget_min != null || r.budget_m
 
 /** Слова клиента без справки о переносе из Битрикса, коротко. */
 function wishOf(r: RequirementListItem): string {
-  const { wish } = splitRequirementText(r.requirements_text);
+  const wish = clientWish(
+    splitRequirementText(r.requirements_text).wish, r.client_name !== null);
   return wish.length > 110 ? `${wish.slice(0, 107).trimEnd()}…` : wish;
 }
 
@@ -310,7 +312,7 @@ export function Board(
             ? <span className="hidden-contact">клиент скрыт</span>
             : isStubName(r.client_name)
               ? <span className="stub-name">без имени</span>
-              : r.client_name}
+              : nameWithoutPhone(r.client_name)}
         </Link>
       </p>
 
@@ -322,6 +324,11 @@ export function Board(
       {whatOf(r) ? <p className="board-line board-what">{whatOf(r)}</p> : null}
 
       {hasBudget(r) ? <p className="board-money">{budget(r)}</p> : null}
+
+      {/* Чего не хватает подбору — только у живых: проигранную никто
+          дозаполнять не станет. */}
+      {r.status !== 'closed' && r.status !== 'lost' && missingLine(r)
+        ? <p className="board-line board-gap">{missingLine(r)}</p> : null}
 
       {r.client_phone ? (
         <p className="board-line board-phone">

@@ -98,7 +98,8 @@ export function priceAdvice(e: Evidence): Advice {
   // «подходит» значит лишь «не противоречит».
   if (e.fits > 0) {
     reasons.push(`подходит ${e.fits} ${reqWord(e.fits)} из базы`
-      + (e.fitsWithBudget < e.fits ? ` (бюджет назван в ${e.fitsWithBudget})` : ''));
+      + (e.fitsWithBudget === 0 ? ' (бюджет не назван ни в одной)'
+        : e.fitsWithBudget < e.fits ? ` (бюджет назван в ${e.fitsWithBudget})` : ''));
   }
   if (e.market) {
     reasons.push(e.market.awayPercent === 0

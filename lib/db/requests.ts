@@ -5,6 +5,7 @@ import { isAdmin, requireAgent } from './session';
 import { normalizeName, canonicalPhone, normalizePhone, searchText } from './normalize';
 import { coarseOf, isSpaceType, termRange } from '../space-types';
 import { isFloorPref } from '../request-labels';
+import { ARCHIVE_LABEL, type ArchiveReason } from '../request-reasons';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from './errors';
 import { priceFloor } from './catalog';
 import { fromMinor } from './money';
@@ -60,6 +61,8 @@ export type RequestRow = {
   taken_at: string | null;
   first_response_at: string | null;
   closed_reason: string | null;
+  /** Почему в архиве; заполнено только у убранных администратором. */
+  archive_reason: string | null;
   closed_at: string | null;
   source: string | null;
   contact_id: string | null;
@@ -362,6 +365,10 @@ export async function requestFeed(
   // не нужна, и это должно быть видно сразу.
   const deadline = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
+  // Кому не ответили — первыми, и среди них тот, кто ждёт дольше. По
+  // новизне они уходили вниз, и заявки лежали там неделями.
+  const waiting = `(r.first_response_at is null and r.status in ('new', 'in_work'))`;
+
   const size = 20;
   const p = Math.min(Math.max(Math.trunc(page ?? 1) || 1, 1), 100_000);
 
@@ -374,7 +381,10 @@ export async function requestFeed(
        left join districts d on d.id = r.district_id
        left join agents ag on ag.id = r.agent_id
       where ${where}
-      order by r.created_at desc limit ${size} offset ${(p - 1) * size}`,
+      order by ${waiting} desc,
+               case when ${waiting} then r.created_at end,
+               r.created_at desc, r.id
+      limit ${size} offset ${(p - 1) * size}`,
     // Параметр уходит только там, где он есть в запросе: «мои» — это
     // единственная вкладка с ?1, и лишняя привязка роняет запрос целиком.
     ...(tab === 'mine' ? [agent.id] : []),
@@ -646,6 +656,53 @@ export async function closeRequest(
   const row = await one<RequestRow>('select * from requests where id = ?', requestId);
   if (!row) throw new NotFound('Заявка не найдена');
   return row;
+}
+
+/**
+ * Убрать СВОБОДНУЮ заявку в архив — только администратор.
+ *
+ * Не «закрыть»: закрытая заявка числится за агентом, а эту никто не вёл,
+ * и записать её на того, кто наводил порядок, значило бы испортить счёт.
+ *
+ * Одним запросом с условием «ещё свободна»: пока админ выбирал причину,
+ * заявку мог взять агент, и отнимать её у него нельзя.
+ */
+export async function archiveRequest(requestId: string, reason: ArchiveReason): Promise<void> {
+  const me = await requireAgent();
+  if (!(await isAdmin())) throw new Forbidden('Закрыть свободную заявку может только администратор');
+  if (!Object.hasOwn(ARCHIVE_LABEL, reason)) throw new Invalid('Выберите причину');
+
+  const changed = await run(
+    `update requests set status = 'expired', archive_reason = ?, updated_at = ?
+      where id = ? and status = 'new' and agent_id is null`,
+    reason, now(), requestId,
+  );
+  if (changed === 0) {
+    const existing = await one<RequestRow>('select * from requests where id = ?', requestId);
+    if (!existing) throw new NotFound('Заявка не найдена');
+    throw new Conflict(existing.status === 'in_work'
+      ? 'Заявку уже взяли в работу' : 'Заявка уже закрыта');
+  }
+
+  await batch([auditStmt('requests', requestId, 'update', me.id, {
+    status: { from: 'new', to: 'expired' }, archive_reason: reason,
+  })]);
+}
+
+/** Вернуть из архива в свободные: убрали по ошибке или клиент объявился. */
+export async function restoreRequest(requestId: string): Promise<void> {
+  const me = await requireAgent();
+  if (!(await isAdmin())) throw new Forbidden('Вернуть заявку может только администратор');
+
+  const changed = await run(
+    `update requests set status = 'new', archive_reason = null, updated_at = ?
+      where id = ? and status = 'expired'`,
+    now(), requestId,
+  );
+  if (changed === 0) throw new Conflict('Этой заявки в архиве нет');
+
+  await batch([auditStmt('requests', requestId, 'update', me.id,
+    { status: { from: 'expired', to: 'new' } })]);
 }
 
 /**

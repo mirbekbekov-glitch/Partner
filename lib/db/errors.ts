@@ -42,7 +42,8 @@ export class Invalid extends Error {
 /** Действие ломает инвариант: публикация без мандата, сделка без подбора. */
 export class Conflict extends Error {
   readonly code = 'CONFLICT' as const;
-  constructor(message: string) {
+  /** `contactId` — с кем столкнулись. Только если контакт агенту открыт. */
+  constructor(message: string, readonly contactId: string | null = null) {
     super(message);
     this.name = 'Conflict';
   }
@@ -68,6 +69,18 @@ export class BudgetTooLow extends Invalid {
     super(`В этом районе дешевле ${floor} нет ни одного варианта`);
     this.name = 'BudgetTooLow';
   }
+}
+
+/**
+ * Связь с D1 оборвалась посреди запроса.
+ *
+ * Это не отказ: база могла и не получить запрос, и получить, выполнить, но
+ * не успеть ответить. Поэтому «ничего не сохранилось» здесь говорить
+ * нельзя — мы этого не знаем.
+ */
+export function lostConnection(e: unknown): boolean {
+  const text = e instanceof Error ? e.message : String(e);
+  return /network connection lost|storage operation|connection was reset/i.test(text);
 }
 
 /** Ошибка слоя доступа, которую можно показать человеку как есть. */

@@ -12,21 +12,21 @@ import { transferContact } from '../../transfer-actions';
 import { ContactForm, type ContactDraft } from '../ContactForm';
 import { ROLE_RU } from '@/lib/contact-roles';
 import { Phones } from '../Phones';
-import { Calls } from '../../Calls';
+import { WriteLinks } from '../../WriteLinks';
 import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
 import { MergeForm } from '../MergeForm';
-import { Ownerships, type OwnershipRow, type LinkableObject } from '../Ownerships';
+import { Ownerships, type LinkableObject } from '../Ownerships';
 import { offersOfContact } from '@/lib/db/owner-offers';
 import { offerOutcomeTitle, offerOutcomeTone, offerReason } from '@/lib/offer-labels';
 import { whenDate } from '@/lib/when';
 import { updateContact } from '../actions';
+import { isStubName } from '@/lib/call-name';
+import { clientWish, nameWithoutPhone } from '@/lib/requirement-title';
+import {
+  KIND_LABEL, areaText, demandStageTitle, demandStageTone, splitRequirementText,
+} from '@/lib/request-labels';
 
 export const metadata = { title: 'Контакт' };
-
-const REQ_STATUS_RU: Record<string, string> = {
-  new: 'новая', qualified: 'квалифицирована', in_showings: 'в показах',
-  in_deal: 'в сделке', closed: 'закрыта', lost: 'отвал',
-};
 
 export default async function ContactCard({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,8 +41,9 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       contactObjects(id),
       // Все потребности этого клиента, а не одна страница: карточка
       // показывает их целиком.
-      requirementList({ perPage: 200 })
-        .then((p) => p.rows.filter((r) => r.client_name === contact.name)),
+      // По самому клиенту: отбор по имени из двухсот последних смешивал
+      // тёзок и терял старые потребности.
+      requirementList({ contactId: id, perPage: 200 }).then((p) => p.rows),
       activityFeed('contact', id),
       approvedColleagues(),
       // Кандидаты в дубликаты — только среди своих записей: объединять
@@ -59,8 +60,6 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       offersOfContact(id),
     ]);
 
-
-
   const c = contact;
 
   // Править контакт может тот, кто его привёл, и админ. Признак mine сюда
@@ -68,132 +67,186 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
   // показываем, если правка вообще прошла бы — ошибку покажет база.
   const canEdit = c.mine;
 
+  const name = isStubName(c.name) ? 'Без имени' : nameWithoutPhone(c.name);
+  const roles = (c.roles ?? []).map((r) => ROLE_RU[r] ?? r).join(', ');
+
+  /* СТРОКА ПОТРЕБНОСТИ. Подписью был один бюджет, а он у большинства
+     пуст: четыре потребности подряд читались «— – —», и открывать их
+     приходилось по очереди. */
+  const needs = requirements.map((r) => {
+    const facts = [
+      r.kinds.map((k) => KIND_LABEL[k] ?? k).join(', '),
+      areaText(r.area_min, r.area_max),
+      r.zones.join(', '),
+    ].filter(Boolean).join(' · ');
+    const wish = clientWish(splitRequirementText(r.requirements_text).wish, true);
+    const budget = r.budget_min != null || r.budget_max != null
+      ? [
+        r.budget_min != null ? `от ${money(r.budget_min, r.budget_currency)}` : '',
+        r.budget_max != null ? `до ${money(r.budget_max, r.budget_currency)}` : '',
+      ].filter(Boolean).join(' ') : '';
+    return {
+      id: r.id,
+      title: wish || facts || 'Условия не записаны',
+      about: [
+        r.deal_type === 'sale' ? 'покупка' : 'аренда',
+        wish ? facts : '',
+        budget,
+        r.matches_count > 0 ? `подборов ${r.matches_count}` : '',
+        whenDate(r.origin_at ?? r.created_at),
+      ].filter(Boolean).join(' · '),
+      stage: demandStageTitle(r.deal_type, r.stage),
+      // «Новая» здесь синяя, а не янтарная: это список, а не тревога.
+      tone: r.stage === 'new' ? 'info' : demandStageTone(r.stage),
+    };
+  });
+
   return (
-    <>
-      <h1>{c.name}</h1>
-      <p className="sub">
-        {c.kind === 'company' ? 'Компания' : 'Человек'}
-        {(c.roles ?? []).length > 0
-          ? ` · ${(c.roles ?? []).map((r) => ROLE_RU[r] ?? r).join(', ')}`
-          : ' · роль не указана'}
-        {!c.mine ? ` · привёл ${c.owner_name}` : ''}
-      </p>
+    <div className="obj-page">
+      <header className="req-top">
+        <div>
+          <p className="req-eyebrow">
+            {c.kind === 'company' ? 'Компания' : 'Человек'}{roles ? ` · ${roles}` : ''}
+          </p>
+          <h1 className="req-wish">{name}</h1>
+        </div>
+        <Link className="btn ink" href={`/cabinet/requirements/new?contact=${id}`}>
+          Добавить потребность
+        </Link>
+      </header>
 
-      {c.note ? <div className="card"><p style={{ margin: 0 }}>{c.note}</p></div> : null}
-
-      <Phones
-        contactId={c.id}
-        phones={phones}
-        canEdit={canEdit}
-      />
-
-      <Ownerships
-        contactId={c.id}
-        rows={(objects ?? []) as OwnershipRow[]}
-        linkable={(linkable ?? []) as LinkableObject[]}
-        canEdit={canEdit}
-      />
-
-      {/* ЧТО УЖЕ БЫЛО ПО ОБЪЕКТАМ ЭТОГО СОБСТВЕННИКА.
-          Главное, ради чего история переносилась: агент берётся за
-          объект и видит, что по нему два года назад уже работали и чем
-          это кончилось. Раньше этого не было видно нигде, и на второй
-          круг заходили вслепую. */}
-      {offers.length > 0 ? (
-        <>
-          <h2>Предложения собственника ({offers.length})</h2>
-          <div className="card stack">
-            {offers.map((o) => (
-              <div className="row" key={o.id}>
-                <span className="tbl-main">{o.title}</span>
-                <span className="tag" data-tone={offerOutcomeTone(o.outcome)}>
-                  {offerOutcomeTitle(o.outcome, o.deal_type)}
-                </span>
-                {/* Причина названа своими словами Битрикса: «СЛИШКОМ
-                    ДОРОГО» и «ВЫБРАЛИ ДРУГИХ» — разные разговоры, и
-                    агенту перед звонком важны именно они. У остальных
-                    исходов она лишь пересказывает метку рядом. */}
-                {offerReason(o.outcome, o.closed_reason)
-                  ? <span className="key">{o.closed_reason}</span> : null}
-                <span className="key">
-                  {o.agent_name ?? '—'}
-                  {o.origin_at ? ` · ${whenDate(o.origin_at)}` : ''}
-                </span>
+      {/* Пропорция и панели — те же, что у потребности и объекта: кто это
+          и как связаться слева, работа с ним справа. */}
+      <div className="card-split obj-split">
+        <aside className="obj-side">
+          <section className="obj-panel">
+            <h3>Связь</h3>
+            {phones.length === 0 ? (
+              <p className="req-client-name"><span className="warn">телефон не записан</span></p>
+            ) : phones.map((p) => (
+              <div key={p.id} className="client-phone">
+                {phones.length > 1 && (p.label || p.is_primary) ? (
+                  <p className="key">{p.label || 'основной'}</p>
+                ) : null}
+                <WriteLinks phone={p.phone} telegram={p.is_primary ? c.telegram : null} />
               </div>
             ))}
-          </div>
-        </>
-      ) : null}
+            {c.note ? <p className="client-note">{c.note}</p> : null}
+            <p className="key">
+              {c.mine ? 'Ваш клиент' : `Ведёт ${c.owner_name ?? '—'}`}
+              {c.source ? ` · источник: ${c.source}` : ''}
+            </p>
 
-      <h2>Потребности ({(requirements ?? []).length})</h2>
-      {(requirements ?? []).length === 0 ? (
-        <p className="empty">
-          Потребностей нет.{' '}
-          <Link href="/cabinet/requirements/new">завести потребность →</Link>
-        </p>
-      ) : (
-        <>
-          {(requirements ?? []).map((r) => (
-            <div className="card" key={r.id}>
-              <div className="row">
-                <Link href={`/cabinet/requirements/${r.id}`}>
-                  <strong>
-                    {money(r.budget_min)} – {money(r.budget_max)}
-                  </strong>
-                </Link>
-                <span className="tag">{REQ_STATUS_RU[r.status] ?? r.status}</span>
-                <span className="key">{r.deal_type === 'sale' ? 'покупка' : 'аренда'}</span>
-                <span className="key">подборов {r.matches_count}</span>
+            {canEdit ? (
+              <>
+                <TransferForm
+                  action={transferContact}
+                  idField="contact_id"
+                  idValue={c.id}
+                  colleagues={(colleagues ?? []) as Colleague[]}
+                  what="клиента"
+                  warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности и подборы по ним — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
+                />
+                <details className="obj-more">
+                  <summary>Изменить имя, роли, заметку</summary>
+                  <div className="client-edit">
+                    <ContactForm action={updateContact} draft={c as ContactDraft} mode="edit" />
+                  </div>
+                </details>
+              </>
+            ) : (
+              <p className="key">
+                Редактировать и передать может тот, кто привёл контакт, и администратор.
+              </p>
+            )}
+            {canEdit ? (
+              <details className="obj-more" open={phones.length === 0 || undefined}>
+                <summary>Добавить или удалить номер</summary>
+                <Phones contactId={c.id} phones={phones} canEdit={canEdit} />
+              </details>
+            ) : null}
+            {/* Дубликат — только когда он есть: «не найдено» отдельным
+                разделом стояло у каждого клиента. */}
+            {canEdit && duplicates.length > 0 ? (
+              <details className="obj-more">
+                <summary>Записи с таким же именем ({duplicates.length})</summary>
+                <MergeForm keepId={c.id} keepName={c.name} candidates={duplicates} />
+              </details>
+            ) : null}
+          </section>
+
+          <section className="obj-panel">
+            <Ownerships
+              contactId={c.id}
+              rows={objects}
+              linkable={(linkable ?? []) as LinkableObject[]}
+              canEdit={canEdit}
+            />
+          </section>
+        </aside>
+
+        <div>
+          <h2 className="client-first">Потребности ({needs.length})</h2>
+          {needs.length === 0 ? (
+            <p className="empty">Потребностей нет.</p>
+          ) : (
+            <ul className="need-list">
+              {needs.map((n) => (
+                <li key={n.id}>
+                  <Link href={`/cabinet/requirements/${n.id}`}>
+                    <span>
+                      <strong>{n.title}</strong>
+                      <span className="key">{n.about}</span>
+                    </span>
+                    <span className="tag" data-tone={n.tone}>{n.stage}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* ЧТО УЖЕ БЫЛО ПО ОБЪЕКТАМ ЭТОГО СОБСТВЕННИКА.
+              Главное, ради чего история переносилась: агент берётся за
+              объект и видит, что по нему два года назад уже работали и чем
+              это кончилось. Раньше этого не было видно нигде, и на второй
+              круг заходили вслепую. */}
+          {offers.length > 0 ? (
+            <>
+              <h2>Предложения собственника ({offers.length})</h2>
+              <div className="card stack">
+                {offers.map((o) => (
+                  <div className="row" key={o.id}>
+                    <span className="tbl-main">{o.title}</span>
+                    <span className="tag" data-tone={offerOutcomeTone(o.outcome)}>
+                      {offerOutcomeTitle(o.outcome, o.deal_type)}
+                    </span>
+                    {/* Причина названа своими словами Битрикса: «СЛИШКОМ
+                        ДОРОГО» и «ВЫБРАЛИ ДРУГИХ» — разные разговоры, и
+                        агенту перед звонком важны именно они. У остальных
+                        исходов она лишь пересказывает метку рядом. */}
+                    {offerReason(o.outcome, o.closed_reason)
+                      ? <span className="key">{o.closed_reason}</span> : null}
+                    <span className="key">
+                      {o.agent_name ?? '—'}
+                      {o.origin_at ? ` · ${whenDate(o.origin_at)}` : ''}
+                    </span>
+                  </div>
+                ))}
               </div>
-            </div>
-          ))}
-          {/* У одного человека их может быть несколько одновременно —
-              это прямо в модели, поэтому ссылка стоит и когда они уже есть. */}
-          <p className="key">
-            <Link href="/cabinet/requirements/new">добавить ещё потребность →</Link>
-          </p>
-        </>
-      )}
+            </>
+          ) : null}
 
-      <Activities
-        entityType="contact"
-        entityId={c.id}
-        rows={(activities ?? []) as ActivityRow[]}
-        colleagues={(colleagues ?? []) as Colleague[]}
-      />
-
-      <Calls rows={(calls ?? []).slice(0, CALLS_SHOWN)}
-             more={(calls ?? []).length > CALLS_SHOWN} />
-
-      {canEdit ? (
-        <>
-          <h2>Редактирование</h2>
-          <div className="card">
-            <ContactForm action={updateContact} draft={c as ContactDraft} mode="edit" />
-          </div>
-
-          <h2>Объединить дубликат</h2>
-          <MergeForm
-            keepId={c.id}
-            keepName={c.name}
-            candidates={duplicates}
-          />
-
-          <h2>Передача</h2>
-          <TransferForm
-            action={transferContact}
-            idField="contact_id"
-            idValue={c.id}
+          {/* Записи и звонки одной лентой, как у объекта и потребности. */}
+          <Activities
+            entityType="contact"
+            entityId={c.id}
+            rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
-            what="клиента"
-            warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности и подборы по ним — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
+            calls={(calls ?? []).slice(0, CALLS_SHOWN)}
+            moreCalls={(calls ?? []).length > CALLS_SHOWN}
           />
-        </>
-      ) : (
-        <p className="key">
-          Редактировать и передать может тот, кто привёл контакт, и администратор.
-        </p>
-      )}
-    </>
+        </div>
+      </div>
+    </div>
   );
 }

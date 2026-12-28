@@ -2,17 +2,14 @@ import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { catalogObject, catalogAgent, catalogAgents, catalogRate } from '@/lib/db/catalog';
-import {
-  allPhotos, firstPhoto, daysSince, publicMoney, priceView, parseCatalogFilters,
-} from '@/lib/catalog-params';
+import { allPhotos, firstPhoto, publicMoney, parseCatalogFilters } from '@/lib/catalog-params';
 import type { Money } from '@/lib/fx';
-import { t, spaceName, freshWordIn, LOCALE, LANGS, isLang, type Lang } from '@/lib/i18n';
+import { t, spaceName, LANGS, isLang, type Lang } from '@/lib/i18n';
 import { agencyLines } from '@/lib/agency';
 import { siteUrl } from '@/lib/site';
 import { listingSchema } from '@/lib/listing-schema';
 import { partnerOffers } from '@/lib/db/cobroke';
-import { FavButton } from '../../../FavButton';
-import { ShareButton } from '../../../ShareButton';
+import { partnerLabel } from '@/lib/partner-label';
 import { CatalogHeader } from '../../../CatalogHeader';
 import { CatalogFooter } from '../../../CatalogFooter';
 import { RequestPitch } from '../../../RequestPitch';
@@ -21,7 +18,9 @@ import { AgentFace } from '../../../AgentFace';
 import { LeadForm } from '../../../LeadForm';
 import { ContactRow } from '../../../ContactRow';
 import { Tour360 } from '../../../Tour360';
+import { Description } from './Description';
 import { Gallery } from './Gallery';
+import { ObjectHead, objectName } from './ObjectHead';
 import { ViewCounter } from './ViewCounter';
 
 /* СТРАНИЦА ДИНАМИЧЕСКАЯ САМА ПО СЕБЕ: она читает searchParams (валюту,
@@ -74,12 +73,6 @@ async function load(id: string) {
   }
 }
 
-/** Дата по правилам языка: 18.11.2026, 11/18/2026, 2026/11/18.
- *  Короткая форма, а не «18 нояб. 2026 г.»: длинная не помещалась в
- *  колонку характеристик и ломалась на две строки. */
-const dateIn = (lang: Lang, iso: string) =>
-  new Intl.DateTimeFormat(LOCALE[lang], { dateStyle: 'short' }).format(new Date(iso));
-
 export async function generateMetadata(
   { params }: { params: Promise<{ lang: string; id: string }> },
 ): Promise<Metadata> {
@@ -89,7 +82,8 @@ export async function generateMetadata(
   const o = await load(id);
   if (!o) return { title: d.notFound };
   const what = `${spaceName(lang, o)}${o.rooms ? `, ${o.rooms} ${d.roomsShort}` : ''}`;
-  const title = `${o.address} — ${publicMoney(lang, o.price, o.currency)}`;
+  const name = objectName(lang, o);
+  const title = `${name} — ${publicMoney(lang, o.price, o.currency)}`;
   const description = `${o.deal_type === 'sale' ? d.sale : d.rent}: ${what}, ${o.address}.`;
   const photo = firstPhoto(o.photos);
 
@@ -112,7 +106,7 @@ export async function generateMetadata(
       url: `/${lang}/objects/${o.slug ?? id}`,
       title,
       description,
-      ...(photo ? { images: [{ url: photo, alt: o.address }] } : {}),
+      ...(photo ? { images: [{ url: photo, alt: name }] } : {}),
     },
   };
 }
@@ -162,12 +156,13 @@ export default async function PublicObject({
   /* Номера подписаны именами. Отдельного номера у площадки нет, за
      каждым сидит живой агент — и посетитель должен видеть, кому звонит,
      а не думать, что попадёт в контору. Имена из базы: список агентов
-     публичный, а написанные рядом со списком устарели бы молча. */
-  const lines = agencyLines(await catalogAgents().catch(() => []));
+     публичный, а написанные рядом со списком устарели бы молча.
+     Номер ведущего агента сюда не повторяется: он стоит в его карточке. */
+  const lines = agencyLines(await catalogAgents().catch(() => []), agent?.phone);
   const years = agent?.works_since ? new Date().getFullYear() - agent.works_since : null;
 
+  const name = objectName(lang, o);
   const photos = allPhotos(o.photos);
-  const days = daysSince(o.actual_at);
   // В галерее три места. Фотографий может не быть вовсе или быть одна —
   // остальные занимает рисунок, чтобы сетка не разъезжалась.
   const slots = [0, 1, 2].map((i) => ({
@@ -179,32 +174,20 @@ export default async function PublicObject({
     caption: photos[i] ? o.photo_captions[photos[i]!] ?? null : null,
   }));
 
-  const specs: [string, string][] = [
-    ...(o.rooms ? [[d.roomsLabel, String(o.rooms)] as [string, string]] : []),
-    ...(o.area ? [[d.areaLabel, `${o.area} ${d.sqm}`] as [string, string]] : []),
-    ...(o.floor ? [[d.floorLabel, `${o.floor}${o.floors_total ? ` ${d.floorOf} ${o.floors_total}` : ''}`] as [string, string]] : []),
-    // Город здесь показывается ВСЕГДА, в отличие от карточки в списке.
-    // Страница про один объект, и повторения не возникает; зато человек,
-    // пришедший по ссылке из переписки или с площадки, видит город сразу,
-    // а не угадывает его по названию улицы.
-    // Кроме одного случая: город у объекта не заполнен.
-    ...(o.city.trim() ? [[d.cityLabel, o.city] as [string, string]] : []),
-    ...(o.zone ? [[d.zoneLabel, o.zone] as [string, string]] : []),
-    // Дата публикации в базе необязательна. Если её нет, показывается дата
-    // актуальности: она есть всегда, и это ближайшее по смыслу.
-    [d.published, dateIn(lang, o.published_at ?? o.actual_at)],
-  ];
+  // Все снимки — для просмотра на весь экран. В сетке три, и до
+  // четвёртого раньше было не добраться вовсе.
+  const shots = photos.map((src) => ({ src, caption: o.photo_captions[src] ?? null }));
 
   // Разметка для поисковика. «<» внутри описания закрыл бы <script>
   // раньше времени и оставил бы остаток JSON в вёрстке, поэтому экранируем
   // его — это обязательная мера для любого JSON внутри тега, а не
   // перестраховка.
   const schema = JSON.stringify(
-    listingSchema(o, lang, `${o.address} — ${publicMoney(lang, o.price, o.currency)}`),
+    listingSchema(o, lang, `${name} — ${publicMoney(lang, o.price, o.currency)}`),
   ).replace(/</g, '\\u003c');
 
   return (
-    <div className="look">
+    <div className="look objpage">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: schema }} />
       <CatalogHeader lang={lang} money={money} />
       {/* Счётчик просмотров. Отмечает интерес к объявлению, по которому
@@ -213,67 +196,15 @@ export default async function PublicObject({
       <div className="wrap">
         <Link className="back" href={`/${lang}`}>{d.toAll}</Link>
 
-        <Gallery slots={slots} />
+        <Gallery lang={lang} slots={slots} shots={shots} />
 
         <div className="detail">
           <div>
-            <section className="sheet">
-            <div className="dhead">
-              {/* Сохранить и поделиться — у заголовка, а не внизу
-                  страницы: объявление пересылают и откладывают в первые
-                  секунды, ещё до того, как дочитают описание. */}
-              <div className="dhead-act">
-                <FavButton lang={lang} id={o.id} />
-                <ShareButton lang={lang} title={`${o.address} — ${publicMoney(lang, o.price, o.currency)}`} />
-              </div>
-              <h1>{o.address}</h1>
-              <p className="sub">
-                {o.deal_type === 'sale' ? d.sale : d.rent} · {spaceName(lang, o)}
-                {o.zone ? ` · ${o.zone}` : ''}
-              </p>
-              {/* В заголовке вкладки и в разметке для поисковика цена
-                  остаётся ИСХОДНОЙ — см. generateMetadata. Пересчёт живёт
-                  только здесь, на экране, и только с пометкой. */}
-              <p className="price-big num">
-                {priceView(lang, o.price, o.currency, money, rate).main}
-                {o.deal_type === 'rent' ? <small>{d.perMonth}</small> : null}
-              </p>
-              {priceView(lang, o.price, o.currency, money, rate).note ? (
-                <p className="price-orig">
-                  {priceView(lang, o.price, o.currency, money, rate).note}
-                  {' '}{d.priceFromAd}
-                  {fx ? <span className="key">{d.rateNote(fx.as_of)}</span> : null}
-                </p>
-              ) : null}
-              {/* Доля партнёра — здесь же, у цены: агент пришёл за одним
-                  числом и не должен искать его по странице. Видит только
-                  вошедший агент (см. lib/db/cobroke.ts). */}
-              {offer ? (
-                <p className="cobroke" title={d.partnerOnlyAgents}>
-                  {offer.rate !== null
-                    ? d.partnerShare(String(offer.rate).replace('.', ','))
-                    : d.partnerHalf}
-                  {offer.amount !== null
-                    ? ` · ${publicMoney(lang, offer.amount, offer.currency)}`
-                    : ''}
-                </p>
-              ) : null}
-            </div>
-
-            {/* Честная подпись под снимками: с кадров стёрли предметы.
-                Свет и баланс белого квартиру не меняют и пометки не
-                требуют — иначе ярлык висел бы на каждом объявлении и
-                перестал бы читаться. */}
-            {o.retouched ? <p className="retouch">{d.retouched}</p> : null}
-
-            <dl className="specs">
-              {specs.map(([k, v]) => (
-                <div className="spec" key={k}><dt>{k}</dt><dd className="num">{v}</dd></div>
-              ))}
-            </dl>
-
-            <p className="fresh"><i className="pulse" />{d.confirmedPrice} · {freshWordIn(lang, days)}</p>
-            </section>
+            <ObjectHead
+              lang={lang} o={o} money={money} rate={rate} asOf={fx?.as_of ?? null}
+              share={`${name} — ${publicMoney(lang, o.price, o.currency)}`}
+              partner={offer ? partnerLabel(lang, offer) : null}
+            />
 
             {/* Тур стоит после цены и характеристик, до описания: снимки
                 решают, смотреть ли дальше, а тур — то, ради чего
@@ -293,17 +224,13 @@ export default async function PublicObject({
             {o.description ? (
               <section className="desc sheet">
                 <h2>{d.about}</h2>
-                <div className="desc-text">{o.description}</div>
+                <Description lang={lang} text={o.description} />
               </section>
             ) : null}
           </div>
 
           <div className="aside">
-            <div className="panel-card">
-              <h2>{d.viewObject}</h2>
-              <p className="note">{d.leadNote}</p>
-              <LeadForm lang={lang} objectId={o.id} address={o.address} />
-            </div>
+            {/* Агент первым: позвонить быстрее, чем заполнять форму. */}
             {agent ? (
               <div className="agent-card">
                 <span className="key">{d.agentLeads}</span>
@@ -332,7 +259,7 @@ export default async function PublicObject({
                   lang={lang}
                   contact={agent}
                   message={d.waText(
-                    o.address,
+                    name,
                     publicMoney(lang, o.price, o.currency),
                     siteUrl(`/${lang}/objects/${o.slug ?? o.id}`),
                   )}
@@ -345,6 +272,11 @@ export default async function PublicObject({
                 ) : null}
               </div>
             ) : null}
+            <div className="panel-card">
+              <h2>{d.viewObject}</h2>
+              <p className="note">{d.leadNote}</p>
+              <LeadForm lang={lang} objectId={o.id} address={name} />
+            </div>
             <div className="callout">
               <b>{d.callNow}</b>
               <span className="mini">{d.salesDept}</span>

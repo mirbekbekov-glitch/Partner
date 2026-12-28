@@ -147,7 +147,7 @@ export type CatalogItem = Omit<CatalogRow,
  *
  *   адрес  → ориентир (точного адреса в выборке уже нет),
  *   точка  → смещена на постоянные 150–350 метров,
- *   текст  → без номеров домов.
+ *   текст  → без номеров домов, и подписи к снимкам тоже.
  */
 function view(row: CatalogRow): CatalogItem {
   const point = blurPoint(row.id, row.latitude, row.longitude);
@@ -161,7 +161,10 @@ function view(row: CatalogRow): CatalogItem {
       ...row, address: exact_address, house_number: exact_house,
     }),
     photos: jsonArray<string>(row.photos),
-    photo_captions: captionsFrom(row.photo_captions),
+    photo_captions: Object.fromEntries(Object.entries(captionsFrom(row.photo_captions))
+      .map(([url, says]) => [url, scrubHouseNumbers(says, {
+        ...row, address: exact_address, house_number: exact_house,
+      })])),
     panoramas: panoramasFrom(row.panoramas),
     retouched: anyErased(editsFrom(row.photo_edits)),
     price: fromMinor(row.price_minor) ?? 0,
@@ -625,6 +628,13 @@ export async function catalogCount(query: CatalogQuery = {}): Promise<number> {
  * обязана ответить 404. Это же закрывает выяснение существования черновика
  * по прямой ссылке.
  */
+/** Адреса страниц, из которых убрали номер дома: старую ссылку уже
+ *  могли переслать, и она должна открываться. Страница сама переведёт на
+ *  новый адрес. */
+const MOVED: Record<string, string> = {
+  'prodazha-kvartira-2-komn-93-m2-arashan-30': 'prodazha-kvartira-2-komn-93-m2-arashan',
+};
+
 /**
  * Объявление по слагу ИЛИ по идентификатору.
  *
@@ -633,7 +643,8 @@ export async function catalogCount(query: CatalogQuery = {}): Promise<number> {
  * Страница, получив идентификатор, уводит на слаг постоянным
  * перенаправлением — вес ссылки переезжает, а человек попадает куда шёл.
  */
-export async function catalogObject(key: string): Promise<CatalogItem | null> {
+export async function catalogObject(asked: string): Promise<CatalogItem | null> {
+  const key = MOVED[asked] ?? asked;
   const row = await one<CatalogRow>(
     `select ${SELECT} from objects o
       where (o.slug = ? or o.id = ?) and o.publication_state = 'published'`,

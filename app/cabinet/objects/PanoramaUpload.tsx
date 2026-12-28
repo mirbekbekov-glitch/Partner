@@ -133,14 +133,17 @@ export function PanoramaUpload({
       </details>
 
       {objectId ? (
-        <input
-          ref={input}
-          type="file"
-          accept="image/*"
-          multiple
-          disabled={busy}
-          onChange={(e) => e.target.files && upload(e.target.files)}
-        />
+        <label className="filepick" data-busy={busy ? 'true' : undefined}>
+          <input
+            ref={input}
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={busy}
+            onChange={(e) => e.target.files && upload(e.target.files)}
+          />
+          <span>{busy ? 'Загружаем…' : 'Добавить панорамы'}</span>
+        </label>
       ) : (
         <p className="key">
           Панорамы добавляются после сохранения: их нужно к чему привязать.

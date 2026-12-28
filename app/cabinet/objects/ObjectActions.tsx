@@ -4,6 +4,8 @@ import { useActionState } from 'react';
 import { objectAction, type FormResult } from './form-actions';
 
 type Props = {
+  /** Действия стоят у того, о чём они: у публикации или у договора. */
+  part: 'publication' | 'mandate';
   objectId: string;
   dealType: 'rent' | 'sale';
   publicationState: string;
@@ -21,17 +23,16 @@ function Act({
   label,
   extra,
   confirmText,
-  tone,
+  main,
 }: {
   objectId: string;
   what: string;
   label: string;
   extra?: Record<string, string>;
   confirmText?: string;
-  /* Цвет по смыслу действия, а не по месту в ряду: «подтвердить» в
-     карточке и «договор подписан» на доске — одно и то же событие, и
-     выглядеть они обязаны одинаково. */
-  tone?: 'ok' | 'warn' | 'info' | 'calm';
+  /** Главное сейчас действие — заливкой. Остальные одним контуром: пять
+   *  цветов подряд не говорили, что важнее. */
+  main?: boolean;
 }) {
   const [state, formAction, pending] = useActionState<FormResult, FormData>(
     async (_prev, fd) => objectAction(fd),
@@ -52,7 +53,7 @@ function Act({
         {Object.entries(extra ?? {}).map(([k, v]) => (
           <input key={k} type="hidden" name={k} value={v} />
         ))}
-        <button type="submit" disabled={pending} className="ghost" data-tone={tone}>
+        <button type="submit" disabled={pending} className={main ? undefined : 'ghost'}>
           {pending ? '…' : label}
         </button>
       </form>
@@ -108,9 +109,7 @@ function FinishObject({ objectId, dealType }: {
           <option value="closed_by_owner">{verb} собственником</option>
           <option value="closed_by_partner">{verb} партнёром (соброкеридж)</option>
         </select>
-        {/* Завершение — не успех и не провал само по себе: исход выбран
-            в списке слева. Поэтому стальной, а не зелёный. */}
-        <button type="submit" disabled={pending} className="ghost" data-tone="calm">
+        <button type="submit" disabled={pending} className="ghost">
           {pending ? '…' : 'Завершить'}
         </button>
       </form>
@@ -120,7 +119,7 @@ function FinishObject({ objectId, dealType }: {
 }
 
 export function ObjectActions({
-  objectId, dealType, publicationState, activeMandateId, canEdit, holders, feedGaps,
+  part, objectId, dealType, publicationState, activeMandateId, canEdit, holders, feedGaps,
 }: Props) {
   if (!canEdit) {
     /* СНАЧАЛА — К КОМУ ИДТИ, потом правило. Стояло одно правило: «может
@@ -144,6 +143,46 @@ export function ObjectActions({
     );
   }
 
+  if (part === 'mandate') {
+    return (
+      <div className="actions">
+        {/* «Договорились устно» — для собственника, который согласен
+            работать, но подписывать не станет. Раньше такой объект стоял на
+            «Осмотре и оценке», то есть выглядел незавершённым, и коллеги на
+            него не смотрели. Кнопка заводит неэксклюзив по базовому правилу
+            без бумаги: условия потом уточняются формой ниже.
+
+            Показывается, только пока договора нет: когда он есть, менять
+            условия нужно формой, а не кнопкой без полей. */}
+        {!activeMandateId ? (
+          <Act
+            objectId={objectId}
+            what="create_mandate"
+            label="Договорились устно"
+            extra={{ deal_type: dealType, mandate_kind: 'non_exclusive' }}
+            confirmText={'Записать устную договорённость? Комиссия встанет по '
+              + 'базовому правилу, условие партнёру останется не указанным. '
+              + 'Уточнить можно ниже.'}
+          />
+        ) : null}
+
+        {/* Заключение договора ушло в форму в блоке «Договор»: двумя голыми
+            кнопками его нельзя было ни датировать, ни подтвердить, и всё
+            заключённое отсюда оставалось «требует подтверждения» навсегда.
+            Расторжение остаётся здесь — это действие, а не условие. */}
+        {activeMandateId ? (
+          <Act
+            objectId={objectId}
+            what="terminate_mandate"
+            label="Расторгнуть договор"
+            extra={{ mandate_id: activeMandateId }}
+            confirmText="Расторгнуть договор? Объект будет снят с публикации и со всех каналов, потому что без действующего договора он в каталоге быть не может."
+          />
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="actions">
       {/* Публикуется и без договора: договор перестал быть условием, а
@@ -154,32 +193,12 @@ export function ObjectActions({
           публикации агент узнаёт о нехватке, только если вернётся на
           карточку, — а до публикации он уже здесь и правит сразу.
           Отказа нет: на своём сайте объект покажется и так. */}
-      {/* «Договорились устно» — для собственника, который согласен
-          работать, но подписывать не станет. Раньше такой объект стоял на
-          «Осмотре и оценке», то есть выглядел незавершённым, и коллеги на
-          него не смотрели. Кнопка заводит неэксклюзив по базовому правилу
-          без бумаги: условия потом уточняются формой ниже.
-
-          Показывается, только пока договора нет: когда он есть, менять
-          условия нужно формой, а не кнопкой без полей. */}
-      {!activeMandateId ? (
-        <Act
-          objectId={objectId}
-          what="create_mandate"
-          label="Договорились устно"
-          tone="warn"
-          extra={{ deal_type: dealType, mandate_kind: 'non_exclusive' }}
-          confirmText={'Записать устную договорённость? Комиссия встанет по '
-            + 'базовому правилу, партнёру — половина. Уточнить можно ниже.'}
-        />
-      ) : null}
-
       {publicationState !== 'published' ? (
         <Act
           objectId={objectId}
           what="publish"
           label="Опубликовать"
-          tone="info"
+          main
           confirmText={feedGaps.length > 0
             ? `На сайте объект покажется, а на площадки не уйдёт:`
               + ` не хватает ${feedGaps.join(', ')}.`
@@ -187,6 +206,9 @@ export function ObjectActions({
             : undefined}
         />
       ) : null}
+
+      <Act objectId={objectId} what="confirm_actual"
+           label="Подтвердить актуальность" />
 
       {/* Из архива — возврат в работу. Ведёт в черновик, а не сразу на
           витрину: объект ушёл с рынка, и прежде чем показывать его снова,
@@ -197,20 +219,8 @@ export function ObjectActions({
           objectId={objectId}
           what="restore"
           label="Восстановить из архива"
-          tone="info"
           confirmText="Вернуть объект из архива в черновики? Дальше его можно будет опубликовать."
         />
-      ) : null}
-
-      {/* Завершение объекта — с исходом сделки. Доступно на всём, что ещё
-          не в архиве: и на черновике тоже. Сделку закрывают и по объекту,
-          который до витрины не дошёл (продан до публикации, или заведён
-          импортом и уже не нужен), — требовать публикации значило бы
-          прятать кнопку ровно там, где она и нужна. Объект уходит в архив,
-          не удаляется; исход (нами / собственником / партнёром) уходит
-          причиной в базу и виден в списке. */}
-      {publicationState !== 'withdrawn' ? (
-        <FinishObject objectId={objectId} dealType={dealType} />
       ) : null}
 
       {/* Пауза — для аренды, которая временно занята и вернётся: это не
@@ -221,7 +231,6 @@ export function ObjectActions({
           objectId={objectId}
           what="withdraw"
           label="В паузу (временно)"
-          tone="calm"
           extra={{ reason: 'paused' }}
           confirmText="Отправить аренду в паузу? Объект уйдёт в архив как временно недоступный и вернётся восстановлением."
         />
@@ -238,27 +247,19 @@ export function ObjectActions({
           objectId={objectId}
           what="announce"
           label="Выложить в группу"
-          tone="info"
           confirmText="Выложить объявление в Telegram-группу? Запись появится там сразу, и убрать её можно будет только вручную в самой группе."
         />
       ) : null}
 
-      <Act objectId={objectId} what="confirm_actual"
-           label="Подтвердить актуальность" tone="ok" />
-
-      {/* Заключение договора ушло в форму в блоке «Договор»: двумя голыми
-          кнопками его нельзя было ни датировать, ни подтвердить, и всё
-          заключённое отсюда оставалось «требует подтверждения» навсегда.
-          Расторжение остаётся здесь — это действие, а не условие. */}
-      {activeMandateId ? (
-        <Act
-          objectId={objectId}
-          what="terminate_mandate"
-          label="Расторгнуть договор"
-          tone="warn"
-          extra={{ mandate_id: activeMandateId }}
-          confirmText="Расторгнуть договор? Объект будет снят с публикации и со всех каналов, потому что без действующего договора он в каталоге быть не может."
-        />
+      {/* Завершение объекта — с исходом сделки. Доступно на всём, что ещё
+          не в архиве: и на черновике тоже. Сделку закрывают и по объекту,
+          который до витрины не дошёл (продан до публикации, или заведён
+          импортом и уже не нужен), — требовать публикации значило бы
+          прятать кнопку ровно там, где она и нужна. Объект уходит в архив,
+          не удаляется; исход (нами / собственником / партнёром) уходит
+          причиной в базу и виден в списке. */}
+      {publicationState !== 'withdrawn' ? (
+        <FinishObject objectId={objectId} dealType={dealType} />
       ) : null}
     </div>
   );
