@@ -1,4 +1,5 @@
 import 'server-only';
+import { HAS_MANY_FINDS, MANY_FINDS } from '../track-finds';
 import { all, batch, from_now, newId, now, one, run, stmt } from './sql';
 import { siteUrl } from '@/lib/site';
 
@@ -76,7 +77,8 @@ export async function enqueueDueReminders(horizonMs = 24 * 60 * 60 * 1000): Prom
             /* Куда идти делать. Подбор живёт на карточке заявки, договор
                на карточке объекта: своих страниц у них нет. */
             case a.entity_type
-              when 'object'      then '/cabinet/objects/' || a.entity_id
+              when 'object'      then case when ${HAS_MANY_FINDS} then '/cabinet/activities'
+                     else '/cabinet/objects/' || a.entity_id end
               when 'contact'     then '/cabinet/contacts/' || a.entity_id
               when 'requirement' then '/cabinet/requirements/' || a.entity_id
               when 'deal'        then '/cabinet/deals/' || a.entity_id
@@ -86,7 +88,8 @@ export async function enqueueDueReminders(horizonMs = 24 * 60 * 60 * 1000): Prom
                                          from mandates md where md.id = a.entity_id)
             end as path,
             case a.entity_type
-              when 'object'      then (select o.address from objects o where o.id = a.entity_id)
+              when 'object'      then case when ${HAS_MANY_FINDS} then '${MANY_FINDS}'
+                else (select o.address from objects o where o.id = a.entity_id) end
               when 'contact'     then (select c.name from contacts c where c.id = a.entity_id)
               when 'requirement' then (select coalesce(c.name, 'клиент') from requirements r
                                          left join contacts c on c.id = r.contact_id

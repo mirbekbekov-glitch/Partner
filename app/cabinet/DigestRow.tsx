@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { MANY_FINDS } from '@/lib/track-finds';
 import {
   Building2, FileText, Handshake, Search, StickyNote, UserRound, type LucideIcon,
 } from 'lucide-react';
@@ -31,7 +32,7 @@ export function DigestRow({ type, id, title, body, children }: {
       <div>
         <div className="digest-main">
           {title && path
-            ? <Link href={`/cabinet/${path}/${id}`}>{title}</Link>
+            ? <Link href={title === MANY_FINDS ? '/cabinet/activities' : `/cabinet/${path}/${id}`}>{title}</Link>
             : <span>{title ?? 'запись'}</span>}
           {body ? <span className="key"> — {body}</span> : null}
         </div>

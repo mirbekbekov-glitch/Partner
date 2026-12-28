@@ -1,4 +1,5 @@
 import 'server-only';
+import { HAS_MANY_FINDS, MANY_FINDS } from '../track-finds';
 import { all, batch, now, one, run, stmt } from './sql';
 import { siteUrl } from '@/lib/site';
 import { plural } from '@/lib/plural';
@@ -163,7 +164,8 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
     `select a.agent_id, ag.telegram_id, a.id as activity_id, a.kind, a.body,
             a.due_at, a.entity_type,
             case a.entity_type
-              when 'object'      then (select o.address from objects o where o.id = a.entity_id)
+              when 'object'      then case when ${HAS_MANY_FINDS} then '${MANY_FINDS}'
+                else (select o.address from objects o where o.id = a.entity_id) end
               when 'contact'     then (select c.name from contacts c where c.id = a.entity_id)
               when 'requirement' then (select coalesce(c.name, 'клиент') from requirements r
                                          left join contacts c on c.id = r.contact_id
@@ -179,7 +181,8 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
                                         where md.id = a.entity_id)
             end as title,
             case a.entity_type
-              when 'object'      then '/cabinet/objects/' || a.entity_id
+              when 'object'      then case when ${HAS_MANY_FINDS} then '/cabinet/activities'
+                     else '/cabinet/objects/' || a.entity_id end
               when 'contact'     then '/cabinet/contacts/' || a.entity_id
               when 'requirement' then '/cabinet/requirements/' || a.entity_id
               when 'deal'        then '/cabinet/deals/' || a.entity_id

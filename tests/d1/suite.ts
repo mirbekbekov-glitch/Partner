@@ -241,6 +241,10 @@ import {
 } from '@/lib/match/requirement';
 import { setRequirementTracked } from '@/lib/db/requirements';
 import { trackRequirements } from '@/lib/db/track';
+import { MANY_FINDS } from '@/lib/track-finds';
+// @ts-expect-error — модуль без типов: он общий с прогоном схемы
+import { statementsOf } from '../../db/d1/statements.mjs';
+import trackFindsSql from '../../db/d1/0080_track_finds.sql?raw';
 import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
@@ -9402,23 +9406,24 @@ export default {
       report1.tasks === 1, JSON.stringify(report1));
 
     const trkTask = await db.prepare(
-      `select kind, entity_type, body, due_at, agent_id from activities
-        where entity_type = 'requirement' and entity_id = ? and kind = 'task'
-        order by created_at desc limit 1`,
-    ).bind(trackedReq.id).first<{ kind: string; entity_type: string; body: string;
-      due_at: string | null; agent_id: string }>();
-    check('задача — на потребности, со сроком, и называет объект',
-      trkTask?.kind === 'task' && trkTask?.due_at !== null
-      && (trkTask?.body ?? '').includes('trk-match') && trkTask?.agent_id === anna,
+      `select a.id, a.kind, a.entity_type, a.entity_id, a.body, a.due_at, a.agent_id
+         from activities a join track_finds f on f.activity_id = a.id
+        where f.requirement_id = ?`,
+    ).bind(trackedReq.id).first<{ id: string; kind: string; entity_type: string;
+      entity_id: string; body: string; due_at: string | null; agent_id: string }>();
+    check('задача — агенту заявки, со сроком, и называет район и цену, а не адрес',
+      trkTask?.kind === 'task' && trkTask?.due_at !== null && trkTask?.agent_id === anna
+      && trkTask.entity_id === 'trk-match'
+      && trkTask.body.startsWith('1 новый объект по вашим заявкам')
+      && trkTask.body.includes('Асанбай') && !trkTask.body.includes('trk-match'),
       JSON.stringify(trkTask));
 
-    // Старый, трёшка и чужой район — не породили задач.
-    const taskCount = await db.prepare(
-      `select count(*) as n from activities
-        where entity_type = 'requirement' and entity_id = ? and kind = 'task'`,
-    ).bind(trackedReq.id).first<{ n: number }>();
-    check('старые и неподходящие объекты задач не плодят',
-      taskCount?.n === 1, String(taskCount?.n));
+    // Старый, трёшка и чужой район в находки не попали.
+    const trkFinds = async () => (await db.prepare(
+      'select object_id from track_finds where requirement_id = ? order by object_id',
+    ).bind(trackedReq.id).all<{ object_id: string }>()).results.map((r) => r.object_id).join();
+    check('старые и неподходящие объекты в находки не идут',
+      await trkFinds() === 'trk-match', await trkFinds());
 
     // Второй прогон — ничего нового: отметка «посмотрено» уехала вперёд,
     // а published_at подходящего объекта её уже не превышает.
@@ -9437,17 +9442,65 @@ export default {
         where id = ?`,
     ).bind(new Date(Date.now() - 3600_000).toISOString(), trackedReq.id).run();
 
-    const beforeEmpty = await db.prepare(
-      `select count(*) as n from activities where entity_id = ? and kind = 'task'`,
-    ).bind(trackedReq.id).first<{ n: number }>();
+    const beforeEmpty = await trkFinds();
     await seedPub('trk-empty', 2, 55000_00, 'Асанбай', iso());
     const reportEmpty = await trackRequirements();
-    const afterEmpty = await db.prepare(
-      `select count(*) as n from activities where entity_id = ? and kind = 'task'`,
-    ).bind(trackedReq.id).first<{ n: number }>();
+    const afterEmpty = await trkFinds();
     check('заявка без условий задач не заводит',
-      reportEmpty.tasks === 0 && afterEmpty?.n === beforeEmpty?.n,
-      `${JSON.stringify(reportEmpty)}, было ${beforeEmpty?.n}, стало ${afterEmpty?.n}`);
+      reportEmpty.tasks === 0 && afterEmpty === beforeEmpty,
+      `${JSON.stringify(reportEmpty)}, было ${beforeEmpty}, стало ${afterEmpty}`);
+
+    // Ради чего переделано: два объекта на две заявки — одна задача, а не
+    // четыре. Так у агента набиралось под триста задач за прогон.
+    {
+      const second = await createRequirement({
+        deal_type: 'sale', contact_id: client.id, budget_max_minor: 70000_00, zones: ['Асанбай'],
+      });
+      const back = new Date(Date.now() - 1800_000).toISOString();
+      await db.prepare(`update requirements set tracked = 1, tracked_checked_at = ?,
+          zones = '["Асанбай"]', rooms = '[2]', budget_max_minor = 6000000 where id = ?`)
+        .bind(back, trackedReq.id).run();
+      await db.prepare('update requirements set tracked = 1, tracked_checked_at = ? where id = ?')
+        .bind(back, second.id).run();
+      // Всё, что вышло раньше, — уже не новость.
+      await db.prepare("update objects set published_at = ? where id like 'trk-%'").bind(pubBefore).run();
+      await seedPub('trk-two-a', 2, 55000_00, 'Асанбай', iso());
+      await seedPub('trk-two-b', 2, 65000_00, 'Асанбай', iso());
+
+      const many = await trackRequirements();
+      check('два объекта и две заявки — одна задача агенту',
+        many.tasks === 1 && many.finds === 3, JSON.stringify(many));
+      const mineNow = (await myActivities('due', 1, 500)).rows.filter((r) => (r.finds?.length ?? 0) > 1);
+      check('в списке задач она одна, с обоими объектами и клиентами',
+        mineNow.length === 1 && mineNow[0].entity_title === MANY_FINDS
+        && mineNow[0].finds!.map((f) => `${f.object_id}:${f.total}:${f.clients.length}`).join()
+          === 'trk-two-a:2:2,trk-two-b:1:1'
+        && mineNow[0].finds![0].clients[0].name === 'Клиент Отслеж',
+        JSON.stringify(mineNow.map((r) => [r.entity_title, r.finds])));
+      check('первым — объект, который подошёл большему числу клиентов',
+        mineNow[0]?.entity_id === 'trk-two-a' && /2 новых объекта/.test(mineNow[0]?.body ?? '')
+        && /подходит 2 клиентам/.test(mineNow[0]?.body ?? ''), mineNow[0]?.body ?? '');
+      check('повтор прогона второй задачи не заводит', (await trackRequirements()).tasks === 0);
+
+      // Перевод старых задач робота в записи: тем же текстом, что в схеме.
+      const oldId = crypto.randomUUID();
+      await db.prepare(`insert into activities (id, kind, entity_type, entity_id, agent_id, body, due_at, done, is_shared, created_at, updated_at)
+        values (?, 'task', 'requirement', ?, ?, 'Новый объект по заявке: Чүй 1, 5 USD. Нашло отслеживание — посмотрите, подходит ли клиенту.', ?, 0, 0, ?, ?)`)
+        .bind(oldId, second.id, anna, back, back, back).run();
+      const human = await createActivity({ kind: 'task', entity_type: 'requirement', entity_id: second.id,
+        body: 'Новый объект по заявке: позвонить', due_at: new Date(Date.now() + 864e5).toISOString() });
+      for (const sql of statementsOf(trackFindsSql)) await db.prepare(sql).run();
+      const olds = await db.prepare('select kind, due_at, done, body, updated_at from activities where id = ?')
+        .bind(oldId).first<{ kind: string; due_at: string | null; done: number; body: string; updated_at: string }>();
+      check('старая задача робота стала записью и работой агента не считается',
+        olds?.kind === 'note' && olds.due_at === null && olds.done === 0
+        && olds.body.endsWith('Задача закрыта автоматически.') && olds.updated_at === back,
+        JSON.stringify(olds));
+      check('задача, поставленная человеком, осталась задачей',
+        (await db.prepare('select kind from activities where id = ?').bind(human.id).first<{ kind: string }>())?.kind === 'task');
+      await db.prepare('delete from activities where id in (?, ?)').bind(oldId, human.id).run();
+      await db.prepare('update requirements set tracked = 0 where id = ?').bind(second.id).run();
+    }
 
     // Выключенное отслеживание трек не трогает.
     await db.prepare(`update requirements set tracked = 0 where id = ?`).bind(trackedReq.id).run();

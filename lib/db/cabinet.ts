@@ -24,8 +24,9 @@ import {
   type Requirement as MatchRequirement,
 } from '../match/requirement';
 import { usdRate } from './fx';
-import { maskPhones } from '../requirement-title';
+import { maskPhones, nameWithoutPhone } from '../requirement-title';
 import { TASK_KINDS } from '../activity-kinds';
+import { HAS_MANY_FINDS, MANY_FINDS, type Find } from '../track-finds';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -2396,6 +2397,8 @@ export type ActivityItem = {
   /** Вложения записи: снимки переписок, фото с осмотра, документы. */
   files?: ActivityFile[];
   mentions?: ActivityMention[];
+  /** Находки отслеживания — у дневной задачи робота. */
+  finds?: Find[];
 };
 
 export type ActivityFile = { id: string; note: string | null; mine: boolean };
@@ -2411,7 +2414,8 @@ export type ActivityMention = { id: string; name: string; delivered: boolean };
  * всех: инвариант 4 действует и здесь.
  */
 const entityTitle = (nameShown = '1 = 1') => `case a.entity_type
-  when 'object'      then (select o.address from objects o where o.id = a.entity_id)
+  when 'object'      then case when ${HAS_MANY_FINDS} then '${MANY_FINDS}'
+                       else (select o.address from objects o where o.id = a.entity_id) end
   when 'contact'     then (select case when ${nameShown} then c.name else 'контакт скрыт' end
                              from contacts c where c.id = a.entity_id)
   when 'requirement' then (select coalesce(case when ${nameShown} then c.name end, 'клиент скрыт') from requirements r
@@ -2519,7 +2523,7 @@ export async function activityFeed(
   );
 
   // Друг друга они не ждут: каждое ожидание — ещё одна дорога до базы.
-  const [files, marked] = await Promise.all([filesSoon, markedSoon]);
+  const [files, marked, finds] = await Promise.all([filesSoon, markedSoon, findsOf(me, items)]);
 
   const byActivity = new Map<string, ActivityFile[]>();
   for (const f of files) {
@@ -2539,7 +2543,69 @@ export async function activityFeed(
     ...i,
     files: byActivity.get(i.id) ?? [],
     mentions: byMention.get(i.id) ?? [],
+    finds: finds.get(i.id),
   }));
+}
+
+/** Клиентов на объект: остальные — на карточке объекта, «кому подходит». */
+const FIND_CLIENTS = 8;
+
+/**
+ * Находки дневных задач: объект и клиенты, которым он подошёл.
+ *
+ * Имя клиента — под инвариантом 4, кроме своих задач: робот ставит их по
+ * заявкам самого агента.
+ */
+async function findsOf(
+  me: Asker, items: Array<{ id: string; agent_id: string }>,
+): Promise<Map<string, Find[]>> {
+  const out = new Map<string, Find[]>();
+  if (items.length === 0) return out;
+
+  const rows = await all<Omit<Find, 'clients' | 'place'> & {
+    activity_id: string; requirement_id: string; name: string | null;
+    zone: string | null; landmark: string | null; city: string | null;
+  }>(
+    `select * from (
+       select f.activity_id, f.object_id, f.requirement_id,
+              o.landmark, o.zone, o.city, o.deal_type, o.kind, o.rooms, o.area,
+              o.price_minor / 100.0 as price, o.currency,
+              case when a.agent_id = ?1 or ${contactVisible('c', me.id, me.admin).sql}
+                   then c.name end as name,
+              count(*) over (partition by f.activity_id, f.object_id) as total,
+              row_number() over (partition by f.activity_id, f.object_id
+                                     order by r.created_at desc, r.id) as nth
+         from track_finds f
+         join activities a on a.id = f.activity_id
+         join objects o on o.id = f.object_id
+         join requirements r on r.id = f.requirement_id
+         left join contacts c on c.id = r.contact_id
+        where f.activity_id in (select value from json_each(?2)))
+      where nth <= ?3
+      order by activity_id, total desc, object_id, nth`,
+    me.id, JSON.stringify(items.map((i) => i.id)), FIND_CLIENTS,
+  );
+
+  for (const row of rows) {
+    const list = out.get(row.activity_id) ?? [];
+    out.set(row.activity_id, list);
+    let find = list[list.length - 1];
+    if (find?.object_id !== row.object_id) {
+      find = {
+        object_id: row.object_id, place: publicPlace(row), deal_type: row.deal_type,
+        kind: row.kind, rooms: row.rooms, area: row.area, price: row.price,
+        currency: row.currency, total: row.total, clients: [],
+      };
+      list.push(find);
+    }
+    find.clients.push({
+      requirement_id: row.requirement_id,
+      // Имя из одного номера — не имя: на карточке заявки номер и так есть.
+      name: row.name && /\p{L}/u.test(nameWithoutPhone(row.name))
+        ? nameWithoutPhone(row.name) : 'клиент',
+    });
+  }
+  return out;
 }
 
 /** Какие дела показывать: просроченные, со сроком впереди или без срока. */
@@ -2594,7 +2660,12 @@ export async function myActivities(
     me.id, at, ownerParam(whose, me.id),
   );
 
-  return { total: rows[0]?.total_count ?? 0, rows: rows.map(toActivity) };
+  const items = rows.map(toActivity);
+  const finds = await findsOf(me, items);
+  return {
+    total: rows[0]?.total_count ?? 0,
+    rows: items.map((i) => ({ ...i, finds: finds.get(i.id) })),
+  };
 }
 
 /**
