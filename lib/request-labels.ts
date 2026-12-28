@@ -218,7 +218,7 @@ export const REQ_STATUS_TONE: Record<string, Tone> = {
 
 /** Тон публикации объекта: на сайте — зелёный, черновик — янтарный, снят — серый. */
 export const PUBLICATION_TONE: Record<string, Tone> = {
-  published: 'ok', draft: 'warn', withdrawn: 'muted',
+  published: 'ok', draft: 'muted', withdrawn: 'muted',
 };
 
 /**

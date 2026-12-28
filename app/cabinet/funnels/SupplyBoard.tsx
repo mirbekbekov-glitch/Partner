@@ -201,7 +201,7 @@ export function SupplyBoard(
           Остаётся НАД чертой: это состояние объекта, а не служебная
           пометка, и по нему карточку выбирают. */}
       <p className="board-line">
-        <span className="tag" data-tone={o.publication_state === 'published' ? 'ok' : 'warn'}>
+        <span className="tag" data-tone={o.publication_state === 'published' ? 'ok' : 'muted'}>
           {o.publication_state === 'published' ? 'на сайте' : 'не опубликован'}
         </span>
       </p>
