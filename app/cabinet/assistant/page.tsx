@@ -4,6 +4,7 @@ import { requireAgent } from '@/lib/db/session';
 import { estimate, marketCities, marketUpdatedAt, type ValueSpec } from '@/lib/db/market';
 import { awayFromMarket, type Comparable } from '@/lib/market/valuation';
 import { freshness } from '@/lib/market/freshness';
+import { newSince, type Condition, type Novelty } from '@/lib/market/house-attrs';
 import HistoryAside from '../HistoryAside';
 import { recordAsk } from '@/lib/db/assistant-history';
 import { formatMinor } from '@/lib/db/money';
@@ -35,6 +36,11 @@ const KINDS: Array<[ValueSpec['kind'], string]> = [
   ['land', 'участок'],
   ['commercial', 'коммерческое помещение'],
 ];
+
+const CONDITION: Record<Condition, string> = {
+  repair: 'с ремонтом', shell: 'под самоотделку (ПСО)',
+};
+const NOVELTY: Record<Novelty, string> = { new: 'новый дом', old: 'вторичка' };
 
 const WIDENING_NOTE: Record<string, string> = {
   'точно': 'тот же район, та же комнатность, близкая площадь',
@@ -110,12 +116,45 @@ export default async function AssistantPage({
   const zone = str('zone')?.trim() || null;
   const rooms = num(str('rooms'));
   const area = num(str('area'));
+  // У участка нет ни этажа, ни ремонта: оставшиеся в адресе от прошлой
+  // оценки, они молча отсекли бы весь список.
+  const built = kind !== 'land';
+  const storeys = built && kind !== 'house';
+  const floor = storeys ? num(str('floor')) : null;
+  const cond = str('cond');
+  const condition: Condition | null = built && (cond === 'repair' || cond === 'shell') ? cond : null;
+  const age = str('age');
+  const novelty: Novelty | null = built && (age === 'new' || age === 'old') ? age : null;
   const currency = str('cur') === 'KGS' ? 'KGS' : 'USD';
   const period = deal === 'rent' ? (str('period') === 'day' ? 'day' : 'month') : null;
 
   const result = area === null ? null : await estimate({
-    deal, kind, city, zone, rooms, area, currency, period,
+    deal, kind, city, zone, rooms, area, currency, period, floor, condition, novelty,
   });
+
+  // Что из названного учтено, а что пришлось снять. Молча посчитать без
+  // ремонта то, что спросили с ремонтом, — обмануть собственника.
+  const relaxed = result?.valuation?.basis.relaxed ?? [];
+  const asked = [
+    floor ? { key: 'этаж', text: floor === 1 ? 'первый этаж' : `этаж ${Math.max(2, floor - 2)}–${floor + 2}` } : null,
+    condition ? { key: 'состояние', text: CONDITION[condition] } : null,
+    novelty ? { key: 'возраст дома', text: NOVELTY[novelty] } : null,
+  ].filter((x) => x !== null);
+  const kept = asked.filter((x) => !relaxed.includes(x.key)).map((x) => x.text);
+  const widening = result?.valuation?.basis.widening ?? 'точно';
+  // Район не называли — и «тот же район» было бы неправдой.
+  const wideningNote = widening === 'точно' && !zone
+    ? `весь город, ${rooms ? 'та же комнатность, ' : ''}близкая площадь`
+    : WIDENING_NOTE[widening];
+  const conditionsNote = [
+    kept.length ? `Учтено: ${kept.join(', ')}. ` : '',
+    relaxed.length ? `Не учтено: ${relaxed.join(', ')} — с таким условием похожих не набралось. ` : '',
+  ].join('');
+  // Поля появились позже самих объявлений, и обход заполняет их за круг.
+  const thin = result?.described && result.pool > 0 && (
+    (relaxed.includes('состояние') && result.described.condition < result.pool / 2)
+    || (relaxed.includes('возраст дома') && result.described.novelty < result.pool / 2)
+  );
 
   // В историю попадает только посчитанная оценка. Условия оценки
   // задаются не фразой, а полями, поэтому «вопросом» здесь становится
@@ -132,6 +171,9 @@ export default async function AssistantPage({
           `${area} м²`,
           rooms ? `${rooms}-комн.` : null,
           KINDS.find(([k]) => k === kind)?.[1] ?? kind,
+          floor ? `${floor} этаж` : null,
+          condition ? CONDITION[condition] : null,
+          novelty ? NOVELTY[novelty] : null,
           deal === 'rent' ? 'аренда' : 'продажа',
           zone,
         ].filter(Boolean).join(', '),
@@ -188,6 +230,26 @@ export default async function AssistantPage({
         <label className="fld">
           <span>Площадь, м²</span>
           <input name="area" type="number" min="1" step="0.1" defaultValue={area ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Этаж</span>
+          <input name="floor" type="number" min="1" max="60" defaultValue={floor ?? ''} />
+        </label>
+        <label className="fld">
+          <span>Состояние</span>
+          <select name="cond" defaultValue={condition ?? ''}>
+            <option value="">неважно</option>
+            <option value="repair">{CONDITION.repair}</option>
+            <option value="shell">{CONDITION.shell}</option>
+          </select>
+        </label>
+        <label className="fld">
+          <span>Дом</span>
+          <select name="age" defaultValue={novelty ?? ''}>
+            <option value="">неважно</option>
+            <option value="new">новый, с {newSince()} года</option>
+            <option value="old">вторичка</option>
+          </select>
         </label>
         <label className="fld">
           <span>Валюта</span>
@@ -250,23 +312,35 @@ export default async function AssistantPage({
             </p>
             <p className="tbl-note">
               Построено на {result.valuation.basis.count} объявлениях:{' '}
-              {WIDENING_NOTE[result.valuation.basis.widening]}. Площадь в
+              {wideningNote}. {conditionsNote}Площадь в
               выборке от {result.valuation.basis.areaFrom} до{' '}
               {result.valuation.basis.areaTo} м².
               {result.rate && currency === 'USD'
                 ? ` Цены в сомах приведены по ${Math.round(result.rate)} сом за доллар — курс посчитан по самим объявлениям.`
                 : null}
             </p>
+            {thin ? (
+              <p className="tbl-note">
+                Состояние и год дома известны пока у {result.described!.condition} объявлений
+                из {result.pool}: индекс ещё дочитывает их с площадки.
+              </p>
+            ) : null}
           </div>
 
           <h2>Объявления, на которых построен вывод</h2>
-          <table className="tbl">
+          {result.valuation.used.length < result.valuation.basis.count ? (
+            <p className="tbl-note">
+              Показаны {result.valuation.used.length} самых похожих
+              из {result.valuation.basis.count}.
+            </p>
+          ) : null}
+          <div className="tbl-wrap">
+          <table className="tbl value-table">
             <thead>
               <tr>
                 <th>Цена</th>
                 <th>За м²</th>
-                <th>К рынку</th>
-                <th>Площадь</th>
+                <th>Объект</th>
                 <th>Адрес</th>
                 <th>Продавец</th>
                 <th>Свежесть</th>
@@ -294,9 +368,20 @@ export default async function AssistantPage({
                         {formatMinor(
                           Math.round(c.priceMinor / c.area / 100) * 100, currency,
                         )}
+                        <span className="tbl-sub">
+                          {away === 0 ? 'в рынке' : `${away > 0 ? '+' : '−'}${Math.abs(away)}% к рынку`}
+                        </span>
                       </td>
-                      <td>{away === 0 ? 'в рынке' : away > 0 ? `+${away}%` : `${away}%`}</td>
-                      <td>{m2(c.area)} м²{c.rooms ? `, ${c.rooms}-комн.` : ''}</td>
+                      <td>
+                        {m2(c.area)} м²{c.rooms ? `, ${c.rooms}-комн.` : ''}
+                        {c.floor ? `, ${c.floor} этаж` : ''}
+                        <span className="tbl-sub">
+                        {[
+                          c.condition ? CONDITION[c.condition] : null,
+                          c.year ? `${c.year} г.` : c.novelty ? NOVELTY[c.novelty] : null,
+                        ].filter(Boolean).join(', ') || 'состояние не указано'}
+                        </span>
+                      </td>
                       <td>{c.address ?? '—'}</td>
                       <td>{SELLER_RU[c.sellerKind]}</td>
                       <td><Freshness c={c} /></td>
@@ -311,6 +396,7 @@ export default async function AssistantPage({
                 })}
             </tbody>
           </table>
+          </div>
         </>
       ) : null}
       </div>

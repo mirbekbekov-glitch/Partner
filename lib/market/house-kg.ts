@@ -18,6 +18,8 @@
  */
 
 
+import { attrsOf, type HouseAttrs } from './house-attrs';
+
 /** Сделка, как она называется во всей базе. */
 export type DealType = 'rent' | 'sale';
 
@@ -116,6 +118,8 @@ export type MarketCard = {
    * одном списке лежат квартира, участок и паркинг.
    */
   kind: Kind | null;
+  /** Состояние, серия и год — кодами площадки, см. house-attrs.ts. */
+  attrs: HouseAttrs;
 };
 
 /** Разбор страницы: что получилось и что отброшено, с причинами. */
@@ -544,6 +548,7 @@ export function parseSearchPage(html: string, deal: DealType): ParseResult {
 
   const cards: MarketCard[] = [];
   const skipped: Record<string, number> = {};
+  const attrs = attrsOf(html);
 
   for (const [sourceId, group] of groups) {
     // Склейка всех карточек объявления: сигналы и адрес ищем во всех,
@@ -587,6 +592,7 @@ export function parseSearchPage(html: string, deal: DealType): ParseResult {
       bumpedText: ago ? ago[1] : null,
       marketNote: note ? note[1] : null,
       kind: kindOf(whole),
+      attrs: attrs.get(sourceId) ?? { condition: null, serie: null, year: null },
     });
   }
 

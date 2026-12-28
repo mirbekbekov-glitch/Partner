@@ -4547,3 +4547,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* «Взять» и «Закрыть» у свободной заявки — в одну строку: столбиком они
    вдвое поднимали высоту каждой строки ленты. */
 @media (min-width: 1100px) { .inbox-table .inbox-do { min-width: 320px; } }
+
+/* Аналоги под оценкой: рядом стоит история, и таблица обязана поместиться
+   в свою колонку, а не уехать под неё. */
+.value-table th, .value-table td { min-width: 0; width: auto; }
+.value-table .tbl-sub { white-space: normal; }
+@media (min-width: 761px) { .value-table { width: 100%; font-size: 0.875rem; } }
