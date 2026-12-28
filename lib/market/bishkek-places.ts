@@ -303,3 +303,12 @@ const OURS: Record<string, string> = {
   'ТЭЦ': 'Тэц', 'с. Маевка': 'Маевка', 'с. Орто-Сай': 'Орто-Сай',
   'с. Чон-Арык': 'Чон-Арык', 'Киргизия 1 ж/м': 'Киргизия-1',
 };
+
+const BY_NAME = new Map([...ALL.values()].map((p) => [p[1], p[0]] as const));
+
+/** Все места по алфавиту — для выбора на публичной странице. */
+export const PLACE_NAMES: readonly string[] =
+  [...BY_NAME.keys()].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+
+export const placeByName = (name: string | null | undefined): number | null =>
+  BY_NAME.get((name ?? '').trim()) ?? null;

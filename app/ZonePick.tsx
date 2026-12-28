@@ -154,7 +154,9 @@ export function ZonePick({
             placeholder={searchHint}
             value={query}
             autoComplete="off"
-            onChange={(e) => { setQuery(e.target.value); setCursor(0); }}
+            // Набрал «Асан» и нажал Enter — нужен Асанбай, а не «весь город»,
+            // который стоит первой строкой.
+            onChange={(e) => { setQuery(e.target.value); setCursor(e.target.value.trim() ? 1 : 0); }}
           />
           <div className="pick-list" role="listbox" aria-labelledby={`${id}-l`} ref={list}>
             {rows.map((row, i) => {

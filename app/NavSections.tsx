@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FavNav } from './FavNav';
 import { t, type Lang } from '@/lib/i18n';
+import { estimateText } from '@/lib/estimate-text';
 
 /**
  * Разделы шапки: три похода каталога, карта, агенты, избранное.
@@ -44,6 +45,7 @@ export function NavSections({ lang }: { lang: Lang }) {
           каталог, поэтому стоит сразу за ним. */}
       {link(`/${lang}/map`, d.mapNav, path === `/${lang}/map`)}
       {link(`/${lang}/agents`, d.agentsNav, path.startsWith(`/${lang}/agents`))}
+      {link(`/${lang}/ocenka`, estimateText(lang).nav, path === `/${lang}/ocenka`)}
       {/* Появляется с первым сердечком и показывает счёт: пустой раздел
           в шапке — приглашение в пустую комнату. */}
       <FavNav lang={lang} />
