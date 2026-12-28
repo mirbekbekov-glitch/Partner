@@ -100,9 +100,8 @@ function CallsCard({ n }: { n: number }) {
       {n > 0 ? (
         <>
           <span className="dash-delta wait">
-            {plural(n, 'ждёт', 'ждут', 'ждут')} разбора
+            {plural(n, 'ждёт', 'ждут', 'ждут')} разбора →
           </span>
-          <span className="dash-kpi-link">Разобрать →</span>
         </>
       ) : (
         <span className="dash-delta">все разобраны</span>
@@ -157,7 +156,7 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
       </div>
       <span className={`dash-delta ${good === null ? '' : good ? 'up' : 'down'}`}>
         {k.delta === null || k.delta === 0 ? (
-          k.value === null ? 'пока нет данных' : `без изменений ${PREV[period]}`
+          k.value === null ? 'пока нет данных' : 'без изменений'
         ) : (
           <>
             {k.delta > 0 ? <ArrowUpRight size={14} aria-hidden /> : <ArrowDownRight size={14} aria-hidden />}
@@ -189,6 +188,9 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
   const first = d.funnel[0]?.n ?? 0;
+  // Сделок нет ни открытых, ни закрытых: две карточки «пока пусто» подряд
+  // занимали пол-экрана и говорили одно и то же — хватает строки.
+  const noDeals = d.mode !== 'team' && d.nearest.length === 0 && !anyMonths;
   const topSource = Math.max(1, ...d.sources.map((x) => x.n));
 
   return (
@@ -292,12 +294,6 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </ul>
           )}
         </section>
-        </div>
-        <div className="dash-stack">
-          {race}
-          <section className="card">
-            <DayDial d={d.dial} periodLabel={d.periodLabel} />
-          </section>
         <section className="card">
           <div className="head">
             <h2>Откуда приходят</h2>
@@ -325,6 +321,12 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             })}
           </ul>
         </section>
+        </div>
+        <div className="dash-stack">
+          {race}
+          <section className="card">
+            <DayDial d={d.dial} periodLabel={d.periodLabel} />
+          </section>
         </div>
       </div>
 
@@ -366,6 +368,11 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </div>
           )}
         </section>
+      ) : noDeals ? (
+        <p className="card dash-quiet">
+          Сделок пока нет: ни открытых, ни закрытых за полгода. Сделка начинается из
+          подбора. <Link href="/cabinet/deals">Все сделки →</Link>
+        </p>
       ) : (
         <section className="card">
           <div className="head">
@@ -409,6 +416,7 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
       )}
 
 
+      {noDeals ? null : (
       <div className="dash-grid">
         <section className="card">
           <div className="head">
@@ -456,6 +464,7 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
           )}
         </section>
       </div>
+      )}
 
       </div>
 

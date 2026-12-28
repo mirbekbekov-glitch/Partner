@@ -4224,64 +4224,86 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 
 /* ── Дашборд: «Гонка недели» ────────────────────────────────
-   Сцена тёмная в обеих темах, поэтому цвета здесь свои, а не общие.
-   Золото — у чемпиона, первого места и огня за звонки: это единственное
-   место кабинета, где цвет награждает, а не предупреждает. */
-.race-stage {
-  --gold: #FFC83D; --fire: #FF7A1A; --lit: #F4F1EA; --dim: #B5AFA5;
-  padding: 16px; border-radius: 20px; background: #12100E; color: var(--lit); overflow: hidden;
+   Сцена — на фоне карточки, поэтому свечение здесь не белое по чёрному,
+   а цветное: ореол и полупрозрачная обводка видны и на светлом. В тёмной
+   теме бегуны светлеют. Золото — у чемпиона, первого места и огня за
+   звонки: единственное место кабинета, где цвет награждает, а не
+   предупреждает. */
+.race {
+  --gold: #8A5A00; --gold-bg: #FFF4D6; --gold-line: #E8C46A; --gold-bar: #F2A900;
+  --run: #55637D; --run-halo: rgba(85, 99, 125, .16);
+  --blaze: #F08C00; --blaze-halo: rgba(255, 150, 30, .34);
+  --ice: #1F86E5; --ice-halo: rgba(40, 140, 255, .26); --jet: #A9DBFF;
+  --fire: #FF6A13; --flame: #FFC22E;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .race {
+    --gold: #FFC83D; --gold-bg: #2B210D; --gold-line: #6B4E10; --gold-bar: #FFC83D;
+    --run: #F4F1EA; --run-halo: rgba(244, 241, 234, .2);
+    --blaze: #FFC83D; --blaze-halo: rgba(255, 160, 40, .42);
+    --ice: #C4ECFF; --ice-halo: rgba(60, 160, 255, .38); --jet: #D8F6FF;
+  }
+}
+:root[data-theme='dark'] .race {
+  --gold: #FFC83D; --gold-bg: #2B210D; --gold-line: #6B4E10; --gold-bar: #FFC83D;
+  --run: #F4F1EA; --run-halo: rgba(244, 241, 234, .2);
+  --blaze: #FFC83D; --blaze-halo: rgba(255, 160, 40, .42);
+  --ice: #C4ECFF; --ice-halo: rgba(60, 160, 255, .38); --jet: #D8F6FF;
+}
+/* clip, а не hidden: ореол крайнего бегуна не должен раздвигать страницу. */
+.race-stage { overflow: clip; overflow-clip-margin: 12px; color: var(--fg); }
 .race-champion {
   display: flex; align-items: center; gap: 14px; margin-bottom: 18px; padding: 14px 14px 12px;
-  border: 1px solid #6B4E10; border-radius: 16px; background: #241B0A;
+  border: 1px solid var(--gold-line); border-radius: 16px; background: var(--gold-bg);
 }
 .race-champion > div { display: flex; flex-direction: column; min-width: 0; }
 .race-champion b { font-size: 1.125rem; color: var(--gold); overflow-wrap: break-word; }
-.race-champion small { color: var(--lit); }
+.race-champion small { color: var(--fg); }
 .race-cup { position: relative; width: 60px; height: 64px; flex: none; display: grid; place-items: end center; }
 .race-cup > .lucide { position: relative; margin-bottom: 8px; color: #2B1B00; stroke-width: 2.5; }
 .race-flame { position: absolute; left: -2px; bottom: 0; overflow: visible; }
 .race-flame .f1, .race-trail .f1 { fill: var(--fire); }
-.race-flame .f2, .race-trail .f2 { fill: var(--gold); }
+.race-flame .f2, .race-trail .f2 { fill: var(--flame); }
 .race-flame path { transform-origin: 32px 70px; animation: race-flame 0.9s ease-in-out infinite alternate; }
 .race-flame .f2 { animation-duration: 0.6s; animation-delay: -0.3s; }
-.race-soon { margin: 0 0 14px; color: var(--dim); }
+.race-soon { margin: 0 0 14px; color: var(--muted); }
 
 .race-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
 .race-line { display: flex; align-items: center; gap: 10px; font-weight: 600; }
-.race-place { width: 16px; flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.race-place { width: 16px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .race-name { flex: 1; min-width: 0; }
-.race-name em { font-style: normal; font-weight: 400; color: var(--dim); }
+.race-name em { font-style: normal; font-weight: 400; color: var(--muted); }
 .race-line b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 .race-list > li[data-first] .race-line b { color: var(--gold); }
 .race-badge {
   display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 6px;
-  border-radius: 50%; background: var(--gold); color: #2B1B00; vertical-align: middle;
+  border-radius: 50%; background: var(--gold-bar); color: #2B1B00; vertical-align: middle;
 }
 
-/* Дорожка. Место бегуна — доля от ведущего; 88 px — его ширина. */
-.race-lane { position: relative; height: 100px; }
+/* Дорожка. Место бегуна — доля от ведущего. Фигура нарисована на 88 px и
+   уменьшена до 57: рисунок один, а размер сцены меняется здесь. */
+.race-lane { position: relative; height: 66px; }
 .race-runner {
   position: absolute; left: 0; bottom: 5px; width: 88px; height: 93px;
-  margin-left: calc(var(--at) * (100% - 88px));
+  margin-left: calc(var(--at) * (100% - 57px)); transform: scale(.65); transform-origin: 0 100%;
   animation: race-in 1.2s cubic-bezier(.2, .7, .3, 1) backwards;
 }
-.race-ground { position: absolute; inset: auto 0 0; height: 5px; border-radius: 999px; background: #3A3631; overflow: hidden; }
+.race-ground { position: absolute; inset: auto 0 0; height: 5px; border-radius: 999px; background: var(--sunk); overflow: hidden; }
 .race-ground > span {
   display: block; height: 100%; border-radius: inherit;
-  width: calc(44px + var(--at) * (100% - 88px)); background: var(--lit);
+  width: calc(28px + var(--at) * (100% - 57px)); background: var(--run);
 }
-.race-list > li[data-first] .race-ground > span { background: var(--gold); }
+.race-list > li[data-first] .race-ground > span { background: var(--gold-bar); }
 
 /* Ореол — готовым градиентом, а не размытием: он не пересчитывается. */
 .race-runner::before {
   content: ''; position: absolute; inset: -14px; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(244, 241, 234, .2), transparent);
+  background: radial-gradient(closest-side, var(--run-halo), transparent);
 }
-.race-list > li[data-nitro] .race-runner::before { background: radial-gradient(closest-side, rgba(60, 160, 255, .38), transparent); }
-.race-list > li[data-fire] .race-runner::before { background: radial-gradient(closest-side, rgba(255, 160, 40, .42), transparent); }
+.race-list > li[data-nitro] .race-runner::before { background: radial-gradient(closest-side, var(--ice-halo), transparent); }
+.race-list > li[data-fire] .race-runner::before { background: radial-gradient(closest-side, var(--blaze-halo), transparent); }
 
-.runner { position: relative; display: block; overflow: visible; fill: none; stroke: var(--lit); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.runner { position: relative; display: block; overflow: visible; fill: none; stroke: var(--run); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
 .runner .glow { stroke-width: 10; stroke-opacity: .2; }
 .runner .glow.wide { stroke-width: 18; stroke-opacity: .09; }
 .runner .rf-face { stroke-width: 2.6; }
@@ -4289,8 +4311,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .runner .rf-tail { stroke-width: 2.8; }
 /* Цвет бегуна — чем он берёт: звонками — золотой и в огне, сделкой —
    ледяной. Есть и то и другое — огонь поверх азота. */
-.race-list > li[data-nitro] .runner { stroke: #C4ECFF; }
-.race-list > li[data-fire] .runner { stroke: var(--gold); }
+.race-list > li[data-nitro] .runner { stroke: var(--ice); }
+.race-list > li[data-fire] .runner { stroke: var(--blaze); }
 .race-list > li[data-fire] .rf-band { stroke: #FF5A36; }
 .runner .rf-far { opacity: .6; }
 .rf-body { transform-origin: 44px 97px; animation: rf-bob calc(var(--step) / 2) ease-in-out infinite alternate; }
@@ -4307,12 +4329,12 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    огнём за звонки: у кого есть и то и другое, горит и то и другое. */
 .race-nitro {
   display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 9px;
-  border-radius: 999px; background: #0C3A5C; color: #9BE1FF; font-size: 0.8125rem; font-weight: 700;
+  border-radius: 999px; background: #DCEEFF; color: #0B5394; font-size: 0.8125rem; font-weight: 700;
 }
 .race-jets { position: absolute; right: 50px; top: 33px; overflow: visible; }
 .race-jets path { transform-origin: 80px 4px; animation: race-jet .16s linear infinite alternate; }
 .race-jets .j1 { fill: #2E9BFF; opacity: .85; }
-.race-jets .j2 { --len: .62; fill: #D8F6FF; animation-delay: -.08s; }
+.race-jets .j2 { --len: .62; fill: var(--jet); animation-delay: -.08s; }
 .rf-tank rect { fill: #1C6FB8; stroke: #9BE1FF; stroke-width: 2.4; }
 .rf-tank path { stroke: #9BE1FF; stroke-width: 3; }
 @keyframes race-jet {
@@ -4322,15 +4344,15 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 
 /* Скамейка: у кого очков ещё нет. Без ореола и неярко — они не в игре,
    но на виду. */
-.race-bench { margin-top: 18px; padding-top: 14px; border-top: 1px solid #3A3631; }
+.race-bench { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .race-list:empty + .race-bench { margin-top: 0; padding-top: 0; border-top: 0; }
-.race-bench p { margin: 0 0 8px; color: var(--dim); font-size: 0.875rem; }
+.race-bench p { margin: 0 0 8px; color: var(--muted); font-size: 0.875rem; }
 .race-bench ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px 10px; }
 .race-bench li { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 0.875rem; font-weight: 600; }
-.race-bench em { font-style: normal; font-weight: 400; color: var(--dim); }
-.sitter { overflow: visible; fill: none; stroke: #CFC9BE; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.race-bench em { font-style: normal; font-weight: 400; color: var(--muted); }
+.sitter { overflow: visible; fill: none; stroke: var(--muted); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .sitter .glow { stroke-width: 9; stroke-opacity: .14; }
-.sitter .seat { stroke: #6B645A; stroke-width: 3.5; }
+.sitter .seat { stroke: var(--edge, var(--line)); stroke-width: 3.5; }
 .sitter .rf-face { stroke-width: 2.3; }
 .sitter .rf-band { stroke: #6FB7FF; stroke-width: 2.8; }
 .st-body { transform-origin: 32px 52px; animation: st-breathe 3s ease-in-out calc(var(--i) * -.9s) infinite alternate; }
@@ -4368,8 +4390,118 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .rf-arm.rf-near { transform: rotate(50deg); } .rf-arm.rf-far { transform: rotate(-40deg); }
 }
 
-.race-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; color: var(--dim); font-size: 0.875rem; }
+.race-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; color: var(--muted); font-size: 0.875rem; }
 .race-facts > span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .race-facts > span[data-best] { color: var(--gold); font-weight: 700; }
 .race-gap { margin-left: auto; }
 .crm-content .race-rule { margin: 14px 0 0; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: ПЛОТНОСТЬ
+
+   Дашборд дорос до пяти экранов: карточки крупные, под короткими —
+   дыры, в ленте письма целиком. Здесь размеры собраны в одном месте:
+   меньше воздуха внутри карточек, подпись рядом с заголовком, длинное —
+   выжимкой. Размер текста, который читают, не уменьшен.
+   ═══════════════════════════════════════════════════════════════════ */
+/* Низ — во всю ширину: колонка задач кончается раньше сводки, и справа
+   от графика агентов оставалась пустая полоса. */
+@media (min-width: 1400px) {
+  .dash-side { grid-row: 1; }
+  .dash-below { grid-column: 1 / -1; }
+}
+.dash .digest .row { flex-wrap: wrap; gap: 0 8px; }
+.dash-kpis, .dash-shell, .dash-main, .dash-side, .dash-below, .dash-cols, .dash-stack, .dash-grid { gap: 12px; }
+.crm-content .dash .card { padding: 14px 16px; }
+.crm-content .dash .card .head > :is(h2, .key, .dash-legend) { flex: 0 1 auto; width: auto; order: 0; }
+.crm-content .dash .card > .head, .crm-content .dash .dial > .head, .crm-content .dash .ag-head > div:first-child {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 0 10px; margin-bottom: 10px;
+}
+.crm-content .dash .head h2 { margin: 0; font-size: 1.0625rem; }
+.crm-content .dash .head > .key { margin: 0; font-size: 0.8125rem; }
+.crm-content .dash .cab-digest .head > a.key { margin-left: auto; }
+
+/* Плитки: число и подпись, без третьего этажа. */
+.dash-kpi { gap: 4px; }
+.dash-kpi-label { min-height: 32px; gap: 9px; font-size: 0.875rem; }
+.dash-kpi .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
+.dash-kpi .nav-mark svg { width: 17px; height: 17px; }
+.dash-kpi-value { font-size: 1.625rem; }
+.dash-delta { font-size: 0.8125rem; }
+
+.crm-content a.today-row { min-height: 46px; padding: 7px 10px; gap: 10px; border-radius: 13px; }
+.today ul { gap: 7px; }
+.today-row .nav-mark, .source .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
+.today-row .nav-mark svg, .source .nav-mark svg { width: 17px; height: 17px; }
+.today-text { font-size: 0.9375rem; line-height: 1.3; }
+
+.crm-content a.dash-funnel-go { min-height: 30px; font-size: 0.9375rem; }
+.dash-funnel-track { height: 12px; }
+.dash-funnel-n { font-size: 0.9375rem; }
+.crm-content a.source { padding: 4px 10px; gap: 10px; }
+.crm-content .sources { gap: 2px; }
+.source-line { font-size: 0.9375rem; }
+.source-line b { font-size: 1rem; }
+.source-track { height: 6px; margin-top: 3px; }
+
+.dash .dash-table th, .dash .dash-table td { height: 36px; font-size: 0.875rem; }
+.dash .dash-table thead th { height: 28px; font-size: 0.6875rem; }
+.team-today .dash-table th, .team-today .dash-table td { padding-block: 4px; }
+.team-today > p.key { margin-top: 8px; font-size: 0.8125rem; }
+.crm-content .dash-quiet { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+
+/* Круг и числа рядом, когда есть место. Цифры часов крупнее внутри
+   рисунка: он уменьшился, а читаться они должны по-прежнему. */
+@container (min-width: 340px) {
+  .dial-body { grid-template-columns: 184px minmax(0, 1fr); align-items: center; gap: 14px; }
+  .dial-hour { font-size: 21px; }
+  .dial-n { font-size: 64px; }
+  .dial-t { font-size: 24px; }
+  .crm-content .dial-legend { flex-direction: column; justify-content: flex-start; gap: 6px; }
+  .dial-say { margin-top: 10px; padding: 9px 11px; text-align: left; font-size: 0.875rem; }
+}
+
+/* Лента и задачи: две строки текста. Целиком — на карточке, куда ведёт
+   ссылка; вставленные в заметку адреса занимали по пол-экрана. */
+.dash .digest-main {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: 0.875rem; line-height: 1.4;
+}
+.dash .digest { gap: 8px; }
+.dash .digest > li + li { padding-top: 8px; }
+
+/* Плитки «Работа»: число и слово в строку. */
+.dash-below .tiles { gap: 12px; }
+.crm-content .dash .tile { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 8px; padding: 10px 14px; }
+.crm-content .dash .tile .tile-n { font-size: 1.375rem; }
+.crm-content .dash .tile .key { grid-column: 1 / -1; font-size: 0.8125rem; }
+
+/* Гонка: чемпион строкой, бегуны ниже, скамейка в ряд. */
+.race-champion { gap: 10px; margin-bottom: 10px; padding: 6px 10px; border-radius: 12px; }
+.race-champion b { font-size: 1rem; line-height: 1.25; }
+.race-champion small { font-size: 0.8125rem; }
+.race-cup { width: 38px; height: 42px; }
+.race-flame { width: 38px; height: 43px; left: 0; }
+.race-cup > .lucide { width: 17px; height: 17px; margin-bottom: 5px; }
+.race-list { gap: 10px; }
+.race-line { gap: 8px; }
+.race-line b { font-size: 1.0625rem; }
+.race-facts { margin-top: 5px; font-size: 0.8125rem; }
+.race-bench { margin-top: 10px; padding-top: 8px; }
+.race-bench p { margin-bottom: 4px; font-size: 0.8125rem; }
+.race-bench ul { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.race-bench li { flex-direction: row; gap: 6px; text-align: left; font-size: 0.8125rem; line-height: 1.25; }
+.race-bench .sitter { width: 44px; height: 49px; flex: none; }
+.crm-content .race-rule { margin: 8px 0 0; font-size: 0.8125rem; }
+.race-rule summary { cursor: pointer; color: var(--muted); }
+.race-rule p { margin: 4px 0 0; font-size: inherit; }
+
+@media (max-width: 560px) {
+  .crm-content .dash .card { padding: 12px 14px; }
+  .dash-kpi-value { font-size: 1.5rem; }
+}
+.crm-content .dash .ag-card { margin: 0; padding: 0; }
+.dial-body svg { overflow: visible; }
+@container (min-width: 340px) and (max-width: 400px) {
+  .dial-body { grid-template-columns: 156px minmax(0, 1fr); }
+}

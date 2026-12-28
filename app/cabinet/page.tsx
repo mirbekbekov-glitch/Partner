@@ -154,7 +154,7 @@ export default async function CabinetHome({
   /* То, что идёт под сводкой в основной колонке. */
   const below = (
     <>
-      <div className="head dash-sub-head">
+      <div className="sr">
         <h2>Работа</h2>
         {/* Кнопки «Новый объект» и «Новая потребность» убраны: то же
             самое делает «Создать» в шапке, которое стоит на каждой
@@ -202,6 +202,8 @@ export default async function CabinetHome({
           с которого нечего делать. Здесь три списка, за которыми он сюда и
           приходит: что он должен, что ему пришло и что он уже сделал.
           Каждый — выжимка; полный список за ссылкой. */}
+      {/* Пусто — блока нет: сами заявки появляются и в «Требует внимания». */}
+      {leads.rows.length === 0 ? null : (
       <div className="cab-digest">
         <section className="card">
           <div className="head">
@@ -211,13 +213,6 @@ export default async function CabinetHome({
             <h2>Новые заявки по объектам</h2>
             <Link className="key" href="/cabinet/leads">все →</Link>
           </div>
-          {leads.rows.length === 0 ? (
-            <p className="key">
-              Неразобранных заявок по объектам нет. Такая заявка приходит с
-              карточки объекта на сайте — отвечать на неё норматив обещает в
-              течение часа. Заявки клиентов на подбор — в «Заявках клиентов».
-            </p>
-          ) : (
             <ul className="digest">
               {leads.rows.slice(0, 5).map((l) => (
                 <li key={l.id}>
@@ -240,12 +235,12 @@ export default async function CabinetHome({
                 </li>
               ))}
             </ul>
-          )}
           {leads.total > 5 ? (
             <p className="key">и ещё {leads.total - 5}</p>
           ) : null}
         </section>
       </div>
+      )}
 
       {/* Сравнение агентов — только админу, и это не оформление, а правило
           доступа: сделку видят её стороны или админ (isDealParty), и сводка

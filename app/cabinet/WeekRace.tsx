@@ -3,6 +3,7 @@ import { Handshake, PhoneIncoming, PhoneOutgoing, Trophy, Zap } from 'lucide-rea
 import type { WeekRace as Data } from '@/lib/db/week-race';
 import { bestIn, champions, onFire, POINTS } from '@/lib/race';
 import { plural } from '@/lib/plural';
+import { nameShort } from '@/lib/person-name';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
   'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -31,7 +32,7 @@ export function WeekRace({ r }: { r: Data }) {
     <section className="card race">
       <div className="head">
         <h2>Гонка недели</h2>
-        <p className="key">{day(r.from)} — {day(r.to)}, итог в воскресенье вечером</p>
+        <p className="key">{day(r.from)} — {day(r.to)}</p>
       </div>
 
       {/* Тёмная сцена в светлом кабинете — намеренно: свечение видно только
@@ -41,13 +42,10 @@ export function WeekRace({ r }: { r: Data }) {
           <div className="race-champion">
             <span className="race-cup"><Flame /><Trophy size={26} aria-hidden /></span>
             <div>
-              <small>{crowned.length > 1 ? 'Чемпионы прошлой недели' : 'Чемпион прошлой недели'}</small>
-              <b>{crowned.map((c) => c.name).join(', ')}</b>
               <small>
-                {pts(crowned[0].points)}
-                {crowned.length === 1
-                  ? `: сделок ${crowned[0].deals}, принято ${crowned[0].taken}, позвонил ${crowned[0].made}` : ''}
+                {crowned.length > 1 ? 'Чемпионы' : 'Чемпион'} прошлой недели, {pts(crowned[0].points)}
               </small>
+              <b>{crowned.map((c) => nameShort(c.name)).join(', ')}</b>
             </div>
           </div>
         ) : null}
@@ -71,7 +69,7 @@ export function WeekRace({ r }: { r: Data }) {
                 <div className="race-line">
                   <span className="race-place">{a.place}</span>
                   <span className="race-name">
-                    {a.name}{a.id === r.me ? <em> (вы)</em> : null}
+                    {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
                   </span>
                   {nitro ? (
@@ -107,13 +105,13 @@ export function WeekRace({ r }: { r: Data }) {
 
         {bench.length > 0 ? (
           <div className="race-bench">
-            <p>Пока отдыхают: первый звонок — и на дорожку</p>
+            <p>Отдыхают: первый звонок — и на дорожку</p>
             <ul>
               {bench.map((a, i) => (
                 <li key={a.id} style={{ '--i': i } as CSSProperties}>
                   <SitterFigure />
                   <span>
-                    {a.name}{a.id === r.me ? <em> (вы)</em> : null}
+                    {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
                   </span>
                 </li>
@@ -123,11 +121,14 @@ export function WeekRace({ r }: { r: Data }) {
         ) : null}
       </div>
 
-      <p className="key race-rule">
-        Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
-        Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
-        Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
-      </p>
+      <details className="race-rule">
+        <summary>Как считаются очки</summary>
+        <p className="key">
+          Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
+          Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
+          Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
+        </p>
+      </details>
     </section>
   );
 }

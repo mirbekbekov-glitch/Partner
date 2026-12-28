@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { doneText, type TeamDay } from '@/lib/db/team-digest';
 import { hhmm } from '@/lib/db/digest';
+import { nameShort } from '@/lib/person-name';
 
 /**
  * «Команда сегодня» — у кого копится и кто прочитал утреннюю сводку.
@@ -14,14 +15,14 @@ import { hhmm } from '@/lib/db/digest';
 export function TeamToday({ t }: { t: TeamDay }) {
   const busy = t.people.filter((p) => p.busy);
   const idle = t.people.filter((p) => !p.busy);
-  const unlinked = idle.filter((p) => !p.linked).map((p) => p.name);
-  const quiet = idle.filter((p) => p.linked).map((p) => p.name);
+  const unlinked = idle.filter((p) => !p.linked).map((p) => nameShort(p.name));
+  const quiet = idle.filter((p) => p.linked).map((p) => nameShort(p.name));
 
   return (
     <section className="card team-today">
       <div className="head">
         <h2>Команда сегодня</h2>
-        <p className="key">Кто прочитал утреннюю сводку бота и у кого копится · {hhmm(t.at)}</p>
+        <p className="key">Сводка бота и у кого копится, {hhmm(t.at)}</p>
       </div>
       {busy.length === 0 ? (
         <p className="key dash-empty">Ни у кого ничего не ждёт.</p>
@@ -37,7 +38,7 @@ export function TeamToday({ t }: { t: TeamDay }) {
             <tbody>
               {busy.map((p) => (
                 <tr key={p.id}>
-                  <th scope="row">{p.name}</th>
+                  <th scope="row">{nameShort(p.name)}</th>
                   <td data-l="Сводка"><span className="tag" data-tone={p.state.tone}>{p.state.text}</span></td>
                   <td data-l="Ждут звонки">
                     {p.calls > 0
