@@ -1,5 +1,5 @@
 import 'server-only';
-import { all, batch, now, stmt } from './sql';
+import { all, batch, now, one, stmt } from './sql';
 import { siteUrl } from '@/lib/site';
 import { plural } from '@/lib/plural';
 import { phoneText } from '@/lib/contact-links';
@@ -46,7 +46,7 @@ export function bishkekDay(at = new Date()): string {
 }
 
 /** Время дня по-бишкекски: «14:30». */
-function hhmm(iso: string): string {
+export function hhmm(iso: string): string {
   return new Date(iso).toLocaleString('ru-RU', {
     timeZone: 'Asia/Bishkek', hour: '2-digit', minute: '2-digit',
   });
@@ -176,7 +176,8 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
         and ag.telegram_id is not null
         -- Сегодня этому агенту уже писали — второй раз не пишем.
         and not exists (select 1 from digest_sent d
-                         where d.agent_id = a.agent_id and d.day = ?2)
+                         where d.agent_id = a.agent_id and d.day = ?2
+                           and d.error is null)
       order by a.agent_id, a.due_at`,
     bound, day,
   );
@@ -197,7 +198,8 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
         and ag.status = 'approved'
         and ag.telegram_id is not null
         and not exists (select 1 from digest_sent d
-                         where d.agent_id = c.agent_id and d.day = ?1)
+                         where d.agent_id = c.agent_id and d.day = ?1
+                           and d.error is null)
       group by c.agent_id, c.client_phone_normalized
       order by c.agent_id, max(c.started_at) desc`,
     day,
@@ -248,6 +250,9 @@ export async function dailyDigests(now?: Date): Promise<Digest[]> {
       body = `${cut.slice(0, cut.lastIndexOf('\n'))}\n…остальное в кабинете: ${siteUrl('/cabinet')}`;
     }
 
+    // Агент должен знать, что отметку видят: тайная слежка хуже открытой.
+    body += '\n\nПрочитали — нажмите кнопку ниже, администратор увидит отметку.';
+
     return { agent_id: agentId, telegram_id, body };
   });
 }
@@ -257,8 +262,55 @@ export async function markDigestSent(agentIds: string[]): Promise<void> {
   if (agentIds.length === 0) return;
   const day = bishkekDay();
   const at = now();
+  // Не «insert or ignore»: агент мог нажать кнопку раньше, чем дошла эта
+  // отметка, а прежняя попытка — закончиться отказом.
   await batch(agentIds.map((id) => stmt(
-    'insert or ignore into digest_sent (agent_id, day, sent_at) values (?, ?, ?)',
+    `insert into digest_sent (agent_id, day, sent_at) values (?, ?, ?)
+     on conflict (agent_id, day) do update set error = null`,
     id, day, at,
   )));
+}
+
+/** Отметить, что сводка НЕ дошла, и почему. */
+export async function markDigestFailed(
+  failed: Array<{ agent_id: string; error: string }>,
+): Promise<void> {
+  if (failed.length === 0) return;
+  const day = bishkekDay();
+  const at = now();
+  await batch(failed.map((f) => stmt(
+    `insert into digest_sent (agent_id, day, sent_at, error) values (?, ?, ?, ?)
+     on conflict (agent_id, day) do update set error = excluded.error`,
+    f.agent_id, day, at, f.error.slice(0, 300),
+  )));
+}
+
+/**
+ * Агент нажал «Прочитал».
+ *
+ * Кто нажал, решает Telegram, а не данные кнопки: сообщение можно
+ * переслать, и отметка от чужого имени была бы хуже отсутствующей.
+ * Второе нажатие время не сдвигает — важно, когда прочитали впервые.
+ */
+export async function markDigestRead(
+  telegramId: number, day: string,
+): Promise<{ first: boolean; at: string } | null> {
+  const who = await one<{ id: string }>(
+    `select id from agents where telegram_id = ? and status = 'approved'`, telegramId,
+  );
+  if (!who) return null;
+
+  const at = now();
+  const had = await one<{ read_at: string | null }>(
+    'select read_at from digest_sent where agent_id = ? and day = ?', who.id, day,
+  );
+  if (had?.read_at) return { first: false, at: had.read_at };
+
+  await batch([stmt(
+    `insert into digest_sent (agent_id, day, sent_at, read_at) values (?, ?, ?, ?)
+     on conflict (agent_id, day) do update
+        set read_at = coalesce(digest_sent.read_at, excluded.read_at), error = null`,
+    who.id, day, at, at,
+  )]);
+  return { first: true, at };
 }

@@ -25,7 +25,10 @@ import { completeLogin, requestLogin, revokePendingLinks } from '@/lib/db/login'
 import { inviteAgent } from '@/lib/db/invites';
 import { approvedColleagues } from '@/lib/db/agents';
 import { addMentions, mentionsOf } from '@/lib/db/mentions';
-import { bishkekDay, dailyDigests, DIGEST_MAX, markDigestSent } from '@/lib/db/digest';
+import {
+  bishkekDay, dailyDigests, DIGEST_MAX, markDigestFailed, markDigestRead, markDigestSent,
+} from '@/lib/db/digest';
+import { keepTeamDigest, teamDigest, teamDigestMessages } from '@/lib/db/team-digest';
 import { dashboard } from '@/lib/db/dashboard';
 import { lostConnection } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
@@ -2413,6 +2416,46 @@ export default {
       check('и честно называет полные числа',
         long.includes('Неразобранные звонки (62)') && long.includes('…и ещё 57')
         && long.includes('Сегодня (20)'), long);
+
+      /* ПРОЧИТАЛ ЛИ. Галочек Telegram боту не показывает — отмечает агент. */
+      const today = bishkekDay();
+      const rowOf = async (name: string) =>
+        (await teamDigest(today)).split('\n').find((l) => l.startsWith(name)) ?? '';
+
+      await markDigestFailed([{ agent_id: kl, error: 'Telegram ответил 400' }]);
+      check('недоставленная сводка видна администратору', (await rowOf('Звонкова')).includes('не дошла'),
+        await teamDigest(today));
+      check('и повторный прогон её не считает отправленной',
+        (await dailyDigests(noon)).some((d) => d.agent_id === kl));
+      await markDigestSent([kl]);
+      check('доставлена, но не отмечена', (await rowOf('Звонкова')).includes('ещё не отметил'));
+      check('чужой Telegram отметку не ставит', (await markDigestRead(999999, today)) === null);
+      const read = await markDigestRead(777222, today);
+      const again = await markDigestRead(777222, today);
+      check('первое нажатие отмечает, второе время не сдвигает',
+        read?.first === true && again?.first === false && again.at === read.at);
+      check('администратор видит, что прочитано', (await rowOf('Звонкова')).includes('прочитал в'));
+      check('без Telegram — так и сказано', (await rowOf('Безбота')).includes('Telegram не привязан'),
+        await teamDigest(today));
+
+      await db.prepare(
+        `update calls set handled_at = ?, handled_by = ?, handled_as = 'skip'
+          where client_phone_normalized = '770000001'`,
+      ).bind(iso(), kl).run();
+      const team = await teamDigest(today);
+      check('разобранное сегодня посчитано', /Звонкова[^]*?сегодня: 1 звонок/.test(team), team);
+      check('номеров клиентов в сводке по команде нет', !/77000|\+996/.test(team), team);
+
+      // Нажал раньше, чем дошла отметка об отправке, — прочтение не теряется.
+      await db.prepare('delete from digest_sent where agent_id = ?').bind(kl).run();
+      await markDigestRead(777222, today);
+      await markDigestSent([kl]);
+      check('быстрое нажатие не теряется', (await rowOf('Звонкова')).includes('прочитал в'));
+
+      await keepTeamDigest(777222, today, 5);
+      check('не администратору сводка по команде не обновляется',
+        !(await teamDigestMessages(today)).some((m) => m.chat_id === 777222));
+      await db.prepare('delete from team_digest').run();
 
       // Прибрать за собой: дальше прогон считает звонки и просроченное.
       await db.prepare("delete from calls where client_phone_normalized like '7700000%' or client_phone_normalized like '77100%'").run();

@@ -4,10 +4,13 @@ import { explain } from '@/lib/db/report';
 import { decideAgent } from '@/lib/db/moderation';
 import {
   answerTelegramCallback, askTelegramPhone, copyTelegramMessage, editTelegramText,
-  sendTelegram, sendTelegramPlain,
+  editTelegramButtons, sendTelegram, sendTelegramPlain,
 } from '@/lib/telegram-send';
 import { rememberBotText, takeBotText } from '@/lib/db/bot-pending';
 import { submitRequest } from '@/lib/db/requests';
+import { hhmm, markDigestRead } from '@/lib/db/digest';
+import { teamDigest, teamDigestMessages } from '@/lib/db/team-digest';
+import { digestAction, seenButton, teamButton } from '@/lib/digest-buttons';
 
 /**
  * Обработчик бота: сюда Telegram шлёт сообщения.
@@ -261,6 +264,62 @@ async function takePhone(message: Message, from: number, chat: number): Promise<
 }
 
 /**
+ * Кнопки сводок: агент отметил прочтение, администратор просит обновить.
+ *
+ * Возвращает false, если нажата другая кнопка.
+ */
+async function handleDigestButton(callback: Callback): Promise<boolean> {
+  const id = callback.id;
+  const from = callback.from?.id;
+  const action = digestAction(String(callback.data ?? ''));
+  if (!action || !id || typeof from !== 'number') return false;
+
+  const refresh = async () => {
+    const messages = await teamDigestMessages(action.day);
+    if (messages.length === 0) return messages;
+    const body = await teamDigest(action.day);
+    for (const m of messages) {
+      await editTelegramText(m.chat_id, m.message_id, body, [teamButton(action.day)]);
+    }
+    return messages;
+  };
+
+  try {
+    if (action.kind === 'refresh') {
+      // Право — по списку получателей: он собран из нынешних администраторов.
+      const mine = (await teamDigestMessages(action.day)).some((m) => m.chat_id === from);
+      if (!mine) {
+        await answerTelegramCallback(id, 'Сводку по команде видит только администратор');
+        return true;
+      }
+      await refresh();
+      await answerTelegramCallback(id, 'Обновлено');
+      return true;
+    }
+
+    const read = await markDigestRead(from, action.day);
+    if (!read) {
+      await answerTelegramCallback(id, 'Этот Telegram не привязан к кабинету');
+      return true;
+    }
+    await answerTelegramCallback(id, read.first
+      ? 'Отмечено. Хорошего дня!' : `Уже отмечено в ${hhmm(read.at)}`);
+
+    const chat = callback.message?.chat?.id;
+    const messageId = callback.message?.message_id;
+    if (read.first) {
+      if (typeof chat === 'number' && typeof messageId === 'number') {
+        await editTelegramButtons(chat, messageId, [seenButton(action.day, hhmm(read.at))]);
+      }
+      await refresh();
+    }
+  } catch (e) {
+    await answerTelegramCallback(id, explain(e));
+  }
+  return true;
+}
+
+/**
  * Решение админа по новичку.
  *
  * Отвечаем Telegram ВСЕГДА — и при удаче, и при отказе: пока ответа нет,
@@ -334,7 +393,9 @@ export async function POST(request: Request) {
   }
 
   if (update.callback_query) {
-    await handleCallback(update.callback_query);
+    if (!await handleDigestButton(update.callback_query)) {
+      await handleCallback(update.callback_query);
+    }
     return Response.json({ ok: true });
   }
 

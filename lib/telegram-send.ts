@@ -89,8 +89,15 @@ export async function sendTelegramPhoto(
 }
 
 async function call(method: string, body: unknown): Promise<string | null> {
+  return (await send(method, body)).error;
+}
+
+async function send(
+  method: string, body: unknown,
+): Promise<{ error: string | null; messageId: number | null }> {
+  const no = (error: string) => ({ error, messageId: null });
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return 'TELEGRAM_BOT_TOKEN не задан';
+  if (!token) return no('TELEGRAM_BOT_TOKEN не задан');
 
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
@@ -99,14 +106,17 @@ async function call(method: string, body: unknown): Promise<string | null> {
       body: JSON.stringify(body),
     });
 
-    if (res.ok) return null;
+    if (res.ok) {
+      const done = await res.json().catch(() => null) as { result?: { message_id?: number } } | null;
+      return { error: null, messageId: done?.result?.message_id ?? null };
+    }
 
     // Описание ошибки от Telegram полезно в журнале, и токен в тексте
     // ответа не встречается — записывать его безопасно.
     const detail = await res.text();
-    return `Telegram ответил ${res.status}: ${detail.slice(0, 200)}`;
+    return no(`Telegram ответил ${res.status}: ${detail.slice(0, 200)}`);
   } catch (e) {
-    return `не удалось отправить: ${e instanceof Error ? e.message : 'неизвестная ошибка'}`;
+    return no(`не удалось отправить: ${e instanceof Error ? e.message : 'неизвестная ошибка'}`);
   }
 }
 
@@ -152,12 +162,29 @@ export type Button = { text: string; data: string };
 export async function sendTelegramButtons(
   chatId: number | string, text: string, buttons: Button[],
 ): Promise<string | null> {
-  return call('sendMessage', {
-    chat_id: chatId,
-    text,
-    reply_markup: {
-      inline_keyboard: [buttons.map((b) => ({ text: b.text, callback_data: b.data }))],
-    },
+  return (await sendTelegramKept(chatId, text, buttons)).error;
+}
+
+/** То же, но с номером сообщения: им его потом переписывают на месте. */
+export async function sendTelegramKept(
+  chatId: number | string, text: string, buttons: Button[],
+): Promise<{ error: string | null; messageId: number | null }> {
+  return send('sendMessage', { chat_id: chatId, text, reply_markup: keyboard(buttons) });
+}
+
+function keyboard(buttons: Button[]) {
+  return {
+    inline_keyboard: buttons.length === 0
+      ? [] : [buttons.map((b) => ({ text: b.text, callback_data: b.data }))],
+  };
+}
+
+/** Сменить кнопки под сообщением, не трогая текст. */
+export async function editTelegramButtons(
+  chatId: number | string, messageId: number, buttons: Button[],
+): Promise<string | null> {
+  return call('editMessageReplyMarkup', {
+    chat_id: chatId, message_id: messageId, reply_markup: keyboard(buttons),
   });
 }
 
@@ -186,12 +213,12 @@ export async function answerTelegramCallback(
  * ещё раз, не зная, что вопрос закрыт.
  */
 export async function editTelegramText(
-  chatId: number | string, messageId: number, text: string,
+  chatId: number | string, messageId: number, text: string, buttons: Button[] = [],
 ): Promise<string | null> {
   return call('editMessageText', {
     chat_id: chatId,
     message_id: messageId,
     text,
-    reply_markup: { inline_keyboard: [] },
+    reply_markup: keyboard(buttons),
   });
 }
