@@ -3,10 +3,11 @@ import { partnerZero } from '@/lib/partner-label';
 import { whenDate } from '@/lib/when';
 import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
-import { KIND_FILTER, kindsOf } from '@/lib/request-labels';
+import { KIND_FILTER } from '@/lib/request-labels';
+import { objectQuery } from '@/lib/object-query';
 import { RowLink } from '../RowLink';
 import {
-  objectList, objectTally, STALE_DAYS, type ObjectListItem, type ObjectSource,
+  objectList, objectTally, STALE_DAYS, type ObjectListItem,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
@@ -59,18 +60,6 @@ export default async function ObjectsList({
   // это не чувствительные данные, а имена для фильтра.
   const colleagues = await approvedColleagues().catch(() => []);
 
-  // Источник. «Другие» — это не «все, кроме меня»: объект коллеги по моему
-  // же агентству остаётся своим.
-  const source: ObjectSource = f.src === 'me' ? 'mine'
-    : f.src === 'org' ? 'org'
-    : f.src === 'other' ? 'others'
-    : 'all';
-
-  // Конкретный агент: идентификатор приходит из формы, но доверять ему не
-  // нужно — фильтр ничего не открывает, видимость решает предикат внутри
-  // запроса.
-  const agentId = f.src && f.src.includes('-') ? f.src : null;
-
   let rows: ObjectListItem[] = [];
   let total = 0;
   let error: string | null = null;
@@ -83,18 +72,7 @@ export default async function ObjectsList({
   // ОДИН набор условий на список и на сводку под фильтром. Разойдись
   // они — число над таблицей считало бы не то, что в таблице лежит, и
   // заметить это можно было бы только пересчитав руками.
-  const picked = {
-    state: f.state, deal: f.deal, zone: f.zone, q: f.q,
-    kinds: kindsOf(f.kind),
-    priceFrom: f.budgetFrom, priceTo: f.budgetTo, cur: f.cur,
-    areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
-    // Архив из рабочего списка убран: его становится больше живых
-    // объектов, и список превращается в кладбище. Но выбранное руками
-    // состояние главнее — иначе фильтр «в архиве» не показывал бы ничего.
-    view: (f.state ? 'all' : 'active') as 'all' | 'active',
-    source, agentId,
-    stale: f.stale,
-  };
+  const picked = objectQuery(f);
 
   try {
     // Сводка идёт рядом со списком, а не после него: это два запроса,

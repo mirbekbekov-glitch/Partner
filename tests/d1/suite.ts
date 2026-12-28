@@ -95,6 +95,9 @@ import {
 import { refreshRates, usdRate } from '@/lib/db/fx';
 import { GET as exportContacts } from '@/app/cabinet/contacts/export/route';
 import { GET as exportRequirements } from '@/app/cabinet/requirements/export/route';
+import { GET as exportObjects } from '@/app/cabinet/objects/export/route';
+import { tooLong } from '@/app/cabinet/export-response';
+import { objectQuery } from '@/lib/object-query';
 import { requirementQuery } from '@/lib/requirement-query';
 import {
   allPhotos, catalogHref, firstPhoto, hasAnyFilter, parseCatalogFilters,
@@ -2009,6 +2012,23 @@ export default {
     )).text();
     check('в выгрузке есть свой контакт', exported.includes('Пётр Петров'));
     check('а чужого в выгрузке нет', !exported.includes('Клиент Бориса'));
+
+    // База переросла прежний предел в 5000: файл обязан быть полным.
+    await db.prepare(
+      `with recursive n(i) as (select 1 union all select i + 1 from n where i < 5200)
+       insert into contacts (id, kind, name, search_text, owner_agent_id, created_at, updated_at)
+       select 'bulk-' || i, 'person', 'Массовый ' || i, 'массовый ' || i, ?,
+              '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z' from n`,
+    ).bind(anna).run();
+    const bulk = await (await exportContacts(
+      new Request('https://liberterra.kg/cabinet/contacts/export?q=массовый'),
+    )).text();
+    await db.prepare(`delete from contacts where id like 'bulk-%'`).run();
+    check('в файл попадает больше пяти тысяч строк',
+      bulk.split('Массовый ').length - 1 === 5200, String(bulk.split('Массовый ').length - 1));
+    check('список длиннее предела — отказ словами, а не обрезанный файл',
+      tooLong({ rows: [1], total: 1 }) === null
+        && tooLong({ rows: [1], total: 2 })?.status === 400);
 
     resetCookies();
     const refused = await exportContacts(
@@ -8005,6 +8025,20 @@ export default {
     const withdrawnSpec = { ...specOf('objects'), state: 'withdrawn' as const };
     const askWithdrawn = await answerAsk(withdrawnSpec);
     const withdrawnRows = (await objectList({ state: 'withdrawn', view: 'all' })).rows.length;
+    /* CSV объектов отбирает то же, что страница. */
+    const objTotal = (await objectList({ view: 'all', perPage: 5000 })).total;
+    const objWrong: string[] = [];
+    for (const qs of ['', 'state=withdrawn', 'kind=flat', 'kind=commercial', 'rooms=2',
+      'bmin=100000&cur=USD', 'amin=80', 'stale=1', 'src=me', 'deal=sale']) {
+      const shown = (await objectList({
+        ...objectQuery(parseFilters(Object.fromEntries(new URLSearchParams(qs)))), perPage: 5000,
+      })).total;
+      const res = await exportObjects(new Request(`https://x/cabinet/objects/export?${qs}`));
+      const filed = (await res.text()).replace(/"(?:[^"]|"")*"/g, '""')
+        .trim().split(/\r?\n/).length - 1;
+      if (filed !== shown || shown >= objTotal) objWrong.push(`${qs || 'без фильтра'}: ${filed}/${shown}/${objTotal}`);
+    }
+    check(`CSV объектов отбирает то же, что страница ${objWrong.join('; ')}`, objWrong.length === 0);
     check('вопрос о снятых смотрит в архив',
       askWithdrawn.facts.find((f) => f.label === 'Найдено')?.value
         === new Intl.NumberFormat('ru-RU').format(withdrawnRows),

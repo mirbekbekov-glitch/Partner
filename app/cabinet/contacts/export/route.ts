@@ -1,8 +1,8 @@
 import { contactList } from '@/lib/db/cabinet';
-import { parseFilters } from '@/lib/list-params';
+import { EXPORT_LIMIT, parseFilters } from '@/lib/list-params';
 import { csvResponse, toCsv } from '@/lib/csv';
 import { ROLE_RU } from '@/lib/contact-roles';
-import { exportFailed, EXPORT_LIMIT } from '../../export-response';
+import { exportFailed, tooLong } from '../../export-response';
 
 /**
  * Выгрузка контактов в CSV.
@@ -18,9 +18,13 @@ export async function GET(request: Request) {
   const role = f.role && f.role in ROLE_RU ? f.role : null;
 
   try {
-    const { rows } = await contactList(
+    const page = await contactList(
       f.q, f.sort, f.dir, 1, role, EXPORT_LIMIT,
     );
+
+    const refused = tooLong(page);
+    if (refused) return refused;
+    const { rows } = page;
 
     const csv = toCsv(
       ['Имя', 'Тип', 'Роли', 'Телефоны', 'Telegram', 'Объектов',

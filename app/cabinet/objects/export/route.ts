@@ -1,7 +1,8 @@
 import { objectList } from '@/lib/db/cabinet';
-import { parseFilters } from '@/lib/list-params';
+import { EXPORT_LIMIT, parseFilters } from '@/lib/list-params';
+import { objectQuery } from '@/lib/object-query';
 import { csvResponse, toCsv } from '@/lib/csv';
-import { exportFailed, EXPORT_LIMIT } from '../../export-response';
+import { exportFailed, tooLong } from '../../export-response';
 
 /**
  * Выгрузка объектов в CSV.
@@ -26,18 +27,15 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const f = parseFilters(Object.fromEntries(url.searchParams.entries()));
 
-  const source = f.src === 'me' ? 'mine'
-    : f.src === 'org' ? 'org'
-    : f.src === 'other' ? 'others'
-    : 'all';
-  const agentId = f.src && f.src.includes('-') ? f.src : null;
-
   try {
-    const { rows } = await objectList({
-      state: f.state, deal: f.deal, zone: f.zone, q: f.q,
-      source, agentId, sort: f.sort, dir: f.dir,
+    const page = await objectList({
+      ...objectQuery(f), sort: f.sort, dir: f.dir,
       page: 1, perPage: EXPORT_LIMIT,
     });
+
+    const refused = tooLong(page);
+    if (refused) return refused;
+    const { rows } = page;
 
     const csv = toCsv(
       ['Адрес', 'Сделка', 'Состояние', 'Цена', 'Валюта', 'Комиссия',
