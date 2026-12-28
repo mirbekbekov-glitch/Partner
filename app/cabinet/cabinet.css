@@ -4543,3 +4543,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    плитки сверху и строки внутри карточек остаются цветными. Цвет текста,
    а не #000: в тёмной теме рамка обязана быть светлой. */
 .crm-shell.crm-shell .crm-content .dash :is(.card:not(.dash-kpi), .tile, .tile[data-hue]) { border: 1.5px solid var(--fg); }
+
+/* «Взять» и «Закрыть» у свободной заявки — в одну строку: столбиком они
+   вдвое поднимали высоту каждой строки ленты. */
+@media (min-width: 1100px) { .inbox-table .inbox-do { min-width: 320px; } }

@@ -6,6 +6,7 @@ import { KIND_LABEL, SPACE_LABEL, termLabel, floorLabel } from '@/lib/request-la
 import { RequestActions } from './RequestActions';
 import { BulkAssign } from './BulkAssign';
 import { BULK_REQUESTS_FORM as BULK_FORM } from '@/lib/bulk-forms';
+import { ARCHIVE_LABEL } from '@/lib/request-reasons';
 import { SlaTimer } from '../SlaTimer';
 import { isAdmin } from '@/lib/db/session';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -35,6 +36,7 @@ type Row = {
   created_at: string;
   first_response_at: string | null;
   closed_reason: string | null;
+  archive_reason: string | null;
   contact_id: string | null;
   agent_name: string | null;
   mine_state: 'available' | 'mine' | 'other';
@@ -273,7 +275,13 @@ export default async function Requests({
                             закрыта: {REASON[r.closed_reason ?? ''] ?? '—'}
                           </span>
                         ) : null}
-                        {r.status === 'expired' ? <span className="tag">в архиве</span> : null}
+                        {r.status === 'expired' ? (
+                          <span className="tag">
+                            {r.archive_reason
+                              ? `закрыта: ${ARCHIVE_LABEL[r.archive_reason] ?? '—'}`
+                              : 'в архиве'}
+                          </span>
+                        ) : null}
                       </span>
                     ) : null}
                     {/* Открытая заявка без ответа — живой таймер нормы в час:
@@ -294,12 +302,15 @@ export default async function Requests({
                     {r.agent_name ? <span className="tbl-sub">{r.agent_name}</span> : null}
                   </td>
                   <td className="inbox-do">
-                    {r.status === 'new' || r.status === 'in_work' ? (
+                    {r.status === 'new' || r.status === 'in_work'
+                      || (r.status === 'expired' && admin) ? (
                       <RequestActions
                         id={r.id}
                         mine={r.mine_state}
                         hasContact={Boolean(r.contact_id)}
                         answered={Boolean(r.first_response_at)}
+                        admin={admin}
+                        archived={r.status === 'expired'}
                       />
                     ) : null}
                   </td>

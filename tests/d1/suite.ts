@@ -65,6 +65,7 @@ import {
 import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
+  archiveRequest, restoreRequest,
   convertRequest, idleRequests, markRequestNudged, markUnclaimedNudged,
   requestCounts, requestFeed, submitRequest, takeRequest, unclaimedRequests,
 } from '@/lib/db/requests';
@@ -1644,6 +1645,58 @@ export default {
     // Объявления рынка убираются: иначе их порог отсекал бы заявки
     // следующих разделов, где речь не о деньгах вовсе.
     await db.prepare(`delete from market_listings where source_id like 'src-%'`).run();
+
+    // -----------------------------------------------------------------
+    // Администратор убирает свободные заявки в архив
+    // -----------------------------------------------------------------
+    {
+      const cleaner = await seedAgent(db, 'archive-admin', 'admin');
+      const helper = await seedAgent(db, 'archive-agent', 'agent');
+      const stale = await submitRequest({ phone: '0555 41 00 01', deal: 'rent' });
+      const taken = await submitRequest({ phone: '0555 41 00 02', deal: 'rent' });
+      const rowOf = (id: string) => db.prepare(
+        'select status, agent_id, archive_reason from requests where id = ?',
+      ).bind(id).first<{ status: string; agent_id: string | null; archive_reason: string | null }>();
+
+      await loginAs(db, helper);
+      await throws('агент свободную заявку не закрывает',
+        () => archiveRequest(stale, 'overdue'), Forbidden);
+      await takeRequest(taken);
+
+      await loginAs(db, cleaner);
+      const freeBefore = (await requestCounts()).free;
+      await archiveRequest(stale, 'found_self');
+      const gone = await rowOf(stale);
+      check('закрытая админом заявка ушла в архив с причиной',
+        gone?.status === 'expired' && gone.archive_reason === 'found_self', JSON.stringify(gone));
+      check('и ни на кого не записана', gone?.agent_id === null);
+      check('счётчик свободных уменьшился', (await requestCounts()).free === freeBefore - 1);
+      check('она видна среди закрытых',
+        (await requestFeed('closed')).rows.some((r) => r.id === stale));
+      check('и бот о ней не напоминает',
+        !((await unclaimedRequests(0, new Date(Date.now() + 1000)))?.request_ids ?? []).includes(stale));
+
+      await throws('взятую заявку из-под агента не убрать',
+        () => archiveRequest(taken, 'overdue'), Conflict);
+      check('она осталась у агента', (await rowOf(taken))?.agent_id === helper);
+      await throws('без известной причины не закрыть',
+        () => archiveRequest(stale, 'toString' as never), Invalid);
+
+      await loginAs(db, helper);
+      await throws('агент из архива не возвращает', () => restoreRequest(stale), Forbidden);
+      await loginAs(db, cleaner);
+      await restoreRequest(stale);
+      const back = await rowOf(stale);
+      check('возврат из архива делает заявку свободной',
+        back?.status === 'new' && back.archive_reason === null, JSON.stringify(back));
+      await throws('взятую возвратом не отнять', () => restoreRequest(taken), Conflict);
+
+      await db.prepare('delete from requests where id in (?, ?)').bind(stale, taken).run();
+      // Вместе с журналом: иначе сторож сочтёт их пропавшими.
+      await db.prepare('delete from audit_log where entity_id in (?, ?)').bind(stale, taken).run();
+      await db.prepare(`update agents set status = 'blocked' where id in (?, ?)`).bind(cleaner, helper).run();
+      await loginAs(db, anna);
+    }
 
     // -----------------------------------------------------------------
     // Застоявшаяся заявка: бот пишет агенту, который её взял
