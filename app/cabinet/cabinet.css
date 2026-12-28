@@ -3996,12 +3996,14 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   }
 }
 /* Логотип — тот же файл: надпись обрезана, остаётся знак. */
-.rail-logo { display: block; flex: none; align-self: center; width: 36px; height: 40px; padding: 0; overflow: hidden; }
-.rail-logo img { height: 40px; width: auto; max-width: none; }
+.rail-logo { display: block; width: 22px; height: 24px; padding: 0; overflow: hidden; }
+.rail-logo img { height: 24px; width: auto; max-width: none; }
+.rail-head { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.crm-shell .rail-head .rail-name { color: var(--fg); font-weight: 700; }
 /* Промежуток растёт с высотой окна: на обычном мониторе разделы стоят
    просторно, на низком сжимаются, чтобы поместиться без прокрутки. */
 .rail-nav, .rail-foot { display: flex; flex-direction: column; gap: var(--rail-gap); }
-.crm-rail { --rail-gap: clamp(4px, (100vh - 818px) / 7, 24px); }
+.crm-rail { --rail-gap: clamp(4px, (100vh - 850px) / 7, 24px); }
 .rail-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
 .rail-item { position: relative; }
 .crm-shell .rail-tile {
@@ -4056,18 +4058,21 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Низкий экран: плитки ниже, у пунктов нет пояснений. Прокрутки у полосы
    нет, поэтому все разделы обязаны поместиться. */
 @media (max-height: 960px) {
-  .crm-rail { gap: 8px; --rail-gap: clamp(2px, (100vh - 660px) / 9, 20px); }
+  .crm-rail { gap: 8px; --rail-gap: clamp(2px, (100vh - 690px) / 9, 20px); }
   .crm-shell .rail-tile { padding: 6px 2px 5px; gap: 3px; }
   .rail-tile .nav-mark { width: 36px; height: 36px; border-radius: 11px; }
   .rail-tile .nav-mark > svg { width: 22px; height: 22px; }
   .rail-link small { display: none; }
 }
-@media (max-height: 660px) {
+@media (max-height: 730px) {
   .crm-rail[data-off='false'] { padding-block: 8px; }
   .rail-tile .nav-mark { width: 30px; height: 30px; }
   .rail-tile .nav-mark > svg { width: 19px; height: 19px; }
   .rail-name { font-size: 0.8125rem; }
   .rail-foot { padding-top: 4px; }
+  .rail-head { padding-bottom: 4px; }
+  .rail-logo { width: 18px; height: 20px; }
+  .rail-logo img { height: 20px; }
   .crm-shell .rail-tile { padding-block: 4px 3px; }
   .crm-shell .rail-link { padding-block: 4px; }
   .rail-link .nav-mark { width: 32px; height: 32px; }
