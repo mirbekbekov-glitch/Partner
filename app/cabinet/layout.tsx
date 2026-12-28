@@ -7,6 +7,7 @@ import { CabinetSidebar } from './CabinetSidebar';
 import { CabinetOuterLayout } from './CabinetOuterLayout';
 import { TaskStrip } from './TaskStrip';
 import './cabinet.css';
+import './convex.css';
 import { ProfileForm } from './profile/ProfileForm';
 import { AvatarUpload } from './profile/AvatarUpload';
 

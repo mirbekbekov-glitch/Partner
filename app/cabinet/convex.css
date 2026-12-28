@@ -1,0 +1,226 @@
+/* ==================================================================
+   ВЫПУКЛЫЙ СТИЛЬ — пока только карточка объекта
+
+   Одно правило на всё: НАЖИМАЮТ — выпуклое, ПИШУТ — вдавленное. Свет
+   падает сверху, поэтому у выпуклого светлая верхняя грань и тень
+   снизу, у вдавленного наоборот.
+
+   Цвет несёт смысл, а не украшает: зелёный — готово, песочный —
+   ожидание, лавандовый — просрочено и удаление, голубой — связь,
+   красный — только главное действие.
+
+   Действует там, где на странице есть .obj-page. Чтобы распространить
+   на другой экран, его корень добавляют в :has() ниже; сами правила
+   о карточке объекта ничего не знают.
+   ================================================================== */
+
+.crm-shell:has(.obj-page) {
+  --bg: #E9E6E1;
+  --panel: #F8F6F3;
+  --sunk: #E2DED8;
+  --line: #D9D4CC;
+  --edge: #D2CCC3;
+  --fg: #2B2A28;
+  --muted: #615B53;
+
+  /* Материал: верх и низ заливки, грань, тень. */
+  --cx-up-a: #FFFFFF;
+  --cx-up-b: #EFECE7;
+  --cx-in-a: #DBD7D0;
+  --cx-in-b: #E8E5DF;
+  --cx-btn-b: #E6E2DC;
+  --cx-shine: rgba(255, 255, 255, .95);
+  --cx-shade: rgba(62, 56, 49, .5);
+  --cx-inner: rgba(62, 56, 49, .2);
+
+  --cx-ok-a: #BBDDC9;    --cx-ok-b: #92BFA3;    --cx-ok-fg: #17382A;
+  --cx-wait-a: #EADDB8;  --cx-wait-b: #D2BF90;  --cx-wait-fg: #4A3C1C;
+  --cx-late-a: #D3CBEC;  --cx-late-b: #AFA2DB;  --cx-late-fg: #2E2550;
+  --cx-msg-a: #C6DAE9;   --cx-msg-b: #9FBDD5;   --cx-msg-fg: #1C3550;
+
+  --cx-raise: 0 12px 22px -16px var(--cx-shade), 0 1px 3px rgba(62, 56, 49, .12),
+              inset 0 1px 0 var(--cx-shine);
+  --cx-key: 0 6px 11px -7px var(--cx-shade), inset 0 1px 0 var(--cx-shine);
+  --cx-press: inset 0 2px 5px var(--cx-inner), 0 1px 0 var(--cx-shine);
+}
+
+/* Тёмная тема объявлена дважды по той же причине, что в cabinet.css:
+   по системной настройке и по явному выбору. Метки остаются светлыми —
+   это цветные «фишки», и на тёмном их видно лучше. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .crm-shell:has(.obj-page) {
+  --bg: #1F1C1A;
+  --panel: #322E2A;
+  --sunk: #282522;
+  --line: #48433D;
+  --edge: #524C45;
+  --fg: #F2EFE9;
+  --muted: #BDB6AB;
+  --cx-up-a: #3E3934;
+  --cx-up-b: #302C28;
+  --cx-in-a: #1F1C1A;
+  --cx-in-b: #2A2623;
+  --cx-btn-b: #3A3530;
+  --cx-shine: rgba(255, 255, 255, .11);
+  --cx-shade: rgba(0, 0, 0, .85);
+  --cx-inner: rgba(0, 0, 0, .55);
+  }
+}
+:root[data-theme='dark'] .crm-shell:has(.obj-page) {
+  --bg: #1F1C1A;
+  --panel: #322E2A;
+  --sunk: #282522;
+  --line: #48433D;
+  --edge: #524C45;
+  --fg: #F2EFE9;
+  --muted: #BDB6AB;
+  --cx-up-a: #3E3934;
+  --cx-up-b: #302C28;
+  --cx-in-a: #1F1C1A;
+  --cx-in-b: #2A2623;
+  --cx-btn-b: #3A3530;
+  --cx-shine: rgba(255, 255, 255, .11);
+  --cx-shade: rgba(0, 0, 0, .85);
+  --cx-inner: rgba(0, 0, 0, .55);
+}
+
+/* ── Выпуклое: карточки и записи ── */
+.crm-shell:has(.obj-page) .crm-content :is(.card, .obj-panel, .act) {
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-up-b));
+  border-color: var(--edge);
+  border-radius: 20px;
+  box-shadow: var(--cx-raise);
+}
+.crm-shell:has(.obj-page) .crm-content .act { border-radius: 16px; }
+/* Личное не для всех, поэтому не выступает, а утоплено. */
+.crm-shell:has(.obj-page) .crm-content .obj-private {
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+
+/* ── Вдавленное: туда пишут ── */
+.crm-shell:has(.obj-page) .crm-content :is(
+  input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden']),
+  select, textarea, .file-pick
+) {
+  background-color: var(--cx-in-b);
+  background-image: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  border-color: var(--edge);
+  border-radius: 14px;
+  box-shadow: var(--cx-press);
+}
+.crm-shell:has(.obj-page) .crm-content :is(input, select, textarea)::placeholder { color: var(--muted); }
+
+/* ── Кнопки-пилюли ── */
+.crm-shell:has(.obj-page) .crm-content :is(.actions button, button.ghost, a.btn, a.msg, .crm-create-btn) {
+  border-radius: 999px;
+  padding-inline: 16px;
+}
+.crm-shell:has(.obj-page) .crm-content :is(button.ghost, a.btn, a.msg) {
+  color: var(--fg);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  border-color: var(--edge);
+  box-shadow: var(--cx-key);
+}
+.crm-shell:has(.obj-page) .crm-content :is(.actions button:not(.ghost), .crm-create-btn) {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 80%, #000);
+  box-shadow: 0 8px 14px -8px color-mix(in srgb, var(--accent) 70%, #000),
+              inset 0 1px 0 rgba(255, 255, 255, .38);
+}
+.crm-shell:has(.obj-page) .crm-content :is(button.ghost[data-tone='ok'], a.msg.wa) {
+  color: var(--cx-ok-fg); border-color: var(--cx-ok-b);
+  background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
+}
+.crm-shell:has(.obj-page) .crm-content button.ghost[data-tone='warn'] {
+  color: var(--cx-wait-fg); border-color: var(--cx-wait-b);
+  background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b));
+}
+.crm-shell:has(.obj-page) .crm-content :is(button.ghost[data-tone='info'], button.ghost[data-tone='hand'],
+  a.btn[href^='tel:'], a.msg.tg) {
+  color: var(--cx-msg-fg); border-color: var(--cx-msg-b);
+  background: linear-gradient(180deg, var(--cx-msg-a), var(--cx-msg-b));
+}
+/* Удаление не красное: рядом с «сохранить» две красные кнопки читались
+   бы как одинаково правильные. */
+.crm-shell:has(.obj-page) .crm-content button.ghost.danger {
+  color: var(--cx-late-fg); border-color: var(--cx-late-b);
+  background: linear-gradient(180deg, var(--cx-late-a), var(--cx-late-b));
+}
+.crm-shell:has(.obj-page) .crm-content :is(.actions button, button.ghost, a.btn, a.msg, .crm-create-btn):hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+/* Нажатое утопает: это и есть обещание выпуклой кнопки. */
+.crm-shell:has(.obj-page) .crm-content :is(.actions button, button.ghost, a.btn, a.msg, .crm-create-btn):active:not(:disabled) {
+  box-shadow: inset 0 3px 6px var(--cx-inner);
+  transform: translateY(1px);
+}
+.crm-shell:has(.obj-page) .crm-content :is(.actions button, button.ghost):disabled {
+  box-shadow: none;
+}
+
+/* ── Метки ── */
+.crm-shell:has(.obj-page) .crm-content :is(.tag, .statusline > span) {
+  border-radius: 999px;
+  border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
+  box-shadow: 0 3px 5px -3px var(--cx-shade), inset 0 1px 0 var(--cx-shine);
+}
+.crm-shell:has(.obj-page) .crm-content :is(.tag[data-tone='ok'], .statusline > .ok) {
+  color: var(--cx-ok-fg); border-color: var(--cx-ok-b);
+  background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
+}
+.crm-shell:has(.obj-page) .crm-content :is(.tag[data-tone='warn'], .statusline > .warn) {
+  color: var(--cx-wait-fg); border-color: var(--cx-wait-b);
+  background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b));
+}
+
+/* ── Путь по стадиям: пройденное поднято и зелёное, текущее ярче всех,
+      будущее утоплено — до него ещё не дошли ── */
+.crm-shell:has(.obj-page) .crm-content .stage-bar { gap: 7px; }
+.crm-shell:has(.obj-page) .crm-content .stage-bar li > * {
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+.crm-shell:has(.obj-page) .crm-content .stage-bar li[data-state='done'] > * {
+  color: var(--cx-ok-fg);
+  background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
+  box-shadow: var(--cx-key);
+}
+.crm-shell:has(.obj-page) .crm-content .stage-bar li[data-state='current'] > * {
+  color: #fff;
+  background: linear-gradient(180deg, #35806F, #1F6354);
+  box-shadow: 0 8px 14px -8px #12493D, inset 0 1px 0 rgba(255, 255, 255, .3);
+}
+
+/* ── Переключатель ленты: жёлоб, а в нём поднятая выбранная ── */
+.crm-shell:has(.obj-page) .crm-content .feed-pick {
+  width: fit-content; max-width: 100%;
+  gap: 2px; padding: 4px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
+  box-shadow: var(--cx-press);
+}
+.crm-shell:has(.obj-page) .crm-content .feed-pick button {
+  padding: 6px 14px; border-color: transparent; background: none;
+}
+.crm-shell:has(.obj-page) .crm-content .feed-pick button[aria-pressed='true'] {
+  color: var(--cx-ok-fg);
+  background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
+  box-shadow: var(--cx-key);
+}
+
+/* ── Снимки ── */
+.crm-shell:has(.obj-page) .crm-content :is(.shot-main, .shot-main img) { border-radius: 16px; }
+.crm-shell:has(.obj-page) .crm-content .shot-main { box-shadow: var(--cx-key); }
+.crm-shell:has(.obj-page) .crm-content .shot-strip :is(button, img) { border-radius: 12px; }
+.crm-shell:has(.obj-page) .crm-content .shot-strip { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+/* На телефоне стадии едут вбок в прокрутке: без запаса снизу она срезала
+   тень, и кнопки выглядели обрубленными. */
+@media (max-width: 760px) {
+  .crm-shell:has(.obj-page) .crm-content .stage-bar {
+    padding: 2px 2px 12px;
+    scrollbar-color: var(--edge) transparent;
+  }
+}
