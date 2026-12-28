@@ -28,6 +28,7 @@ export async function GET(request: Request) {
   try {
     const { rows } = await requirementList({
       status: f.status, deal: f.deal, zone: f.zone, q: f.q,
+      gap: f.gap, mine: f.src === 'me',
       sort: f.sort, dir: f.dir, page: 1, perPage: EXPORT_LIMIT,
     });
 

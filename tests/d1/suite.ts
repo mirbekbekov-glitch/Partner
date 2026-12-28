@@ -12,6 +12,8 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
+import { pageHref, parseFilters } from '@/lib/list-params';
+import { missingTerms } from '@/lib/requirement-title';
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
 import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
 import {
@@ -1004,6 +1006,26 @@ export default {
     check('чужого закрытого клиента по ссылке не подставить',
       foreignNeed === 'Клиент не найден' && (await knownClient(annaClient)) === null, foreignNeed);
     await loginAs(db, anna);
+    /* «Не заполнено» считает то же, что пишет карточка. */
+    const live = (await requirementList({ perPage: 200 })).rows
+      .filter((r) => r.status !== 'closed' && r.status !== 'lost');
+    const byRule = (word: string | null) => live
+      .filter((r) => (word ? missingTerms(r).includes(word) : missingTerms(r).length > 0))
+      .map((r) => r.id).sort().join();
+    const byQuery = async (gap: string) => (await requirementList({ gap, perPage: 200 })).rows
+      .map((r) => r.id).sort().join();
+    check('отбор «не заполнено» совпадает с тем, что пишет карточка',
+      byRule(null) !== '' && byRule('бюджет') !== byRule('тип')
+        && await byQuery('any') === byRule(null)
+        && await byQuery('budget') === byRule('бюджет')
+        && await byQuery('zone') === byRule('район')
+        && await byQuery('area') === byRule('площадь')
+        && await byQuery('kind') === byRule('тип'));
+    const gapUrl = parseFilters({ gap: 'budget', src: 'me', page: '2' });
+    check('«не заполнено» и «мои» держатся на следующей странице',
+      pageHref('/x', gapUrl, 3) === '/x?gap=budget&src=me&page=3'
+        && parseFilters({ gap: 'чушь' }).gap === null);
+
     /* Тёзка: в его карточке — только его потребности. */
     const twin = await createRequirement({
       deal_type: 'rent', client_name: 'Гульназ', client_phone: '0555 41 42 43',
