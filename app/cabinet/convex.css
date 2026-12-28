@@ -446,12 +446,13 @@
 }
 :root[data-theme='dark'] .crm-shell.crm-shell .crm-content .dash { --edge: #756D63; }
 
-/* Карточки потребности, объекта и контакта: то, во что пишут и чем
-   переключают, — белое с чёрной рамкой, и сами карточки обведены так же.
-   Серая вдавленность читалась как «недоступно» — так увидел Мирбек.
+/* Весь кабинет: то, во что пишут и чем переключают, — белое с чёрной
+   рамкой, и белые блоки обведены так же. Серая вдавленность читалась как
+   «недоступно» — так увидел Мирбек. Цветными остаются записи хронологии и
+   размеченные разделы: там цвет рамки говорит, что внутри.
    Цвет текста, а не #000: в тёмной теме рамка обязана быть светлой. */
-.crm-shell.crm-shell .crm-content:has(.obj-split) :is(
-  input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden']),
+.crm-shell.crm-shell .crm-content :is(
+  input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden'], [type='range']),
   select, textarea, .file-pick
 ) {
   background-color: var(--panel); background-image: none; box-shadow: none;
@@ -460,6 +461,11 @@
 .crm-shell.crm-shell .crm-content .stage-bar li[data-state='todo'] > * {
   background: var(--panel); box-shadow: none; border: 1px solid var(--fg); color: var(--fg);
 }
-.crm-shell.crm-shell .crm-content .feed-pick { background: var(--panel); box-shadow: none; border: 1px solid var(--fg); }
-.crm-shell.crm-shell .crm-content .feed-pick button:not([aria-pressed='true']) { color: var(--fg); }
-.crm-shell.crm-shell .crm-content:has(.obj-split) :is(.card, .obj-panel) { border: 1.5px solid var(--fg); }
+.crm-shell.crm-shell .crm-content :is(.feed-pick, .tabs, .seg:has(> a), .dash .seg:has(> a)) {
+  background: var(--panel); box-shadow: none; border: 1px solid var(--fg);
+}
+.crm-shell.crm-shell .crm-content .feed-pick button:not([aria-pressed='true']),
+.crm-shell.crm-shell .crm-content .seg a:not([aria-current='page']) { color: var(--fg); }
+.crm-shell.crm-shell .crm-content :is(
+  .card:not(.dash-kpi), .obj-panel, .filters, .tbl-wrap, .hist, .bulk-bar, .form-sec:not([data-sec])
+) { border: 1.5px solid var(--fg); }
