@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
-import { GAP_FILTER, PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import {
+  GAP_FILTER, PAGE_SIZE, parseFilters, exportHref, money, day, type Filters,
+} from '@/lib/list-params';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
@@ -19,6 +21,15 @@ import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-tit
 export const metadata = { title: 'Потребности' };
 
 const BASE = '/cabinet/requirements';
+
+/** Порядок списка: ключ в адресе и подпись в поле. */
+const SORTS: Record<string, string> = {
+  updated: 'по изменению',
+  origin: 'дате заведения',
+  deadline: 'сроку',
+  budget: 'бюджету',
+  matches: 'числу подборов',
+};
 
 /** Бюджет словами: «до 700 $» вместо «— – 700 $». */
 function budgetOf(r: RequirementListItem): string {
@@ -53,6 +64,29 @@ function wantOf(r: RequirementListItem) {
   };
 }
 
+/** Что включено в свёрнутой части фильтров — словами, для её кнопки. */
+function hiddenPicks(f: Filters): string[] {
+  const span = (lo: number | null, hi: number | null, unit: string) => [
+    lo != null ? `от ${lo.toLocaleString('ru-RU')}` : '',
+    hi != null ? `до ${hi.toLocaleString('ru-RU')}` : '',
+    unit,
+  ].filter(Boolean).join(' ');
+  const kind = KIND_FILTER.find((k) => k.key === f.kind);
+  const sort = f.sort ?? 'updated';
+  return [
+    f.budgetFrom != null || f.budgetTo != null
+      ? `бюджет ${span(f.budgetFrom, f.budgetTo, f.cur === 'USD' ? '$' : 'сом')}` : '',
+    f.areaFrom != null || f.areaTo != null
+      ? `площадь ${span(f.areaFrom, f.areaTo, 'м²')}` : '',
+    f.rooms != null ? `комнат: ${f.rooms}` : '',
+    kind ? `тип: ${kind.label}` : '',
+    f.zone ?? '',
+    // Порядок «как всегда» не называем: он ничего не меняет.
+    SORTS[sort] && (sort !== 'updated' || f.dir === 'asc')
+      ? `по ${SORTS[sort].replace(/^по /, '')} ${f.dir === 'asc' ? '↑' : '↓'}` : '',
+  ].filter(Boolean);
+}
+
 export default async function RequirementsList({
   searchParams,
 }: {
@@ -76,6 +110,7 @@ export default async function RequirementsList({
   }
 
   const count = total;
+  const hidden = hiddenPicks(f);
 
   // Срок не назван ни у одной строки — столбец прочерков не нужен. Когда по
   // нему сортируют, он остаётся: иначе пропал бы и сам порядок.
@@ -96,7 +131,9 @@ export default async function RequirementsList({
       </div>
       <p className="sub">Всего {count ?? 0}. Клиент виден тем, кому он положен.</p>
 
-      <form className="filters" method="get">
+      {/* noValidate: браузер не отправит форму с негодным числом в свёрнутой
+          части и не скажет почему. Негодное число отбросит parseFilters. */}
+      <form className="filters need-filters" method="get" noValidate>
         {/* Одно поле на всё, что словами: имя клиента, номер телефона,
             текст заявки. Раньше оно звалось «текст требований» и искало
             только в нём — по имени клиента не находило ничего, и
@@ -109,54 +146,6 @@ export default async function RequirementsList({
             placeholder="Айгуль, 0555…, «срочно»"
             defaultValue={f.q ?? ''}
           />
-        </label>
-        {/* Числа — своими полями. «600» в строке поиска не отличить от
-            площади, этажа и дома номер 600; валюта тоже своя, потому
-            что в работе и сомы и доллары. */}
-        <label className="fld">
-          <span>Бюджет от</span>
-          <input name="bmin" type="number" min="0" step="any"
-            defaultValue={f.budgetFrom ?? ''} />
-        </label>
-        <label className="fld">
-          <span>до</span>
-          <input name="bmax" type="number" min="0" step="any"
-            defaultValue={f.budgetTo ?? ''} />
-        </label>
-        <label className="fld">
-          <span>Валюта бюджета</span>
-          <select name="cur" defaultValue={f.cur}>
-            <option value="KGS">сом</option>
-            <option value="USD">$</option>
-          </select>
-        </label>
-        <label className="fld">
-          <span>Площадь от, м²</span>
-          <input name="amin" type="number" min="0" step="any"
-            defaultValue={f.areaFrom ?? ''} />
-        </label>
-        <label className="fld">
-          <span>до, м²</span>
-          <input name="amax" type="number" min="0" step="any"
-            defaultValue={f.areaTo ?? ''} />
-        </label>
-        <label className="fld">
-          <span>Комнат</span>
-          <input name="rooms" type="number" min="0" step="1"
-            defaultValue={f.rooms ?? ''} />
-        </label>
-        {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
-            значение в базе: спрашивают именно так. «Не указан» —
-            отдельный пункт, потому что вида нет у многих записей, и
-            без него любой выбранный вид молча прятал бы их. */}
-        <label className="fld">
-          <span>Тип недвижимости</span>
-          <select name="kind" defaultValue={f.kind ?? ''}>
-            <option value="">любой</option>
-            {KIND_FILTER.map((k) => (
-              <option key={k.key} value={k.key}>{k.label}</option>
-            ))}
-          </select>
         </label>
         <label className="fld">
           <span>Сделка</span>
@@ -174,10 +163,6 @@ export default async function RequirementsList({
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
-        </label>
-        <label className="fld">
-          <span>Район</span>
-          <ZoneFilter value={f.zone} />
         </label>
         {/* По этим агент и садится за телефон: открыл свои без бюджета —
             обзвонил подряд. */}
@@ -197,31 +182,6 @@ export default async function RequirementsList({
             <option value="me">только мои</option>
           </select>
         </label>
-        {/* ПОРЯДОК — видимым полем, а не только щелчком по заголовку.
-            Щелчок по заголовку остался и работает как раньше: это те же
-            два параметра в адресе, и оба способа показывают одно и то
-            же состояние. Но догадаться о щелчке можно, только если
-            знаешь, что он есть, — а «сначала новые» спрашивают вслух.
-
-            Прятать их в скрытые поля, как было, уже нельзя: тогда
-            значение жило бы в двух местах сразу. */}
-        <label className="fld">
-          <span>Сортировать по</span>
-          <select name="sort" defaultValue={f.sort ?? 'updated'}>
-            <option value="updated">по изменению</option>
-            <option value="origin">дате заведения</option>
-            <option value="deadline">сроку</option>
-            <option value="budget">бюджету</option>
-            <option value="matches">числу подборов</option>
-          </select>
-        </label>
-        <label className="fld">
-          <span>Порядок</span>
-          <select name="dir" defaultValue={f.dir}>
-            <option value="desc">по убыванию: сначала новые</option>
-            <option value="asc">по возрастанию: сначала старые</option>
-          </select>
-        </label>
         <button type="submit" className="ghost">Фильтр</button>
         {/* ЭТАП ПРИШЁЛ ССЫЛКОЙ С ДОСКИ. Поля для него в форме нет: на
             доске этап выбирают колонкой, и дублировать её выпадающим
@@ -239,6 +199,93 @@ export default async function RequirementsList({
           || f.rooms != null || f.kind || f.gap || f.src === 'me' ? (
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
         ) : null}
+        {/* ОСТАЛЬНОЕ СВЁРНУТО: пятнадцать полей занимали пол-экрана, и
+            список начинался под ними. Включённое названо на самой кнопке —
+            иначе список укорачивался бы без видимой причины. */}
+        <details className="filters-fold need-more">
+          <summary>
+            Ещё фильтры
+            {hidden.length ? <span className="filters-on">{hidden.join(' · ')}</span> : null}
+          </summary>
+          <div className="need-grid">
+            {/* Числа — своими полями. «600» в строке поиска не отличить от
+                площади, этажа и дома номер 600; валюта тоже своя, потому
+                что в работе и сомы и доллары. */}
+            <label className="fld">
+              <span>Бюджет от</span>
+              <input name="bmin" type="number" min="0" step="any"
+                defaultValue={f.budgetFrom ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Бюджет до</span>
+              <input name="bmax" type="number" min="0" step="any"
+                defaultValue={f.budgetTo ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Валюта бюджета</span>
+              <select name="cur" defaultValue={f.cur}>
+                <option value="KGS">сом</option>
+                <option value="USD">$</option>
+              </select>
+            </label>
+            <label className="fld">
+              <span>Площадь от, м²</span>
+              <input name="amin" type="number" min="0" step="any"
+                defaultValue={f.areaFrom ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Площадь до, м²</span>
+              <input name="amax" type="number" min="0" step="any"
+                defaultValue={f.areaTo ?? ''} />
+            </label>
+            <label className="fld">
+              <span>Комнат</span>
+              <input name="rooms" type="number" min="0" step="1"
+                defaultValue={f.rooms ?? ''} />
+            </label>
+            {/* Вид недвижимости. «Жилая» — группа из четырёх видов, а не
+                значение в базе: спрашивают именно так. «Не указан» —
+                отдельный пункт, потому что вида нет у многих записей, и
+                без него любой выбранный вид молча прятал бы их. */}
+            <label className="fld">
+              <span>Тип</span>
+              <select name="kind" defaultValue={f.kind ?? ''}>
+                <option value="">любой</option>
+                {KIND_FILTER.map((k) => (
+                  <option key={k.key} value={k.key}>{k.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="fld">
+              <span>Район</span>
+              <ZoneFilter value={f.zone} />
+            </label>
+            {/* ПОРЯДОК — видимым полем, а не только щелчком по заголовку.
+                Щелчок по заголовку остался и работает как раньше: это те же
+                два параметра в адресе, и оба способа показывают одно и то
+                же состояние. Но догадаться о щелчке можно, только если
+                знаешь, что он есть, — а «сначала новые» спрашивают вслух.
+
+                Прятать их в скрытые поля, как было, уже нельзя: тогда
+                значение жило бы в двух местах сразу. */}
+            <label className="fld">
+              <span>Сортировать по</span>
+              <select name="sort" defaultValue={f.sort ?? 'updated'}>
+                {Object.entries(SORTS).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label className="fld need-wide">
+              <span>Порядок</span>
+              <select name="dir" defaultValue={f.dir}>
+                <option value="desc">по убыванию: сначала новые</option>
+                <option value="asc">по возрастанию: сначала старые</option>
+              </select>
+            </label>
+            <button type="submit" className="ghost">Показать</button>
+          </div>
+        </details>
       </form>
 
       {f.gap && !f.status && !f.stage ? (
