@@ -1897,6 +1897,34 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .filters-fold > summary::before { transition: none; }
 }
 
+/* ── Фильтры потребностей: главное строкой, остальное свёрнуто ── */
+.need-filters > .fld { flex: 0 1 auto; }
+.need-filters > .fld:first-of-type { flex: 1 1 220px; }
+.need-more { flex: 1 0 100%; margin: 2px 0 0; }
+.need-more > summary { max-width: 100%; flex-wrap: wrap; row-gap: 2px; border-radius: 20px; }
+/* Перечень условий, а не ошибка: красным жирным он читался как она. */
+.need-more .filters-on { color: var(--fg); font-weight: 400; }
+/* Поле и выбор одной высоты, иначе подписи над ними стоят лесенкой. */
+.filters.need-filters :is(.fld input, .fld select, button[type='submit']) { height: 44px; }
+.need-grid .need-wide { grid-column: span 2; }
+
+.need-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px 8px;
+  align-items: end;
+  margin-top: 10px;
+}
+.filters .need-grid .fld :is(input, select) { width: 100%; min-width: 0; }
+
+@media (max-width: 640px) {
+  /* Поиск во всю ширину, четыре выбора — по два в ряд. */
+  .need-filters > .fld { flex: 1 1 calc(50% - 4px); }
+  .need-filters > .fld:first-of-type { flex-basis: 100%; }
+  .filters.need-filters .fld :is(input, select) { width: 100%; min-width: 0; }
+  .need-grid { grid-template-columns: 1fr 1fr; }
+}
+
 /* --- Отбор новых звонков -------------------------------------------------- */
 /* Направление и агент в одну строку, переносятся на узком экране. Над
    карточками, а не сбоку: их читают до того, как начать разбирать. */
