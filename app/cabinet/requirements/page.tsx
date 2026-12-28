@@ -10,8 +10,9 @@ import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
 import {
   KIND_LABEL, KIND_FILTER, REQ_STATUS_FILTER,
-  demandStageTitle, demandStageTone, kindsOf, areaText, splitRequirementText,
+  demandStageTitle, demandStageTone, areaText, splitRequirementText,
 } from '@/lib/request-labels';
+import { requirementQuery } from '@/lib/requirement-query';
 import { phoneText, telHref } from '@/lib/contact-links';
 import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-title';
 
@@ -69,14 +70,7 @@ export default async function RequirementsList({
   const rate = await usdRate().catch(() => null);
 
   try {
-    ({ rows, total } = await requirementList({
-      status: f.status, stage: f.stage, deal: f.deal, zone: f.zone, q: f.q,
-      kinds: kindsOf(f.kind),
-      budgetFrom: f.budgetFrom, budgetTo: f.budgetTo, cur: f.cur,
-      areaFrom: f.areaFrom, areaTo: f.areaTo, rooms: f.rooms,
-      gap: f.gap, mine: f.src === 'me',
-      sort: f.sort, dir: f.dir, page: f.page,
-    }));
+    ({ rows, total } = await requirementList({ ...requirementQuery(f), page: f.page }));
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить потребности.';
   }
@@ -234,6 +228,7 @@ export default async function RequirementsList({
             списком незачем. Но молчать об отборе нельзя — список
             укоротился бы без видимой причины, поэтому этап назван
             рядом, а сбросить его можно ссылкой справа. */}
+        {f.stage ? <input type="hidden" name="stage" value={f.stage} /> : null}
         {f.stage ? (
           <span className="tag" data-tone={demandStageTone(f.stage)}>
             этап: {demandStageTitle(f.deal ?? 'rent', f.stage)}

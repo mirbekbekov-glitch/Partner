@@ -12,7 +12,7 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
-import { pageHref, parseFilters } from '@/lib/list-params';
+import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
 import { missingTerms } from '@/lib/requirement-title';
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
 import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
@@ -94,6 +94,8 @@ import {
 } from '@/lib/mhouse';
 import { refreshRates, usdRate } from '@/lib/db/fx';
 import { GET as exportContacts } from '@/app/cabinet/contacts/export/route';
+import { GET as exportRequirements } from '@/app/cabinet/requirements/export/route';
+import { requirementQuery } from '@/lib/requirement-query';
 import {
   allPhotos, catalogHref, firstPhoto, hasAnyFilter, parseCatalogFilters,
 } from '@/lib/catalog-params';
@@ -1027,6 +1029,43 @@ export default {
     check('«не заполнено» и «мои» держатся на следующей странице',
       pageHref('/x', gapUrl, 3) === '/x?gap=budget&src=me&page=3'
         && parseFilters({ gap: 'чушь' }).gap === null);
+
+    /* CSV и экран — один отбор. Каждое условие обязано что-то отсечь,
+       иначе совпадение ничего не доказывает. */
+    const csvRows = async (qs: string) => {
+      const res = await exportRequirements(
+        new Request(`https://x/cabinet/requirements/export?${qs}`));
+      // Перевод строки внутри кавычек — не новая запись.
+      return (await res.text()).replace(/"(?:[^"]|"")*"/g, '""').trim().split(/\r?\n/).length - 1;
+    };
+    // Одна запись, не похожая на остальные: чужая, на 900 м², в сомах.
+    const oddNeed = secondNeed.id;
+    const asWas = await db.prepare(
+      `select agent_id, area_min, budget_max_minor, budget_currency, kinds
+         from requirements where id = ?`).bind(oddNeed).first<Record<string, unknown>>();
+    const setOdd = (v: Record<string, unknown>) => db.prepare(
+      `update requirements set agent_id = ?, area_min = ?, budget_max_minor = ?,
+              budget_currency = ?, kinds = ? where id = ?`)
+      .bind(v.agent_id, v.area_min, v.budget_max_minor, v.budget_currency, v.kinds, oddNeed).run();
+    await setOdd({ agent_id: boris, area_min: 900, budget_max_minor: 100,
+      budget_currency: 'KGS', kinds: '["land"]' });
+    const everything = (await requirementList({ perPage: 5000 })).total;
+    const wrong: string[] = [];
+    for (const qs of ['bmin=5&cur=KGS', 'amax=50', 'rooms=2', 'kind=none', 'kind=land',
+      'stage=new', 'gap=kind', 'src=me']) {
+      const shown = (await requirementList({
+        ...requirementQuery(parseFilters(Object.fromEntries(new URLSearchParams(qs)))),
+        perPage: 5000,
+      })).total;
+      const filed = await csvRows(qs);
+      if (filed !== shown || shown >= everything) wrong.push(`${qs}: ${filed}/${shown}/${everything}`);
+    }
+    await setOdd(asWas!);
+    check(`CSV потребностей отбирает то же, что экран ${wrong.join('; ')}`, wrong.length === 0);
+    const staged = parseFilters({ stage: 'showing', deal: 'rent' });
+    check('этап держится при листании, сортировке и в CSV',
+      [pageHref('/x', staged, 2), sortHref('/x', staged, 'budget'), exportHref('/x', staged)]
+        .every((h) => h.includes('stage=showing')));
 
     /* Тёзка: в его карточке — только его потребности. */
     const twin = await createRequirement({
