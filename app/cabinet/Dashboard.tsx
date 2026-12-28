@@ -234,8 +234,6 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
       <div className="dash-shell">
       <div className="dash-main">
 
-      {team}
-
       {/* ДВА СТОЛБЦА, каждый своей высоты. Слева — за что браться: что
           горит и где застревает. Справа — откуда идёт работа: когда
           звонят и каким каналом приходят. Одной сеткой по рядам короткий
@@ -329,6 +327,9 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
           </section>
         </div>
       </div>
+
+      {/* Гонка — под плитками, сводка команды — следом: так просил Мирбек. */}
+      {team}
 
       {d.mode === 'team' ? (
         <section className="card">

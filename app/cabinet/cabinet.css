@@ -4505,3 +4505,13 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @container (min-width: 340px) and (max-width: 400px) {
   .dial-body { grid-template-columns: 156px minmax(0, 1fr); }
 }
+
+/* В одну колонку гонка идёт сразу после «Требует внимания», а не после
+   воронки и каналов. Стопки раскрываются, ширину меряет общая сетка. */
+@media (max-width: 779px) {
+  .dash-cols { display: flex; flex-direction: column; align-items: stretch; container-type: inline-size; }
+  .dash-cols > .dash-stack { display: contents; container-type: normal; }
+  .dash-cols > .dash-stack > * { order: 2; min-width: 0; }
+  .dash-cols > .dash-stack > .today { order: 0; }
+  .dash-cols > .dash-stack > .race { order: 1; }
+}
