@@ -4538,3 +4538,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .st-apple { transform-origin: 56px -23px; animation: st-apple 2.6s ease-in-out infinite alternate; }
 @keyframes st-apple { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) { .st-apple { animation: none !important; } }
+
+/* Дашборд: у БЕЛЫХ карточек рамка чёрная — так просил Мирбек. Цветные
+   плитки сверху и строки внутри карточек остаются цветными. Цвет текста,
+   а не #000: в тёмной теме рамка обязана быть светлой. */
+.crm-shell.crm-shell .crm-content .dash :is(.card:not(.dash-kpi), .tile, .tile[data-hue]) { border: 1.5px solid var(--fg); }
