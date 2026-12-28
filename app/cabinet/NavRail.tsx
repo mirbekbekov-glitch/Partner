@@ -118,10 +118,19 @@ export function NavRail({ groups, badges, fullName, isActive, pathname, hidden, 
 
   return (
     <aside className="crm-rail" ref={root} data-off={hidden ? 'true' : 'false'}>
-      <Link className="brand rail-logo" href="/cabinet" aria-label="Liberterra CRM, дашборд">
-        <Image src={mark} alt="" className="on-light" priority />
-        <Image src={markDark} alt="" className="on-dark" priority />
-      </Link>
+      {/* Логотип — такой же плиткой, как разделы под ним: знак на подложке и
+          подпись. Без них он висел над меню отдельной деталью. */}
+      <div className="rail-head" data-hue="rose">
+        <Link className="rail-tile" href="/cabinet" aria-label="Liberterra CRM, дашборд">
+          <span className="nav-mark">
+            <span className="brand rail-logo">
+              <Image src={mark} alt="" className="on-light" priority />
+              <Image src={markDark} alt="" className="on-dark" priority />
+            </span>
+          </span>
+          <span className="rail-name">Liberterra</span>
+        </Link>
+      </div>
 
       <nav className="rail-nav" aria-label="Разделы кабинета">
         {groups.map((g, n) => {
