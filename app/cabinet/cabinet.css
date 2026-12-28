@@ -818,7 +818,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* --- Точка на карте ----------------------------------------------------- */
 .mappick { gap: 8px; }
 .mappick-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.mappick-head .btn { border: 0; cursor: pointer; font-family: inherit; }
 .mappick-head .key { margin-right: auto; }
 /* Высота растёт с экраном, но в границах: в полосе 320 px соседние
    кварталы не помещались, и дом искали на ощупь. Верхняя граница не даёт

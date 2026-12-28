@@ -135,11 +135,11 @@ export function MapPick({
     <div className="field mappick">
       <div className="mappick-head">
         <span className="key">Точка на карте</span>
-        <button type="button" className="btn ghostlink" onClick={byAddress} disabled={busy}>
+        <button type="button" className="ghost" onClick={byAddress} disabled={busy}>
           {busy ? 'Ищем…' : 'Найти по адресу'}
         </button>
         {point ? (
-          <button type="button" className="btn ghostlink"
+          <button type="button" className="ghost"
                   onClick={() => { setPoint(null); setFound(null); }}>
             Убрать точку
           </button>
