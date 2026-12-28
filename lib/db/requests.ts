@@ -362,6 +362,10 @@ export async function requestFeed(
   // не нужна, и это должно быть видно сразу.
   const deadline = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
+  // Кому не ответили — первыми, и среди них тот, кто ждёт дольше. По
+  // новизне они уходили вниз, и заявки лежали там неделями.
+  const waiting = `(r.first_response_at is null and r.status in ('new', 'in_work'))`;
+
   const size = 20;
   const p = Math.min(Math.max(Math.trunc(page ?? 1) || 1, 1), 100_000);
 
@@ -374,7 +378,10 @@ export async function requestFeed(
        left join districts d on d.id = r.district_id
        left join agents ag on ag.id = r.agent_id
       where ${where}
-      order by r.created_at desc limit ${size} offset ${(p - 1) * size}`,
+      order by ${waiting} desc,
+               case when ${waiting} then r.created_at end,
+               r.created_at desc, r.id
+      limit ${size} offset ${(p - 1) * size}`,
     // Параметр уходит только там, где он есть в запросе: «мои» — это
     // единственная вкладка с ?1, и лишняя привязка роняет запрос целиком.
     ...(tab === 'mine' ? [agent.id] : []),

@@ -9,7 +9,7 @@ import { BULK_REQUESTS_FORM as BULK_FORM } from '@/lib/bulk-forms';
 import { SlaTimer } from '../SlaTimer';
 import { isAdmin } from '@/lib/db/session';
 import { approvedColleagues } from '@/lib/db/agents';
-import { telHref } from '@/lib/contact-links';
+import { phoneText, telHref, waHref } from '@/lib/contact-links';
 
 export const metadata = { title: 'Заявки клиентов' };
 
@@ -71,6 +71,18 @@ function ago(minutes: number): string {
   return `${Math.round(minutes / (60 * 24))} дн.`;
 }
 
+/** Район и деньги одной строкой; пусто — человек их не назвал. */
+function termsOf(r: Row): string {
+  return [
+    r.district ?? r.district_other,
+    // У собственника это цена, а не потолок бюджета:
+    // «до 80 000» о цене продажи читалось бы наоборот.
+    r.budget
+      ? `${r.offer_deal ? '' : 'до '}${Math.round(r.budget).toLocaleString('ru-RU')} ${r.budget_currency === 'KGS' ? 'сом' : '$'}`
+      : null,
+  ].filter(Boolean).join(' · ');
+}
+
 export default async function Requests({
   searchParams,
 }: {
@@ -113,28 +125,30 @@ export default async function Requests({
   return (
     <>
       <h1>Заявки клиентов</h1>
-      <p className="sub">
+      <p className="sub inbox-intro">
         Что ищут люди, не нашедшие объект в каталоге, — и что предлагают
         собственники. Норматив первого ответа — час на обе стороны.
       </p>
 
-      <div className="counters">
-        <span className={overdue > 0 ? 'counter warn' : 'counter'}>
-          Просрочено: <b>{overdue}</b>
-        </span>
-        <span className="counter">Свободных: <b>{free}</b></span>
-        {/* Заявки собственников считаются отдельно: это товар, а не спрос,
-            и теряются они дороже. */}
-        <span className="counter">От собственников: <b>{offers}</b></span>
-      </div>
+      {/* Просрочка — единственное число, по которому надо действовать. Два
+          остальных стоят на своих вкладках: отдельной строкой они
+          повторяли вкладки под собой. */}
+      {overdue > 0 ? (
+        <p className="late-line">
+          Ждут ответа дольше часа: <b>{overdue}</b>
+        </p>
+      ) : null}
 
-      <div className="tabs-row">
-        {TABS.map(([v, label]) => (
-          <Link key={v} href={`/cabinet/requests?tab=${v}`} className="chip"
-                aria-current={tab === v ? 'true' : undefined}>
-            {label}
-          </Link>
-        ))}
+      <div className="tabs-row inbox-tabs">
+        {TABS.map(([v, label]) => {
+          const n = v === 'open' ? free : v === 'offers' ? offers : 0;
+          return (
+            <Link key={v} href={`/cabinet/requests?tab=${v}`} className="chip"
+                  aria-current={tab === v ? 'true' : undefined}>
+              {label}{n > 0 ? <b> {n}</b> : null}
+            </Link>
+          );
+        })}
       </div>
 
       {error ? <p className="error">{error}</p> : null}
@@ -151,15 +165,12 @@ export default async function Requests({
           <BulkAssign admin={admin} colleagues={colleagues} />
         ) : null}
         <div className="tbl-wrap">
-          <table className="tbl">
+          <table className="tbl inbox-table">
             <thead>
               <tr>
                 <th className="tbl-check" aria-label="Отметка" />
                 <th>Что нужно</th>
-                <th>Условия</th>
                 <th>Контакт</th>
-                <th>Пожелания</th>
-                <th>Статус</th>
                 <th>Ответ</th>
                 <th>Действия</th>
               </tr>
@@ -196,6 +207,11 @@ export default async function Requests({
                         ? ` · ${termLabel(r.term_days_min, r.term_days_max)}`
                         : ''}
                     </span>
+                    {/* Условия и пожелания — здесь же, а не столбцами: у
+                        большинства заявок они пусты, а место под них
+                        выталкивало кнопку за край экрана. */}
+                    {termsOf(r) ? <span className="inbox-terms">{termsOf(r)}</span> : null}
+                    {r.wishes ? <span className="tbl-text">{r.wishes}</span> : null}
                     {/* Сторона — первое, что должен увидеть агент: заявка
                         с объектом это будущий мандат, а не подбор. */}
                     {r.offer_deal ? <span className="tag">собственник</span> : null}
@@ -218,25 +234,26 @@ export default async function Requests({
                       </span>
                     ) : null}
                   </td>
-                  <td data-l="Условия">
-                    {[
-                      r.district ?? r.district_other,
-                      // У собственника это цена, а не потолок бюджета:
-                      // «до 80 000» о цене продажи читалось бы наоборот.
-                      r.budget
-                        ? `${r.offer_deal ? '' : 'до '}${Math.round(r.budget).toLocaleString('ru-RU')} ${r.budget_currency === 'KGS' ? 'сом' : '$'}`
-                        : null,
-                    ].filter(Boolean).join(' · ') || 'Без условий'}
-                  </td>
                   {/* Контакт показывается только по праву: без согласия
                       человека или на чужой взятой заявке здесь пусто, и это
                       не ошибка. */}
-                  <td data-l="Контакт">
+                  <td>
                     {r.phone ? (
                       <>
                         <span className="tbl-main">{r.name ?? 'Без имени'}</span>
                         <span className="tbl-sub">
-                          <a href={telHref(r.phone)}>{r.phone}</a>
+                          <a className="inbox-phone" href={telHref(r.phone)}>
+                            {phoneText(r.phone) ?? r.phone}
+                          </a>
+                        </span>
+                        {/* Только на телефоне: с ноутбука звонить нечем, а
+                            под пальцем строка цифр слишком мелкая. */}
+                        <span className="inbox-call">
+                          <a className="btn msg" href={telHref(r.phone)}>Позвонить</a>
+                          {waHref(r.phone) ? (
+                            <a className="btn msg wa" href={waHref(r.phone)}
+                               target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                          ) : null}
                         </span>
                       </>
                     ) : (
@@ -247,37 +264,36 @@ export default async function Requests({
                       </span>
                     )}
                   </td>
-                  <td data-l="Пожелания">
-                    {r.wishes ? <span className="tbl-text">{r.wishes}</span> : '—'}
-                  </td>
-                  <td data-l="Статус">
-                    {r.mine_state === 'mine' ? <span className="tag">моя</span> : null}
-                    {r.status === 'closed' ? (
-                      <span className="tag">
-                        закрыта: {REASON[r.closed_reason ?? ''] ?? '—'}
+                  <td>
+                    {r.mine_state === 'mine' || r.status === 'closed' || r.status === 'expired' ? (
+                      <span className="inbox-tags">
+                        {r.mine_state === 'mine' ? <span className="tag">моя</span> : null}
+                        {r.status === 'closed' ? (
+                          <span className="tag">
+                            закрыта: {REASON[r.closed_reason ?? ''] ?? '—'}
+                          </span>
+                        ) : null}
+                        {r.status === 'expired' ? <span className="tag">в архиве</span> : null}
                       </span>
                     ) : null}
-                    {r.status === 'expired' ? <span className="tag">в архиве</span> : null}
-                    {r.agent_name ? <span className="tbl-sub">{r.agent_name}</span> : null}
-                  </td>
-                  <td className="nowrap" data-l="Ответ">
                     {/* Открытая заявка без ответа — живой таймер нормы в час:
                         «осталось 12 минут» видно раньше, чем «просрочена». */}
                     {!r.first_response_at && (r.status === 'new' || r.status === 'in_work') ? (
                       <SlaTimer since={r.created_at} />
                     ) : (
                       <>
-                        {ago(r.response_minutes)}
-                        <span className="tbl-sub">
-                          {r.first_response_at ? 'до ответа' : 'без ответа'}
+                        <span className="nowrap">
+                          {r.first_response_at ? 'ответили через ' : 'без ответа '}
+                          {ago(r.response_minutes)}
                         </span>
                         {r.overdue ? (
                           <span className="tbl-note"><span className="warn">просрочена</span></span>
                         ) : null}
                       </>
                     )}
+                    {r.agent_name ? <span className="tbl-sub">{r.agent_name}</span> : null}
                   </td>
-                  <td data-l="Действия">
+                  <td className="inbox-do">
                     {r.status === 'new' || r.status === 'in_work' ? (
                       <RequestActions
                         id={r.id}

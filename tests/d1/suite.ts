@@ -5913,6 +5913,24 @@ export default {
       check('заявка собственника не выпадает из общей ленты свободных',
         open.rows.some((r) => r.id === ownId));
 
+      // Дольше ждущая — выше, хотя она старше; отвеченная — после всех.
+      const setAt = (id: string, at: string, answered: string | null) => db.prepare(
+        'update requests set created_at = ?, first_response_at = ? where id = ?')
+        .bind(at, answered, id).run();
+      const was = await db.prepare(
+        'select id, created_at, first_response_at from requests where id in (?, ?)')
+        .bind(ownId, findId).all<{ id: string; created_at: string; first_response_at: string | null }>();
+      await setAt(findId, '2020-01-01T00:00:00.000Z', null);
+      await setAt(ownId, '2020-01-02T00:00:00.000Z', null);
+      const byWait = (await requestFeed('open')).rows.map((r) => r.id);
+      await setAt(findId, '2020-01-01T00:00:00.000Z', '2020-01-01T00:10:00.000Z');
+      const answeredLast = (await requestFeed('open')).rows.map((r) => r.id);
+      for (const w of was.results) await setAt(w.id, w.created_at, w.first_response_at);
+      check('первой стоит заявка, которая ждёт ответа дольше всех',
+        byWait[0] === findId && byWait[1] === ownId
+          && answeredLast[0] === ownId && answeredLast.at(-1) === findId,
+        JSON.stringify([byWait.slice(0, 3), answeredLast.slice(-2)]));
+
       const counts = await requestCounts();
       check('заявки собственников считаются отдельным числом',
         counts.offers >= 1 && counts.free >= 2,
