@@ -3,6 +3,7 @@ import { Handshake, PhoneIncoming, PhoneOutgoing, Trophy, Zap } from 'lucide-rea
 import type { WeekRace as Data } from '@/lib/db/week-race';
 import { bestIn, champions, onFire, POINTS } from '@/lib/race';
 import { plural } from '@/lib/plural';
+import { nameShort } from '@/lib/person-name';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
   'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -31,7 +32,7 @@ export function WeekRace({ r }: { r: Data }) {
     <section className="card race">
       <div className="head">
         <h2>Гонка недели</h2>
-        <p className="key">{day(r.from)} — {day(r.to)}, итог в воскресенье вечером</p>
+        <p className="key">{day(r.from)} — {day(r.to)}</p>
       </div>
 
       {/* Тёмная сцена в светлом кабинете — намеренно: свечение видно только
@@ -41,13 +42,10 @@ export function WeekRace({ r }: { r: Data }) {
           <div className="race-champion">
             <span className="race-cup"><Flame /><Trophy size={26} aria-hidden /></span>
             <div>
-              <small>{crowned.length > 1 ? 'Чемпионы прошлой недели' : 'Чемпион прошлой недели'}</small>
-              <b>{crowned.map((c) => c.name).join(', ')}</b>
               <small>
-                {pts(crowned[0].points)}
-                {crowned.length === 1
-                  ? `: сделок ${crowned[0].deals}, принято ${crowned[0].taken}, позвонил ${crowned[0].made}` : ''}
+                {crowned.length > 1 ? 'Чемпионы' : 'Чемпион'} прошлой недели, {pts(crowned[0].points)}
               </small>
+              <b>{crowned.map((c) => nameShort(c.name)).join(', ')}</b>
             </div>
           </div>
         ) : null}
@@ -71,7 +69,7 @@ export function WeekRace({ r }: { r: Data }) {
                 <div className="race-line">
                   <span className="race-place">{a.place}</span>
                   <span className="race-name">
-                    {a.name}{a.id === r.me ? <em> (вы)</em> : null}
+                    {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
                   </span>
                   {nitro ? (
@@ -107,13 +105,13 @@ export function WeekRace({ r }: { r: Data }) {
 
         {bench.length > 0 ? (
           <div className="race-bench">
-            <p>Пока отдыхают: первый звонок — и на дорожку</p>
+            <p>Отдыхают: первый звонок — и на дорожку</p>
             <ul>
               {bench.map((a, i) => (
                 <li key={a.id} style={{ '--i': i } as CSSProperties}>
                   <SitterFigure />
                   <span>
-                    {a.name}{a.id === r.me ? <em> (вы)</em> : null}
+                    {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
                   </span>
                 </li>
@@ -123,11 +121,14 @@ export function WeekRace({ r }: { r: Data }) {
         ) : null}
       </div>
 
-      <p className="key race-rule">
-        Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
-        Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
-        Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
-      </p>
+      <details className="race-rule">
+        <summary>Как считаются очки</summary>
+        <p className="key">
+          Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
+          Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
+          Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
+        </p>
+      </details>
     </section>
   );
 }
@@ -181,16 +182,27 @@ function RunnerFigure({ nitro }: { nitro: boolean }) {
 function SitterFigure() {
   const line = (d: string) => <><path className="glow" d={d} /><path d={d} /></>;
   return (
-    <svg className="sitter" viewBox="0 0 76 84" width="76" height="84" aria-hidden>
+    <svg className="sitter" viewBox="0 -30 76 114" width="76" height="114" aria-hidden>
+      {/* «Алма быш, оозума түш»: сидит и ждёт, когда яблоко созреет и само
+          упадёт в рот. Поэтому голова запрокинута к ветке. */}
+      <path className="st-twig" d="M78 -27Q66 -30 56 -23" />
+      <path className="st-leaf" d="M66 -28Q70 -19 61 -17Q59 -24 66 -28Z" />
+      <g className="st-apple">
+        <path className="st-twig" d="M56 -23L55 -15" />
+        <path className="st-red" d="M55 -14C50 -18 43 -15 44 -8C45 -1 50 2 55 0C60 2 65 -1 66 -8C67 -15 60 -18 55 -14Z" />
+        <path className="st-shine" d="M48 -10Q48 -6 50 -4" />
+      </g>
       <path className="seat" d="M6 58H70M14 58V80M62 58V80" />
       {line('M32 52H50V72H57')}
       {line('M32 52L48 54')}
       <g className="st-body">
         {line('M35 30L32 52')}
         {line('M35 34L40 46L50 49')}
-        <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
-        <path className="rf-face" d="M42 17h4M42 22.5h3" />
-        <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
+        <g transform="rotate(-38 38 17)">
+          <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
+          <path className="rf-face" d="M42 17h4M42 22.5h3" />
+          <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
+        </g>
       </g>
       <g className="st-leg">{line('M48 54L46 73L53 74')}</g>
     </svg>
