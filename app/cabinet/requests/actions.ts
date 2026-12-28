@@ -4,9 +4,10 @@ import { revalidatePath } from 'next/cache';
 import {
   answerRequest as reportAnswer, closeRequest as close,
   convertRequest as convert, releaseRequest as release, takeRequest as take,
-  assignRequest as assign,
+  assignRequest as assign, archiveRequest as archive, restoreRequest as restore,
 } from '@/lib/db/requests';
 import { attempt } from '@/lib/db/report';
+import type { ArchiveReason } from '@/lib/request-reasons';
 
 export type RequestActionResult = { error: string | null };
 
@@ -75,4 +76,24 @@ export async function assignRequests(
   }
   touch();
   return { done, failed: [...new Set(failed)] };
+}
+
+/** Убрать свободные заявки в архив: права и причину проверяет слой доступа. */
+export async function archiveRequests(
+  ids: string[], reason: string,
+): Promise<{ done: number; failed: string[] }> {
+  let done = 0;
+  const failed: string[] = [];
+  for (const id of ids.slice(0, 50)) {
+    const error = await attempt(() => archive(String(id), reason as ArchiveReason));
+    if (error) failed.push(error); else done += 1;
+  }
+  touch();
+  return { done, failed: [...new Set(failed)] };
+}
+
+export async function restoreRequest(formData: FormData): Promise<RequestActionResult> {
+  const error = await attempt(() => restore(String(formData.get('id') ?? '')));
+  touch();
+  return { error };
 }
