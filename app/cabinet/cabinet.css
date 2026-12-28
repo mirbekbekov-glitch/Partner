@@ -4272,7 +4272,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   width: calc(44px + var(--at) * (100% - 88px)); background: var(--lit);
 }
 .race-list > li[data-first] .race-ground > span { background: var(--gold); }
-.race-list > li[data-still] .race-ground > span { width: 0; }
 
 /* Ореол — готовым градиентом, а не размытием: он не пересчитывается. */
 .race-runner::before {
@@ -4280,7 +4279,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   background: radial-gradient(closest-side, rgba(244, 241, 234, .2), transparent);
 }
 .race-list > li[data-first] .race-runner::before { background: radial-gradient(closest-side, rgba(255, 160, 40, .42), transparent); }
-.race-list > li[data-still] .race-runner::before { display: none; }
 
 .runner { position: relative; display: block; overflow: visible; fill: none; stroke: var(--lit); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
 .runner .glow { stroke-width: 10; stroke-opacity: .2; }
@@ -4301,9 +4299,23 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .race-trail path { transform-origin: 62px 4px; animation: race-trail .5s ease-in-out infinite alternate; }
 .race-trail .f1 { opacity: .85; }
 .race-trail .f2 { --len: .58; animation-duration: .34s; }
-/* Без очков — стоит на старте, а не бежит на месте. */
-.race-list > li[data-still] :is(.rf-body, .rf-thigh, .rf-shin, .rf-arm, .rf-tail) { animation: none; }
-.race-list > li[data-still] .runner { stroke: var(--dim); }
+/* Скамейка: у кого очков ещё нет. Без ореола и неярко — они не в игре,
+   но на виду. */
+.race-bench { margin-top: 18px; padding-top: 14px; border-top: 1px solid #3A3631; }
+.race-list:empty + .race-bench { margin-top: 0; padding-top: 0; border-top: 0; }
+.race-bench p { margin: 0 0 8px; color: var(--dim); font-size: 0.875rem; }
+.race-bench ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 14px 10px; }
+.race-bench li { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-size: 0.875rem; font-weight: 600; }
+.race-bench em { font-style: normal; font-weight: 400; color: var(--dim); }
+.sitter { overflow: visible; fill: none; stroke: #CFC9BE; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.sitter .glow { stroke-width: 9; stroke-opacity: .14; }
+.sitter .seat { stroke: #6B645A; stroke-width: 3.5; }
+.sitter .rf-face { stroke-width: 2.3; }
+.sitter .rf-band { stroke: #6FB7FF; stroke-width: 2.8; }
+.st-body { transform-origin: 32px 52px; animation: st-breathe 3s ease-in-out calc(var(--i) * -.9s) infinite alternate; }
+.st-leg { transform-origin: 48px 54px; animation: st-swing 1.4s ease-in-out calc(var(--i) * -.5s) infinite alternate; }
+@keyframes st-breathe { from { transform: rotate(-2deg); } to { transform: rotate(5deg); } }
+@keyframes st-swing { from { transform: rotate(7deg); } to { transform: rotate(-20deg); } }
 
 @keyframes rf-bob { from { transform: rotate(8deg) translateY(1px); } to { transform: rotate(8deg) translateY(-4px); } }
 /* Минус — нога вперёд. Колено сильнее всего согнуто на переносе. */

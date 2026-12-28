@@ -12,15 +12,16 @@ const pts = (n: number) => `${n} ${plural(n, 'очко', 'очка', 'очков
 /**
  * «Гонка недели»: кто впереди, кто догоняет, и чемпион прошлой недели.
  *
- * Показываются те, у кого есть очки, и сам смотрящий — даже с нулём.
- * Чужие нули списком были бы доской позора, а не гонкой.
+ * С очками бегут, без очков сидят на скамейке — все вместе, одной
+ * строкой: по дорожке на каждого ноль занимал бы больше места, чем бег.
  */
 export function WeekRace({ r }: { r: Data }) {
   const crowned = champions(r.last);
   const champion = new Set(crowned.map((c) => c.id));
-  const rows = r.now.filter((a) => a.points > 0 || a.id === r.me);
+  const rows = r.now.filter((a) => a.points > 0);
+  const bench = r.now.filter((a) => a.points === 0);
   const top = Math.max(1, ...rows.map((a) => a.points));
-  const started = rows.some((a) => a.points > 0);
+  const started = rows.length > 0;
   const best = {
     deals: bestIn(r.now, 'deals'), taken: bestIn(r.now, 'taken'), made: bestIn(r.now, 'made'),
   };
@@ -55,21 +56,17 @@ export function WeekRace({ r }: { r: Data }) {
         <ol className="race-list">
           {rows.map((a) => {
             const share = a.points / top;
-            const first = a.place === 1 && a.points > 0;
+            const first = a.place === 1;
             return (
-              <li key={a.id} data-first={first ? '' : undefined} data-still={a.points === 0 ? '' : undefined}
+              <li key={a.id} data-first={first ? '' : undefined}
                 /* --at — где бежит, --step — как быстро: ведущий делает
                    шаг за 0,55 с, отстающий заметно ленивее. */
                 style={{ '--at': share.toFixed(3), '--step': `${(1.05 - share * 0.5).toFixed(2)}s` } as CSSProperties}>
                 <div className="race-line">
-                  <span className="race-place">{a.points > 0 ? a.place : '–'}</span>
+                  <span className="race-place">{a.place}</span>
                   <span className="race-name">
                     {a.name}{a.id === r.me ? <em> (вы)</em> : null}
-                    {champion.has(a.id) ? (
-                      <span className="race-badge" title="Чемпион прошлой недели">
-                        <Trophy size={14} aria-hidden /><span className="sr">чемпион прошлой недели</span>
-                      </span>
-                    ) : null}
+                    {champion.has(a.id) ? <Badge /> : null}
                   </span>
                   <b>{a.points}</b>
                 </div>
@@ -88,8 +85,7 @@ export function WeekRace({ r }: { r: Data }) {
                     <PhoneOutgoing size={15} aria-hidden /><span className="sr">позвонил</span>{a.made}
                   </span>
                   <span className="race-gap">
-                    {a.points === 0 ? 'пока без очков'
-                      : a.place === 1 ? 'впереди'
+                    {a.place === 1 ? 'впереди'
                       : a.behind === 0 ? 'вровень' : `догнать: ${a.behind}`}
                   </span>
                 </div>
@@ -97,6 +93,23 @@ export function WeekRace({ r }: { r: Data }) {
             );
           })}
         </ol>
+
+        {bench.length > 0 ? (
+          <div className="race-bench">
+            <p>Пока отдыхают: первый звонок — и на дорожку</p>
+            <ul>
+              {bench.map((a, i) => (
+                <li key={a.id} style={{ '--i': i } as CSSProperties}>
+                  <SitterFigure />
+                  <span>
+                    {a.name}{a.id === r.me ? <em> (вы)</em> : null}
+                    {champion.has(a.id) ? <Badge /> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
 
       <p className="key race-rule">
@@ -143,6 +156,34 @@ function RunnerFigure() {
         {leg('near')}{arm('near')}
       </g>
     </svg>
+  );
+}
+
+/** Тот же человечек на скамейке: сидит и качает ногой. */
+function SitterFigure() {
+  const line = (d: string) => <><path className="glow" d={d} /><path d={d} /></>;
+  return (
+    <svg className="sitter" viewBox="0 0 76 84" width="76" height="84" aria-hidden>
+      <path className="seat" d="M6 58H70M14 58V80M62 58V80" />
+      {line('M32 52H50V72H57')}
+      {line('M32 52L48 54')}
+      <g className="st-body">
+        {line('M35 30L32 52')}
+        {line('M35 34L40 46L50 49')}
+        <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
+        <path className="rf-face" d="M42 17h4M42 22.5h3" />
+        <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
+      </g>
+      <g className="st-leg">{line('M48 54L46 73L53 74')}</g>
+    </svg>
+  );
+}
+
+function Badge() {
+  return (
+    <span className="race-badge" title="Чемпион прошлой недели">
+      <Trophy size={14} aria-hidden /><span className="sr">чемпион прошлой недели</span>
+    </span>
   );
 }
 

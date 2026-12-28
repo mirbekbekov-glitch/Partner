@@ -40,8 +40,15 @@ export async function weekRace(ref = new Date()): Promise<WeekRace> {
   // очки дважды.
   const [people, calls, closed] = await Promise.all([
     all<{ id: string; name: string }>(
-      `select id, coalesce(nullif(trim(full_name), ''), email, 'Без имени') as name
-         from agents where status = 'approved' and role = 'agent'`,
+      // В гонке — кто хоть раз звонил или принимал через нашу телефонию.
+      // Заведённый и ни разу не работавший сидел бы на скамейке вечно.
+      `select a.id, coalesce(nullif(trim(a.full_name), ''), a.email, 'Без имени') as name
+         from agents a
+        where a.status = 'approved' and a.role = 'agent'
+          and (a.id = ?1 or exists (select 1 from calls c where c.agent_id = a.id)
+               or exists (select 1 from requirements r
+                           where r.agent_id = a.id and r.closed_at is not null))`,
+      me.id,
     ),
     all<{ id: string; now: number; taken: number; made: number }>(
       `select agent_id as id, started_at >= ?2 as now,
