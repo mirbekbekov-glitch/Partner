@@ -196,12 +196,12 @@ export async function exportState(objectId: string): Promise<{
   /** Чем назвался тот, кто забирал фид. Площадка это или нет — не знаем. */
   lastPullAgent: string | null;
 }> {
-  const row = await one<{ last_sync_at: string | null; status: string }>(
+  const rowSoon = one<{ last_sync_at: string | null; status: string }>(
     `select last_sync_at, status from publication_channels
       where object_id = ? and channel = 'house_kg'`,
     objectId,
   );
-  const pull = await lastPull('house_kg');
+  const [row, pull] = await Promise.all([rowSoon, lastPull('house_kg')]);
 
   return {
     exportedAt: row?.last_sync_at ?? null,

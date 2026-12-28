@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { isStubName } from '@/lib/call-name';
 import { all, holders, jsonArray, one } from './sql';
 import { requireAgent } from './session';
@@ -956,7 +957,9 @@ export async function linkableObjects() {
  * Отдавать наружу сырую строку значит ждать, что об этом вспомнит каждый
  * вызывающий — один уже не вспомнил.
  */
-export async function objectCard(id: string) {
+// Помнится на одну отрисовку: объект спрашивают и заголовок вкладки, и
+// сама карточка.
+export const objectCard = cache(async (id: string) => {
   const me = await asker();
   const exact = addressExact('o', me.id, me.admin);
   // Собственник — под инвариантом 4, как в списке объектов. Карточка
@@ -1055,7 +1058,7 @@ export async function objectCard(id: string) {
     panoramas: panoramasFrom(row.panoramas),
     edits: editsFrom(row.photo_edits),
   };
-}
+});
 
 /**
  * ВСЕ ЛЮДИ ОБЪЕКТА — не только собственник.
@@ -1826,9 +1829,12 @@ export async function demandFor(objectId: string): Promise<{
   }[];
   tooDear: { count: number; topBudgetMinor: number } | null;
 } | null> {
-  await asker();
+  const me = await asker();
+  const visible = contactVisible('c', me.id, me.admin);
 
-  const o = await one<{
+  // Три запроса разом: вид сделки заявкам подсказывает сама база, а не
+  // ответ на первый запрос, и ждать его не нужно.
+  const objectSoon = one<{
     deal_type: 'rent' | 'sale'; kind: string; subkind: string | null;
     address: string; zone: string | null;
     rooms: number | null; area: number | null; price: number; currency: string;
@@ -1838,12 +1844,8 @@ export async function demandFor(objectId: string): Promise<{
        from objects where id = ?`,
     objectId,
   );
-  if (!o) return null;
 
-  const me = await asker();
-  const visible = contactVisible('c', me.id, me.admin);
-
-  const rows = await all<{
+  const rowsSoon = all<{
     id: string; budget_min_minor: number | null; budget_max_minor: number | null;
     budget_currency: string; zones: string; rooms: string; kinds: string;
     subkinds: string; area_min: number | null; area_max: number | null;
@@ -1854,11 +1856,15 @@ export async function demandFor(objectId: string): Promise<{
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name
        from requirements r
-      where r.deal_type = ? and r.status not in ('closed', 'lost')`,
-    ...visible.params, o.deal_type,
+      where r.deal_type = (select deal_type from objects where id = ?)
+        and r.status not in ('closed', 'lost')`,
+    ...visible.params, objectId,
   );
 
-  const rate = (await usdRate())?.som_per_unit ?? null;
+  const [o, rows, usd] = await Promise.all([objectSoon, rowsSoon, usdRate()]);
+  if (!o) return null;
+
+  const rate = usd?.som_per_unit ?? null;
   const obj: MatchObject = {
     deal_type: o.deal_type, kind: o.kind, subkind: o.subkind,
     address: o.address, zone: o.zone,
@@ -2443,7 +2449,7 @@ export async function activityFeed(
   // у записи их может быть несколько, и join размножил бы саму запись.
   // Проверять права на вложения отдельно не нужно: записи здесь уже
   // прошли проверку видимости, а вложение видно тем же, кому запись.
-  const files = await all<{ id: string; entity_id: string; note: string | null;
+  const filesSoon = all<{ id: string; entity_id: string; note: string | null;
     uploaded_by_agent_id: string }>(
     `select id, entity_id, note, uploaded_by_agent_id from proofs
       where entity_type = 'activity'
@@ -2452,17 +2458,10 @@ export async function activityFeed(
     ...items.map((i) => i.id),
   );
 
-  const byActivity = new Map<string, ActivityFile[]>();
-  for (const f of files) {
-    const list = byActivity.get(f.entity_id) ?? [];
-    list.push({ id: f.id, note: f.note, mine: f.uploaded_by_agent_id === me.id });
-    byActivity.set(f.entity_id, list);
-  }
-
-  /* Отметки — третьим запросом, по той же причине, что и вложения:
+  /* Отметки — отдельным запросом, по той же причине, что и вложения:
      отмеченных в записи бывает двое, и join размножил бы саму запись.
      Права отдельно не проверяются — отметка видна тем же, кому запись. */
-  const marked = await all<{ activity_id: string; agent_id: string;
+  const markedSoon = all<{ activity_id: string; agent_id: string;
     full_name: string; status: string }>(
     `select m.activity_id, m.agent_id, ag.full_name, m.status
        from activity_mentions m
@@ -2471,6 +2470,16 @@ export async function activityFeed(
       order by ag.full_name`,
     ...items.map((i) => i.id),
   );
+
+  // Друг друга они не ждут: каждое ожидание — ещё одна дорога до базы.
+  const [files, marked] = await Promise.all([filesSoon, markedSoon]);
+
+  const byActivity = new Map<string, ActivityFile[]>();
+  for (const f of files) {
+    const list = byActivity.get(f.entity_id) ?? [];
+    list.push({ id: f.id, note: f.note, mine: f.uploaded_by_agent_id === me.id });
+    byActivity.set(f.entity_id, list);
+  }
 
   const byMention = new Map<string, ActivityMention[]>();
   for (const m of marked) {
