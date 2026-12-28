@@ -96,12 +96,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
         {/* Manrope — шрифт дизайн-системы. Ссылкой, а не next/font: сборка
             идёт в сети, где Google Fonts недоступен, а браузер читателя
-            загрузит его сам. Запасные шрифты заданы в globals.css. */}
+            загрузит его сам. Запасные шрифты заданы в globals.css.
+
+            Onest — для кыргызских страниц: в Manrope нет «ң». Ссылка общая,
+            но файлы шрифта браузер берёт, только когда они понадобились:
+            на русской странице Onest не скачивается. */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Onest:wght@400;500;600;700;800&display=swap"
         />
       </head>
       <body>
