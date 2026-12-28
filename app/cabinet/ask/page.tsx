@@ -171,7 +171,9 @@ async function Answer({ phrase, spec }: { phrase: string; spec: AskSpec }) {
             {' · '}{o.deal_type === 'rent' ? 'аренда' : 'продажа'}
           </p>
           <p className="tbl-note">{o.address}{o.zone ? ` · ${o.zone}` : ''}</p>
-          {o.feed_gaps.length ? (
+          {o.on_house ? (
+            <p className="tbl-note">Уже на house.kg: привезено оттуда, назад не уходит.</p>
+          ) : o.feed_gaps.length ? (
             <p className="tbl-note">
               <span className="warn">Не уйдёт на house.kg</span>
               {`: не хватает ${o.feed_gaps.join(', ')}.`}

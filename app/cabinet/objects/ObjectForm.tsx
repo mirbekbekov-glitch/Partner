@@ -21,6 +21,7 @@ import { OBJECT_TYPES } from '@/lib/space-types';
 
 export type ObjectDraft = {
   id?: string;
+  source?: string | null;
   kind: string;
   subkind?: string | null;
   term_days_min?: number | null;
@@ -650,7 +651,11 @@ export function ObjectForm({
         {state.error ? (
           <p className="error save-failed" role="alert" ref={errorRef}>{state.error}</p>
         ) : null}
-        <FeedNeed draft={draft} watch={`${kind} ${dealType} ${description ? 1 : 0}`} />
+        {/* Привезённое с house.kg назад не выгружается: звать дозаполнять
+            его для площадки незачем (правило — fromHouse). */}
+        {draft?.source === 'house.kg' ? null : (
+          <FeedNeed draft={draft} watch={`${kind} ${dealType} ${description ? 1 : 0}`} />
+        )}
       </div>
     </form>
   );
