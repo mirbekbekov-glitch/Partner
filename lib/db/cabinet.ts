@@ -18,6 +18,7 @@ import { EXPORT_LIMIT, PAGE_SIZE } from '../list-params';
 import { looksLikeSameName, nameKey } from '../contact-match';
 import { missingFields, type FeedCandidate } from '../mhouse-feed';
 import { fromHouse } from './house-import';
+import { HOUSE_GAP, HOUSE_PRICE, type HouseGap } from '../house-gap';
 import {
   judge, nearNote, type Criterion, type MatchObject,
   type Requirement as MatchRequirement,
@@ -433,6 +434,8 @@ export type ObjectListItem = {
    * «не хватает» было бы неправдой.
    */
   on_house: boolean;
+  /** Чем расходится со своим объявлением на house.kg. */
+  house_gap: HouseGap | null;
 };
 
 export type ObjectSource = 'mine' | 'org' | 'others' | 'all';
@@ -480,6 +483,7 @@ export type ObjectQuery = {
    * проверять. Отсюда и срез.
    */
   stale?: boolean;
+  house?: boolean;
 };
 
 /** Сколько дней объявление живёт на доверии, прежде чем его перепроверить. */
@@ -514,6 +518,8 @@ export function objectFilter(
     where.push(`o.publication_state = 'published'
                 and o.actual_at < datetime('now', '-${STALE_DAYS} days')`);
   }
+
+  if (query.house) where.push(`${HOUSE_GAP} is not null`);
 
   // Срез идёт ПОСЛЕ состояния и не спорит с ним: страница, выбравшая
   // состояние руками, присылает view 'all'.
@@ -691,6 +697,7 @@ export async function objectList(query: {
   source?: ObjectSource;
   agentId?: string | null;
   stale?: boolean;
+  house?: boolean;
   sort?: string | null;
   dir?: 'asc' | 'desc';
   page?: number | null;
@@ -764,6 +771,7 @@ export async function objectList(query: {
             -- Источник: по нему строка говорит «уже на house.kg» вместо
             -- перечня пробелов, которых агенту не закрыть.
             o.source,
+            ${HOUSE_GAP} as house_gap,
             (${editable.sql}) as can_edit,
             (select count(*) from leads l
               where l.object_id = o.id and l.status = 'new') as leads_new,
@@ -1017,6 +1025,7 @@ export const objectCard = cache(async (id: string) => {
     private_note: string | null; address_exact: number;
     /** Откуда карточка. По нему строка «Выгрузка» знает про дубль. */
     source: string | null;
+    house_gap: HouseGap | null; house_price: number | null; house_checked_at: string | null;
   }>(
     `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
             o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
@@ -1032,6 +1041,8 @@ export const objectCard = cache(async (id: string) => {
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
             o.build_year, o.panoramas, o.photo_edits,
             o.source,
+            ${HOUSE_GAP} as house_gap, ${HOUSE_PRICE} as house_price,
+            (select checked_at from house_checks h where h.object_id = o.id) as house_checked_at,
             o.intake_stage, o.intake_lost_reason,
             (select case when ${visible.sql} then c.id end
                from object_ownerships ow

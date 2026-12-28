@@ -655,6 +655,27 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             </span>
           )}
         </div>
+        {/* Сверка со своим объявлением на площадке, раз в сутки. */}
+        {object.house_checked_at ? (
+          <div className="factrow">
+            <span className="key">house.kg</span>
+            <span className={object.house_gap ? 'warn' : undefined}>
+              {object.house_gap === 'off'
+                ? 'объявление там уже снято. Если объект в силе, нажмите «Подтвердить актуальность», если нет — снимите его'
+                : object.house_gap === 'up'
+                  ? object.withdrawn_reason === 'unconfirmed'
+                    ? 'там ещё висит, а у нас снят без подтверждения. Если в силе, опубликуйте снова, если нет — снимите и там'
+                    : 'у нас объект снят, а там ещё висит: снимите и там'
+                  : object.house_gap === 'price'
+                    ? `другая цена: ${money(object.house_price, object.currency)}, у нас ${money(object.price, object.currency)}`
+                    : 'расхождений нет'}
+              {' · '}
+              <a href={`https://www.house.kg/details/${object.id.slice(3)}`}
+                 target="_blank" rel="noopener noreferrer">открыть</a>
+              <span className="tbl-note"> сверено {whenOrDash(object.house_checked_at)}</span>
+            </span>
+          </div>
+        ) : null}
         {/* Что произошло с выгрузкой на самом деле. Строка выше говорит,
             ГОДИТСЯ ли объект; эта — УХОДИЛ ли он и забирал ли кто-нибудь
             файл. До этого кабинет не знал ни того ни другого, и ответить

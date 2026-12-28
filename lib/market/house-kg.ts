@@ -732,6 +732,14 @@ export type ListingStatus = 'live' | 'gone' | 'unknown';
  * просто останется в очереди на следующую ночь.
  */
 export async function fetchListingStatus(url: string): Promise<ListingStatus> {
+  const page = await fetchListing(url);
+  return page ? listingVerdict(page.status, page.html) : 'unknown';
+}
+
+/** Страница объявления как есть. null — площадка не ответила. */
+export async function fetchListing(
+  url: string, signal?: AbortSignal,
+): Promise<{ status: number; html: string } | null> {
   try {
     const response = await fetch(url, {
       headers: {
@@ -741,11 +749,11 @@ export async function fetchListingStatus(url: string): Promise<ListingStatus> {
         'accept-language': 'ru,ru-RU;q=0.9',
       },
       redirect: 'follow',
+      signal,
     });
-    const html = response.ok ? await response.text() : '';
-    return listingVerdict(response.status, html);
+    return { status: response.status, html: response.ok ? await response.text() : '' };
   } catch {
-    return 'unknown';
+    return null;
   }
 }
 
@@ -764,6 +772,10 @@ export async function fetchListingStatus(url: string): Promise<ListingStatus> {
  *     поисковиков сама;
  *   • живое → 200 и разметка на месте.
  *
+ * С обновления площадки в декабре 2026 снятое отдаёт и страницу, и
+ * разметку — «Объявление неактивно», а в разметке стоит OutOfStock. По
+ * одному наличию разметки оно считалось бы живым.
+ *
  * Если бы здесь проверялся только код ответа, снятые объявления навсегда
  * оставались бы живыми — и ровно их цены стояли бы в медиане.
  */
@@ -771,7 +783,8 @@ export function listingVerdict(status: number, html: string): ListingStatus {
   if (status === 404 || status === 410) return 'gone';
   // Всё прочее не-200 — чужая неполадка, а не ответ про объявление.
   if (status < 200 || status >= 300) return 'unknown';
-  return html.includes('RealEstateListing') ? 'live' : 'gone';
+  if (!html.includes('RealEstateListing')) return 'gone';
+  return /schema\.org\/OutOfStock/.test(html) ? 'gone' : 'live';
 }
 
 /** Сколько объявлений в разделе по словам самой площадки. */
