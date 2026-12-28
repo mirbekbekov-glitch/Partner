@@ -39,6 +39,40 @@ export async function sendTelegram(chatId: number | string, text: string): Promi
 }
 
 /**
+ * Сообщение с кнопкой «отправить свой номер».
+ *
+ * Кнопка именно такая — request_contact: номер приходит ОТ TELEGRAM,
+ * из учётной записи, а не набирается руками. Человек не ошибётся в
+ * цифре, и номер заведомо тот, с которого он пишет.
+ *
+ * Клавиатура одноразовая и убирается сама: висящая кнопка «отправить
+ * номер» после того, как номер уже отправлен, выглядит так, будто его
+ * не приняли.
+ */
+export async function askTelegramPhone(
+  chatId: number | string, text: string, button: string,
+): Promise<string | null> {
+  return call('sendMessage', {
+    chat_id: chatId,
+    text,
+    reply_markup: {
+      keyboard: [[{ text: button, request_contact: true }]],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+    },
+  });
+}
+
+/** Сообщение, убирающее клавиатуру с кнопкой. */
+export async function sendTelegramPlain(
+  chatId: number | string, text: string,
+): Promise<string | null> {
+  return call('sendMessage', {
+    chat_id: chatId, text, reply_markup: { remove_keyboard: true },
+  });
+}
+
+/**
  * Снимок с подписью.
  *
  * Объявление без картинки в ленте недвижимости пролистывают, поэтому для

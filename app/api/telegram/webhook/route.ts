@@ -3,8 +3,11 @@ import { supportAdminIds } from '@/lib/db/support';
 import { explain } from '@/lib/db/report';
 import { decideAgent } from '@/lib/db/moderation';
 import {
-  answerTelegramCallback, copyTelegramMessage, editTelegramText, sendTelegram,
+  answerTelegramCallback, askTelegramPhone, copyTelegramMessage, editTelegramText,
+  sendTelegram, sendTelegramPlain,
 } from '@/lib/telegram-send';
+import { rememberBotText, takeBotText } from '@/lib/db/bot-pending';
+import { submitRequest } from '@/lib/db/requests';
 
 /**
  * Обработчик бота: сюда Telegram шлёт сообщения.
@@ -40,6 +43,15 @@ function sameSecret(a: string, b: string): boolean {
 
 type Sender = { id?: number; first_name?: string; last_name?: string; username?: string };
 
+/** Карточка контакта: её присылает кнопка request_contact. */
+type Contact = {
+  phone_number?: string;
+  first_name?: string;
+  last_name?: string;
+  /** Чей это номер. Своим считается только совпавший с отправителем. */
+  user_id?: number;
+};
+
 type Message = {
   message_id?: number;
   text?: string;
@@ -47,6 +59,7 @@ type Message = {
   from?: Sender;
   chat?: { id?: number; type?: string };
   reply_to_message?: { text?: string; caption?: string };
+  contact?: Contact;
 };
 
 /**
@@ -154,12 +167,97 @@ async function askSupport(message: Message, from: number, chat: number): Promise
     delivered++;
   }
 
-  await sendTelegram(
+  if (!delivered) {
+    await sendTelegram(chat, '⚠️ Сообщение не отправлено. Попробуйте ещё раз немного позже.');
+    return;
+  }
+
+  /* И СРАЗУ ПРОСИМ НОМЕР.
+     Переписка в боте жива, пока человек в неё заходит. Закроет — и связи
+     с ним нет: Telegram номера боту не отдаёт, ника у человека может не
+     быть, а имя «Эже» ничего не ищет. Так и вышло 25 декабря: написала,
+     а позвонить некому.
+
+     Просим здесь же, а не потом: отвечать будут не мгновенно, и минута
+     сразу после отправки — единственная, когда человек ещё смотрит в
+     экран.
+
+     Кнопкой, а не «напишите номер в ответ»: Telegram отдаёт номер из
+     учётной записи, человек не ошибётся в цифре, и номер заведомо тот,
+     с которого он пишет. */
+  await rememberBotText(from, String(message.text ?? message.caption ?? ''), nameOf(user));
+  await askTelegramPhone(
     chat,
-    delivered
-      ? '✅ Сообщение отправлено администратору Liberterra. Ответ придёт сюда, в бот.'
-      : '⚠️ Сообщение не отправлено. Попробуйте ещё раз немного позже.',
+    '✅ Сообщение отправлено администратору Liberterra. Ответ придёт сюда, в бот.\n\n'
+    + 'Оставьте номер — если не дождётесь ответа здесь, вам позвонят.',
+    '📱 Отправить мой номер',
   );
+}
+
+/**
+ * Человек прислал свой номер.
+ *
+ * Заявка заводится в ту же ленту, куда падают обращения с сайта: там
+ * уже есть и список, и «взять в работу», и напоминание о незабранной.
+ * Заводить что-то своё значило бы завести второе место, в которое никто
+ * не смотрит.
+ *
+ * ВЛАДЕЛЬЦА НЕ СТАВИМ. Заявка ничья, пока агент не возьмёт её сам, —
+ * ровно как заявка с сайта. Приписать её администратору было бы тем же,
+ * чем был перенос с house.kg: чужая работа под чужим именем.
+ *
+ * Направление (снять, купить, сдать) не угадываем: бот его не знает, а
+ * заявка без направления в ленте нормальна — агент спросит по телефону.
+ */
+async function takePhone(message: Message, from: number, chat: number): Promise<void> {
+  const contact = message.contact;
+  const phone = (contact?.phone_number ?? '').trim();
+
+  /* ЧУЖУЮ КАРТОЧКУ НЕ БЕРЁМ. Пересланный контакт друга — это номер
+     человека, который нам ничего не писал и согласия не давал. */
+  if (contact?.user_id !== from) {
+    await sendTelegramPlain(
+      chat,
+      'Это чужой контакт. Нажмите кнопку «Отправить мой номер» — она пришлёт ваш.',
+    );
+    return;
+  }
+
+  if (!phone) {
+    await sendTelegramPlain(chat, 'Номер не пришёл. Попробуйте ещё раз.');
+    return;
+  }
+
+  const saved = await takeBotText(from);
+  const fromCard = [contact?.first_name, contact?.last_name]
+    .filter(Boolean).join(' ').trim();
+  const name = saved.name ?? (fromCard || null);
+
+  try {
+    await submitRequest({
+      phone,
+      name: name ?? undefined,
+      wishes: saved.text ?? undefined,
+      source: 'telegram-бот',
+    });
+  } catch {
+    // Молчать нельзя: человек нажал кнопку и ждёт, что его записали.
+    await sendTelegramPlain(
+      chat,
+      'Номер не записался. Напишите его сюда сообщением — администратор увидит.',
+    );
+    return;
+  }
+
+  await sendTelegramPlain(chat, '✅ Записали. Если не ответим здесь — позвоним.');
+
+  for (const admin of await supportAdminIds()) {
+    await sendTelegram(admin, [
+      `📱 ${name ?? 'Без имени'} оставил(а) номер: ${phone}`,
+      saved.text ? `Обращение: ${saved.text}` : null,
+      'Заявка в кабинете: Входящее → Заявки клиентов.',
+    ].filter(Boolean).join('\n'));
+  }
 }
 
 /**
@@ -252,6 +350,13 @@ export async function POST(request: Request) {
   // В группе бот молчит. Обращение в поддержку — разговор один на один, и
   // пересылать админу всё, что пишут в общем чате, нельзя.
   if (message.chat?.type && message.chat.type !== 'private') {
+    return Response.json({ ok: true });
+  }
+
+  /* Номер — раньше всего остального: карточка контакта не текст, и в
+     поддержку её пересылать нечего. */
+  if (message.contact) {
+    await takePhone(message, from, chat);
     return Response.json({ ok: true });
   }
 

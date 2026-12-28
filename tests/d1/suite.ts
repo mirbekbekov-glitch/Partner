@@ -4172,6 +4172,66 @@ export default {
       toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
         && String(c.body.text).startsWith('✅')));
 
+    /* НОМЕР СПРАШИВАЕТСЯ СРАЗУ.
+       Переписка в боте жива, пока человек в неё заходит. Закроет — и
+       связи с ним нет: Telegram номера боту не отдаёт, ника может не
+       быть, а имя «Гость» ничего не ищет. Так и вышло 25 декабря. */
+    const ask = toTelegram.find((c) => c.method === 'sendMessage'
+      && c.body.chat_id === GUEST_TG);
+    check('у человека просят номер кнопкой, а не словами',
+      (ask?.body.reply_markup as { keyboard?: { request_contact?: boolean }[][] })
+        ?.keyboard?.[0]?.[0]?.request_contact === true);
+
+    // Номер приходит ОТДЕЛЬНЫМ сообщением, позже текста. Без памяти
+    // заявка завелась бы с номером и без единого слова о том, что
+    // человеку нужно.
+    toTelegram.length = 0;
+    await hit(JSON.stringify({
+      message: {
+        message_id: 43, from: { id: GUEST_TG, first_name: 'Гость' },
+        chat: { id: GUEST_TG, type: 'private' },
+        contact: { phone_number: '+996700112233', first_name: 'Гость', user_id: GUEST_TG },
+      },
+    }), 'настоящий-секрет');
+
+    const fromBot = await db.prepare(
+      "select name, phone, wishes, source, status, agent_id from requests where source = 'telegram-бот'",
+    ).all();
+    const row = fromBot.results?.[0] as Record<string, unknown> | undefined;
+    check('заявка завелась в общей ленте', Boolean(row));
+    check('в заявке стоит номер', String(row?.phone).includes('700112233'));
+    check('текст обращения не потерялся между сообщением и номером',
+      String(row?.wishes).includes('не открывается'));
+    check('заявка ничья, пока её не взяли', row?.agent_id === null);
+    check('записка о тексте стёрта вместе с заведением заявки',
+      ((await db.prepare('select count(*) as n from bot_pending').first()) as { n: number })
+        .n === 0);
+    check('человеку сказали, что записали',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).includes('Записали')));
+    check('администратору пришёл номер',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === ADMIN_TG
+        && String(c.body.text).includes('700112233')));
+
+    /* ЧУЖАЯ КАРТОЧКА — НЕ ЗАЯВКА. Переслать контакт друга проще
+       простого, а это номер человека, который нам не писал и согласия
+       не давал. */
+    toTelegram.length = 0;
+    await hit(JSON.stringify({
+      message: {
+        message_id: 44, from: { id: GUEST_TG, first_name: 'Гость' },
+        chat: { id: GUEST_TG, type: 'private' },
+        contact: { phone_number: '+996700999888', first_name: 'Чужой', user_id: 999777 },
+      },
+    }), 'настоящий-секрет');
+    check('чужой контакт в базу не попадает',
+      ((await db.prepare(
+        "select count(*) as n from requests where phone_normalized like '%700999888%'",
+      ).first()) as { n: number }).n === 0);
+    check('и человеку объяснили, почему',
+      toTelegram.some((c) => c.method === 'sendMessage' && c.body.chat_id === GUEST_TG
+        && String(c.body.text).includes('чужой контакт')));
+
     // Ответ администратора. Узнаётся по метке в сообщении, на которое он
     // отвечает: пересылка от человека со скрытым профилем приходит
     // обезличенной, и отправителя в ней нет.
