@@ -980,7 +980,7 @@ export const objectCard = cache(async (id: string) => {
     // Поля выгрузки: карточка их показывает и форма правит.
     latitude: number | null; longitude: number | null;
     region: string | null; district: string | null; micro_district: string | null;
-    house_number: string | null; building_type: string | null; serie: string | null;
+    house_number: string | null; landmark: string | null; building_type: string | null; serie: string | null;
     land_area: number | null; rental_term: string | null;
     commercial_type: string | null; room_location: string | null;
     parking_type: string | null; build_year: number | null;
@@ -1006,7 +1006,7 @@ export const objectCard = cache(async (id: string) => {
             o.withdrawn_reason,
             o.published_at, o.actual_at, o.created_by_agent_id,
             o.latitude, o.longitude, o.region, o.district, o.micro_district,
-            o.house_number, o.building_type, o.serie, o.land_area,
+            o.house_number, o.landmark, o.building_type, o.serie, o.land_area,
             o.rental_term, o.commercial_type, o.room_location, o.parking_type,
             o.build_year, o.panoramas, o.photo_edits,
             o.intake_stage, o.intake_lost_reason,
