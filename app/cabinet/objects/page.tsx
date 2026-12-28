@@ -413,7 +413,10 @@ export default async function ObjectsList({
                   </td>
                   <td data-l="Сделка">{o.deal_type === 'sale' ? 'продажа' : 'аренда'}</td>
                   <td data-l="Состояние">
-                    <span className="tag">
+                    <span className="tag" data-tone={
+                      o.publication_state === 'published' ? 'ok'
+                        : o.publication_state === 'draft' ? 'warn' : 'muted'
+                    }>
                       {stateLabel(o.publication_state, o.withdrawn_reason, o.deal_type as 'rent' | 'sale')}
                     </span>
                     {/* Состояние мандата важнее остального: публиковать без
