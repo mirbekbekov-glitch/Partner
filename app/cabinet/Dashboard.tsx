@@ -169,12 +169,14 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   );
 }
 
-export function Dashboard({ d, extra, newCalls, side, children }: {
+export function Dashboard({ d, extra, newCalls, team, side, children }: {
   d: Data;
   /** Строки «требует внимания», которые считает сама главная. */
   extra: Data['attention'];
   /** Сколько номеров ждут разбора; null — посчитать не удалось, плитки нет. */
   newCalls: number | null;
+  /** «Команда сегодня» — только у администратора. */
+  team?: ReactNode;
   /** Правая колонка: задачи и лента. Их собирает главная. */
   side: ReactNode;
   /** Блоки главной, которые идут под сводкой в основной колонке. */
@@ -227,6 +229,8 @@ export function Dashboard({ d, extra, newCalls, side, children }: {
           экране колонка уходит под сводку — см. .dash-shell. */}
       <div className="dash-shell">
       <div className="dash-main">
+
+      {team}
 
       {/* ДВА СТОЛБЦА, каждый своей высоты. Слева — за что браться: что
           горит и где застревает. Справа — откуда идёт работа: когда

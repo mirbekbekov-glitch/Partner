@@ -4196,3 +4196,29 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-content .people-table thead th { font-size: .625rem; }
   .people-table td:first-child { min-width: 120px; }
 }
+
+/* ── Дашборд: «Команда сегодня» ─────────────────────────────
+   Ширину меряем по самой колонке, а не по окну: справа от неё стоит
+   колонка задач, и окно о ней не знает. */
+/* Имя переносится между словами, но не по буквам; числа не переносятся. */
+.team-today .dash-table tbody th { min-width: 112px; overflow-wrap: normal; }
+.team-today .dash-table th, .team-today .dash-table td { padding-block: 8px; }
+.team-today .dash-table td:nth-child(2) .tag { white-space: normal; }
+.team-today .dash-table td:nth-child(2), .team-today .dash-table th:nth-child(2) { text-align: left; }
+.team-today > p.key { margin: 10px 0 0; }
+@container (max-width: 760px) {
+  .team-today .dash-table, .team-today .dash-table tbody, .team-today .dash-table tr,
+  .team-today .dash-table th, .team-today .dash-table td { display: block; height: auto; }
+  .team-today .dash-table thead { display: none; }
+  .team-today .dash-table tbody tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .team-today .dash-table tbody tr:last-child { border-bottom: 0; }
+  .team-today .dash-table tbody th { padding: 0 0 6px; border: 0; font-size: 1rem; }
+  .team-today .dash-table tbody td {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    min-height: 32px; padding: 0; border: 0; text-align: right;
+  }
+  .team-today .dash-table tbody td::before { content: attr(data-l); color: var(--muted); text-align: left; }
+  .team-today .dash-table tbody tr:hover > * { background: none; }
+  /* «Ничего» в карточке — лишняя строка: нет строки, значит не разбирал. */
+  .team-today .dash-table tbody td[data-none] { display: none; }
+}

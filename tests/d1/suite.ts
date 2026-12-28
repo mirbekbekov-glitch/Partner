@@ -30,7 +30,7 @@ import {
   markDigestSent, remindDigestAt, takeDueReminders,
 } from '@/lib/db/digest';
 import { askedDay, askTime, digestAction, laterButtons, parseTime, timeProblem } from '@/lib/digest-buttons';
-import { keepTeamDigest, teamDigest, teamDigestMessages } from '@/lib/db/team-digest';
+import { keepTeamDigest, teamDay, teamDigest, teamDigestMessages, teamToday } from '@/lib/db/team-digest';
 import { dashboard } from '@/lib/db/dashboard';
 import { lostConnection } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
@@ -2447,6 +2447,10 @@ export default {
       const team = await teamDigest(today);
       check('разобранное сегодня посчитано', /Звонкова[^]*?сегодня: 1 звонок/.test(team), team);
       check('номеров клиентов в сводке по команде нет', !/77000|\+996/.test(team), team);
+      const klDay = (await teamDay(today)).people.find((p) => p.id === kl);
+      check('дашборд и бот берут одни числа',
+        klDay?.callsToday === 1 && klDay.state.text.startsWith('прочитал')
+        && team.includes(`ждёт: ${klDay.calls} `), JSON.stringify(klDay));
 
       // Нажал раньше, чем дошла отметка об отправке, — прочтение не теряется.
       await db.prepare('delete from digest_sent where agent_id = ?').bind(kl).run();
@@ -9863,6 +9867,7 @@ export default {
     await loginAs(db, boris);
     await throws('обычный агент сводку по агентам не получает',
       () => agentMonths(6), Forbidden);
+    await throws('«Команда сегодня» закрыта для агента', () => teamToday(), Forbidden);
 
     await loginAs(db, anna);
     const stats = await agentMonths(6);

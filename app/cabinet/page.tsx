@@ -11,6 +11,8 @@ import { AgentChart } from './AgentChart';
 import { telHref } from '@/lib/contact-links';
 import { dashboard, type DashMode, type DashPeriod } from '@/lib/db/dashboard';
 import { newCallsCount } from '@/lib/db/calls';
+import { teamToday } from '@/lib/db/team-digest';
+import { TeamToday } from './TeamToday';
 import { Dashboard } from './Dashboard';
 import { DigestRow } from './DigestRow';
 
@@ -38,7 +40,7 @@ export default async function CabinetHome({
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
   // отрисовки.
-  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting, stats] = await Promise.all([
+  const [dash, n, overdueTasks, dueTasks, nodateTasks, taskCounts, leads, recent, callsWaiting, stats, team] = await Promise.all([
     // Дашборд сверху: сколько заработано, что будет и что горит. Режим
     // «Команда» он проверяет сам и молча отдаёт «Мои» не-админу.
     // Сбой дашборда не должен отнимать у агента главную: списки ниже
@@ -67,6 +69,8 @@ export default async function CabinetHome({
     // не показываем блок. Улетевшее исключение показало бы агенту пятисотку
     // на его собственной главной.
     agentMonths(6).catch((): AgentMonths | null => null),
+    // Тоже только администратору, и отказ — тоже обычный исход.
+    teamToday().catch(() => null),
   ]);
 
   // Сначала просроченное, потом ближайшее по сроку, и только если ни того
@@ -268,6 +272,7 @@ export default async function CabinetHome({
         <Dashboard
           d={dash}
           newCalls={callsWaiting}
+          team={team ? <TeamToday t={team} /> : null}
           side={side}
           extra={[
             ...(leads.total ? [{
