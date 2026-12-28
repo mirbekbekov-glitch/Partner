@@ -30,6 +30,7 @@ await build({
   resolve: {
     alias: {
       'server-only': resolve(root, 'tests/d1/stubs/empty.ts'),
+      react: resolve(root, 'tests/d1/stubs/react.ts'),
       'cloudflare:workers': resolve(root, 'tests/d1/stubs/cloudflare-workers.ts'),
       'next/headers': resolve(root, 'tests/d1/stubs/next-headers.ts'),
       // Отправка писем — единственное в слое входа, что нельзя выполнить вне

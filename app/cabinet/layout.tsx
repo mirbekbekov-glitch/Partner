@@ -34,10 +34,6 @@ export default async function CabinetLayout({ children }: { children: React.Reac
 
   if (!agent) redirect('/login?next=/cabinet');
 
-  const organization = agent.organization_id
-    ? (await listOrganizations()).find((o) => o.id === agent.organization_id) ?? null
-    : null;
-
   if (agent.status === 'blocked') {
     return (
       <Shell email={agent.email}>
@@ -54,7 +50,11 @@ export default async function CabinetLayout({ children }: { children: React.Reac
   }
 
   if (agent.status === 'pending') {
-    const knownOrgs = (await listOrganizations()).map((o) => o.name);
+    // Агентства нужны только здесь, в анкете. Прежде их читали до любой
+    // страницы кабинета, и каждая ждала лишнюю дорогу до базы.
+    const orgs = await listOrganizations();
+    const knownOrgs = orgs.map((o) => o.name);
+    const organization = orgs.find((o) => o.id === agent.organization_id) ?? null;
 
     // Чего не хватает в анкете. Пока не хватает — заявка админу НЕ ушла, и
     // заголовок «отправлена» был бы неправдой: человек ждал бы ответа,
