@@ -7578,6 +7578,7 @@ export default {
       sellerKind: 'unknown' as const, sellerName: null,
       views: 5, favorites: 0, bumped: false, bumpedText: null,
       marketNote: null, kind: 'flat' as const,
+      attrs: { condition: null, serie: null, year: null, place: null },
     };
     await saveCards('rent', 'flat', 'Проверочный город', [rentCard], () => null);
 
