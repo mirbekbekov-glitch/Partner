@@ -30,7 +30,7 @@ export function Gallery({ lang, slots, shots }: { lang: Lang; slots: Slot[]; sho
     return (
       <button key={i} type="button" className="pic pic-btn" onClick={() => setOpen(i)}
               aria-label={d.shotOpen(i + 1)}>
-        <Photo src={slot.photo} fallback={slot.facade} eager={i === 0} />
+        <Photo src={slot.photo} fallback={slot.facade} eager={i === 0} signed />
         {/* Подпись агента: то, что он сказал бы голосом на показе. */}
         {i === 0 && slot.caption ? <span className="pic-cap">{slot.caption}</span> : null}
         {last && hidden > 0 ? <span className="pic-more num" aria-hidden="true">+{hidden}</span> : null}

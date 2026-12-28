@@ -130,7 +130,7 @@ export default async function AgentPage({
             return (
               <Link key={o.id} href={`/${lang}/objects/${o.slug ?? o.id}`} className="card-obj">
                 <div className="pic">
-                  {photo ? <Photo src={thumbOf(photo)} fallback={facade} /> : facade}
+                  {photo ? <Photo src={thumbOf(photo)} fallback={facade} signed /> : facade}
                 </div>
                 <div className="card-body">
                   <p className="price num">{publicMoney(lang, o.price, o.currency)}</p>

@@ -112,7 +112,7 @@ export default async function LandingPage({
                   <div className="item-wrap" key={o.id}>
                     <Link className="item" href={`/${lang}/objects/${o.slug ?? o.id}`}>
                       <div className="pic">
-                        {photo ? <Photo src={photo} fallback={facade} /> : facade}
+                        {photo ? <Photo src={photo} fallback={facade} signed /> : facade}
                         <div className="flags">
                           <span className="flag deal">{o.deal_type === 'sale' ? d.sale : d.rent}</span>
                         </div>
