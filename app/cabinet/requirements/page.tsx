@@ -10,13 +10,47 @@ import { SortTh } from '../SortTh';
 import { ZoneFilter } from '../ZoneFilter';
 import {
   KIND_LABEL, KIND_FILTER, REQ_STATUS_FILTER,
-  demandStageTitle, demandStageTone, kindsOf, areaText,
+  demandStageTitle, demandStageTone, kindsOf, areaText, splitRequirementText,
 } from '@/lib/request-labels';
 import { phoneText, telHref } from '@/lib/contact-links';
+import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-title';
 
 export const metadata = { title: 'Потребности' };
 
 const BASE = '/cabinet/requirements';
+
+/** Бюджет словами: «до 700 $» вместо «— – 700 $». */
+function budgetOf(r: RequirementListItem): string {
+  const { budget_min: lo, budget_max: hi, budget_currency: cur } = r;
+  if (lo != null && hi != null) return `${money(lo, cur)} – ${money(hi, cur)}`;
+  if (hi != null) return `до ${money(hi, cur)}`;
+  return lo != null ? `от ${money(lo, cur)}` : '';
+}
+
+/**
+ * Что ищет: слова клиента, а без них — условия.
+ *
+ * Первой и ссылкой стояла вилка бюджета, а он пуст почти у всех: список
+ * читался «— – —» строка за строкой, а суть была шестым столбцом.
+ */
+function wantOf(r: RequirementListItem) {
+  const facts = [
+    r.kinds.map((k) => KIND_LABEL[k] ?? k).join(', '),
+    r.zones.join(', '),
+    r.rooms.length ? `${r.rooms.join(', ')} комн.` : '',
+    areaText(r.area_min, r.area_max),
+  ].filter(Boolean).join(' · ');
+  const wish = clientWish(
+    splitRequirementText(r.requirements_text).wish, r.client_name !== null);
+  const live = r.status !== 'closed' && r.status !== 'lost';
+  const gaps = live ? missingLine(r) : '';
+  return {
+    title: wish || facts || 'Условия не записаны',
+    facts: wish ? facts : '',
+    // Когда неизвестно ничего, об этом уже сказал заголовок.
+    gaps: !wish && !facts && gaps === 'условия не записаны' ? '' : gaps,
+  };
+}
 
 export default async function RequirementsList({
   searchParams,
@@ -47,6 +81,10 @@ export default async function RequirementsList({
   }
 
   const count = total;
+
+  // Срок не назван ни у одной строки — столбец прочерков не нужен. Когда по
+  // нему сортируют, он остаётся: иначе пропал бы и сам порядок.
+  const withDeadline = f.sort === 'deadline' || rows.some((r) => r.deadline);
 
   return (
     <>
@@ -208,34 +246,40 @@ export default async function RequirementsList({
         </p>
       ) : (
         <div className="tbl-wrap">
-          <table className="tbl">
+          <table className="tbl need-table">
             <thead>
               <tr>
+                <th>Что ищет</th>
                 <SortTh base={BASE} f={f} col="budget" label="Бюджет" className="num" />
                 <SortTh base={BASE} f={f} col="deal" label="Сделка" />
                 <SortTh base={BASE} f={f} col="status" label="Статус" />
                 <th>Клиент</th>
                 <SortTh base={BASE} f={f} col="agent" label="Ведёт" />
-                <th>Что ищет</th>
                 <SortTh base={BASE} f={f} col="matches" label="Подборов" className="num" />
                 <SortTh base={BASE} f={f} col="showings" label="Показов" className="num" />
                 <SortTh base={BASE} f={f} col="origin" label="Заведена" />
-                <SortTh base={BASE} f={f} col="deadline" label="Срок" />
+                {withDeadline ? <SortTh base={BASE} f={f} col="deadline" label="Срок" /> : null}
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rows.map((r) => {
+                const want = wantOf(r);
+                return (
                 <RowLink key={r.id} href={`/cabinet/requirements/${r.id}`}>
-                  <td className="num" data-l="Бюджет">
-                    <Link className="tbl-main" href={`/cabinet/requirements/${r.id}`}>
-                      {money(r.budget_min, r.budget_currency)}
-                      {' – '}
-                      {money(r.budget_max, r.budget_currency)}
+                  {/* Пожелание бывает в абзац: три строки на экране,
+                      остальное — по наведению и на карточке. */}
+                  <td className="need-want">
+                    <Link className="tbl-main clamp3" title={want.title}
+                          href={`/cabinet/requirements/${r.id}`}>
+                      {want.title}
                     </Link>
+                    {want.facts ? <span className="tbl-sub">{want.facts}</span> : null}
+                    {want.gaps ? <span className="tbl-sub">{want.gaps}</span> : null}
                   </td>
+                  <td className="num" data-l="Бюджет">{budgetOf(r)}</td>
                   <td data-l="Сделка">{r.deal_type === 'sale' ? 'покупка' : 'аренда'}</td>
                   <td data-l="Статус">
-                    <span className="tag" data-tone={demandStageTone(r.stage)}>{demandStageTitle(r.deal_type, r.stage)}</span>
+                    <span className="tag" data-tone={r.stage === 'new' ? 'info' : demandStageTone(r.stage)}>{demandStageTitle(r.deal_type, r.stage)}</span>
                     {r.deals_count > 0 ? (
                       <span className="tbl-note"><span className="tag">в сделке</span></span>
                     ) : null}
@@ -248,7 +292,7 @@ export default async function RequirementsList({
                       ? <span className="hidden-contact">скрыт</span>
                       : isStubName(r.client_name)
                         ? <span className="stub-name">без имени</span>
-                        : r.client_name}
+                        : nameWithoutPhone(r.client_name)}
                     {r.client_phone ? (
                       <>
                         <br />
@@ -259,27 +303,8 @@ export default async function RequirementsList({
                     ) : null}
                   </td>
                   <td data-l="Ведёт">{r.agent_name ?? '—'}</td>
-                  <td data-l="Что ищет">
-                    {[
-                      r.zones?.length ? r.zones.join(', ') : null,
-                      r.kinds?.length
-                        ? r.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ')
-                        : null,
-                      r.rooms?.length ? `${r.rooms.join(', ')} комн.` : null,
-                      areaText(r.area_min, r.area_max) || null,
-                    ].filter(Boolean).join(' · ') || '—'}
-                    {/* Пожелание клиента бывает в абзац: одна такая строка
-                        растягивала всю таблицу, и соседние строки уезжали
-                        с экрана. Три строки на экране, остальное — по
-                        наведению и на карточке. */}
-                    {r.requirements_text ? (
-                      <span className="tbl-sub clamp3" title={r.requirements_text}>
-                        {r.requirements_text}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="num" data-l="Подборов">{r.matches_count}</td>
-                  <td className="num" data-l="Показов">{r.showings_count}</td>
+                  <td className="num" data-l="Подборов" data-zero={r.matches_count === 0 || undefined}>{r.matches_count}</td>
+                  <td className="num" data-l="Показов" data-zero={r.showings_count === 0 || undefined}>{r.showings_count}</td>
                   {/* КОГДА ЗАВЕДЕНА. У перенесённых заявок дата создания в
                       нашей базе — день импорта, один и тот же у всех 1343:
                       такая колонка не отличала бы позавчерашнюю заявку от
@@ -288,11 +313,12 @@ export default async function RequirementsList({
                   <td className="nowrap" data-l="Заведена">
                     {day(r.origin_at ?? r.created_at)}
                   </td>
-                  <td className="nowrap" data-l="Срок">
-                    {r.deadline ? day(r.deadline) : '—'}
-                  </td>
+                  {withDeadline ? (
+                    <td className="nowrap" data-l="Срок">{r.deadline ? day(r.deadline) : ''}</td>
+                  ) : null}
                 </RowLink>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

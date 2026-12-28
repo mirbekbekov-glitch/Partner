@@ -3892,3 +3892,22 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .need-list a > span:first-child { min-width: 0; display: grid; gap: 2px; }
 .need-list strong { overflow-wrap: anywhere; }
 .need-list .tag { flex: none; }
+
+/* СПИСОК ПОТРЕБНОСТЕЙ. Первый столбец — что ищет, ему и ширина. */
+.need-table td:first-child { min-width: 230px; }
+@media (min-width: 761px) {
+  .crm-content .need-table th, .crm-content .need-table td { padding-inline: 8px; }
+  .crm-content .need-table thead th { font-size: .75rem; letter-spacing: .02em; }
+}
+.need-table td:nth-child(2) { min-width: 96px; white-space: normal; }
+.crm-content .need-table { font-size: .9375rem; }
+.need-table .num { font-family: inherit; }
+.crm-content .need-table a.tbl-note { color: var(--fg); white-space: nowrap; }
+@media (max-width: 760px) {
+  .need-table td:first-child { min-width: 0; margin-bottom: 4px; }
+  /* Ноль подборов и показов — не сведение: на телефоне строка из десяти
+     полей занимала пол-экрана, и половина из них молчала. */
+  .need-table td[data-zero] { display: none; }
+}
+/* Чего не хватает — тише условий, но своей строкой. */
+.board-gap { color: var(--muted); }

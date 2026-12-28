@@ -30,7 +30,7 @@ import {
 import { StageBar } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
 import { WriteLinks } from '../../WriteLinks';
-import { clientWish, maskPhones, nameWithoutPhone } from '@/lib/requirement-title';
+import { clientWish, maskPhones, missingTerms, nameWithoutPhone } from '@/lib/requirement-title';
 import { CURRENCY } from '@/lib/list-params';
 
 
@@ -162,15 +162,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       ? requirement.needs.map((n) => NEED_LABEL[n] ?? n).join(', ') : '' },
   ].filter((f) => f.value);
 
-  /* Чего не хватает подбору. Только четыре главных условия: по ним
-     заявку находят фильтр и подбор, а «под что» и «срок» бывают не
-     нужны вовсе, и напоминать о них было бы придиркой. */
-  const missing = [
-    requirement.kinds?.length ? null : 'тип',
-    requirement.area_min != null || requirement.area_max != null ? null : 'площадь',
-    hasBudget ? null : 'бюджет',
-    requirement.zones?.length ? null : 'район',
-  ].filter((m) => m !== null);
+  const missing = missingTerms(requirement);
 
   const title = wish || facts.map((f) => f.value).join(' · ')
     || (clientName && !isStubName(clientName) ? nameWithoutPhone(clientName) : 'Пожелания не записаны');
