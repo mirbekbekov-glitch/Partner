@@ -592,7 +592,7 @@ export function parseSearchPage(html: string, deal: DealType): ParseResult {
       bumpedText: ago ? ago[1] : null,
       marketNote: note ? note[1] : null,
       kind: kindOf(whole),
-      attrs: attrs.get(sourceId) ?? { condition: null, serie: null, year: null },
+      attrs: attrs.get(sourceId) ?? { condition: null, serie: null, year: null, place: null },
     });
   }
 
