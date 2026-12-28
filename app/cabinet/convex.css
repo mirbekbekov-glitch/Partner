@@ -135,13 +135,15 @@
   border-radius: 999px;
   padding-inline: 16px;
 }
-.crm-shell.crm-shell .crm-content :is(button.ghost, a.btn, a.msg) {
+.crm-shell.crm-shell .crm-content :is(button.ghost, button.ghostlink, a.btn, a.msg) {
   color: var(--fg);
   background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
   border-color: var(--edge);
   box-shadow: var(--cx-key);
 }
-.crm-shell.crm-shell .crm-content :is(.actions button:not(.ghost), button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ink), .crm-create-btn) {
+/* ghostlink — второстепенная: без исключения она заливалась красным, а
+   текст оставался тёмным. */
+.crm-shell.crm-shell .crm-content :is(.actions button:not(.ghost), button[type='submit']:not([class], .board-move *, .call-new-pick *, .transcribe-ask *), .row > button[type='button']:not([class]), button.btn:not(.ghost, .ghostlink, .ink), .crm-create-btn) {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
   border-color: color-mix(in srgb, var(--accent) 80%, #000);
   box-shadow: 0 8px 14px -8px color-mix(in srgb, var(--accent) 70%, #000),
@@ -174,7 +176,7 @@
   box-shadow: inset 0 3px 6px var(--cx-inner);
   transform: translateY(1px);
 }
-.crm-shell.crm-shell .crm-content :is(.actions button, button.ghost):disabled {
+.crm-shell.crm-shell .crm-content :is(.actions button, button.ghost, button.ghostlink):disabled {
   box-shadow: none;
 }
 
