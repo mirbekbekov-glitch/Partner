@@ -25,6 +25,7 @@ import {
 } from '../match/requirement';
 import { usdRate } from './fx';
 import { maskPhones } from '../requirement-title';
+import { TASK_KINDS } from '../activity-kinds';
 
 /**
  * Запросы кабинета: списки и карточки.
@@ -2402,11 +2403,18 @@ export type ActivityFile = { id: string; note: string | null; mine: boolean };
 /** Кто отмечен в записи и дошло ли до него. */
 export type ActivityMention = { id: string; name: string; delivered: boolean };
 
-/** Заголовок сущности, к которой привязана активность. */
-const ENTITY_TITLE = `case a.entity_type
+/**
+ * Заголовок сущности, к которой привязана активность.
+ *
+ * nameShown — когда имя клиента можно назвать. В своих делах — всегда, а
+ * в списке чужих задача коллеги видна, но клиент в ней может быть не для
+ * всех: инвариант 4 действует и здесь.
+ */
+const entityTitle = (nameShown = '1 = 1') => `case a.entity_type
   when 'object'      then (select o.address from objects o where o.id = a.entity_id)
-  when 'contact'     then (select c.name from contacts c where c.id = a.entity_id)
-  when 'requirement' then (select coalesce(c.name, 'клиент скрыт') from requirements r
+  when 'contact'     then (select case when ${nameShown} then c.name else 'контакт скрыт' end
+                             from contacts c where c.id = a.entity_id)
+  when 'requirement' then (select coalesce(case when ${nameShown} then c.name end, 'клиент скрыт') from requirements r
                              left join contacts c on c.id = r.contact_id
                             where r.id = a.entity_id)
   when 'deal'        then (select o.address from deals d join objects o on o.id = d.object_id
@@ -2416,6 +2424,11 @@ const ENTITY_TITLE = `case a.entity_type
   when 'mandate'     then (select o.address from mandates md join objects o on o.id = md.object_id
                             where md.id = a.entity_id)
 end`;
+
+const ENTITY_TITLE = entityTitle();
+
+/** Дело, а не запись о случившемся. */
+const IS_TASK = `a.kind in (${TASK_KINDS.map((k) => `'${k}'`).join(', ')})`;
 
 function toActivity(r: Omit<ActivityItem, 'done' | 'is_shared' | 'mine' | 'overdue'> & {
   done: number; is_shared: number; mine: number; overdue: number;
@@ -2529,7 +2542,6 @@ export async function activityFeed(
   }));
 }
 
-/** Личный список задач: свои незакрытые, по сроку. */
 /** Какие дела показывать: просроченные, со сроком впереди или без срока. */
 export type ActivityScope = 'overdue' | 'due' | 'nodate';
 
@@ -2548,29 +2560,38 @@ const ACTIVITY_SCOPE: Record<ActivityScope, string> = {
  *
  * Поэтому разделы стали вкладками: условие ушло в запрос, и каждая
  * вкладка листается своими страницами.
+ *
+ * Только дела: заметки живут на карточке, к которой относятся.
+ *
+ * whose — чьи: без него свои, 'all' — всех, чьи записи мне видны, иначе
+ * агент по идентификатору. Видимость проверяет запрос, а не страница:
+ * подставленный в адрес чужой агент даёт пустой список.
  */
 export async function myActivities(
   scope: ActivityScope = 'overdue',
   page?: number | null,
   perPage?: number | null,
+  whose?: string | null,
 ): Promise<Page<ActivityItem>> {
   const me = await asker();
   const at = new Date().toISOString();
+  const named = `(a.agent_id = ?1 or ${contactVisible('c', me.id, me.admin).sql})`;
 
   const rows = await all<Parameters<typeof toActivity>[0] & { total_count: number }>(
     `select a.id, a.kind, a.entity_type, a.entity_id, a.body, a.due_at,
             a.done, a.done_at, a.is_shared, a.created_at, a.agent_id,
             ag.full_name as agent_name,
-            1 as mine,
+            (a.agent_id = ?1) as mine,
             (a.done = 0 and a.due_at is not null and a.due_at < ?2) as overdue,
-            ${ENTITY_TITLE} as entity_title,
+            ${entityTitle(named)} as entity_title,
             count(*) over () as total_count
        from activities a
        left join agents ag on ag.id = a.agent_id
-      where a.agent_id = ?1 and a.done = 0
+      where (?3 is null or a.agent_id = ?3) and a.done = 0 and ${IS_TASK}
+        and (${ACTIVITY_VISIBLE})
         and ${ACTIVITY_SCOPE[scope] ?? ACTIVITY_SCOPE.overdue}
       order by a.due_at is null, a.due_at ${limitOffset(page, perPage)}`,
-    me.id, at,
+    me.id, at, ownerParam(whose, me.id),
   );
 
   return { total: rows[0]?.total_count ?? 0, rows: rows.map(toActivity) };
@@ -2583,7 +2604,9 @@ export async function myActivities(
  * что уместилось на странице. Просроченное число — главное на экране, и
  * врать ему нельзя.
  */
-export async function myActivityCounts(): Promise<Record<ActivityScope, number>> {
+export async function myActivityCounts(
+  whose?: string | null,
+): Promise<Record<ActivityScope, number>> {
   const me = await asker();
   const at = new Date().toISOString();
 
@@ -2593,8 +2616,9 @@ export async function myActivityCounts(): Promise<Record<ActivityScope, number>>
        sum(case when a.due_at is not null and a.due_at >= ?2 then 1 else 0 end) as due,
        sum(case when a.due_at is null then 1 else 0 end) as nodate
      from activities a
-     where a.agent_id = ?1 and a.done = 0`,
-    me.id, at,
+     where (?3 is null or a.agent_id = ?3) and a.done = 0 and ${IS_TASK}
+       and (${ACTIVITY_VISIBLE})`,
+    me.id, at, ownerParam(whose, me.id),
   );
 
   return {
@@ -2602,6 +2626,35 @@ export async function myActivityCounts(): Promise<Record<ActivityScope, number>>
     due: row?.due ?? 0,
     nodate: row?.nodate ?? 0,
   };
+}
+
+/** Чьи дела: пусто — свои, 'all' — без условия, иначе названный агент. */
+function ownerParam(whose: string | null | undefined, me: string): string | null {
+  if (!whose || whose === 'me') return me;
+  return whose === 'all' ? null : whose;
+}
+
+/**
+ * У кого сколько незакрытых дел — для выбора «чьи».
+ *
+ * Свои отдаются всегда, даже когда их ноль: без них некуда вернуться.
+ * Чужие — только те, что видны по общему правилу ленты.
+ */
+export async function taskOwners(): Promise<Array<{ id: string; name: string; mine: boolean; open: number }>> {
+  const me = await asker();
+  const rows = await all<{ id: string; name: string; mine: number; open: number }>(
+    `select ag.id, coalesce(nullif(trim(ag.full_name), ''), 'Без имени') as name,
+            (ag.id = ?1) as mine, count(a.id) as open
+       from agents ag
+       left join activities a on a.agent_id = ag.id and a.done = 0 and ${IS_TASK}
+        and (${ACTIVITY_VISIBLE})
+      group by ag.id
+     having ag.id = ?1 or count(a.id) > 0`,
+    me.id,
+  );
+  return rows
+    .map((r) => ({ ...r, mine: r.mine === 1 }))
+    .sort((x, y) => Number(y.mine) - Number(x.mine) || x.name.localeCompare(y.name, 'ru'));
 }
 
 /**
@@ -2638,7 +2691,7 @@ export async function taskStrip(limit = 3): Promise<{
               ${ENTITY_TITLE} as entity_title
          from activities a
          left join agents ag on ag.id = a.agent_id
-        where a.agent_id = ?1 and a.done = 0 and a.due_at is not null
+        where a.agent_id = ?1 and a.done = 0 and a.due_at is not null and ${IS_TASK}
         order by a.due_at
         limit ?3`,
       me.id, at, limit,
@@ -2647,7 +2700,7 @@ export async function taskStrip(limit = 3): Promise<{
       `select count(*) as total,
               sum(case when a.due_at < ?2 then 1 else 0 end) as overdue
          from activities a
-        where a.agent_id = ?1 and a.done = 0 and a.due_at is not null`,
+        where a.agent_id = ?1 and a.done = 0 and a.due_at is not null and ${IS_TASK}`,
       me.id, at,
     ),
   ]);
@@ -2754,7 +2807,7 @@ export async function cabinetCounters() {
          where ?1 in (d.listing_agent_id, d.closing_agent_id)
            and d.status not in ('closed', 'failed')) as open_deals,
        (select count(*) from activities a
-         where a.agent_id = ?1 and a.done = 0
+         where a.agent_id = ?1 and a.done = 0 and ${IS_TASK}
            and a.due_at is not null and a.due_at < ?2) as tasks_overdue,
        (select count(*) from leads l
          where l.status = 'new'
