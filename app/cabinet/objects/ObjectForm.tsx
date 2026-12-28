@@ -41,22 +41,24 @@ export type ObjectDraft = {
   photo_captions?: Record<string, string> | null;
   /** Панорамы для виртуального тура. */
   panoramas?: Panorama[];
-  /* Поля для выгрузки на площадки. Пусто — объект в фид не уйдёт. */
-  latitude?: number | null;
-  longitude?: number | null;
-  region?: string | null;
-  district?: string | null;
-  micro_district?: string | null;
-  house_number?: string | null;
-  landmark?: string | null;
-  building_type?: string | null;
-  serie?: string | null;
-  land_area?: number | null;
-  rental_term?: string | null;
-  commercial_type?: string | null;
-  room_location?: string | null;
-  parking_type?: string | null;
-  build_year?: number | null;
+  /* Поля для выгрузки на площадки. Пусто — объект в фид не уйдёт.
+     Обязательны в типе нарочно: ориентир в карточку не читали, проверка
+     типов молчала, и каждое сохранение стирало его в базе. */
+  latitude: number | null;
+  longitude: number | null;
+  region: string | null;
+  district: string | null;
+  micro_district: string | null;
+  house_number: string | null;
+  landmark: string | null;
+  building_type: string | null;
+  serie: string | null;
+  land_area: number | null;
+  rental_term: string | null;
+  commercial_type: string | null;
+  room_location: string | null;
+  parking_type: string | null;
+  build_year: number | null;
 };
 
 /** Выпадающий список значений площадки: своё значение она не примет. */
