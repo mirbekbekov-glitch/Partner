@@ -8,6 +8,7 @@ import {
 } from '@/lib/telegram-send';
 import { rememberBotText, takeBotText } from '@/lib/db/bot-pending';
 import { submitRequest } from '@/lib/db/requests';
+import { actualFrom, confirmFromBot } from '@/lib/db/actuality';
 import { digestMarks, markDigestRead, remindDigestAt } from '@/lib/db/digest';
 import { teamDigestMessages } from '@/lib/db/team-digest';
 import { refreshTeamDigest } from '@/lib/refresh-team-digest';
@@ -80,7 +81,10 @@ type Callback = {
   id?: string;
   data?: string;
   from?: Sender;
-  message?: { message_id?: number; chat?: { id?: number } };
+  message?: {
+    message_id?: number; chat?: { id?: number };
+    reply_markup?: { inline_keyboard?: Array<Array<{ text?: string; callback_data?: string }>> };
+  };
 };
 
 type Update = { message?: Message; callback_query?: Callback };
@@ -436,6 +440,35 @@ async function handleCallback(callback: Callback): Promise<void> {
   }
 }
 
+/**
+ * Объект ещё в силе: нажата кнопка под напоминанием.
+ *
+ * Нажатая кнопка исчезает, остальные остаются — видно, что ещё не
+ * отвечено. Оставшиеся берутся из самого сообщения: Telegram присылает
+ * его вместе с нажатием, и помнить письмо в базе незачем.
+ */
+async function handleActualButton(callback: Callback): Promise<boolean> {
+  const objectId = actualFrom(String(callback.data ?? ''));
+  const from = callback.from?.id;
+  if (!objectId || !callback.id || typeof from !== 'number') return false;
+
+  try {
+    const address = await confirmFromBot(from, objectId);
+    await answerTelegramCallback(callback.id, `Подтверждено: ${address}`);
+    const chat = callback.message?.chat?.id;
+    const messageId = callback.message?.message_id;
+    const rows = callback.message?.reply_markup?.inline_keyboard;
+    if (typeof chat === 'number' && typeof messageId === 'number' && rows) {
+      const left = rows.flat().filter((b) => b.callback_data && b.callback_data !== callback.data);
+      await editTelegramButtons(chat, messageId,
+        left.map((b) => [{ text: String(b.text ?? ''), data: String(b.callback_data) }]));
+    }
+  } catch (e) {
+    await answerTelegramCallback(callback.id, explain(e));
+  }
+  return true;
+}
+
 export async function POST(request: Request) {
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   if (!secret) {
@@ -458,7 +491,8 @@ export async function POST(request: Request) {
   }
 
   if (update.callback_query) {
-    if (!await handleDigestButton(update.callback_query)) {
+    if (!await handleDigestButton(update.callback_query)
+      && !await handleActualButton(update.callback_query)) {
       await handleCallback(update.callback_query);
     }
     return Response.json({ ok: true });

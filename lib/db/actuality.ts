@@ -1,5 +1,9 @@
 import 'server-only';
-import { all, batch, now, run, stmt } from './sql';
+import { all, batch, now, one, run, stmt } from './sql';
+import { Conflict, Forbidden, NotFound } from './errors';
+import { formatMinor } from './money';
+import { plural } from '../plural';
+import type { Button } from '../telegram-send';
 import { auditStmt } from './audit';
 import { siteUrl } from '../site';
 
@@ -33,8 +37,67 @@ export const UNCONFIRMED = 'unconfirmed';
 export type ActualityNudge = {
   object_id: string;
   telegram_id: number;
-  body: string;
+  /** «Юнусалиева / Джантошева, аренда, 70 м², 1 400 $». */
+  label: string;
+  days: number;
 };
+
+/** Сколько объектов в одном письме: дальше список перестают читать. */
+export const PER_LETTER = 15;
+
+export type ActualityLetter = {
+  telegram_id: number;
+  object_ids: string[];
+  body: string;
+  buttons: Button[][];
+};
+
+/** Что возвращает кнопка под письмом. */
+export const actualButton = (id: string): string => `actual:${id}`;
+export const actualFrom = (data: string): string | null =>
+  /^actual:([\w-]{1,56})$/.exec(data)?.[1] ?? null;
+
+/**
+ * Письма вместо россыпи: одно агенту на все его объекты.
+ *
+ * По сообщению на объект шестнадцать штук подряд — это поток, который
+ * смахивают не читая, а через неделю за него снимают объявления.
+ *
+ * Кнопка — на КАЖДЫЙ объект, общей «всё в силе» нет нарочно: её нажмут не
+ * глядя, и клиент снова увидит «подтверждено» на сданной квартире.
+ */
+export function actualityLetters(nudges: ActualityNudge[]): ActualityLetter[] {
+  const byAgent = new Map<number, ActualityNudge[]>();
+  for (const n of nudges) {
+    const mine = byAgent.get(n.telegram_id);
+    if (mine) mine.push(n); else byAgent.set(n.telegram_id, [n]);
+  }
+
+  const letters: ActualityLetter[] = [];
+  for (const [telegram_id, all_] of byAgent) {
+    for (let i = 0; i < all_.length; i += PER_LETTER) {
+      const part = all_.slice(i, i + PER_LETTER);
+      letters.push({
+        telegram_id,
+        object_ids: part.map((n) => n.object_id),
+        body: [
+          `Проверьте объявления: ${part.length} ${plural(part.length, 'объект', 'объекта', 'объектов')} давно не подтверждали`,
+          '',
+          ...part.map((n, k) => `${k + 1}. ${n.label} — ${n.days} ${plural(n.days, 'день', 'дня', 'дней')}`),
+          '',
+          'Ещё в силе — нажмите кнопку с его номером. Уже нет — снимите его в кабинете:',
+          siteUrl('/cabinet/objects?stale=1'),
+          '',
+          `Что останется без ответа, через ${HIDE_AFTER_DAYS} дней само уйдёт с сайта в кабинет.`,
+        ].join('\n'),
+        buttons: part.map((n, k) => [{
+          text: `✅ ${k + 1}. ${n.label}`.slice(0, 60), data: actualButton(n.object_id),
+        }]),
+      });
+    }
+  }
+  return letters;
+}
 
 /**
  * Кому напомнить.
@@ -53,10 +116,12 @@ export async function staleObjects(): Promise<ActualityNudge[]> {
   const since = new Date(Date.now() - CONFIRM_AFTER_DAYS * DAY_MS).toISOString();
 
   const rows = await all<{
-    id: string; address: string; zone: string | null; deal_type: string;
+    id: string; address: string; landmark: string | null; deal_type: string;
+    area: number | null; price_minor: number; currency: string;
     actual_at: string; telegram_id: number;
   }>(
-    `select o.id, o.address, o.zone, o.deal_type, o.actual_at, ag.telegram_id
+    `select o.id, o.address, o.landmark, o.deal_type, o.area, o.price_minor, o.currency,
+            o.actual_at, ag.telegram_id
        from objects o
        left join mandates m on m.object_id = o.id and m.status = 'active'
        join agents ag on ag.id = coalesce(m.listing_agent_id, o.created_by_agent_id)
@@ -74,15 +139,50 @@ export async function staleObjects(): Promise<ActualityNudge[]> {
   return rows.map((row) => ({
     object_id: row.id,
     telegram_id: row.telegram_id,
-    body: [
-      `Объявление не подтверждали ${days(row.actual_at)} дн.: `
-      + [row.address, row.zone].filter(Boolean).join(', '),
-      row.deal_type === 'sale' ? 'Оно ещё в продаже?' : 'Оно ещё сдаётся?',
-      `Если да — подтвердите актуальность, иначе через ${HIDE_AFTER_DAYS} дн.`
-      + ' объявление уйдёт с витрины в кабинет.',
-      siteUrl(`/cabinet/objects/${row.id}`),
-    ].join('\n'),
+    label: [
+      row.landmark || row.address,
+      row.deal_type === 'sale' ? 'продажа' : 'аренда',
+      row.area ? `${row.area.toLocaleString('ru-RU')} м²` : null,
+      formatMinor(row.price_minor, row.currency),
+    ].filter(Boolean).join(', '),
+    days: Number(days(row.actual_at)),
   }));
+}
+
+/**
+ * Подтверждение кнопкой в боте.
+ *
+ * Сессии у бота нет, поэтому право проверяется здесь и тем же условием,
+ * что и в кабинете: тот, кто завёл объект, listing-агент или админ.
+ */
+export async function confirmFromBot(telegramId: number, objectId: string): Promise<string> {
+  const agent = await one<{ id: string; role: string }>(
+    `select id, role from agents where telegram_id = ? and status = 'approved'`, telegramId,
+  );
+  if (!agent) throw new Forbidden('Этот Telegram не привязан к кабинету');
+
+  const object = await one<{ address: string; publication_state: string; mine: number }>(
+    `select coalesce(nullif(o.landmark, ''), o.address) as address, o.publication_state,
+            (o.created_by_agent_id = ?2 or exists (
+              select 1 from mandates m where m.object_id = o.id
+                 and m.status = 'active' and m.listing_agent_id = ?2)) as mine
+       from objects o where o.id = ?1`,
+    objectId, agent.id,
+  );
+  if (!object) throw new NotFound('Объект не найден');
+  if (!object.mine && agent.role !== 'admin') throw new Forbidden('Этот объект ведёт другой агент');
+  if (object.publication_state !== 'published') {
+    throw new Conflict('Объявление уже снято. Вернуть его можно в кабинете');
+  }
+
+  const at = now();
+  await batch([
+    stmt('update objects set actual_at = ?, updated_at = ? where id = ?', at, at, objectId),
+    auditStmt('objects', objectId, 'update', agent.id, {
+      actual_at: { from: null, to: at }, via: { from: null, to: 'telegram' },
+    }),
+  ]);
+  return object.address;
 }
 
 /** Отметка о напоминании. Ставится ПОСЛЕ удачной отправки, а не до. */
