@@ -4324,7 +4324,10 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 @keyframes rf-tail { from { transform: rotate(-9deg); } to { transform: rotate(12deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .race-stage *, .race-stage *::before { animation: none; }
+  /* !important: у отдельных частей правила точнее, и их пришлось бы
+     перечислять все до одной. */
+  .race-stage * { animation: none !important; }
+  .race-trail .f2 { transform: scale(.58); }
   .rf-body { transform: rotate(8deg); }
   .rf-thigh.rf-near { transform: rotate(-46deg); } .rf-near > .rf-shin { transform: rotate(30deg); }
   .rf-thigh.rf-far { transform: rotate(30deg); } .rf-far > .rf-shin { transform: rotate(50deg); }
