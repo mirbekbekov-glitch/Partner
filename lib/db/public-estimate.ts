@@ -70,11 +70,25 @@ export function homeSpec(get: (name: string) => string): HomeSpec | null {
 const keyOf = (s: HomeSpec) =>
   [s.deal, s.place ?? '', s.rooms, s.area, s.floor ?? '', s.condition ?? ''].join('|');
 
+/**
+ * «108 092 $» обещает точность, которой в объявлениях нет. Цена — до 500,
+ * цена за метр — до 10, в обеих валютах. Округляем здесь, а не на странице:
+ * агент в записке должен видеть те же числа, что и собственник.
+ */
+export function rounded(a: HomeAnswer): HomeAnswer {
+  const to = (minor: number, step: number) => Math.round(minor / (step * 100)) * step * 100;
+  return {
+    ...a,
+    lowMinor: to(a.lowMinor, 500), midMinor: to(a.midMinor, 500),
+    highMinor: to(a.highMinor, 500), perMetreMinor: to(a.perMetreMinor, 10),
+  };
+}
+
 function publicAnswer(v: Valuation | null, spec: HomeSpec): HomeAnswer | null {
   if (!v) return null;
   const { widening, relaxed, count } = v.basis;
   if (widening !== 'точно' && widening !== 'соседние' && widening !== 'без района') return null;
-  return {
+  return rounded({
     lowMinor: v.lowMinor, midMinor: v.midMinor, highMinor: v.highMinor,
     perMetreMinor: v.perMetreMinor,
     currency: spec.deal === 'rent' ? 'KGS' : 'USD',
@@ -85,7 +99,7 @@ function publicAnswer(v: Valuation | null, spec: HomeSpec): HomeAnswer | null {
       ...(relaxed.includes('этаж') ? ['floor' as const] : []),
       ...(relaxed.includes('состояние') ? ['condition' as const] : []),
     ],
-  };
+  });
 }
 
 async function saved(spec: HomeSpec): Promise<HomeAnswer | null | undefined> {
@@ -93,7 +107,10 @@ async function saved(spec: HomeSpec): Promise<HomeAnswer | null | undefined> {
     'select answer_json from public_estimates where key = ? and computed_at > ?',
     keyOf(spec), from_now(-FRESH_MS),
   );
-  return row ? JSON.parse(row.answer_json) as HomeAnswer | null : undefined;
+  if (!row) return undefined;
+  // Ответы, сохранённые до округления, доживают свои полусуток.
+  const a = JSON.parse(row.answer_json) as HomeAnswer | null;
+  return a && rounded(a);
 }
 
 export async function estimateHome(spec: HomeSpec): Promise<HomeResult> {
