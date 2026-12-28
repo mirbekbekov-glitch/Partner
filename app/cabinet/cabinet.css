@@ -4515,3 +4515,16 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .dash-cols > .dash-stack > .today { order: 0; }
   .dash-cols > .dash-stack > .race { order: 1; }
 }
+
+/* Отдыхающие — сиреневые: огонь оранжевый, азот синий, а красный и
+   зелёный в кабинете уже значат «срочно» и «готово». */
+.race { --rest: #7C4DDB; --rest-bg: #F4EEFF; --rest-line: #D3BFF7; --rest-seat: #BFA6EE; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .race { --rest: #C9AEFF; --rest-bg: #2C2440; --rest-line: #55447C; --rest-seat: #7C68A8; }
+}
+:root[data-theme='dark'] .race { --rest: #C9AEFF; --rest-bg: #2C2440; --rest-line: #55447C; --rest-seat: #7C68A8; }
+.race-bench li { padding: 6px 8px; border: 1px solid var(--rest-line); border-radius: 12px; background: var(--rest-bg); }
+.sitter { stroke: var(--rest); }
+.sitter .glow { stroke-opacity: .2; }
+.sitter .seat { stroke: var(--rest-seat); }
+.sitter .rf-band { stroke: #FF8FB8; }
