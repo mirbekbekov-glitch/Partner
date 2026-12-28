@@ -1901,7 +1901,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .need-filters > .fld { flex: 0 1 auto; }
 .need-filters > .fld:first-of-type { flex: 1 1 220px; }
 .need-more { flex: 1 0 100%; margin: 2px 0 0; }
-.need-more > summary { max-width: 100%; flex-wrap: wrap; row-gap: 2px; border-radius: 20px; }
+.need-more > summary { max-width: 100%; flex-wrap: wrap; row-gap: 3px; border-radius: 20px; }
 /* Перечень условий, а не ошибка: красным жирным он читался как она. */
 .need-more .filters-on { color: var(--fg); font-weight: 400; }
 /* Поле и выбор одной высоты, иначе подписи над ними стоят лесенкой. */

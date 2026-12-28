@@ -98,6 +98,7 @@ import { GET as exportRequirements } from '@/app/cabinet/requirements/export/rou
 import { GET as exportObjects } from '@/app/cabinet/objects/export/route';
 import { tooLong } from '@/app/cabinet/export-response';
 import { objectQuery } from '@/lib/object-query';
+import { assetReply } from '@/lib/asset-reply';
 import { requirementQuery } from '@/lib/requirement-query';
 import {
   allPhotos, catalogHref, firstPhoto, hasAnyFilter, parseCatalogFilters,
@@ -2026,6 +2027,10 @@ export default {
     await db.prepare(`delete from contacts where id like 'bulk-%'`).run();
     check('в файл попадает больше пяти тысяч строк',
       bulk.split('Массовый ').length - 1 === 5200, String(bulk.split('Массовый ').length - 1));
+    const year = { 'cache-control': 'public, max-age=31536000, immutable' };
+    check('файл сборки хранится год, а его отсутствие браузер не запоминает',
+      assetReply(new Response('css', { headers: year })).headers.get('cache-control') === year['cache-control']
+        && assetReply(new Response(null, { status: 404, headers: year })).headers.get('cache-control') === 'no-store');
     check('список длиннее предела — отказ словами, а не обрезанный файл',
       tooLong({ rows: [1], total: 1 }) === null
         && tooLong({ rows: [1], total: 2 })?.status === 400);

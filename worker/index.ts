@@ -16,6 +16,7 @@
 import handler from 'vinext/server/fetch-handler';
 import { anchorFor, type Anchor } from '@/lib/db/anchor';
 import { withSession } from '@/lib/db/sql';
+import { assetReply } from '@/lib/asset-reply';
 
 /**
  * Имя cookie с закладкой D1.
@@ -96,6 +97,10 @@ export default {
    */
   async fetch(request: Request, env: unknown, ctx: ExecutionContext): Promise<Response> {
     const path = new URL(request.url).pathname;
+    // Прямо из хранилища: обработчик vinext файлов сборки не отдаёт.
+    if (path.startsWith('/_next/static/')) {
+      return assetReply(await (env as { ASSETS: Fetcher }).ASSETS.fetch(request));
+    }
     if (isAsset(path)) return handler.fetch(request, env, ctx);
 
     const had = cookie(request, BOOKMARK);
