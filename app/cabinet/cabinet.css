@@ -4584,6 +4584,56 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @keyframes st-apple { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) { .st-apple { animation: none !important; } }
 
+/* Человечков таскают мышкой (RaceToys.tsx). Пальцем — только вбок: вверх и
+   вниз палец по-прежнему листает страницу. */
+.race-runner, .sitter-box { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.race-runner[data-held], .sitter-box[data-held] { cursor: grabbing; }
+.race-runner[data-held], .race-runner[data-back] { z-index: 2; }
+.race-runner[data-held] { --step: .24s !important; }
+.race-runner > svg { rotate: var(--tilt, 0deg); }
+/* Пока держат и пока летит назад, сцена не обрезает и карточка — сверху. */
+.race-stage:has([data-held], [data-back], [data-act]) { overflow: visible; }
+.race:has([data-held], [data-back]), .dash-stack:has(.race [data-held], .race [data-back]),
+.dash-cols:has(.race [data-held], .race [data-back]) { position: relative; z-index: 6; }
+.sitter-box { flex: none; display: block; line-height: 0; }
+/* Реплика ложится на имя внутри своей карточки: рядом ей места нет. */
+.race-bench li { position: relative; }
+.race-bench li:has([data-held], [data-back]) { z-index: 2; }
+.sitter-box[data-held], .sitter-box[data-back] { position: relative; z-index: 1; }
+.sitter .st-hit { fill: transparent; stroke: none; pointer-events: all; }
+.sitter-box[data-held] .st-leg { animation-duration: .16s; }
+.st-say {
+  position: absolute; inset: 5px 5px 5px 58px; z-index: 3; display: grid; align-content: center;
+  padding: 4px 8px; border: 1.5px solid var(--fg); border-radius: 10px 10px 10px 3px;
+  background: var(--panel); color: var(--fg); transform-origin: 0 100%;
+  font-size: 0.8125rem; font-weight: 700; line-height: 1.25; text-align: left; pointer-events: none;
+  animation: st-say .22s cubic-bezier(.2, 1.4, .5, 1) .45s backwards;
+}
+.sitter-box[data-act='yum'] .st-say { animation-delay: 0s; }
+.st-fall, .st-man { transform-box: view-box; }
+.sitter-box[data-act='bonk'] .st-fall { animation: st-fall 2.2s linear; }
+.sitter-box[data-act='bonk'] .st-man { animation: st-hop .5s ease-out .42s; }
+.sitter-box[data-act='yum'] .st-fall { transform-origin: 56px -23px; animation: st-grow 2.2s ease-out; }
+.sitter-box[data-act='yum'] .st-man { transform-origin: 40px 58px; animation: st-chew .28s ease-in-out 5 alternate; }
+@keyframes st-say { from { opacity: 0; transform: scale(.6); } }
+/* Упало на голову, отскочило вбок, пропало — и созрело новое. */
+@keyframes st-fall {
+  0% { transform: none; animation-timing-function: cubic-bezier(.5, 0, 1, .7); }
+  19% { transform: translate(-11px, 14px); animation-timing-function: cubic-bezier(.1, .6, .6, 1); }
+  29% { transform: translate(6px, 2px) rotate(20deg); animation-timing-function: cubic-bezier(.5, 0, 1, .7); }
+  50% { transform: translate(22px, 84px) rotate(50deg); opacity: 1; }
+  60% { transform: translate(28px, 84px) rotate(80deg); opacity: 0; }
+  61% { transform: translate(0, -2px) scale(0); opacity: 0; }
+  70% { transform: translate(0, -2px) scale(0); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes st-hop {
+  0% { transform: translateY(3px); } 40% { transform: translateY(-13px); } 75% { transform: translateY(0); }
+  88% { transform: translateY(-3px); } 100% { transform: none; }
+}
+@keyframes st-grow { 0%, 45% { transform: scale(0); } 80% { transform: scale(1.15); } 100% { transform: none; } }
+@keyframes st-chew { from { transform: none; } to { transform: scale(1.05, .94); } }
+
 /* Дашборд: у БЕЛЫХ карточек рамка чёрная — так просил Мирбек. Цветные
    плитки сверху и строки внутри карточек остаются цветными. Цвет текста,
    а не #000: в тёмной теме рамка обязана быть светлой. */
