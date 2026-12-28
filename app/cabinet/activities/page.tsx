@@ -1,15 +1,16 @@
 import Link from 'next/link';
 import {
-  myActivities, myActivityCounts, myReminders, type ActivityScope,
+  myActivities, myActivityCounts, myReminders, taskOwners, type ActivityScope,
 } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
+import { currentAgent } from '@/lib/db/session';
 import {
-  ActivityActions, ActivityMeta,
+  ActivityActions,
   type ActivityRow, type Colleague,
 } from '../Activities';
 import { KIND_RU } from '@/lib/activity-kinds';
 import { activityWhen } from '@/lib/activity-format';
-import { parseFilters } from '@/lib/list-params';
+import { pageHref, parseFilters } from '@/lib/list-params';
 import { Pager } from '../Pager';
 
 export const metadata = { title: 'Задачи' };
@@ -43,6 +44,9 @@ const ENTITY_PATH: Record<string, string> = {
  * Собирает активности по всем сущностям, а не по одной карточке: иначе
  * просроченную задачу можно увидеть только зайдя на тот объект, про который
  * уже забыл.
+ *
+ * Только дела: заметки остаются на карточках. Чьи дела показать, выбирают
+ * сверху; чужие видит админ и коллеги по подтверждённому агентству.
  */
 export default async function ActivitiesPage({
   searchParams,
@@ -53,6 +57,9 @@ export default async function ActivitiesPage({
   const f = parseFilters(sp);
   const tab = (TABS.find(([v]) => v === f.tab)?.[0] ?? 'overdue') as ActivityScope;
 
+  // Свои — по умолчанию и без метки в адресе: старые ссылки ведут сюда же.
+  const whose = f.src && f.src !== 'me' ? f.src : null;
+
   let rows: ActivityRow[] = [];
   let total = 0;
   let counts = { overdue: 0, due: 0, nodate: 0 };
@@ -61,22 +68,28 @@ export default async function ActivitiesPage({
     channel: string | null; last_error: string | null;
   }> = [];
   let colleagues: Colleague[] = [];
+  let owners: Awaited<ReturnType<typeof taskOwners>> = [];
+  let me: Awaited<ReturnType<typeof currentAgent>> = null;
   let failed: string | null = null;
 
   try {
     // Состояние напоминаний рядом со списком: молчание хуже всего — агент
     // должен видеть, отправлено ли напоминание и если нет, то почему.
-    const [listed, rem, mates, tallies] = await Promise.all([
-      myActivities(tab, f.page),
+    const [listed, rem, mates, tallies, people, agent] = await Promise.all([
+      myActivities(tab, f.page, null, whose),
       myReminders(),
       approvedColleagues(),
-      myActivityCounts(),
+      myActivityCounts(whose),
+      taskOwners(),
+      currentAgent(),
     ]);
     rows = listed.rows;
     total = listed.total;
     reminders = rem;
     colleagues = mates;
     counts = tallies;
+    owners = people;
+    me = agent;
   } catch (e) {
     failed = e instanceof Error ? e.message : 'Не удалось загрузить задачи.';
   }
@@ -96,15 +109,44 @@ export default async function ActivitiesPage({
     <>
       <h1>Задачи</h1>
       <p className="sub">
-        Ваши записи по всем объектам, потребностям и сделкам. Записать новую можно на
-        карточке — там видно, к чему она относится.
+        Задачи и показы по всем объектам, потребностям и сделкам. Новую ставят на
+        карточке — там видно, к чему она относится. Заметки остаются на карточках.
       </p>
 
+      {/* Выбор «чьи» появляется, когда есть из кого выбирать. Число рядом с
+          именем — все незакрытые дела человека, а не только эта вкладка. */}
+      {owners.length > 1 ? (
+        <div className="tabs-row" role="group" aria-label="Чьи задачи">
+          <span className="key" style={{ alignSelf: 'center' }}>Чьи:</span>
+          {[
+            ...owners.map((o) => ({
+              key: o.id, src: o.mine ? null : o.id,
+              label: o.mine ? 'Мои' : o.name, open: o.open,
+            })),
+            {
+              key: 'all', src: 'all', label: 'Все',
+              open: owners.reduce((n, o) => n + o.open, 0),
+            },
+          ].map((o) => (
+            <Link
+              key={o.key}
+              href={pageHref(BASE, { ...f, src: o.src }, 1)}
+              className="chip"
+              aria-current={whose === o.src ? 'true' : undefined}
+            >
+              {o.label} {o.open}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+
       <div className="tabs-row">
-        {TABS.map(([v, label]) => (
+        {/* Задачу без срока поставить нельзя, поэтому «Без срока» видна,
+            только если такие дела остались с прежних времён. */}
+        {TABS.filter(([v]) => v !== 'nodate' || counts.nodate > 0 || tab === v).map(([v, label]) => (
           <Link
             key={v}
-            href={v === 'overdue' ? BASE : `${BASE}?tab=${v}`}
+            href={pageHref(BASE, { ...f, tab: v === 'overdue' ? null : v }, 1)}
             className="chip"
             aria-current={tab === v ? 'true' : undefined}
           >
@@ -116,7 +158,7 @@ export default async function ActivitiesPage({
       {rows.length === 0 ? (
         <p className="empty">
           {counts.overdue + counts.due + counts.nodate === 0
-            ? 'Записей пока нет. Звонки, показы и задачи записываются на карточке объекта, потребности или сделки.'
+            ? 'Незакрытых задач нет. Задачу и показ ставят на карточке объекта, потребности или сделки.'
             : 'В этой вкладке пусто.'}
         </p>
       ) : (
@@ -124,6 +166,8 @@ export default async function ActivitiesPage({
           rows={rows}
           reminders={byActivity}
           colleagues={colleagues}
+          me={me ? { id: me.id, admin: me.role === 'admin' } : null}
+          own={whose === null}
         />
       )}
 
@@ -145,12 +189,24 @@ function Section({
   rows,
   reminders,
   colleagues,
+  me,
+  own,
 }: {
   rows: ActivityRow[];
   reminders: Map<string, { status: string; last_error: string | null }>;
   colleagues: Colleague[];
+  me: { id: string; admin: boolean } | null;
+  /** Список только своих: «Чья» в нём одна на все строки. */
+  own: boolean;
 }) {
   if (rows.length === 0) return null;
+
+  // Чужую задачу админ может забрать себе, а нынешнему хозяину передавать
+  // её незачем.
+  const handTo = (a: ActivityRow): Colleague[] => (a.mine || !me ? colleagues : [
+    { id: me.id, full_name: 'мне' },
+    ...colleagues.filter((c) => c.id !== a.agent_id),
+  ]);
 
   return (
     <div className="tbl-wrap">
@@ -161,7 +217,9 @@ function Section({
               <th>Тип</th>
               <th>Запись</th>
               <th>Состояние</th>
-              <th>Напоминание</th>
+              {/* Напоминания приходят только про свои дела: в чужих прочерк
+                  читался бы как «не напомнят». */}
+              <th>{own ? 'Напоминание' : 'Чья'}</th>
               <th>Действия</th>
             </tr>
           </thead>
@@ -183,7 +241,6 @@ function Section({
                     ) : (
                       <span className="tbl-main">{a.entity_title ?? 'запись скрыта'}</span>
                     )}
-                    {!a.mine ? <span className="tbl-sub">{a.agent_name}</span> : null}
                   </td>
                   <td data-l="Тип">
                     <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
@@ -203,6 +260,7 @@ function Section({
                     ) : null}
                     {a.is_shared ? <span className="tbl-sub">общая</span> : null}
                   </td>
+                  {own ? (
                   <td data-l="Напоминание">
                     {r ? (
                       <>
@@ -224,8 +282,11 @@ function Section({
                       '—'
                     )}
                   </td>
+                  ) : (
+                    <td data-l="Чья">{a.mine ? 'моя' : a.agent_name ?? '—'}</td>
+                  )}
                   <td data-l="Действия">
-                    <ActivityActions a={a} colleagues={colleagues} />
+                    <ActivityActions a={a} colleagues={handTo(a)} allowed={me?.admin} />
                   </td>
                 </tr>
               );

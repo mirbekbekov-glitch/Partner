@@ -160,8 +160,8 @@ import { siteUrl } from '@/lib/site';
 import {
   activeMandateOf, activityFeed, cabinetCounters, contactCard, contactDuplicates,
   contactList, contactObjects,
-  dealCounts, dealList, duplicatesOf, myActivities, objectCard, objectList, objectMatches,
-  objectTally, taskStrip,
+  dealCounts, dealList, duplicatesOf, myActivities, myActivityCounts, objectCard, objectList, objectMatches,
+  objectTally, taskOwners, taskStrip,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
 import {
@@ -3519,6 +3519,75 @@ export default {
     await loginAs(db, anna);
     const noop = await reassignActivity(myTask.id, anna);
     check('передача себе же ничего не меняет', noop.agent_id === anna);
+
+    // -----------------------------------------------------------------
+    // Задачи отдельно от заметок, и чьи они
+    // -----------------------------------------------------------------
+    {
+      const [azat, bakyt, chief, outsider] = [
+        await seedAgent(db, 'Азат Дела'), await seedAgent(db, 'Бакыт Дела'),
+        await seedAgent(db, 'Шеф Дела', 'admin'), await seedAgent(db, 'Чужой Дела'),
+      ];
+      await db.prepare(`insert into organizations (id, name, name_normalized, created_at, updated_at)
+        values ('org-tasks', 'Дела', 'дела', ?, ?)`).bind(iso(), iso()).run();
+      await db.prepare(`update agents set organization_id = 'org-tasks', org_confirmed = 1
+        where id in (?, ?)`).bind(azat, bakyt).run();
+      const make = (kind: 'task' | 'note' | 'showing', body: string, shared = true) => createActivity({
+        kind, body, entity_type: 'object', entity_id: forSale.id, is_shared: shared,
+        ...(kind === 'note' ? {} : { due_at: nextWeek }),
+      });
+      const bodies = async (whose?: string | null) => (await Promise.all(
+        (['overdue', 'due', 'nodate'] as const).map((sc) => myActivities(sc, 1, 500, whose)),
+      )).flatMap((p) => p.rows.map((r) => r.body));
+
+      await loginAs(db, bakyt);
+      await make('task', 'задача Бакыта');
+      await make('task', 'личная Бакыта', false);
+      await loginAs(db, azat);
+      await make('task', 'задача Азата');
+      await make('showing', 'показ Азата');
+      const memo = await make('note', 'заметка Азата');
+
+      const own = await bodies();
+      check('в задачах — задача и показ', own.includes('задача Азата') && own.includes('показ Азата'));
+      check('а заметки среди задач нет', !own.includes('заметка Азата'), own.join());
+      check('на карточке заметка осталась',
+        (await activityFeed('object', forSale.id)).some((r) => r.id === memo.id));
+      const tally = await myActivityCounts();
+      check('в числах вкладок заметки тоже нет',
+        tally.due === 2 && tally.nodate === 0 && tally.overdue === 0, JSON.stringify(tally));
+
+      const mates = await bodies(bakyt);
+      check('общую задачу коллеги по агентству видно', mates.includes('задача Бакыта'));
+      check('а его личную — нет', !mates.includes('личная Бакыта'), mates.join());
+      const everyone = await bodies('all');
+      check('«все» — свои и коллеги вместе',
+        everyone.includes('задача Азата') && everyone.includes('задача Бакыта'));
+      const owners = await taskOwners();
+      check('в выборе «чьи» первыми свои, число — без личных чужих',
+        owners[0].id === azat && owners[0].open === 2
+        && owners.find((o) => o.id === bakyt)?.open === 1, JSON.stringify(owners));
+
+      await loginAs(db, outsider);
+      check('агенту без агентства чужие задачи не видны',
+        (await bodies(azat)).length === 0 && (await bodies('all')).length === 0);
+      check('и выбирать ему не из кого, кроме себя',
+        (await taskOwners()).map((o) => o.id).join() === outsider);
+
+      await loginAs(db, chief);
+      const all = await bodies('all');
+      check('админ видит задачи всех, и личные тоже',
+        ['задача Азата', 'показ Азата', 'задача Бакыта', 'личная Бакыта'].every((b) => all.includes(b)));
+      check('но и у него в задачах нет заметок', !all.includes('заметка Азата'));
+      check('по имени — только этого человека',
+        (await bodies(bakyt)).sort().join() === 'задача Бакыта,личная Бакыта');
+
+      await db.prepare("delete from activities where agent_id in (?, ?)").bind(azat, bakyt).run();
+      await db.prepare("update agents set status = 'blocked', organization_id = null, org_confirmed = 0 where id in (?, ?, ?, ?)")
+        .bind(azat, bakyt, chief, outsider).run();
+      await db.prepare("delete from organizations where id = 'org-tasks'").run();
+      await loginAs(db, anna);
+    }
 
     await loginAs(db, anna);
 

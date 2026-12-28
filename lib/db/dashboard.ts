@@ -329,7 +329,8 @@ export async function dashboard(
       ),
       one<{ n: number }>(
         `select count(*) as n from activities
-          where done = 0 and due_at is not null and due_at < ?1 ${team ? '' : 'and agent_id = ?2'}`,
+          where kind in ('task', 'showing')
+            and done = 0 and due_at is not null and due_at < ?1 ${team ? '' : 'and agent_id = ?2'}`,
         ref.toISOString(), ...partyParams,
       ),
       // Список людей нужен только «Команде».
@@ -524,7 +525,8 @@ export async function dashboard(
       text: `${lateLeads.n} ${plural(lateLeads.n, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа дольше часа` });
   }
   if (overdue?.n) {
-    attention.push({ tone: 'bad', href: '/cabinet/activities',
+    // Число команды обещает задачи команды: ссылка ведёт в список всех.
+    attention.push({ tone: 'bad', href: team ? '/cabinet/activities?src=all' : '/cabinet/activities',
       text: `${overdue.n} ${plural(overdue.n, 'задача просрочена', 'задачи просрочены', 'задач просрочено')}` });
   }
   const stuck = openDeals.filter((d) => d.days >= STUCK_DAYS).sort((a, b) => b.days - a.days);

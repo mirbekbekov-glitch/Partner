@@ -17,7 +17,7 @@ export type Colleague = { id: string; full_name: string };
    звонке KIND_RU['call'] отдавал Function.prototype.call, и страница
    падала с 500. Здесь он только переэкспортируется для своих же нужд. */
 export { KIND_RU } from '@/lib/activity-kinds';
-import { KIND_RU } from '@/lib/activity-kinds';
+import { KIND_RU, isTask } from '@/lib/activity-kinds';
 
 export type ActivityRow = {
   id: string;
@@ -28,6 +28,7 @@ export type ActivityRow = {
   done_at: string | null;
   is_shared: boolean;
   created_at: string;
+  agent_id?: string;
   agent_name: string | null;
   mine: boolean;
   overdue: boolean;
@@ -49,10 +50,15 @@ import type { CallRow } from '@/lib/db/calls';
  * записи, а в таблице задач — в своей колонке. Логика при этом одна.
  *
  * Править и отмечать можно только своё: политика чужую строку не находит,
- * поэтому у чужой записи кнопок нет вовсе.
+ * поэтому у чужой записи кнопок нет вовсе. Исключение — allowed: админу
+ * слой доступа чужое разрешает, и в общем списке задач он раздаёт дела.
+ *
+ * «Выполнено» и «передать» — только у дел. Заметку выполнить нельзя, а
+ * передать её значило бы приписать коллеге чужие слова.
  */
 export function ActivityActions(
-  { a, colleagues = [] }: { a: ActivityRow; colleagues?: Colleague[] },
+  { a, colleagues = [], allowed = false }:
+  { a: ActivityRow; colleagues?: Colleague[]; allowed?: boolean },
 ) {
   const [, toggle, toggling] = useActionState<ActivityResult, FormData>(
     async (_p, fd) => toggleActivity(fd),
@@ -67,21 +73,23 @@ export function ActivityActions(
     { error: null },
   );
 
-  if (!a.mine) return null;
+  if (!a.mine && !allowed) return null;
 
   // Передавать осмысленно только незакрытое и только когда есть кому:
   // у одинокого агента этот выпадающий список был бы пустым обещанием.
-  const canHandOver = !a.done && colleagues.length > 0;
+  const canHandOver = isTask(a.kind) && !a.done && colleagues.length > 0;
 
   return (
     <div className="actions">
-      <form action={toggle} style={{ display: 'inline' }}>
-        <input type="hidden" name="id" value={a.id} />
-        <input type="hidden" name="done" value={a.done ? 'false' : 'true'} />
-        <button type="submit" disabled={toggling} className="ghost">
-          {a.done ? 'вернуть в работу' : 'выполнено'}
-        </button>
-      </form>
+      {isTask(a.kind) ? (
+        <form action={toggle} style={{ display: 'inline' }}>
+          <input type="hidden" name="id" value={a.id} />
+          <input type="hidden" name="done" value={a.done ? 'false' : 'true'} />
+          <button type="submit" disabled={toggling} className="ghost">
+            {a.done ? 'вернуть в работу' : 'выполнено'}
+          </button>
+        </form>
+      ) : null}
       <form
         action={del}
         style={{ display: 'inline' }}
