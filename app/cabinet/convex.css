@@ -416,3 +416,7 @@
 .digest-row > .nav-mark { width: 34px; height: 34px; border-radius: 11px; }
 .crm-shell.crm-shell .digest-row a { color: var(--hue); font-weight: 600; }
 .digest-say { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; font-size: 0.8125rem; color: var(--muted); }
+
+/* Нижние вкладки телефона — теми же цветами, что разделы меню. */
+.crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'],
+.crm-shell.crm-shell .crm-tab[data-hue][aria-current='page'] svg { color: var(--hue); }

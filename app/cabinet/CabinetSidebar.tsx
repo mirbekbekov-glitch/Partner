@@ -364,14 +364,14 @@ export function CabinetSidebar({
           большого пальца, а не до бургера в верхнем углу. */}
       <nav className="crm-tabs" aria-label="Быстрые разделы">
         {[
-          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true },
+          { href: '/cabinet', label: 'Дашборд', icon: LayoutDashboard, exact: true, hue: 'cyan' },
           // Внизу экрана место дорогое: вместо пустых сделок — воронки,
           // с которых начинается день.
-          { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare },
-          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox },
-          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck },
+          { href: '/cabinet/funnels', label: 'Воронки', icon: KanbanSquare, hue: 'blue' },
+          { href: '/cabinet/requests', label: 'Заявки', icon: Inbox, hue: 'amber' },
+          { href: '/cabinet/activities', label: 'Задачи', icon: CalendarCheck, hue: 'green' },
         ].map((t) => (
-          <Link key={t.href} href={t.href} className="crm-tab"
+          <Link key={t.href} href={t.href} className="crm-tab" data-hue={t.hue}
                 aria-current={isActive(t.href, t.exact) ? 'page' : undefined}>
             <t.icon size={20} aria-hidden="true" />
             <span>{t.label}</span>
