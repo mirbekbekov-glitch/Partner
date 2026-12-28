@@ -869,6 +869,15 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-shell.crm-shell .crm-content .task-table .actions button { padding-inline: 11px; font-size: 0.9375rem; }
   .task-table .hand-over select { width: 128px; }
 }
+/* Ссылку в тексте задачи переносим: целиком она распирала колонку и
+   уводила кнопки за край. */
+.task-table .tbl-text { overflow-wrap: anywhere; }
+@media (min-width: 701px) and (max-width: 1100px) {
+  .task-table :is(th, td):first-child { min-width: 120px; }
+  .task-table td:nth-child(3) { min-width: 150px; }
+  .task-table td .nowrap { white-space: normal; }
+  .task-table .hand-over select { width: 104px; }
+}
 /* На телефоне список занимает остаток строки, а не длину самого длинного имени. */
 @media (max-width: 700px) {
   .task-table .hand-over { display: flex; width: 100%; }
