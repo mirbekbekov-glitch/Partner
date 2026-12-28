@@ -4299,6 +4299,23 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .race-trail path { transform-origin: 62px 4px; animation: race-trail .5s ease-in-out infinite alternate; }
 .race-trail .f1 { opacity: .85; }
 .race-trail .f2 { --len: .58; animation-duration: .34s; }
+/* Азот — у закрывших сделку на этой неделе. Синий, чтобы не спорил с
+   огнём ведущего: у ведущего со сделкой горит и то и другое. */
+.race-nitro {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 9px;
+  border-radius: 999px; background: #0C3A5C; color: #9BE1FF; font-size: 0.8125rem; font-weight: 700;
+}
+.race-jets { position: absolute; right: 50px; top: 33px; overflow: visible; }
+.race-jets path { transform-origin: 80px 4px; animation: race-jet .16s linear infinite alternate; }
+.race-jets .j1 { fill: #2E9BFF; opacity: .85; }
+.race-jets .j2 { --len: .62; fill: #D8F6FF; animation-delay: -.08s; }
+.rf-tank rect { fill: #1C6FB8; stroke: #9BE1FF; stroke-width: 2.4; }
+.rf-tank path { stroke: #9BE1FF; stroke-width: 3; }
+@keyframes race-jet {
+  from { transform: scale(calc(var(--len, 1) * .86), calc(var(--len, 1) * .9)); }
+  to { transform: scale(calc(var(--len, 1) * 1.06), var(--len, 1)); }
+}
+
 /* Скамейка: у кого очков ещё нет. Без ореола и неярко — они не в игре,
    но на виду. */
 .race-bench { margin-top: 18px; padding-top: 14px; border-top: 1px solid #3A3631; }
@@ -4340,6 +4357,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
      перечислять все до одной. */
   .race-stage * { animation: none !important; }
   .race-trail .f2 { transform: scale(.58); }
+  .race-jets .j2 { transform: scale(.62); }
   .rf-body { transform: rotate(8deg); }
   .rf-thigh.rf-near { transform: rotate(-46deg); } .rf-near > .rf-shin { transform: rotate(30deg); }
   .rf-thigh.rf-far { transform: rotate(30deg); } .rf-far > .rf-shin { transform: rotate(50deg); }

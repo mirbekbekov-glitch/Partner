@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { Handshake, PhoneIncoming, PhoneOutgoing, Trophy } from 'lucide-react';
+import { Handshake, PhoneIncoming, PhoneOutgoing, Trophy, Zap } from 'lucide-react';
 import type { WeekRace as Data } from '@/lib/db/week-race';
 import { bestIn, champions, POINTS } from '@/lib/race';
 import { plural } from '@/lib/plural';
@@ -57,21 +57,29 @@ export function WeekRace({ r }: { r: Data }) {
           {rows.map((a) => {
             const share = a.points / top;
             const first = a.place === 1;
+            // Сделка на этой неделе — азот: шаг вдвое быстрее, до её конца.
+            const nitro = a.deals > 0;
+            const step = (1.05 - share * 0.5) / (nitro ? 2 : 1);
             return (
               <li key={a.id} data-first={first ? '' : undefined}
                 /* --at — где бежит, --step — как быстро: ведущий делает
                    шаг за 0,55 с, отстающий заметно ленивее. */
-                style={{ '--at': share.toFixed(3), '--step': `${(1.05 - share * 0.5).toFixed(2)}s` } as CSSProperties}>
+                style={{ '--at': share.toFixed(3), '--step': `${step.toFixed(2)}s` } as CSSProperties}>
                 <div className="race-line">
                   <span className="race-place">{a.place}</span>
                   <span className="race-name">
                     {a.name}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
                   </span>
+                  {nitro ? (
+                    <span className="race-nitro" title="Закрыл сделку на этой неделе">
+                      <Zap size={13} aria-hidden />Азот ×2
+                    </span>
+                  ) : null}
                   <b>{a.points}</b>
                 </div>
                 <div className="race-lane" aria-hidden>
-                  <span className="race-runner">{first ? <Trail /> : null}<RunnerFigure /></span>
+                  <span className="race-runner">{first ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></span>
                   <span className="race-ground"><span /></span>
                 </div>
                 <div className="race-facts">
@@ -114,7 +122,8 @@ export function WeekRace({ r }: { r: Data }) {
 
       <p className="key race-rule">
         Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
-        Один номер считается один раз за неделю.
+        Один номер считается один раз за неделю. Закрытая сделка включает азот:
+        до конца недели бежишь вдвое быстрее.
       </p>
     </section>
   );
@@ -126,7 +135,7 @@ export function WeekRace({ r }: { r: Data }) {
  * размытие движущегося пересчитывается на каждом кадре, и телефон на нём
  * греется; сдвиги и повороты почти бесплатны.
  */
-function RunnerFigure() {
+function RunnerFigure({ nitro }: { nitro: boolean }) {
   const limb = (d: string) => (
     <><path className="glow wide" d={d} /><path className="glow" d={d} /><path d={d} /></>
   );
@@ -145,6 +154,12 @@ function RunnerFigure() {
     <svg className="runner" viewBox="0 0 100 106" width="88" height="93">
       <g className="rf-body">
         {arm('far')}{leg('far')}
+        {nitro ? (
+          <g className="rf-tank">
+            <rect x="30" y="36" width="13" height="23" rx="5" transform="rotate(18 36 47)" />
+            <path d="M41 33L43 28" />
+          </g>
+        ) : null}
         {limb('M52 35L44 60')}
         <circle className="glow wide" cx="57" cy="20" r="13" />
         <circle className="glow" cx="57" cy="20" r="13" />
@@ -198,6 +213,17 @@ function Trail() {
           <path className="f2" d={tongue} style={{ animationDelay: `${-i * 0.23}s` }} />
         </g>
       ))}
+    </svg>
+  );
+}
+
+/** Азот: две синие струи из баллона, длиннее и ровнее огня. */
+function Nitro() {
+  const jet = 'M80 0C54-8 28-5 0 0C28 6 54 9 80 8Z';
+  return (
+    <svg className="race-jets" viewBox="0 0 90 40" width="84" height="37">
+      <g transform="translate(0 8)"><path className="j1" d={jet} /><path className="j2" d={jet} /></g>
+      <g transform="translate(16 26) scale(.8)"><path className="j1" d={jet} /><path className="j2" d={jet} /></g>
     </svg>
   );
 }
