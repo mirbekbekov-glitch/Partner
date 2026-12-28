@@ -12,7 +12,7 @@
 import { setEnv } from './stubs/cloudflare-workers';
 import { resetCookies, setCookie } from './stubs/next-headers';
 
-import { PER_HOUR, estimateHome, estimateNote, homeSpec } from '@/lib/db/public-estimate';
+import { PER_HOUR, estimateHome, estimateNote, homeSpec, rounded } from '@/lib/db/public-estimate';
 import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
 import { withSecurity } from '@/lib/security-headers';
 import { offerOf, watchHouse } from '@/lib/market/house-watch';
@@ -7297,6 +7297,14 @@ export default {
         got.state === 'ok' && got.answer.scope === 'place' && got.answer.count === 6
         && got.answer.currency === 'USD' && !JSON.stringify(got).includes('http'),
         JSON.stringify(got));
+
+      const even = rounded({
+        lowMinor: 108_092_00, midMinor: 114_658_00, highMinor: 122_447_00, perMetreMinor: 1_849_00,
+        currency: 'USD', count: 31, scope: 'near', skipped: [],
+      });
+      check('цена округлена до 500, за метр до 10',
+        even.lowMinor === 108_000_00 && even.midMinor === 114_500_00
+        && even.highMinor === 122_500_00 && even.perMetreMinor === 1_850_00, JSON.stringify(even));
 
       const far = await estimateHome({ ...big, place: 'Юбилейка' });
       check('нет района — сказано, что посчитано по городу',
