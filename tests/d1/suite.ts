@@ -29,6 +29,7 @@ import { bishkekDay, dailyDigests, markDigestSent } from '@/lib/db/digest';
 import { dashboard } from '@/lib/db/dashboard';
 import { lostConnection } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
+import { buildFile } from '@/lib/db/static-files';
 import { ownerNote, parseOwners } from '@/lib/owner-import';
 import { adminAgentId, importOwners } from '@/lib/db/owners';
 import { looksLikeSameName, nameKey } from '@/lib/contact-match';
@@ -7589,6 +7590,36 @@ export default {
       check('после сессии чтение идёт прежним путём',
         (await one<{ name: string }>('select name from districts where id = ?', mark))
           ?.name === 'Сессионный');
+    }
+
+    // --- файлы сборки: узел на другой версии и открытая вкладка -------
+    {
+      const gone = { fetch: async () => new Response(null, {
+        status: 404, headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+      }) };
+      const ask = (path: string, method = 'GET') =>
+        new Request(`https://liberterra.kg${path}`, { method });
+      const css = '.а{content:"кириллица"}';
+      const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(css)));
+      await db.prepare(
+        'insert into static_files (path, type, body, seen_at) values (?, ?, ?, ?)',
+      ).bind('/_next/static/css/old.css', 'text/css; charset=utf-8', b64, now()).run();
+
+      const saved = await buildFile(ask('/_next/static/css/old.css'), gone);
+      check('файла нет в этой версии — отдаётся копия',
+        saved.status === 200 && saved.headers.get('content-type') === 'text/css; charset=utf-8');
+      check('и копия цела, с кириллицей', await saved.text() === css);
+
+      const head = await buildFile(ask('/_next/static/css/old.css', 'HEAD'), gone);
+      check('на HEAD тело не едет', head.status === 200 && await head.text() === '');
+
+      const none = await buildFile(ask('/_next/static/css/none.css'), gone);
+      check('нет нигде — 404, и браузер его не запоминает',
+        none.status === 404 && none.headers.get('cache-control') === 'no-store');
+
+      const own = await buildFile(ask('/_next/static/css/old.css'),
+        { fetch: async () => new Response('своё') });
+      check('свой файл важнее копии', await own.text() === 'своё');
     }
 
     /* --- обрыв связи при сохранении объекта --------------------------
