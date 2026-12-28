@@ -3964,16 +3964,21 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* ── Полоса разделов: широкий экран, меню не закреплено ── */
 .crm-rail { display: none; }
 @media (min-width: 901px) {
-  .crm-shell { --crm-rail-w: 7.25rem; }
+  .crm-shell { --crm-rail-w: 8.25rem; --crm-side-w: 17.5rem; }
+  /* Меню — отдельной областью в той же рамке, что и карточки. Цвет текста,
+     а не чёрный: в тёмной теме рамка обязана быть светлой. */
+  .crm-shell > .crm-sidebar, .crm-shell > .crm-rail[data-off='false'] {
+    top: 8px; height: calc(100vh - 16px); margin: 8px 0 8px 8px;
+    border: 1.5px solid var(--fg); border-radius: 22px;
+  }
   .crm-shell:has(> .crm-rail[data-off='false']) { grid-template-columns: var(--crm-rail-w) minmax(0, 1fr); }
   .crm-shell:has(> .crm-rail[data-off='false']) > .crm-sidebar { display: none; }
   /* overflow не ставим: карточка раздела выходит за край полосы, и любая
      обрезка спрятала бы её целиком. Низкий экран — см. ниже. */
   .crm-rail[data-off='false'] {
-    position: sticky; top: 0; z-index: 30; align-self: start;
-    height: 100vh; padding: 16px 8px 12px;
+    position: sticky; z-index: 30; align-self: start; padding: 16px 8px 12px;
     display: flex; flex-direction: column; gap: 14px;
-    background: var(--panel); border-right: 1px solid var(--line);
+    background: var(--panel);
   }
 }
 /* Логотип — тот же файл: надпись обрезана, остаётся знак. */
@@ -3982,7 +3987,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Промежуток растёт с высотой окна: на обычном мониторе разделы стоят
    просторно, на низком сжимаются, чтобы поместиться без прокрутки. */
 .rail-nav, .rail-foot { display: flex; flex-direction: column; gap: var(--rail-gap); }
-.crm-rail { --rail-gap: clamp(4px, (100vh - 800px) / 7, 24px); }
+.crm-rail { --rail-gap: clamp(4px, (100vh - 818px) / 7, 24px); }
 .rail-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
 .rail-item { position: relative; }
 .crm-shell .rail-tile {
