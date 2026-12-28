@@ -169,7 +169,7 @@ function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
   );
 }
 
-export function Dashboard({ d, extra, newCalls, team, side, children }: {
+export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
   d: Data;
   /** Строки «требует внимания», которые считает сама главная. */
   extra: Data['attention'];
@@ -177,6 +177,8 @@ export function Dashboard({ d, extra, newCalls, team, side, children }: {
   newCalls: number | null;
   /** «Команда сегодня» — только у администратора. */
   team?: ReactNode;
+  /** «Гонка недели» — у всех. */
+  race?: ReactNode;
   /** Правая колонка: задачи и лента. Их собирает главная. */
   side: ReactNode;
   /** Блоки главной, которые идут под сводкой в основной колонке. */
@@ -292,6 +294,7 @@ export function Dashboard({ d, extra, newCalls, team, side, children }: {
         </section>
         </div>
         <div className="dash-stack">
+          {race}
           <section className="card">
             <DayDial d={d.dial} periodLabel={d.periodLabel} />
           </section>

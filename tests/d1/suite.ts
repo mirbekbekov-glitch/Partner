@@ -179,6 +179,8 @@ import { importCatalog, IMPORT_SOURCE } from '@/lib/db/catalog-import';
 import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/errors';
 import { sendGroupMessage } from '@/lib/db/notify';
 import { agentMonths } from '@/lib/db/stats';
+import { weekRace } from '@/lib/db/week-race';
+import { champions, standings } from '@/lib/race';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -9899,6 +9901,65 @@ export default {
     const objByAgent = new Map(stats.agents.map((a) => [a.id, a.objects[curIdx]]));
     check('объекты разложены по тем, кто их завёл',
       (objByAgent.get(anna) ?? 0) > 0, `у Анны ${objByAgent.get(anna)}`);
+
+    // --- Гонка недели ---------------------------------------------------
+    {
+      const runner = await seedAgent(db, 'Гонщикова');
+      const rival = await seedAgent(db, 'Соперник');
+      // Далёкая неделя: чужих звонков и закрытий прогона в ней нет.
+      const wed = new Date('2031-03-05T12:00:00+06:00');
+      const ring = (agent: string, digits: string, dir: string, ok: number, when: string) =>
+        db.prepare(
+          `insert into calls (id, external_id, direction, client_phone, client_phone_normalized,
+                              agent_id, answered, started_at, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(crypto.randomUUID(), crypto.randomUUID(), dir, digits, digits, agent, ok,
+          new Date(when).toISOString(), iso(), iso()).run();
+
+      // Понедельник, минута после полуночи по Бишкеку — уже эта неделя.
+      await ring(runner, '880000001', 'in', 1, '2031-03-03T00:01:00+06:00');
+      await ring(runner, '880000001', 'in', 1, '2031-03-04T10:00:00+06:00');
+      await ring(runner, '880000002', 'in', 0, '2031-03-04T10:00:00+06:00');
+      await ring(runner, '880000003', 'out', 0, '2031-03-04T10:00:00+06:00');
+      await ring(rival, '880000004', 'out', 1, '2031-03-04T10:00:00+06:00');
+      // Воскресенье, минута до полуночи — ещё прошлая.
+      await ring(rival, '880000005', 'in', 1, '2031-03-02T23:59:00+06:00');
+
+      const need = await createRequirement({ client_name: 'Гоночный', deal_type: 'rent' });
+      const close = (at: string | null) => db.prepare(
+        "update requirements set agent_id = ?, status = ?, closed_at = ? where id = ?",
+      ).bind(rival, at ? 'closed' : 'new', at && new Date(at).toISOString(), need.id).run();
+
+      await loginAs(db, boris);
+      const open = await weekRace(wed);
+      const mine = open.now.find((a) => a.id === runner);
+      check('повторный номер считается раз, непринятый не считается, исходящий — да',
+        mine?.taken === 1 && mine.made === 1 && mine.points === 3, JSON.stringify(mine));
+      check('границы недели — по Бишкеку',
+        open.from === '2031-03-03' && open.to === '2031-03-09'
+        && open.last.find((a) => a.id === rival)?.taken === 1, `${open.from} ${open.to}`);
+      check('чемпион прошлой недели — кто набрал тогда',
+        champions(open.last).map((a) => a.id).join() === rival);
+      check('впереди пока Гонщикова, догнать — две',
+        open.now[0].id === runner && open.now.find((a) => a.id === rival)?.behind === 2);
+
+      await close('2031-03-05T09:00:00+06:00');
+      const after = await weekRace(wed);
+      check('закрытая сделка выводит вперёд',
+        after.now[0].id === rival && after.now[0].deals === 1 && after.now[0].points === 31,
+        JSON.stringify(after.now[0]));
+      check('денег в гонке нет', !/fee|share|minor|price/.test(JSON.stringify(after)));
+      await close(null);
+      await db.prepare("delete from calls where client_phone_normalized like '88000000%'").run();
+
+      const s = (id: string, deals: number, taken: number, made: number) =>
+        ({ id, name: id, deals, taken, made });
+      check('полное равенство — чемпионов двое, без очков — никого',
+        champions(standings([s('а', 0, 1, 0), s('б', 0, 0, 2), s('в', 0, 0, 1)])).length === 2
+        && champions(standings([s('а', 0, 0, 0)])).length === 0);
+      check('при равных очках выше тот, у кого сделка',
+        standings([s('а', 0, 15, 0), s('б', 1, 0, 0)])[0].id === 'б');
+    }
 
     // --- Сообщение в группу ---------------------------------------------
     // Отправку видят сразу все, кто в группе, и отменить её нельзя. Поэтому

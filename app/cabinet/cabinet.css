@@ -4222,3 +4222,41 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   /* «Ничего» в карточке — лишняя строка: нет строки, значит не разбирал. */
   .team-today .dash-table tbody td[data-none] { display: none; }
 }
+
+/* ── Дашборд: «Гонка недели» ────────────────────────────────
+   Золото — только у чемпиона и первого места: это единственное место
+   кабинета, где цвет награждает, а не предупреждает. */
+.race { --gold: #8A6100; --gold-bg: #FFF3CC; --gold-bar: #E0A800; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .race { --gold: #F2C94C; --gold-bg: #3A2F10; --gold-bar: #D9A514; }
+}
+:root[data-theme='dark'] .race { --gold: #F2C94C; --gold-bg: #3A2F10; --gold-bar: #D9A514; }
+.race-champion {
+  display: flex; align-items: center; gap: 14px; margin-bottom: 14px; padding: 12px 14px;
+  border: 1px solid var(--gold-bar); border-radius: 18px; background: var(--gold-bg);
+}
+.race-champion > div { display: flex; flex-direction: column; min-width: 0; }
+.race-champion b { font-size: 1.125rem; overflow-wrap: break-word; }
+.race-champion small { color: var(--fg); }
+.race-cup {
+  width: 48px; height: 48px; flex: none; display: grid; place-items: center;
+  border-radius: 50%; background: var(--gold-bar); color: #2B2A28;
+}
+.race-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.race-line { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.race-place { width: 18px; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.race-name { flex: 1; min-width: 0; }
+.race-name em { font-style: normal; font-weight: 400; color: var(--muted); }
+.race-line b { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.race-badge {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 6px;
+  border-radius: 50%; background: var(--gold-bar); color: #2B2A28; vertical-align: middle;
+}
+.race-track { display: block; height: 14px; margin: 6px 0; border-radius: 999px; background: var(--sunk); overflow: hidden; }
+.race-track > span { display: block; height: 100%; border-radius: inherit; background: #5B7FB5; }
+.race-list > li[data-first] .race-track > span { background: var(--gold-bar); }
+.race-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--muted); font-size: 0.875rem; }
+.race-facts > span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.race-facts > span[data-best] { color: var(--gold); font-weight: 700; }
+.race-gap { margin-left: auto; }
+.crm-content .race-rule { margin: 16px 0 0; }
