@@ -469,3 +469,9 @@
 .crm-shell.crm-shell .crm-content :is(
   .card:not(.dash-kpi), .obj-panel, .filters, .tbl-wrap, .hist, .bulk-bar, .form-sec:not([data-sec])
 ) { border: 1.5px solid var(--fg); }
+/* На телефоне таблица распадается на карточки: обведена каждая, а не
+   весь список разом. */
+@media (max-width: 760px) {
+  .crm-shell.crm-shell .crm-content .tbl-wrap:has(> .tbl) { border: 0; }
+  .crm-shell.crm-shell .crm-content .tbl tbody tr { border: 1.5px solid var(--fg); }
+}
