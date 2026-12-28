@@ -28,6 +28,7 @@ import { activityWhen } from '@/lib/activity-format';
 import { exportState } from '@/lib/db/feed-log';
 import { awayFromMarket } from '@/lib/market/valuation';
 import { missingFields } from '@/lib/mhouse-feed';
+import { fromHouse } from '@/lib/db/house-import';
 import { addressDoubt } from '@/lib/address-doubt';
 import { Activities, type ActivityRow } from '../../Activities';
 import { CreateMatchForm } from '../../CreateMatchForm';
@@ -255,7 +256,9 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
       return { id: r.id, label };
     });
 
-  const feedGaps = missingFields(object);
+  // У привезённого с house.kg пробелов для площадки не спрашиваем: назад
+  // оно не уходит, и заполнять агенту было бы нечего.
+  const feedGaps = fromHouse(object.source) ? [] : missingFields(object);
 
   /* Описание называет не тот адрес, что в карточке. Приезжает с переносом
      из чужих площадок: там адрес условный, а настоящий — в тексте. Это
@@ -633,7 +636,12 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
         ) : null}
         <div className="factrow">
           <span className="key">Площадки</span>
-          {feedGaps.length === 0 ? (
+          {/* Привезённое с house.kg назад не уходит, и перечень пробелов
+              здесь был бы вредным советом: заполни агент их все, объявление
+              на площадку всё равно не поедет — оно там уже стоит. */}
+          {fromHouse(object.source) ? (
+            <span>привезён с house.kg — второй раз туда не уходит</span>
+          ) : feedGaps.length === 0 ? (
             <span>всё заполнено</span>
           ) : (
             <span className="warn">
