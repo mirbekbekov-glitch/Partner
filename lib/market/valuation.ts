@@ -19,6 +19,8 @@
  * сравнимы, а итог получается умножением на площадь оцениваемого.
  */
 
+import type { Condition, Novelty } from './house-attrs';
+
 /** Сколько минорных единиц в основной. То же, что в lib/db/money.ts. */
 const MINOR = 100;
 
@@ -49,6 +51,10 @@ export type Comparable = {
    */
   dropPercent: number;
   risePercent: number;
+  floor: number | null;
+  condition: Condition | null;
+  novelty: Novelty | null;
+  year: number | null;
 };
 
 /** На чём построена оценка: это показывается агенту, а не прячется. */
@@ -60,6 +66,8 @@ export type Basis = {
   /** Границы площади, попавшие в выборку. */
   areaFrom: number;
   areaTo: number;
+  /** Какие названные условия пришлось снять: «этаж», «состояние»… */
+  relaxed: string[];
 };
 
 /** Как подбирались сопоставимые. Порядок — от точного к широкому. */
@@ -79,7 +87,7 @@ export type Valuation = {
   /** Цена за метр, по которой всё и считалось. */
   perMetreMinor: number;
   basis: Basis;
-  /** Объявления, на которых построен вывод. Показываются агенту целиком. */
+  /** Самые похожие из вошедших в счёт, см. closest(). */
   used: Comparable[];
 };
 
@@ -109,6 +117,56 @@ export function quantile(sorted: number[], q: number): number {
   return sorted[low] + (sorted[high] - sorted[low]) * (pos - low);
 }
 
+/**
+ * Похож ли этаж.
+ *
+ * Первый сравнивается только с первым: он дешевле любого другого, и
+ * второй этаж ему не ровня. Остальные — с соседними на два вверх и вниз.
+ */
+export function sameFloor(ours: number, theirs: number | null): boolean {
+  if (theirs === null) return false;
+  if (ours === 1 || theirs === 1) return ours === theirs;
+  return Math.abs(ours - theirs) <= 2;
+}
+
+/** Во сколько раз цена за метр может отличаться от середины выборки. */
+const ABSURD = 4;
+
+/**
+ * Убрать опечатки: «квартира за 107 долларов», «203 доллара за метр».
+ *
+ * Медиану они почти не двигают, но стоят первыми в списке, который агент
+ * показывает собственнику, — и обесценивают весь список.
+ */
+export function withoutAbsurd(comparables: Comparable[]): Comparable[] {
+  if (comparables.length < MIN_COMPARABLES) return comparables;
+  const mid = median(comparables.filter((c) => c.area > 0).map((c) => c.priceMinor / c.area));
+  if (!(mid > 0)) return comparables;
+  return comparables.filter((c) => {
+    const per = c.priceMinor / c.area;
+    return per >= mid / ABSURD && per <= mid * ABSURD;
+  });
+}
+
+/** Сколько объявлений показываем: дальше их никто не читает. */
+export const SHOWN = 50;
+
+/**
+ * Самые похожие из вошедших в счёт — для списка под оценкой.
+ *
+ * Считается по всем, показываются ближайшие: четыре с половиной тысячи
+ * строк — это девяносто запросов за историей цен, а доводом они не служат.
+ */
+export function closest(
+  used: Comparable[], area: number, rooms: number | null, floor: number | null,
+): Comparable[] {
+  if (used.length <= SHOWN) return used;
+  const far = (c: Comparable) => Math.abs(c.area - area) / area
+    + (rooms !== null && c.rooms !== rooms ? 0.5 : 0)
+    + (floor === null ? 0 : c.floor === null ? 0.3 : Math.min(Math.abs(c.floor - floor), 10) * 0.02);
+  return [...used].sort((a, b) => far(a) - far(b)).slice(0, SHOWN);
+}
+
 /** Медиана. */
 export function median(values: number[]): number {
   return quantile([...values].sort((a, b) => a - b), 0.5);
@@ -126,6 +184,7 @@ export function valuate(
   comparables: Comparable[],
   area: number,
   widening: Widening,
+  relaxed: string[] = [],
 ): Valuation | null {
   if (comparables.length < MIN_COMPARABLES || area <= 0) return null;
 
@@ -158,6 +217,7 @@ export function valuate(
       widening,
       areaFrom: areas[0],
       areaTo: areas[areas.length - 1],
+      relaxed,
     },
     used: comparables,
   };
