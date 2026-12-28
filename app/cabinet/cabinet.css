@@ -229,11 +229,13 @@ button.crm-nav-sep:hover { color: var(--accent); }
 .crm-nav-group[data-here='true'][data-open='false'] .crm-nav-sep {
   color: var(--fg);
 }
-.crm-nav-group[data-here='true'][data-open='false'] .crm-nav-sep::after {
+.crm-nav-group[data-here='true'][data-open='false'] .crm-nav-name::after {
   content: '';
-  width: 5px;
-  height: 5px;
-  margin-left: 2px;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  vertical-align: middle;
   border-radius: var(--r-full);
   background: var(--accent);
   flex: none;
@@ -2121,9 +2123,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .seg a:hover { color: var(--fg); }
 .seg a[aria-current='page'] { background: var(--panel); color: var(--fg); box-shadow: var(--sh-sm); }
 
-/* Воронка и «Требует внимания» — поровну: раньше слева стоял блок
-   комиссии и ему отдавали больше. */
-.dash-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
 .dash-kpi-label { color: var(--muted); font-size: 0.875rem; font-weight: 600; }
 
 /* Шкала плана: факт поверх прогноза, черта — план. Концы скруглены
@@ -2136,17 +2135,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .sw.forecast { background: var(--dash-forecast); }
 .sw.plan { width: 2px; height: 12px; border-radius: 1px; background: var(--fg); }
 
-.dash-attn ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.dash-attn li {
-  display: flex; align-items: flex-start; gap: 10px;
-  padding: 9px 10px; border-radius: var(--r-md); background: var(--sunk);
-}
-.dash-attn li svg { flex: none; margin-top: 2px; }
-.dash-attn li.bad svg { color: var(--error-fg); }
-.dash-attn li.warn { color: inherit; background: var(--sunk); padding: 9px 10px; border-radius: var(--r-md); font-size: inherit; }
-.dash-attn li.warn svg { color: var(--warn-fg); }
-.dash-attn a { color: var(--fg); text-decoration: none; }
-.dash-attn a:hover { text-decoration: underline; }
 .dash-calm { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok-fg); font-weight: 600; }
 
 /* auto-fit, а не четыре столбца: плиток стало пять («Новые звонки»),
@@ -2164,7 +2152,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-delta.up { color: var(--ok-fg); }
 .dash-delta.down { color: var(--error-fg); }
 
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .dash-empty { margin: 0; }
 .dash .head .dash-legend { margin-bottom: 12px; }
 
@@ -2212,7 +2200,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-table td.warn { background: none; padding: 8px 6px; color: var(--warn-fg); font-weight: 600; }
 
 @media (max-width: 1100px) {
-  .dash-top, .dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .dash-kpis { gap: 10px; }
@@ -2820,28 +2808,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    ═══════════════════════════════════════════════════════════════════ */
 
 /* Карточка занимает свою высоту, а не высоту соседа. */
-.dash-top, .dash-grid { align-items: start; }
-/* Правая колонка — две карточки стопкой: воронка и источники. */
-.dash-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-
-/* Строка «Требует внимания» — своей рамкой. Это список дел, каждое из
-   которых ведёт в свой раздел, и его границы должны быть видны. */
-.dash-attn li {
-  border: 1px solid color-mix(in srgb, var(--fg) 22%, transparent);
-  background: var(--panel);
-}
-.dash-attn li:hover { border-color: var(--line-ink); background: var(--sunk); }
-/* Беда и срок различаются рамкой, а не заливкой. Залитые строки
-   забирали внимание всем прямоугольником — а на дашборде взгляд должен
-   ловить, где цвет, и читать, что написано. Цветной контур показывает
-   род строки так же ясно и не спорит с текстом.
-
-   Заливка остаётся только под курсором: тогда понятно, какая строка
-   сейчас под рукой. */
-.dash-attn li.bad { border-color: color-mix(in srgb, var(--c-rose) 70%, transparent); }
-.dash-attn li.warn { border-color: color-mix(in srgb, var(--c-amber) 75%, transparent); }
-.dash-attn li.bad:hover { background: var(--c-rose-bg); border-color: var(--c-rose); }
-.dash-attn li.warn:hover { background: var(--c-amber-bg); border-color: var(--c-amber); }
+.dash-grid { align-items: start; }
 
 /* Таблицы дашборда: заголовок отбит плотной линией, строки — своей. */
 .dash-table th, .dash-table td {
@@ -2924,21 +2891,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    столько же внимания, в сто раз меньше краски. */
 
 /* Шкала тоньше и в рамке: это полоса-показатель, а не поле ввода. */
-
-/* ── 2. Важность — полосой слева ─────────────────────────
-   Контур целиком в цвете спорил с текстом, заливка забирала строку
-   целиком. Полоса в три пикселя кодирует важность на краю, где её
-   ловит боковое зрение, и оставляет текст на белом. */
-.dash-attn li {
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--c-steel);
-  background: var(--panel);
-}
-/* Порядок важен: border-color — сокращение, и после border-left-color
-   оно затирает полосу. Сначала все четыре стороны, потом левая. */
-.dash-attn li.bad { border-color: var(--line); background: var(--panel); border-left-color: var(--c-rose); }
-.dash-attn li.warn { border-color: var(--line); background: var(--panel); border-left-color: var(--c-amber); }
-.dash-attn li:hover { background: var(--sunk); border-color: var(--line-ink); }
 
 /* ── 3. Размеры показателей ──────────────────────────────── */
 .dash-kpi-value { font-size: 1.875rem; }
@@ -3621,104 +3573,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-table-cells tbody th a:hover { text-decoration: underline; }
 .dash-table-cells { min-width: 560px; }
 
-/* ═══════════════════════════════════════════════════════════════════
-   ПОЛОСА ЗНАЧКОВ
-
-   На широком экране меню свёрнуто до полосы в 68 px: по значку на
-   раздел. Полное меню выезжает поверх страницы по наведению или фокусу
-   и ничего под собой не сдвигает — колонка в сетке остаётся узкой, а
-   сам сайдбар просто становится шире своей колонки.
-
-   Раскрытие — на :hover и :focus-within, без скрипта: клавиша Tab,
-   зайдя в меню, раскрывает его так же, как курсор. Свёрнутые пункты
-   убраны через display: none, поэтому Tab по невидимому не ходит: он
-   встаёт на значок раздела, меню раскрывается, и следующий Tab уже
-   идёт по видимым пунктам.
-
-   Закреплённое меню (data-pinned='true') — прежнее, ни одно правило
-   ниже его не касается. Телефон (до 900 px) тоже: там своё меню.
-   ═══════════════════════════════════════════════════════════════════ */
-.crm-pin, .crm-nav-gicon { display: none; }
-.crm-pin {
-  width: 32px; height: 32px; flex: none;
-  align-items: center; justify-content: center;
-  border: 0; border-radius: var(--r-md);
-  background: none; color: var(--muted); cursor: pointer;
-}
-.crm-pin:hover { background: var(--crm-link-hover-bg); color: var(--fg); }
-.crm-pin[aria-pressed='true'] { color: var(--accent); }
-
-@media (min-width: 901px) {
-  .crm-pin { display: inline-flex; }
-  .crm-shell { --crm-rail-w: 68px; }
-  .crm-shell:has(> .crm-sidebar[data-pinned='false']) {
-    grid-template-columns: var(--crm-rail-w) minmax(0, 1fr);
-  }
-
-  /* Раскрытое по наведению: шире колонки, поверх страницы. Задержка в
-     80 мс — чтобы меню не выстреливало, когда курсор просто проходит
-     вдоль левого края к кнопке «назад» в браузере. */
-  .crm-sidebar[data-pinned='false'] {
-    z-index: 30;
-    width: var(--crm-side-w);
-    overflow-x: hidden;
-    white-space: nowrap;
-    box-shadow: var(--sh-lg);
-    transition: width .16s ease .08s, box-shadow .16s ease .08s;
-  }
-  .crm-sidebar[data-pinned='false'] .crm-me { white-space: normal; }
-  /* Пока меню выезжает, его содержимое уже стоит в полную ширину и
-     просто открывается из-под края. Иначе на время движения всё внутри
-     перевёрстывалось под узкую колонку, и имя в подвале на долю секунды
-     складывалось по букве в строку. */
-  .crm-sidebar[data-pinned='false']:is(:hover, :focus-within) > * {
-    min-width: calc(var(--crm-side-w) - 1px);
-  }
-
-  /* Свёрнутое: ни наведения, ни фокуса внутри. */
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) {
-    width: var(--crm-rail-w);
-    box-shadow: none;
-  }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) :is(
-    .crm-nav-items, .crm-nav-chevron, .crm-link > span, .crm-nav-sep > span,
-    .crm-link-out, .crm-side-foot .tag, .crm-side-foot form, .crm-pin) {
-    display: none;
-  }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-gicon { display: block; }
-
-  /* Логотип — те же файлы; от надписи остаётся знак: картинка не
-     сжимается, а обрезается по ширине знака. */
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-side-head {
-    justify-content: center; padding-left: 0; padding-right: 0;
-  }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-side-head .brand {
-    width: 27px; overflow: hidden;
-  }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-side-head .brand img { max-width: none; }
-
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) :is(.crm-nav, .crm-side-foot) {
-    padding-left: 12px; padding-right: 12px; gap: 4px; align-items: center;
-  }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-group { align-items: center; }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) :is(.crm-link, button.crm-nav-sep) {
-    width: 44px; height: 44px; margin: 0; padding: 0;
-    justify-content: center; border-radius: var(--r-md);
-  }
-  /* Раздел, в котором стоим, отмечен так же, как активный пункт: когда
-     пунктов не видно, след того, где находишься, держит значок раздела. */
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-group[data-here='true'] > .crm-nav-sep {
-    background: var(--crm-link-active-bg);
-    color: var(--crm-link-active-fg);
-    box-shadow: inset 3px 0 0 var(--accent);
-  }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-group[data-here='true'] > .crm-nav-sep svg { color: var(--accent); }
-  .crm-sidebar[data-pinned='false']:not(:hover):not(:focus-within) .crm-nav-sep::after { display: none; }
-}
-@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
-  .crm-sidebar[data-pinned='false'] { transition: none; }
-}
-
 /* ── Сводка дашборда ведёт в разделы ──────────────────────
    Плитка и строка воронки — ссылки целиком: число само по себе тупик,
    за ним всегда хотят увидеть записи. Вид у них прежний, меняется
@@ -3754,7 +3608,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @media (pointer: coarse), (max-width: 760px) {
   .crm-content a.dash-funnel-go { min-height: 40px; }
   .dash-funnel:has(.dash-funnel-go) { gap: 2px; }
-  .dash-col .dash-table tbody th a { display: flex; align-items: center; min-height: 40px; }
 }
 
 /* КАРТОЧКА ОБЪЕКТА, мелочи.
@@ -4034,4 +3887,237 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .inbox-tabs + .bulk-bar .bulk-all { flex-basis: 100%; }
   .inbox-tabs + .bulk-bar select { flex: 1 1 0; min-width: 0; }
   .inbox-tabs + .bulk-bar .btn { flex: 0 0 auto; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   МЕНЮ: ЗНАЧОК СВОЕГО ЦВЕТА
+
+   Одна деталь на всё меню и весь дашборд — .nav-mark, значок в цветной
+   плашке. Цвет берётся у ближайшего data-hue и у раздела всегда один:
+   воронка синяя, входящее янтарное, работа зелёная. Раздел узнаётся по
+   цвету и силуэту раньше, чем прочтётся подпись.
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-shell [data-hue='steel']  { --hue: var(--c-steel);  --hue-bg: var(--c-steel-bg); }
+.crm-shell [data-hue='blue']   { --hue: var(--c-blue);   --hue-bg: var(--c-blue-bg); }
+.crm-shell [data-hue='cyan']   { --hue: var(--c-cyan);   --hue-bg: var(--c-cyan-bg); }
+.crm-shell [data-hue='violet'] { --hue: var(--c-violet); --hue-bg: var(--c-violet-bg); }
+.crm-shell [data-hue='amber']  { --hue: var(--c-amber);  --hue-bg: var(--c-amber-bg); }
+.crm-shell [data-hue='green']  { --hue: var(--c-green);  --hue-bg: var(--c-green-bg); }
+.crm-shell [data-hue='rose']   { --hue: var(--c-rose);   --hue-bg: var(--c-rose-bg); }
+.nav-mark {
+  position: relative; flex: none;
+  display: inline-grid; place-items: center;
+  width: 42px; height: 42px; border-radius: 13px;
+  color: var(--hue, var(--muted)); background: var(--hue-bg, var(--sunk));
+}
+.nav-badge {
+  min-width: 22px; height: 22px; padding: 0 6px;
+  display: inline-grid; place-items: center;
+  border-radius: var(--r-full);
+  background: var(--accent); color: var(--accent-fg);
+  font-size: 0.75rem; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.nav-mark > .nav-badge { position: absolute; top: -7px; right: -11px; box-shadow: 0 0 0 2px var(--panel); }
+
+/* ── Полоса разделов: широкий экран, меню не закреплено ── */
+.crm-rail { display: none; }
+@media (min-width: 901px) {
+  .crm-shell { --crm-rail-w: 7.25rem; }
+  .crm-shell:has(> .crm-rail[data-off='false']) { grid-template-columns: var(--crm-rail-w) minmax(0, 1fr); }
+  .crm-shell:has(> .crm-rail[data-off='false']) > .crm-sidebar { display: none; }
+  /* overflow не ставим: карточка раздела выходит за край полосы, и любая
+     обрезка спрятала бы её целиком. Низкий экран — см. ниже. */
+  .crm-rail[data-off='false'] {
+    position: sticky; top: 0; z-index: 30; align-self: start;
+    height: 100vh; padding: 16px 8px 12px;
+    display: flex; flex-direction: column; gap: 14px;
+    background: var(--panel); border-right: 1px solid var(--line);
+  }
+}
+/* Логотип — тот же файл: надпись обрезана, остаётся знак. */
+.rail-logo { display: block; flex: none; align-self: center; width: 36px; height: 40px; padding: 0; overflow: hidden; }
+.rail-logo img { height: 40px; width: auto; max-width: none; }
+.rail-nav, .rail-foot { display: flex; flex-direction: column; gap: 4px; }
+.rail-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.rail-item { position: relative; }
+.crm-shell .rail-tile {
+  width: 100%; padding: 9px 2px 8px; border: 0; border-radius: 18px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  background: none; color: var(--muted); box-shadow: none;
+  font: inherit; text-align: center; text-decoration: none; cursor: pointer;
+}
+.rail-name {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 0.875rem; font-weight: 600; line-height: 1.2;
+}
+.crm-shell .rail-tile:hover, .crm-shell .rail-tile[aria-expanded='true'] { background: var(--sunk); color: var(--fg); }
+.rail-item[data-here='true'] > .rail-tile { background: var(--hue-bg); color: var(--hue); }
+.crm-shell .rail-item[data-here='true'] > .rail-tile:hover { background: var(--hue-bg); color: var(--hue); }
+.rail-item[data-here='true'] > .rail-tile > .rail-name { font-weight: 800; }
+/* Где стоим — значок залит, а не только подкрашен: разница видна и тому,
+   кто цветов не различает. */
+.rail-item[data-here='true'] > .rail-tile > .nav-mark { background: var(--hue); color: var(--panel); }
+.rail-ava { font-size: 1.125rem; font-weight: 800; }
+
+/* Карточка раздела. Отступ слева внутри обёртки, а не снаружи: курсор
+   идёт по ней без разрыва, и карточка не гаснет на полпути. */
+.rail-fly { position: absolute; left: 100%; top: -8px; padding-left: 12px; z-index: 1; }
+.rail-item[data-up] > .rail-fly { top: auto; bottom: 0; }
+.rail-card {
+  width: 340px; padding: 14px 10px 10px; border: 1px solid var(--edge, var(--line)); border-radius: 22px;
+  background: var(--panel); box-shadow: 0 24px 48px -20px rgba(40, 34, 28, .45), var(--sh-md);
+  animation: rail-in .14s ease-out;
+}
+@keyframes rail-in { from { opacity: 0; transform: translateX(-6px); } }
+.rail-title { margin: 0; padding: 0 10px; font-size: 1.1875rem; font-weight: 800; letter-spacing: -.01em; }
+.rail-say { margin: 2px 0 0; padding: 0 10px; font-size: 0.875rem; font-weight: 600; color: var(--accent); }
+.rail-title + .rail-link, .rail-say + .rail-link { margin-top: 8px; }
+.crm-shell .rail-link, .crm-shell .rail-card form button.ghost {
+  width: 100%; padding: 8px 10px; border: 0; border-radius: 14px;
+  display: flex; align-items: center; gap: 12px;
+  background: none; color: var(--fg); box-shadow: none;
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+}
+.rail-link b { display: block; font-size: 1rem; font-weight: 700; line-height: 1.3; }
+.rail-link small { display: block; margin-top: 1px; font-size: 0.8125rem; line-height: 1.35; color: var(--muted); }
+.crm-shell .rail-link:hover, .crm-shell .rail-card form button.ghost:hover { background: var(--sunk); }
+.crm-shell .rail-link[aria-current='page'] { background: var(--hue-bg); }
+.rail-link[aria-current='page'] > .nav-mark { background: var(--hue); color: var(--panel); }
+.rail-card form { margin: 6px 0 0; padding-top: 6px; border-top: 1px solid var(--line); }
+.crm-shell .rail-card form button.ghost { min-height: 44px; font-weight: 600; }
+
+/* Низкий экран: плитки ниже, у пунктов нет пояснений. Прокрутки у полосы
+   нет, поэтому все разделы обязаны поместиться. */
+@media (max-height: 820px) {
+  .crm-rail { gap: 8px; }
+  .crm-shell .rail-tile { padding: 6px 2px 5px; gap: 3px; }
+  .rail-tile .nav-mark { width: 36px; height: 36px; border-radius: 11px; }
+  .rail-tile .nav-mark > svg { width: 22px; height: 22px; }
+  .rail-nav, .rail-foot { gap: 2px; }
+  .rail-link small { display: none; }
+}
+@media (max-height: 660px) {
+  .crm-rail[data-off='false'] { padding-block: 8px; }
+  .rail-tile .nav-mark { width: 30px; height: 30px; }
+  .rail-tile .nav-mark > svg { width: 19px; height: 19px; }
+  .rail-name { font-size: 0.8125rem; }
+  .rail-foot { padding-top: 4px; }
+  .crm-shell .rail-tile { padding-block: 4px 3px; }
+  .crm-shell .rail-link { padding-block: 4px; }
+  .rail-link .nav-mark { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .rail-card { animation: none; } }
+
+/* ── Меню списком: закреплённое и на телефоне ── */
+.crm-pin { display: none; }
+@media (min-width: 901px) {
+  .crm-shell { --crm-side-w: 18.5rem; }
+  .crm-pin {
+    width: 36px; height: 36px; padding: 0; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 0; border-radius: var(--r-md); background: none; color: var(--muted); cursor: pointer;
+  }
+  .crm-pin:hover { background: var(--crm-link-hover-bg); color: var(--fg); }
+}
+@media (max-width: 900px) { .crm-sidebar { width: min(320px, 88vw); } }
+.crm-sidebar .nav-mark { width: 36px; height: 36px; border-radius: 11px; }
+.crm-shell button.crm-nav-sep {
+  margin: 6px 0 0; padding: 6px 8px; gap: 12px; border-radius: 14px;
+  font-size: 1.0625rem; color: var(--fg);
+}
+.crm-shell button.crm-nav-sep:hover { background: var(--crm-link-hover-bg); color: var(--fg); }
+.crm-nav-chevron { margin-left: auto; color: var(--muted); }
+.crm-nav-sep > .nav-badge { margin-left: auto; }
+.crm-nav-sep > .nav-badge + .crm-nav-chevron { margin-left: 0; }
+.crm-nav-items { margin-left: 25px; padding-left: 10px; border-left-color: color-mix(in srgb, var(--hue) 35%, transparent); }
+.crm-sidebar .crm-link { font-size: 1.0625rem; gap: 12px; }
+.crm-nav-items .crm-link svg { color: var(--hue); }
+.crm-nav-group .crm-link[aria-current='page'] { background: var(--hue-bg); box-shadow: none; }
+.crm-nav-group .crm-link[aria-current='page'] svg { color: var(--hue); }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ДАШБОРД: КРУПНЫЕ КАРТОЧКИ СО ЗНАЧКАМИ
+   ═══════════════════════════════════════════════════════════════════ */
+.crm-content .dash .card { padding: 22px 24px; }
+.crm-content .dash .head h2 { font-size: 1.25rem; letter-spacing: -.01em; }
+.dash-kpi { gap: 10px; }
+.dash-kpi-label { display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 0.9375rem; line-height: 1.25; color: var(--fg); }
+.dash-kpi-value { font-size: 2.25rem; line-height: 1.1; }
+.dash-delta { font-size: 0.875rem; }
+.dash-kpi .dash-spark polyline { stroke: var(--hue); }
+.dash-kpi .dash-spark circle { fill: var(--hue); }
+.dash-kpi .dash-spark-fill { fill: color-mix(in srgb, var(--hue) 14%, transparent); }
+
+/* Ширину меряем у колонки сводки, а не у окна: рядом может стоять
+   колонка задач, а может и не стоять. */
+.dash-main { container-type: inline-size; }
+.dash-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.dash-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; }
+.today ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.crm-content a.today-row {
+  display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 14px;
+  border: 1px solid var(--edge, var(--line)); border-radius: 18px;
+  background: var(--panel); color: var(--fg); text-decoration: none;
+}
+.crm-content a.today-row:hover { border-color: var(--hue); background: var(--hue-bg); }
+.today-text { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; }
+.today-chip {
+  flex: none; padding: 4px 11px; border-radius: var(--r-full);
+  background: var(--hue-bg); color: var(--hue); font-size: 0.8125rem; font-weight: 700;
+}
+.crm-content a.today-row:hover .today-chip { background: var(--panel); }
+.today-go { flex: none; color: var(--muted); }
+.dash-calm { font-size: 1.0625rem; }
+
+.dial-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: center; }
+.dial svg:not(.dial-sky) { width: 100%; max-width: 360px; height: auto; }
+.dial-ring { fill: none; stroke: var(--line); }
+.dial-none { fill: var(--edge, var(--line)); }
+.dial-taken { fill: var(--c-blue); background: var(--c-blue); }
+.dial-missed { fill: var(--c-rose); background: var(--c-rose); }
+.dial-out { fill: var(--c-cyan); background: var(--c-cyan); opacity: .55; }
+.dial g:hover > path { opacity: .7; }
+.dial text { text-anchor: middle; font-variant-numeric: tabular-nums; }
+.dial-hour { fill: var(--muted); font-size: 13px; font-weight: 600; dominant-baseline: central; }
+.dial-sky { color: var(--muted); }
+.dial-n { fill: var(--fg); font-size: 46px; font-weight: 800; letter-spacing: -.02em; }
+.dial-t { fill: var(--muted); font-size: 14px; font-weight: 600; }
+.dial-side { width: 100%; }
+.crm-content .dial-legend { display: flex; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; justify-content: center; gap: 6px 18px; font-size: 0.875rem; color: var(--muted); }
+.dial-legend li { display: inline-flex; align-items: center; gap: 7px; }
+.dial-legend i { width: 11px; height: 11px; border-radius: 50%; }
+.dial-legend b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.dial-say { margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--sunk); text-align: center; line-height: 1.45; }
+
+.crm-content .sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.crm-content a.source {
+  display: flex; align-items: center; gap: 14px; margin: 0 -10px; padding: 8px 10px;
+  border-radius: 14px; color: inherit; text-decoration: none;
+}
+.crm-content a.source:hover { background: var(--sunk); }
+.source-main { flex: 1; min-width: 0; }
+.source-line { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+.source-line b { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.source-track { display: block; height: 10px; margin-top: 5px; border-radius: var(--r-full); background: var(--sunk); overflow: hidden; }
+.source-track > span { display: block; height: 100%; border-radius: inherit; background: var(--hue); }
+.source small { color: var(--muted); }
+
+.crm-content a.dash-funnel-go { font-size: 1rem; min-height: 40px; }
+.dash-funnel-track { height: 18px; }
+.dash-funnel-n { font-size: 1.0625rem; }
+
+/* Узкому столбцу метка не нужна: важность уже видна по значку и цвету,
+   а текст без неё занимает две строки вместо пяти. */
+@container (max-width: 520px) { .today-chip { display: none; } }
+@container (min-width: 780px) {
+  .dash-cols { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .crm-content .dash .card { padding: 16px; }
+  .dash-kpi-value { font-size: 1.75rem; }
+  .dash-kpi .nav-mark { width: 36px; height: 36px; }
+  .dash-kpi-label { gap: 9px; font-size: 0.875rem; }
+  .crm-content a.today-row { gap: 11px; padding: 10px 12px; }
+  .crm-content a.dash-funnel-go { font-size: 0.9375rem; grid-template-columns: 8.6em minmax(0, 1fr) 4.5em; }
 }
