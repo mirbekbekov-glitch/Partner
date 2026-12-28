@@ -2,6 +2,7 @@ import { NO_SHARE } from '@/lib/object-status';
 import { partnerZero } from '@/lib/partner-label';
 import { whenDate } from '@/lib/when';
 import Link from 'next/link';
+import { HOUSE_GAP_SHORT } from '@/lib/house-gap';
 import { usdRate } from '@/lib/db/fx';
 import { KIND_FILTER } from '@/lib/request-labels';
 import { objectQuery } from '@/lib/object-query';
@@ -76,6 +77,7 @@ export default async function ObjectsList({
   let error: string | null = null;
   let tally: Awaited<ReturnType<typeof objectTally>> | null = null;
   let staleCount = 0;
+  let houseCount = 0;
   // Пересчёт должен быть виден: человек вправе знать, по какому курсу
   // и на какое число сведён порядок.
   const rate = await usdRate().catch(() => null);
@@ -88,7 +90,7 @@ export default async function ObjectsList({
   try {
     // Сводка идёт рядом со списком, а не после него: это два запроса,
     // и последовательно они дали бы два круга до первой отрисовки.
-    const [listed, counted, stale] = await Promise.all([
+    const [listed, counted, stale, house] = await Promise.all([
       objectList({ ...picked, sort: f.sort, dir: f.dir, page: f.page }),
       // Упавшая сводка не должна уносить список: она вторым слоем.
       objectTally(picked).catch(() => null),
@@ -97,11 +99,14 @@ export default async function ObjectsList({
       // сужении поиска оно не должно.
       objectList({ view: 'active', stale: true, perPage: 1 })
         .then((p) => p.total).catch(() => 0),
+      objectList({ view: 'all', house: true, perPage: 1 })
+        .then((p) => p.total).catch(() => 0),
     ]);
     rows = listed.rows;
     total = listed.total;
     tally = counted;
     staleCount = stale;
+    houseCount = house;
   } catch (e) {
     error = e instanceof Error ? e.message : 'Не удалось загрузить объекты.';
   }
@@ -141,6 +146,18 @@ export default async function ObjectsList({
             {' — '}<b className="mono">{staleCount}</b>
           </Link>
           {f.stale ? <> · <Link href={BASE}>показать все</Link></> : null}
+        </p>
+      ) : null}
+
+      {/* Объект сдали и сняли с площадки, а у нас он ещё на сайте — или
+          наоборот. Сверяет расписание, решает агент. */}
+      {houseCount > 0 || f.house ? (
+        <p className={f.house ? 'stale-note on' : 'stale-note'}>
+          <Link href={`${BASE}?house=1`}>
+            {f.house ? 'Показаны объекты, которые расходятся с house.kg' : 'Расходятся с house.kg'}
+            {' — '}<b className="mono">{houseCount}</b>
+          </Link>
+          {f.house ? <> · <Link href={BASE}>показать все</Link></> : null}
         </p>
       ) : null}
 
@@ -212,9 +229,10 @@ export default async function ObjectsList({
         {/* «Давно не подтверждали» приходит ссылкой над списком. Поля у
             него нет, но отбор внутри него терять его не должен. */}
         {f.stale ? <input type="hidden" name="stale" value="1" /> : null}
+        {f.house ? <input type="hidden" name="house" value="1" /> : null}
         {f.deal || f.state || f.zone || f.q || f.src || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null || f.kind || f.stale ? (
+          || f.rooms != null || f.kind || f.stale || f.house ? (
           <Link href="/cabinet/objects" className="key reset">сбросить</Link>
         ) : null}
         {/* ОСТАЛЬНОЕ СВЁРНУТО. Раньше сворачивалось всё, вместе с поиском,
@@ -461,7 +479,11 @@ export default async function ObjectsList({
                         не хватает, видно в title и на карточке: в строку
                         списка перечень не влезает, а оборванный на
                         половине слова хуже отсутствующего. */}
-                    {o.publication_state === 'published' && o.on_house ? (
+                    {o.house_gap ? (
+                      <span className="tbl-note">
+                        <span className="warn">{HOUSE_GAP_SHORT[o.house_gap]}</span>
+                      </span>
+                    ) : o.publication_state === 'published' && o.on_house ? (
                       <span className="tbl-note" title="Объявление привезено с house.kg: там оно уже стоит, и назад в выгрузку не идёт">
                         уже на house.kg
                       </span>

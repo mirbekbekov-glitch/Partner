@@ -14,6 +14,8 @@ import { resetCookies, setCookie } from './stubs/next-headers';
 
 import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
 import { withSecurity } from '@/lib/security-headers';
+import { offerOf, watchHouse } from '@/lib/market/house-watch';
+import { HOUSE_GAP } from '@/lib/house-gap';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
 import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
@@ -6625,6 +6627,88 @@ export default {
       listingVerdict(200, '<script type="application/ld+json">{"@type":'
         + '"RealEstateListing"}</script>') === 'live', 'разметка есть');
     check('несуществующий адрес — снято', listingVerdict(404, '') === 'gone', '404');
+    check('страница «Объявление неактивно» — тоже снято',
+      listingVerdict(200, '{"@type":"RealEstateListing","offers":{"availability":'
+        + '"https://schema.org/OutOfStock"}}') === 'gone');
+
+    // --- Сверка своих объектов с house.kg -----------------------------
+    {
+      const keepFetch = globalThis.fetch;
+      const watcher = await seedAgent(db, 'watcher');
+      const past = '2026-12-01T00:00:00.000Z';
+      const put = async (n: string, state: string, cents: number, cur: string, source: string | null = HOUSE_SOURCE) => {
+        const id = `hk-abc${n}-10${n}`;
+        await db.prepare(
+          `insert into objects (id, kind, deal_type, address, price_minor, currency, publication_state,
+                                published_at, actual_at, source, created_by_agent_id, created_at, updated_at)
+           values (?, 'flat', 'sale', 'Сверочная 1', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(id, cents, cur, state, past, past, source, watcher, past, past).run();
+        return id;
+      };
+      // Как на площадке: данные кусками, рядом чужое похожее с другой ценой.
+      const pageOf = (id: string, live: boolean, usd: number, kgs: number, cur: 1 | 2) => {
+        const own = id.slice(3);
+        const q = (t: string) => t.replace(/"/g, '\\"');
+        return `<script type="application/ld+json">{"@type":"RealEstateListing","offers":{"price":${kgs},`
+          + `"availability":"https://schema.org/${live ? 'InStock' : 'OutOfStock'}"}}</script>`
+          + '<script>self.__next_f.push([1,"' + q(`{"slug":"${own}","currency_id":${cur},"status":1,"pri`)
+          + '"])</script><script>self.__next_f.push([1,"'
+          + q(`ces":[{"id":1,"price":${kgs},"m2_price":1},{"id":2,"price":${usd},"m2_price":2}]},`
+            + '{"slug":"ffff-999","currency_id":1,"prices":[{"id":1,"price":5},{"id":2,"price":6}]}') + '"])</script>';
+      };
+      check('цена читается своя, а не похожего объявления, и валюта продавца',
+        JSON.stringify(offerOf(pageOf('hk-abc0-100', true, 260000, 22776000, 2), 'abc0-100'))
+          === '{"kgs":2277600000,"usd":26000000,"currency":"USD"}',
+        JSON.stringify(offerOf(pageOf('hk-abc0-100', true, 260000, 22776000, 2), 'abc0-100')));
+
+      const same = await put('1', 'published', 9_000_000, 'USD');
+      const off = await put('2', 'published', 9_000_000, 'USD');
+      const cheaper = await put('3', 'published', 8_900_000, 'USD');
+      const near = await put('4', 'published', 35_040_000, 'KGS');
+      const up = await put('5', 'withdrawn', 9_000_000, 'USD');
+      const mute = await put('6', 'published', 9_000_000, 'USD');
+      const own = await put('7', 'published', 9_000_000, 'USD', null);
+      const draft = await put('8', 'draft', 9_000_000, 'USD');
+      const pages: Record<string, string> = {
+        [same]: pageOf(same, true, 90000, 7884000, 2),
+        [off]: pageOf(off, false, 90000, 7884000, 2),
+        [cheaper]: pageOf(cheaper, true, 90000, 7884000, 2),
+        [near]: pageOf(near, true, 4000, 350640, 2),
+        [up]: pageOf(up, true, 90000, 7884000, 2),
+      };
+      const asked: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const id = `hk-${String(input).split('/').pop()}`;
+        asked.push(id);
+        return pages[id] ? new Response(pages[id]) : new Response('', { status: 503 });
+      }) as typeof fetch;
+      const seen = await watchHouse(100);
+      const again = await watchHouse(100);
+      globalThis.fetch = keepFetch;
+      check('сверяются опубликованные и снятые, черновики и заведённые у нас — нет',
+        [same, off, cheaper, near, up, mute].every((id) => asked.includes(id))
+        && !asked.includes(own) && !asked.includes(draft) && seen.asked === asked.length,
+        JSON.stringify([seen, asked]));
+      check('второй раз за сутки страницы не спрашиваются', again.asked === 0);
+
+      const gaps = async () => Object.fromEntries((await db.prepare(
+        `select o.id, ${HOUSE_GAP} as gap from objects o where o.address = 'Сверочная 1'`,
+      ).all<{ id: string; gap: string | null }>()).results.map((r) => [r.id, r.gap]));
+      const g = await gaps();
+      check('расхождение названо верно, пересчёт по курсу и молчание площадки — не расхождение',
+        g[same] === null && g[off] === 'off' && g[cheaper] === 'price' && g[near] === null
+        && g[up] === 'up' && g[mute] === null && g[draft] === null, JSON.stringify(g));
+      check('фильтр списка показывает ровно их',
+        (await objectList({ view: 'all', house: true, perPage: 200 })).rows
+          .filter((r) => r.address.startsWith('Сверочная')).map((r) => r.id).sort().join()
+          === [off, cheaper, up].sort().join());
+      await db.prepare('update objects set actual_at = ? where id = ?').bind(iso(), off).run();
+      check('агент подтвердил после снятия — больше не напоминаем', (await gaps())[off] === null);
+      await db.prepare("delete from objects where address = 'Сверочная 1'").run();
+      check('сверка уходит вместе с объектом',
+        (await db.prepare("select count(*) as n from house_checks where object_id like 'hk-abc%'")
+          .first<{ n: number }>())?.n === 0);
+    }
     check('чужая неполадка не ответ про объявление',
       listingVerdict(500, '') === 'unknown' && listingVerdict(403, '') === 'unknown',
       'пятисотый и 403 — неизвестность, а не удаление');
