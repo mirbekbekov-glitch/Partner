@@ -9,6 +9,7 @@ import { Invalid, NotFound } from './errors';
 import { plural } from '../plural';
 import { contactVisible } from './visibility';
 import { OPEN_STAGE_RU } from '../deal-stages';
+import { dayDial, type Dial } from '../day-dial';
 
 /**
  * Дашборд кабинета: сколько заработано, что будет, что горит.
@@ -158,6 +159,8 @@ export type Dashboard = {
   attention: Array<{ tone: 'bad' | 'warn'; text: string; href: string }>;
   funnel: Array<{ label: string; n: number }>;
   sources: Array<{ label: string; n: number; deals: number | null }>;
+  /** Звонки по часам суток за период. whose — чьи они на самом деле. */
+  dial: Dial & { whose: 'mine' | 'team' };
   nearest: DashDeal[];
   agents: Array<{ id: string; name: string; fee: number; closed: number; response: number | null }>;
 };
@@ -273,9 +276,9 @@ export async function dashboard(
           where q.created_at >= ?1`,
         bs[0].from,
       ),
-      all<{ started_at: string; agent_id: string | null }>(
-        `select started_at, agent_id from calls
-          where direction = 'in' and started_at >= ?1`,
+      all<{ started_at: string; agent_id: string | null; direction: string; answered: number }>(
+        `select started_at, agent_id, direction, answered from calls
+          where started_at >= ?1`,
         bs[0].from,
       ),
       /* Комиссия из воронки. Сделка отдельной сущностью у агентства не
@@ -419,9 +422,22 @@ export async function dashboard(
   }
   let callsCur = 0;
   for (const c of callRows) {
+    if (c.direction !== 'in') continue;
     if (!team && c.agent_id !== me) continue;
     if (idxOf(bs, c.started_at) === cur) callsCur += 1;
   }
+
+  /* Круг суток — звонки текущего периода по часам.
+     Администратор сам трубку может не брать: у него в «Моих» круг был бы
+     пустым всегда. Тогда показываем команду и говорим об этом на
+     карточке. Только администратору: агенту чужие звонки не видны. */
+  const nowCalls = callRows.filter((c) => idxOf(bs, c.started_at) === cur);
+  const myCalls = nowCalls.filter((c) => c.agent_id === me);
+  const dialTeam = team || (isAdmin && myCalls.length === 0);
+  const dial = {
+    ...dayDial(dialTeam ? nowCalls : myCalls),
+    whose: dialTeam ? 'team' as const : 'mine' as const,
+  };
   const startsBy = bs.map(() => 0);
   for (const d of dealStarts) { const i = idxOf(bs, d.created_at); if (i >= 0) startsBy[i] += 1; }
 
@@ -560,7 +576,7 @@ export async function dashboard(
 
   return {
     mode, period, isAdmin, periodLabel, fee, kpis, months,
-    attention: attention.slice(0, 6), funnel, sources, nearest, agents,
+    attention: attention.slice(0, 6), funnel, sources, dial, nearest, agents,
   };
 }
 
