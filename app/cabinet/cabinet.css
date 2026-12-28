@@ -3937,6 +3937,41 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
      полей занимала пол-экрана, и половина из них молчала. */
   .need-table td[data-zero] { display: none; }
 }
+/* СПИСОК ОБЪЕКТОВ. Первый столбец здесь снимок, а не название, и общая
+   нижняя граница первого столбца раздвигала его вдвое: таблица из десяти
+   столбцов уезжала вбок даже на широком экране. */
+@media (min-width: 761px) {
+  .obj-table :is(th, td).tbl-pic { width: 76px; min-width: 76px; }
+  .crm-content .obj-table :is(th, td) { padding-inline: 7px; }
+  .crm-content .obj-table thead th { font-size: .75rem; letter-spacing: .02em; }
+  .crm-content .obj-table { font-size: .9375rem; }
+  .obj-table td:nth-child(2) { min-width: 180px; }
+  .obj-table .num { font-family: inherit; font-variant-numeric: tabular-nums; }
+  .obj-table a.tbl-sub { white-space: nowrap; font-family: inherit; font-variant-numeric: tabular-nums; }
+  .obj-table .tbl-note { font-size: .8125rem; }
+  /* Перенос только между словами: имена и названия по слогам не рвём. */
+  .obj-table td { overflow-wrap: normal; word-break: normal; hyphens: none; }
+}
+/* Ноутбук: ещё немного плотнее, чтобы влезли все десять столбцов. */
+@media (min-width: 761px) and (max-width: 1500px) {
+  .crm-content .obj-table { font-size: .875rem; }
+  .crm-content .obj-table :is(th, td) { padding-inline: 5px; }
+  .crm-content .obj-table thead th { font-size: .6875rem; letter-spacing: 0; }
+  .crm-content .obj-table .tbl-sub { font-size: .8125rem; }
+  .crm-content .obj-table .tbl-note { font-size: .75rem; }
+  .obj-table td:nth-child(2) { min-width: 160px; }
+}
+
+/* 1280 — самый узкий ноутбук. Место под стрелку порядка держит только
+   столбец, по которому сортируют. */
+@media (min-width: 761px) and (max-width: 1300px) {
+  .crm-content .obj-table :is(th, td) { padding-inline: 4px; }
+  .obj-table :is(th, td).tbl-pic { width: 72px; min-width: 72px; }
+  .obj-table .th-arrow:empty { display: none; }
+  .obj-table td:nth-child(2) { min-width: 146px; }
+  .crm-content .obj-table .tbl-note .warn { padding-inline: 5px; }
+}
+
 /* Чего не хватает — тише условий, но своей строкой. */
 .board-gap { color: var(--muted); }
 

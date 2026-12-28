@@ -350,7 +350,7 @@ export default async function ObjectsList({
         </p>
       ) : (
         <div className="tbl-wrap">
-          <table className="tbl">
+          <table className="tbl obj-table">
             <thead>
               <tr>
                 {/* Снимок первым столбцом и без подписи: колонка узнаётся
@@ -459,8 +459,13 @@ export default async function ObjectsList({
                         {partnerZero(o.partner_rate, o.partner_amount) ? NO_SHARE
                           : o.partner_rate !== null
                           ? `партнёру ${String(o.partner_rate).replace('.', ',')}%`
-                          : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру: не указано'}
+                          : o.partner_fee_minor !== null ? 'партнёру' : 'партнёру:'}
                       </span>
+                      {' '}
+                      {o.partner_rate === null && o.partner_fee_minor === null
+                        && !partnerZero(o.partner_rate, o.partner_amount) ? (
+                        <span className="nowrap">не указано</span>
+                      ) : null}
                       {o.partner_amount !== null
                         && !partnerZero(o.partner_rate, o.partner_amount) ? (
                         <span className="nowrap">
@@ -482,15 +487,15 @@ export default async function ObjectsList({
                       </a>
                     ) : null}
                   </td>
-                  {/* nowrap: в 96 px «Айбек Мурзаев» переносился по слогам,
-                      а «частный агент» под ним — ещё раз, и строка таблицы
-                      раздувалась до четырёх строк текста из-за двух слов. */}
+                  {/* Фамилия и имя — по строке: одной строкой «Жумакадыров
+                      Дастан» забирал ширину у адреса. По слогам не рвётся,
+                      за это отвечает .obj-table в стилях. */}
                   {/* Имя БЕЗ отчества: колонка держала «Жумакадыров Дастан
                       Русланович» в одну строку и занимала 343 пикселя —
                       больше, чем адрес, — из-за чего таблица уезжала вбок
                       и собственника приходилось доставать прокруткой.
                       Отчество в списке не читают: нужно понять, кто ведёт. */}
-                  <td className="nowrap" data-l="Ведёт">
+                  <td data-l="Ведёт">
                     {o.responsible_name ? nameShort(o.responsible_name) : '—'}
                     <span className="tbl-sub">
                       {o.responsible_org_name ?? 'частный агент'}
