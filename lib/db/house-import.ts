@@ -4,6 +4,9 @@ import { auditStmt } from './audit';
 import { searchText } from './normalize';
 import { AGENCY_NAME } from '@/lib/agency';
 import { fetchSearchPage, parseListingPage } from '@/lib/market/house-kg';
+import { attrsOf } from '@/lib/market/house-attrs';
+import { zoneOfPlace } from '@/lib/market/bishkek-places';
+import { cityOf, regionOf as regionByCity } from '@/lib/geo';
 import { regionOf } from '@/lib/mhouse';
 
 /**
@@ -87,6 +90,7 @@ type OwnRow = {
   price_usd_minor: number | null;
   price_kgs_minor: number | null;
   rent_period: 'month' | 'day' | null;
+  place_code: number | null;
 };
 
 /**
@@ -136,7 +140,7 @@ export async function importOwnListings(): Promise<HouseImportReport> {
   const own = await all<OwnRow>(
     `select source_id, url, deal_type, kind, city, address,
             rooms, area, floor, floors_total,
-            price_usd_minor, price_kgs_minor, rent_period
+            price_usd_minor, price_kgs_minor, rent_period, place_code
        from market_listings
       where source = 'house.kg' and seller_name = ? and gone_at is null
       order by first_seen_at`,
@@ -201,19 +205,24 @@ export async function importOwnListings(): Promise<HouseImportReport> {
     const term = termOf(row);
     const at = now();
     const id = PREFIX + row.source_id;
+    const city = cityOf(row.city, row.address);
+    // Район — по коду места со страницы. Справочник бишкекский, поэтому
+    // у других городов поле остаётся пустым.
+    const zone = city === 'Бишкек'
+      ? zoneOfPlace(attrsOf(html).get(row.source_id)?.place ?? row.place_code) : null;
 
     await batch([
       stmt(
         `insert into objects (
-           id, kind, deal_type, address, city, rooms, area, floor, floors_total,
+           id, kind, deal_type, address, city, zone, rooms, area, floor, floors_total,
            price_minor, currency, photos, description,
            latitude, longitude, region, term_days_min, term_days_max,
            source, search_text,
            publication_state, published_at, actual_at,
            created_by_agent_id, created_at, updated_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                  'draft', null, ?, ?, ?, ?)`,
-        id, row.kind, row.deal_type, row.address, row.city,
+        id, row.kind, row.deal_type, row.address, city, zone,
         row.rooms, row.area, row.floor, row.floors_total,
         price, usd ? 'USD' : 'KGS',
         // Снимки остаются ссылками на хранилище площадки. Это НАШИ
@@ -227,9 +236,9 @@ export async function importOwnListings(): Promise<HouseImportReport> {
         // Регион выводится из города той же функцией, которой его читает
         // выгрузка. Не вывелся — остаётся пустым, и кабинет скажет об
         // этом строкой «не уйдёт на house.kg».
-        regionOf(row.city, null),
+        regionOf(city, null) ?? regionByCity(city),
         term.min, term.max,
-        HOUSE_SOURCE, searchText(row.address, row.city),
+        HOUSE_SOURCE, searchText(row.address, city, zone),
         at, agentId, at, at,
       ),
       // В журнале «система»: карточку завёл не агент, а расписание.
