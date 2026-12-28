@@ -26,11 +26,39 @@ export const maskPhones = (text: string): string =>
 /** Слова клиента. Пусто, если в тексте только номер и «входящий звонок». */
 export function clientWish(text: string, open: boolean): string {
   const t = text.trim();
-  if (CALL.test(bare(t))) return '';
+  // Список отдаёт закрытый текст уже без номера: «номер скрыт - Входящий
+  // звонок» — та же заглушка, что и с номером.
+  if (CALL.test(bare(t.replace(/номер скрыт/g, ' ')))) return '';
   return open ? t : maskPhones(t);
 }
 
 /** «Мирлан 0500565333» → «Мирлан»: номер и так стоит на кнопке звонка. */
 export function nameWithoutPhone(name: string): string {
   return bare(name) || name;
+}
+
+/**
+ * Чего не хватает подбору. Только четыре главных условия: по ним заявку
+ * находят фильтр и подбор, а «под что» и «срок» бывают не нужны вовсе, и
+ * напоминать о них было бы придиркой. Одно правило на карточку, доску и
+ * список.
+ */
+export function missingTerms(r: {
+  kinds?: string[] | null; zones?: string[] | null;
+  area_min: number | null; area_max: number | null;
+  budget_min: number | null; budget_max: number | null;
+}): string[] {
+  return [
+    r.kinds?.length ? '' : 'тип',
+    r.area_min != null || r.area_max != null ? '' : 'площадь',
+    r.budget_min != null || r.budget_max != null ? '' : 'бюджет',
+    r.zones?.length ? '' : 'район',
+  ].filter(Boolean);
+}
+
+/** Строкой: ничего не известно — одной фразой, а не перечнем из четырёх. */
+export function missingLine(r: Parameters<typeof missingTerms>[0]): string {
+  const gaps = missingTerms(r);
+  if (gaps.length === 0) return '';
+  return gaps.length === 4 ? 'условия не записаны' : `не хватает: ${gaps.join(', ')}`;
 }
