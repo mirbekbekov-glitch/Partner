@@ -3876,11 +3876,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    «Пожелания» забирали треть ширины, и кнопка уезжала за край. */
 .crm-content .late-line { margin: 0 0 12px; color: var(--error-fg); font-weight: 600; }
 .inbox-tabs b { font-weight: 700; }
-/* Два .crm-shell — чтобы пересилить выпуклый стиль: выбранная вкладка
-   здесь фирменная красная. */
-.crm-shell.crm-shell .crm-content .inbox-tabs .chip[aria-current] {
-  color: var(--accent); border-color: var(--accent); background: var(--panel);
-}
 /* Не ссылка — не синим: по названию заявки пробовали щёлкать. */
 .crm-content .inbox-table .tbl-main { color: var(--fg); }
 .inbox-terms { display: block; margin-top: 2px; }
