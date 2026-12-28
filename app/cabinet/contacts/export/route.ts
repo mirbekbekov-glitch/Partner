@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   try {
     const page = await contactList(
       f.q, f.sort, f.dir, 1, role, EXPORT_LIMIT,
+      { mine: f.src === 'me', open: f.open },
     );
 
     const refused = tooLong(page);

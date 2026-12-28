@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
-import { GAP_FILTER, PAGE_SIZE, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import { GAP_FILTER, PAGE_SIZE, pageHref, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { hiddenPicks } from '@/lib/filter-words';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
@@ -109,7 +109,10 @@ export default async function RequirementsList({
 
       {/* noValidate: браузер не отправит форму с негодным числом в свёрнутой
           части и не скажет почему. Негодное число отбросит parseFilters. */}
-      <form className="filters need-filters" method="get" noValidate>
+      {/* key: «сбросить» меняет адрес без перезагрузки, а выбранное в списках
+          браузер держит сам. Без новой формы следующий «Фильтр» молча
+          применял старые условия. */}
+      <form key={pageHref('', f, 1)} className="filters need-filters" method="get" noValidate>
         {/* Одно поле на всё, что словами: имя клиента, номер телефона,
             текст заявки. Раньше оно звалось «текст требований» и искало
             только в нём — по имени клиента не находило ничего, и
