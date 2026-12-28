@@ -4528,3 +4528,13 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .sitter .glow { stroke-opacity: .2; }
 .sitter .seat { stroke: var(--rest-seat); }
 .sitter .rf-band { stroke: #FF8FB8; }
+
+/* Яблоко над головой: «Алма быш, оозума түш». */
+.race-bench .sitter { width: 50px; height: 75px; }
+.sitter .st-twig { stroke: #8A6A45; stroke-width: 2.6; }
+.sitter .st-leaf { fill: #4E9F3D; stroke: none; }
+.sitter .st-red { fill: #E0242E; stroke: none; }
+.sitter .st-shine { stroke: #FFC2C2; stroke-width: 2.2; }
+.st-apple { transform-origin: 56px -23px; animation: st-apple 2.6s ease-in-out infinite alternate; }
+@keyframes st-apple { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@media (prefers-reduced-motion: reduce) { .st-apple { animation: none !important; } }

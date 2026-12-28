@@ -182,16 +182,27 @@ function RunnerFigure({ nitro }: { nitro: boolean }) {
 function SitterFigure() {
   const line = (d: string) => <><path className="glow" d={d} /><path d={d} /></>;
   return (
-    <svg className="sitter" viewBox="0 0 76 84" width="76" height="84" aria-hidden>
+    <svg className="sitter" viewBox="0 -30 76 114" width="76" height="114" aria-hidden>
+      {/* «Алма быш, оозума түш»: сидит и ждёт, когда яблоко созреет и само
+          упадёт в рот. Поэтому голова запрокинута к ветке. */}
+      <path className="st-twig" d="M78 -27Q66 -30 56 -23" />
+      <path className="st-leaf" d="M66 -28Q70 -19 61 -17Q59 -24 66 -28Z" />
+      <g className="st-apple">
+        <path className="st-twig" d="M56 -23L55 -15" />
+        <path className="st-red" d="M55 -14C50 -18 43 -15 44 -8C45 -1 50 2 55 0C60 2 65 -1 66 -8C67 -15 60 -18 55 -14Z" />
+        <path className="st-shine" d="M48 -10Q48 -6 50 -4" />
+      </g>
       <path className="seat" d="M6 58H70M14 58V80M62 58V80" />
       {line('M32 52H50V72H57')}
       {line('M32 52L48 54')}
       <g className="st-body">
         {line('M35 30L32 52')}
         {line('M35 34L40 46L50 49')}
-        <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
-        <path className="rf-face" d="M42 17h4M42 22.5h3" />
-        <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
+        <g transform="rotate(-38 38 17)">
+          <circle className="glow" cx="38" cy="17" r="11" /><circle cx="38" cy="17" r="11" />
+          <path className="rf-face" d="M42 17h4M42 22.5h3" />
+          <path className="rf-band" d="M28 13Q38 9 48 13M28 13Q23 17 24 24M28 13Q26 18 28 23" />
+        </g>
       </g>
       <g className="st-leg">{line('M48 54L46 73L53 74')}</g>
     </svg>
