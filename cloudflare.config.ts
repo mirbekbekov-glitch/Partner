@@ -25,7 +25,11 @@ export default defineConfig({
     assets: {
       htmlHandling: 'none',
       notFoundHandling: 'none',
-      runWorkerFirst: ['/*', '!/_next/static/*', '!/*/_next/static/*'],
+      // Статика тоже идёт через Worker, а не мимо него. Мимо — правило
+      // «хранить год» ставилось и на ответ «файла нет»: кто открыл сайт в
+      // секунды выкладки, оставался без стилей, и перезагрузка не
+      // помогала. Ответ чинит worker/index.ts (assetReply).
+      runWorkerFirst: ['/*', '!/*/_next/static/*'],
     },
 
     // Журналы. Без них рассылка по расписанию — чёрный ящик: сработала она
