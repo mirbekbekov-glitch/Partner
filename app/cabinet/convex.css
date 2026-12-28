@@ -186,9 +186,17 @@
   color: var(--cx-ok-fg); border-color: var(--cx-ok-b);
   background: linear-gradient(180deg, var(--cx-ok-a), var(--cx-ok-b));
 }
-.crm-shell.crm-shell .crm-content :is(.tag[data-tone='warn'], .statusline > .warn) {
+.crm-shell.crm-shell .crm-content .tag[data-tone='warn'] {
   color: var(--cx-wait-fg); border-color: var(--cx-wait-b);
   background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b));
+}
+
+/* «Обратите внимание» — белая плашка с красной точкой. Песочных на
+   карточке объекта набиралось по три подряд, и глаз переставал их
+   различать. */
+.crm-shell.crm-shell .crm-content .statusline > .warn {
+  color: var(--fg); border-color: var(--edge);
+  background: linear-gradient(180deg, var(--cx-up-a), var(--cx-btn-b));
 }
 
 /* ── Путь по стадиям: пройденное поднято и зелёное, текущее ярче всех,
@@ -261,10 +269,15 @@
 /* ── Таблицы ── */
 .crm-shell.crm-shell .crm-content .tbl thead th { background: var(--sunk); }
 .crm-shell.crm-shell .crm-content .tbl-thumb { border-radius: 12px; box-shadow: var(--cx-key); }
-.crm-shell.crm-shell .crm-content .tbl .warn {
-  border-radius: 999px;
-  color: var(--cx-wait-fg);
-  background: color-mix(in srgb, var(--cx-wait-a) 75%, #fff);
+/* Пометка в строке — точкой, без плашки: в списке объектов их по две на
+   строку, и таблица пестрела песочным. */
+.crm-shell.crm-shell .crm-content .tbl span.warn {
+  padding-inline: 0;
+  color: var(--fg); background: none;
+}
+.crm-shell.crm-shell .crm-content .tbl span.warn::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px;
+  border-radius: 50%; background: var(--accent); vertical-align: middle;
 }
 
 /* ── Вкладки воронок: тот же жёлоб, что у переключателя ленты ── */
