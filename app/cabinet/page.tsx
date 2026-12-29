@@ -1,4 +1,4 @@
-import { when } from '@/lib/when';
+import { TIME_ZONE, when } from '@/lib/when';
 import { plural } from '@/lib/plural';
 import Link from 'next/link';
 import { Database, History, LineChart, Users } from 'lucide-react';
@@ -21,6 +21,10 @@ import { DigestRow } from './DigestRow';
 
 export const metadata = { title: 'Дашборд' };
 
+const dayName = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long',
+});
+
 const LEAD_STATUS_RU: Record<string, string> = {
   new: 'новая', in_work: 'в работе', done: 'отработана', spam: 'спам',
 };
@@ -37,8 +41,9 @@ export default async function CabinetHome({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const mode: DashMode = sp.mode === 'team' ? 'team' : 'mine';
-  const period: DashPeriod = sp.period === 'week' || sp.period === 'quarter' ? sp.period : 'month';
+  // Без указания — как принято у роли: администратору команда, агенту своё.
+  const mode: DashMode | null = sp.mode === 'team' || sp.mode === 'mine' ? sp.mode : null;
+  const period = (['today', 'yesterday', 'month', 'quarter'] as DashPeriod[]).find((p) => p === sp.period) ?? 'week';
 
   // Числа — одним запросом, а три списка — параллельно с ними и друг с
   // другом: последовательно это было бы четыре раза по кругу до первой
@@ -203,7 +208,7 @@ export default async function CabinetHome({
             <Link className="key" href="/cabinet/leads">все →</Link>
           </div>
             <ul className="digest">
-              {leads.rows.slice(0, 5).map((l) => (
+              {leads.rows.slice(0, 3).map((l) => (
                 <li key={l.id}>
                   <div className="row">
                     <span className="tag" data-lead={l.status}>{LEAD_STATUS_RU[l.status] ?? l.status}</span>
@@ -224,8 +229,8 @@ export default async function CabinetHome({
                 </li>
               ))}
             </ul>
-          {leads.total > 5 ? (
-            <p className="key">и ещё {leads.total - 5}</p>
+          {leads.total > 3 ? (
+            <p className="key">и ещё {leads.total - 3}</p>
           ) : null}
         </section>
       </div>
@@ -273,6 +278,7 @@ export default async function CabinetHome({
       {dash ? (
         <Dashboard
           d={dash}
+          today={dayName.format(new Date())}
           newCalls={callsWaiting}
           tasks={tasksCard}
           leads={leadsCard}

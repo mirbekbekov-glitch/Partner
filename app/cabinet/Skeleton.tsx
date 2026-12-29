@@ -51,9 +51,10 @@ export function BoardSkeleton({ cols = 4, what = 'доска' }: { cols?: number
 
 export function DashboardSkeleton() {
   return (
-    <>
+    <div className="dash-sk">
       <Say what="дашборд" />
       <div className="sk sk-title" />
+      <div className="sk sk-pipe" />
       <div className="tiles">
         {Array.from({ length: 4 }, (_, i) => <div key={i} className="sk sk-tile" />)}
       </div>
@@ -61,7 +62,7 @@ export function DashboardSkeleton() {
         <div className="card"><div className="sk sk-line w50" /><div className="sk sk-card" /></div>
         <div className="card"><div className="sk sk-line w70" /><div className="sk sk-card" /></div>
       </div>
-    </>
+    </div>
   );
 }
 

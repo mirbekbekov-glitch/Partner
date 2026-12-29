@@ -38,7 +38,7 @@ import {
 } from '@/lib/db/digest';
 import { askedDay, askTime, digestAction, laterButtons, parseTime, timeProblem } from '@/lib/digest-buttons';
 import { keepTeamDigest, teamDay, teamDigest, teamDigestMessages, teamToday } from '@/lib/db/team-digest';
-import { dashboard } from '@/lib/db/dashboard';
+import { dashboard, type DashPeriod } from '@/lib/db/dashboard';
 import { lostConnection } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
 import { buildFile } from '@/lib/db/static-files';
@@ -10662,8 +10662,107 @@ export default {
       check('за неполную неделю план не спрашивается', !(await weekRace(wed)).failed.includes(rival));
       await db.prepare("delete from activities where body = 'гонка-план'").run();
       check('денег в гонке нет', !/fee|share|minor|price/.test(JSON.stringify(after)));
+      // Дашборд считает закрытое тем же правилом, что и гонка: без комиссии тоже.
+      await loginAs(db, anna);
+      const won = async (p: DashPeriod) => (await dashboard(null, p, wed)).won;
+      const w = await won('week');
+      check('на дашборде закрыто ровно столько, сколько в гонке, и видно, кем',
+        w.n === after.now.reduce((n, r) => n + r.deals, 0) && w.n === 1 && w.before === 0
+        && w.who.length === 1 && w.who[0].name === 'Соперник', JSON.stringify(w));
+      await close('2031-03-04T23:59:00+06:00');
+      const [today, yesterday] = [await won('today'), await won('yesterday')];
+      check('«сегодня» и «вчера» — дни Бишкека, а не последние сутки',
+        today.n === 0 && today.before === 1 && yesterday.n === 1 && yesterday.before === 0,
+        JSON.stringify([today, yesterday]));
       await close(null);
       await db.prepare("delete from calls where client_phone_normalized like '88000000%'").run();
+
+      // --- Дашборд: новые, воронка сейчас и забытые ---
+      {
+        const own = async (at = wed) => {
+          await loginAs(db, rival);
+          return dashboard(null, 'week', at);
+        };
+        await db.prepare(
+          "update requirements set status = 'new', stage = null, created_at = ?, origin_at = null, agent_id = ? where id = ?",
+        ).bind(new Date('2031-03-04T10:00:00+06:00').toISOString(), rival, need.id).run();
+        const newOne = await own();
+        check('агенту по умолчанию своё, новая заявка посчитана',
+          newOne.mode === 'mine' && newOne.fresh.n === 1 && newOne.fresh.before === 0, JSON.stringify(newOne.fresh));
+        check('в воронке она на первом этапе и не забыта',
+          newOne.pipeline[0].n === 1 && newOne.pipeline.every((x) => x.quiet === 0), JSON.stringify(newOne.pipeline));
+
+        const later = new Date('2031-05-20T12:00:00+06:00');
+        await db.prepare("update requirements set stage = 'kp_sent' where id = ?").bind(need.id).run();
+        const quiet = await own(later);
+        check('два месяца тишины после КП — забыта, и это видно на этапе',
+          quiet.hot.n === 1 && quiet.hot.quiet === 1
+          && quiet.pipeline.find((x) => x.key === 'kp_sent')?.quiet === 1, JSON.stringify(quiet.pipeline));
+
+        const at = new Date('2031-05-10T12:00:00+06:00').toISOString();
+        const act = (id: string, kind: string, made: string, due: string | null) => db.prepare(
+          `insert into activities (id, kind, entity_type, entity_id, agent_id, body, due_at, done, created_at, updated_at)
+           values (?, ?, 'requirement', ?, ?, 'тишина', ?, 0, ?, ?)`,
+        ).bind(id, kind, need.id, rival, due, made, made).run();
+        const alive = async (name: string, undo: string) => {
+          const d = await own(later);
+          check(name, d.hot.n === 1 && d.hot.quiet === 0, JSON.stringify(d.hot));
+          await db.prepare(undo).run();
+        };
+        const wipe = "delete from activities where body = 'тишина'";
+        await act('quiet-1', 'note', at, null);
+        await alive('свежая заметка — уже не забыта', wipe);
+        await act('quiet-r', 'note', at, null);
+        await db.prepare("update activities set body = 'Новый объект по заявке: Чуй' where id = 'quiet-r'").run();
+        check('запись робота движением не считается', (await own(later)).hot.quiet === 1);
+        await db.prepare("delete from activities where id = 'quiet-r'").run();
+        const long = new Date('2031-03-05T12:00:00+06:00').toISOString();
+        await act('quiet-2', 'task', long, new Date('2031-06-01T12:00:00+06:00').toISOString());
+        await alive('поставлена задача на будущее — не забыта', wipe);
+        await act('quiet-3', 'task', long, long);
+        check('а давно просроченная задача заявку не спасает', (await own(later)).hot.quiet === 1);
+        await db.prepare(wipe).run();
+
+        const digits = (await db.prepare(
+          `select p.phone_normalized as n from contact_phones p join requirements r on r.contact_id = p.contact_id
+            where r.id = ? limit 1`,
+        ).bind(need.id).first<{ n: string }>())?.n ?? null;
+        const phone = digits ?? '880000099';
+        if (!digits) {
+          await db.prepare(
+            `insert into contact_phones (id, contact_id, phone, phone_normalized, created_at)
+             select 'quiet-p', contact_id, ?, ?, ? from requirements where id = ?`,
+          ).bind(phone, phone, iso(), need.id).run();
+        }
+        await ring(rival, phone, 'in', 1, at);
+        await alive('клиент звонил в этом месяце — не забыта',
+          `delete from calls where client_phone_normalized = '${phone}' and started_at > '2031'`);
+        await db.prepare(
+          `insert into audit_log (entity_type, entity_id, action, actor_agent_id, diff, at)
+           values ('requirements', ?, 'update', ?, '{"stage":"kp_sent"}', ?)`,
+        ).bind(need.id, rival, at).run();
+        await alive('перенесли по этапам — не забыта',
+          `delete from audit_log where entity_id = '${need.id}' and at > '2031'`);
+        await db.prepare(
+          `insert into audit_log (entity_type, entity_id, action, actor_agent_id, diff, at)
+           values ('requirements', ?, 'update', ?, '{"stage":{"to":"kp_sent"},"source":"перенос этапа из Битрикса"}', ?)`,
+        ).bind(need.id, rival, at).run();
+        check('массовый перенос этапов движением не считается', (await own(later)).hot.quiet === 1);
+
+        // Отбор в списке меряет от сегодняшнего дня.
+        await db.prepare('update requirements set created_at = ? where id = ?')
+          .bind(new Date(Date.now() - 60 * 86_400_000).toISOString(), need.id).run();
+        await db.prepare("delete from audit_log where entity_type = 'requirements' and entity_id = ?").bind(need.id).run();
+        const has = async (q: string) => (await requirementList({ quiet: q, agentId: rival, perPage: 200 })).rows
+          .some((r) => r.id === need.id);
+        check('забытая находится отбором «Без движения», и после КП тоже', await has('1') && await has('hot'));
+        await db.prepare("update requirements set stage = 'qualified' where id = ?").bind(need.id).run();
+        check('до КП она забыта, но не из горячих', await has('1') && !(await has('hot')));
+        await db.prepare("delete from contact_phones where id = 'quiet-p'").run();
+        await loginAs(db, anna);
+        check('администратору по умолчанию команда, «Мои» — по просьбе',
+          (await dashboard()).mode === 'team' && (await dashboard('mine')).mode === 'mine');
+      }
 
       const s = (id: string, deals: number, taken: number, made: number) =>
         ({ id, name: id, deals, taken, made, shows: 0, out: made });

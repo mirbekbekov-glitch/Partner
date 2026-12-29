@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
 import { requirementList, type RequirementListItem } from '@/lib/db/cabinet';
-import { GAP_FILTER, PAGE_SIZE, pageHref, parseFilters, exportHref, money, day } from '@/lib/list-params';
+import { GAP_FILTER, QUIET_FILTER, PAGE_SIZE, pageHref, parseFilters, exportHref, money, day } from '@/lib/list-params';
 import { hiddenPicks } from '@/lib/filter-words';
 import { Pager } from '../Pager';
 import { SortTh } from '../SortTh';
@@ -155,6 +155,15 @@ export default async function RequirementsList({
           </select>
         </label>
         <label className="fld">
+          <span>Без движения</span>
+          <select name="quiet" defaultValue={f.quiet ?? ''}>
+            <option value="">неважно</option>
+            {Object.entries(QUIET_FILTER).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </label>
+        <label className="fld">
           <span>Чьи</span>
           <select name="src" defaultValue={f.src === 'me' ? 'me' : ''}>
             <option value="">все</option>
@@ -175,7 +184,7 @@ export default async function RequirementsList({
         ) : null}
         {f.deal || f.status || f.stage || f.zone || f.q || f.budgetFrom != null
           || f.budgetTo != null || f.areaFrom != null || f.areaTo != null
-          || f.rooms != null || f.kind || f.gap || f.src === 'me' ? (
+          || f.rooms != null || f.kind || f.gap || f.quiet || f.src === 'me' ? (
           <Link href="/cabinet/requirements" className="key reset">сбросить</Link>
         ) : null}
         {/* ОСТАЛЬНОЕ СВЁРНУТО: пятнадцать полей занимали пол-экрана, и
@@ -286,7 +295,7 @@ export default async function RequirementsList({
           {total === 0 && !f.deal && !f.status && !f.stage && !f.zone && !f.q
             && f.budgetFrom == null && f.budgetTo == null
             && f.areaFrom == null && f.areaTo == null && f.rooms == null
-            && !f.kind && !f.gap && f.src !== 'me'
+            && !f.kind && !f.gap && !f.quiet && f.src !== 'me'
             ? <>Потребностей пока нет. <Link href="/cabinet/requirements/new">Завести первую</Link>.</>
             : 'Под эти условия ничего не подошло. Попробуйте ослабить фильтр.'}
         </p>

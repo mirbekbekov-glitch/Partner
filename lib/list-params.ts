@@ -73,6 +73,8 @@ export type Filters = {
   rooms: number | null;
   /** Чего не записано у потребности: см. GAP_FILTER. */
   gap: string | null;
+  /** Потребности без движения: см. QUIET_FILTER. */
+  quiet: string | null;
   /** Контакты: только те, у кого есть потребность в работе. */
   open: boolean;
   page: number;
@@ -108,6 +110,12 @@ export const GAP_FILTER: Record<string, string> = {
   zone: 'нет района',
   area: 'нет площади',
   kind: 'нет типа',
+};
+
+/** «Забытые»: больше месяца ни звонка, ни записи, ни задачи. */
+export const QUIET_FILTER: Record<string, string> = {
+  1: 'молчим больше месяца',
+  hot: 'забыты после КП',
 };
 
 const pick = (v: string | undefined, allowed: string[]) =>
@@ -156,6 +164,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     areaTo: num(one('amax')),
     rooms: num(one('rooms')),
     gap: pick(one('gap'), Object.keys(GAP_FILTER)),
+    quiet: pick(one('quiet'), Object.keys(QUIET_FILTER)),
     open: one('open') === '1',
     src: one('src')?.trim() || null,
     // Срез «давно не подтверждали» живёт в адресе, как и всё остальное:
@@ -186,6 +195,7 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.areaTo != null) p.set('amax', String(f.areaTo));
   if (f.rooms != null) p.set('rooms', String(f.rooms));
   if (f.gap) p.set('gap', f.gap);
+  if (f.quiet) p.set('quiet', f.quiet);
   if (f.open) p.set('open', '1');
   if (f.src) p.set('src', f.src);
   if (f.role) p.set('role', f.role);

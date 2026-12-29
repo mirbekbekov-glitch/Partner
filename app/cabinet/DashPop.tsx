@@ -14,7 +14,7 @@ import { ChevronRight, X } from 'lucide-react';
  * браузер. Содержимое рисуется, только пока окно открыто: графикам за
  * закрытой дверью считать нечего.
  */
-export function DashPop({ title, note, icon, hue, wide = false, row = false, children }: {
+export function DashPop({ title, note, icon, hue, wide = false, children }: {
   title: string;
   /** Главное одной строкой. */
   note: ReactNode;
@@ -22,8 +22,6 @@ export function DashPop({ title, note, icon, hue, wide = false, row = false, chi
   hue: string;
   /** Широкое окно: графики и таблицы. */
   wide?: boolean;
-  /** Строка во всю ширину, название и число рядом. */
-  row?: boolean;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -36,7 +34,7 @@ export function DashPop({ title, note, icon, hue, wide = false, row = false, chi
 
   return (
     <>
-      <button type="button" className="pop-tile" data-hue={hue} data-row={row ? '' : undefined}
+      <button type="button" className="pop-tile" data-hue={hue}
         aria-haspopup="dialog" aria-labelledby={`${id}-t`} aria-describedby={`${id}-n`}
         onClick={() => setOpen(true)}>
         <span className="nav-mark" aria-hidden>{icon}</span>
