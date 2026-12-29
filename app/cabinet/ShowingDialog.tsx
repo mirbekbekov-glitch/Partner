@@ -49,6 +49,14 @@ export function ShowingDialog() {
       if (!box.current?.open) box.current?.showModal();
     };
     window.addEventListener(OPEN, show);
+    // Ссылка из утреннего сообщения бота открывает окно сразу. Метку из
+    // адреса убираем: обновил страницу — окно не выскакивает снова.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('pokaz')) {
+      url.searchParams.delete('pokaz');
+      window.history.replaceState(window.history.state, '', url);
+      show();
+    }
     return () => window.removeEventListener(OPEN, show);
   }, []);
 

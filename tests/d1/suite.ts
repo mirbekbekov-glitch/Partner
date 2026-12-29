@@ -10519,6 +10519,60 @@ export default {
           .map((a) => a.id).join() === 'принимал');
     }
 
+    // --- План недели в утреннем сообщении --------------------------------
+    {
+      const runner = await seedAgent(db, 'Плановая Нина');
+      const chief = await seedAgent(db, 'Плановый Шеф', 'admin');
+      await db.prepare('update agents set telegram_id = 555000777 where id = ?').bind(runner).run();
+      await db.prepare('update agents set telegram_id = 555000778 where id = ?').bind(chief).run();
+      // Далёкая неделя: чужих звонков в ней нет. Среда и четверг.
+      const [wed, thu, sat] = ['2032-03-03', '2032-03-04', '2032-03-06'].map((d) => new Date(`${d}T09:04:00+06:00`));
+      const calls = (n: number, from: number, agent = runner) => db.prepare(
+        `insert into calls (id, external_id, direction, client_phone, client_phone_normalized,
+                            agent_id, answered, started_at, handled_at, created_at, updated_at)
+         with recursive k(i) as (select ?1 union all select i + 1 from k where i < ?1 + ?2 - 1)
+         select 'plan' || ?3 || i, 'plan' || ?3 || i, 'out', '77', '7799' || i, ?3, 1, ?4, ?4, ?4, ?4 from k`,
+      ).bind(from, n, agent, '2032-03-01T05:00:00.000Z').run();
+      const bodyAt = async (at: Date, who = runner, only?: string) =>
+        (await dailyDigests(at, only)).find((d) => d.agent_id === who)?.body ?? '';
+
+      check('не в гонке — плана нет, и письма ради него тоже', (await bodyAt(wed)) === '');
+      await calls(4, 1);
+      await calls(4, 1, chief);
+      const plain = await bodyAt(wed);
+      check('план приходит и тому, у кого других дел нет',
+        plain.includes('План недели: показы 0 из 18, сделки 0 из 1, звонки 4 из 100. Пройдено 1%.')
+        && plain.includes('/cabinet?pokaz=1') && !plain.includes('🔥'), plain);
+      check('у администратора плана нет', (await bodyAt(wed, chief)) === '');
+      check('с четверга торопит, в выходные — сильнее',
+        (await bodyAt(thu)).includes('🔥 Поднажмите! План') && (await bodyAt(sat)).includes('🔥 Последние дни! План'));
+      check('«напомнить позже» ради одного плана не приходит', (await bodyAt(wed, runner, runner)) === '');
+
+      await calls(100, 1000);
+      const at = '2032-03-02T05:00:00.000Z';
+      await db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, due_at, done, done_at, created_at, updated_at)
+         with recursive k(i) as (select 1 union all select i + 1 from k where i < 18)
+         select 'plan-show' || i, 'showing', 'object', ?1, ?2, ?3, 1, ?3, ?3, ?3 from k`,
+      ).bind(forSale.id, runner, at).run();
+      const need = await createRequirement({ client_name: 'Плановый', deal_type: 'rent' });
+      await db.prepare("update requirements set agent_id = ?, status = 'closed', closed_at = ? where id = ?")
+        .bind(runner, at, need.id).run();
+      check('план выполнен, дел нет — утром не беспокоим', (await bodyAt(thu)) === '');
+      await db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, body, due_at, done, created_at, updated_at)
+         values ('plan-task', 'task', 'object', ?, ?, 'дело', ?, 0, ?, ?)`,
+      ).bind(forSale.id, runner, thu.toISOString(), at, at).run();
+      const met = await bodyAt(thu);
+      check('а с делом — хвалим и ссылку на показ уже не суём',
+        met.includes('🏁 План недели выполнен') && !met.includes('pokaz'), met);
+
+      await db.prepare("delete from activities where id like 'plan-%'").run();
+      await db.prepare("delete from calls where id like 'plan%'").run();
+      await db.prepare('delete from requirements where id = ?').bind(need.id).run();
+      await db.prepare('update agents set telegram_id = null where id in (?, ?)').bind(runner, chief).run();
+    }
+
     // --- Показ одной кнопкой ---------------------------------------------
     {
       const guide = await seedAgent(db, 'Показная Вера');
