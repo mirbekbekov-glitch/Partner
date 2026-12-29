@@ -1571,9 +1571,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .act-when { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .9rem; }
 .act-who { color: var(--muted); font-size: .9rem; }
 
-/* Звонок в общей ленте — та же карточка, чтобы лента была ровной. */
-.act.call .call-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
-
 /* Действия над записью — тише самой записи: это не то, ради чего её
    читают. Проявляются при наведении, но на ощупь доступны всегда. */
 .act .actions { margin-top: 8px; opacity: .7; }
@@ -1603,9 +1600,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   width: 8px; height: 8px; border-radius: 50%;
   background: var(--panel); border: 2px solid var(--line);
 }
-/* Засечка звонка закрашена: разговор произошёл сам, запись завёл
-   человек — разница видна до чтения. */
-.feed .act.call::before { background: var(--line); }
 @media (max-width: 560px) { .feed { padding-left: 14px; } .feed .act::before { left: -13px; } }
 
 /* Сведения остаются на виду, пока листают ленту. На коротком окне
@@ -4874,3 +4868,39 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   min-height: 0; padding: 4px 8px; border: 0; background: none; box-shadow: none; font-size: .875rem; }
 .crm-shell.crm-shell .crm-content .req-person button.ghost:hover { text-decoration: underline; }
 @media (max-width: 720px) { .crm-shell.crm-shell .crm-content .req-person button.ghost { min-height: 40px; } }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ХРОНОЛОГИЯ: НАПИСАННОЕ ЛЮДЬМИ — КАРТОЧКОЙ, ЗВОНКИ — ТИХОЙ СТРОКОЙ
+   ═══════════════════════════════════════════════════════════════════ */
+.act-form:not([data-wide]) > :not(textarea, input) { display: none; }
+.crm-content .act-form:not([data-wide]) { padding: 10px; }
+.act-form:not([data-wide]) > textarea { min-height: 0; height: 46px; resize: none; overflow: hidden; }
+
+.feed-month { margin: 20px 0 10px; font-size: .9375rem; font-weight: 700; color: var(--muted); }
+.feed > section:first-child > .feed-month { margin-top: 6px; }
+
+.feed-calls { margin: 0 0 12px; padding: 2px 14px; border-radius: 14px; background: var(--sunk); }
+.feed-calls ul { list-style: none; margin: 0; padding: 0; }
+.feed-calls li + li, .feed-rest[open] > ul { border-top: 1px solid var(--line); }
+.feed-rest > summary, .call-more > summary, .act-finds > summary {
+  cursor: pointer; width: fit-content; padding: 8px 0; font-size: .875rem; font-weight: 600; color: var(--info-fg);
+}
+.call-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 40px; font-size: .84375rem; color: var(--muted); }
+.call-ico { color: var(--c-cyan); display: grid; }
+.call-ico[data-missed], .call-missed { color: var(--c-rose); }
+.call-what { display: inline-flex; gap: 8px; }
+.call-what b { font-weight: 600; color: var(--fg); }
+.call-more { margin-left: auto; }
+.call-more[open] { flex: 1 0 100%; margin: 0 0 10px; }
+.call-line .transcript p { color: var(--fg); overflow-wrap: anywhere; }
+.crm-content .act-none { margin: 6px 0 0; font-size: .9375rem; font-style: italic; color: var(--muted); }
+/* Список коллег сжимается: на телефоне он выталкивал страницу вбок. */
+.act .hand-over { max-width: 100%; }
+.act .hand-over select { flex: 1 1 140px; min-width: 0; max-width: 260px; }
+/* Кнопки дела — мельче самого дела: читают задачу, а не их. */
+.crm-shell.crm-shell .crm-content .act .actions :is(button.ghost, select) { min-height: 36px; padding-block: 5px; font-size: .9rem; }
+@media (max-width: 720px) {
+  .call-line { padding: 6px 0; }
+  .call-more { margin-left: 0; }
+  .crm-shell.crm-shell .crm-content .act .actions :is(button.ghost, select) { min-height: 40px; }
+}
