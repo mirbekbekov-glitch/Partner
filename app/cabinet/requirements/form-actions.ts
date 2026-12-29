@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
   createRequirement as addRequirement, updateRequirement as editRequirement,
-  setRequirementTracked, setRequirementWish,
+  setRequirementTracked,
 } from '@/lib/db/requirements';
 import { objectList } from '@/lib/db/cabinet';
 import { toMinor } from '@/lib/db/money';
@@ -93,15 +93,6 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
   revalidatePath('/cabinet/requirements');
   revalidatePath('/cabinet');
   redirect(`/cabinet/requirements/${id}`);
-}
-
-/** Заголовок карточки — прямо в карточке. Пустой соберётся из условий. */
-export async function renameRequirement(id: string, wish: string): Promise<{ error: string | null }> {
-  const error = await attempt(() => setRequirementWish(id, wish.replace(/\r\n/g, '\n')));
-  revalidatePath(`/cabinet/requirements/${id}`);
-  revalidatePath('/cabinet/requirements');
-  revalidatePath('/cabinet/funnels');
-  return { error };
 }
 
 export async function updateRequirement(formData: FormData): Promise<FormResult> {

@@ -28,13 +28,6 @@ export const KIND_LABEL: Record<string, string> = {
  * показывают одно и то же число, и разъехавшиеся подписи заставили бы
  * агента сверять, где правда.
  */
-export function budgetText(min: number | null, max: number | null, sign: string): string {
-  const n = (v: number) => new Intl.NumberFormat('ru-RU').format(v);
-  if (min == null && max == null) return '';
-  if (min != null && max != null) return min === max ? `${n(min)} ${sign}` : `${n(min)}–${n(max)} ${sign}`;
-  return min != null ? `от ${n(min)} ${sign}` : `до ${n(max!)} ${sign}`;
-}
-
 export function areaText(min: number | null, max: number | null): string {
   if (min == null && max == null) return '';
   if (min != null && max != null) return `${min}–${max} м²`;
