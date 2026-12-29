@@ -82,3 +82,16 @@ function dayNo(d: Date): number {
     .split('.');
   return Date.UTC(Number(year), Number(month) - 1, Number(day));
 }
+
+/**
+ * Время из поля datetime-local — в UTC.
+ *
+ * Поле отдаёт «2026-12-30T15:00» без пояса, и набрал его человек в
+ * Бишкеке. Сервер живёт в UTC и прочёл бы это как 21:00 по-нашему.
+ * Уже полное время проходит как есть.
+ */
+export const fromInput = (v: string | null): string | null => {
+  if (!v || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(v)) return v;
+  const d = new Date(`${v}+06:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
