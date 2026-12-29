@@ -20,6 +20,7 @@ import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
+import { TermsForm } from './TermsForm';
 import { Offers } from './Offers';
 import { CALLS_SHOWN, contactsCalls } from '@/lib/db/calls';
 import { requirementPeople } from '@/lib/db/requirement-people';
@@ -162,7 +163,9 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       ? requirement.subkinds.map((k) => COMMERCIAL_LABEL[k] ?? k).join(', ') : '' },
     { label: 'Площадь', value: areaText(requirement.area_min, requirement.area_max) ?? '' },
     { label: 'Бюджет', value: hasBudget
-      ? `${money(requirement.budget_min, requirement.budget_currency)} – ${money(requirement.budget_max, requirement.budget_currency)}`
+      ? [requirement.budget_min == null ? '' : `от ${money(requirement.budget_min, requirement.budget_currency)}`,
+        requirement.budget_max == null ? '' : `до ${money(requirement.budget_max, requirement.budget_currency)}`]
+        .filter(Boolean).join(' ')
       : '' },
     { label: 'Район', value: requirement.zones?.length ? requirement.zones.join(', ') : '' },
     { label: 'Комнат', value: requirement.rooms?.length ? requirement.rooms.join(', ') : '' },
@@ -313,10 +316,16 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
                   <span className="key">Не указано:</span> {missing.join(', ')}.
                   {canTrack && facts.length === 0 ? ' Заполните — и заявка начнёт находиться подбором.' : ''}
                 </p>
-                {canTrack ? (
-                  <Link href={`/cabinet/requirements/${requirement.id}/edit`}>Заполнить</Link>
-                ) : null}
               </div>
+            ) : null}
+            {canTrack ? (
+              <TermsForm gaps={missing.length > 0} terms={{
+                id: requirement.id, deal_type: requirement.deal_type,
+                kinds: requirement.kinds ?? [], zones: requirement.zones ?? [], rooms: requirement.rooms ?? [],
+                budget_min: requirement.budget_min, budget_max: requirement.budget_max,
+                budget_currency: requirement.budget_currency ?? 'USD',
+                area_min: requirement.area_min, area_max: requirement.area_max,
+              }} />
             ) : null}
           </section>
 

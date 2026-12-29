@@ -1,4 +1,5 @@
 import 'server-only';
+import { fromInput } from '../when';
 import { all, batch, bool, flag, newId, now, one, stmt } from './sql';
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
@@ -144,7 +145,7 @@ export async function createActivity(input: NewActivity): Promise<ActivityRow> {
                                due_at, done, is_shared, created_at, updated_at)
        values (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
       id, input.kind, input.entity_type, input.entity_id, owner,
-      (input.body ?? '').trim() || null, input.due_at ?? null,
+      (input.body ?? '').trim() || null, fromInput(input.due_at ?? null),
       flag(input.is_shared ?? true), at, at,
     ),
     auditStmt('activities', id, 'insert', agent.id, {

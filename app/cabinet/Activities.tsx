@@ -26,7 +26,6 @@ export { KIND_RU } from '@/lib/activity-kinds';
 import { KIND_RU, isTask } from '@/lib/activity-kinds';
 import type { Find } from '@/lib/track-finds';
 import { Finds } from './Finds';
-import { plural } from '@/lib/plural';
 
 export type ActivityRow = {
   id: string;
@@ -303,59 +302,56 @@ function monthOf(at: string): string {
   return Number.isNaN(d.getTime()) ? '' : `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-/** Звонков подряд показываем столько, остальные сворачиваем. */
-const CALLS_SHOWN = 2;
-
 /**
- * Лента по месяцам; звонки подряд — одной стопкой.
+ * Лента по месяцам, с прокруткой внутри себя.
  *
- * Полсотни разговоров между двумя заметками прятали обе. Стопка держит на
- * виду два последних, остальные под щелчком. Когда смотрят только звонки,
- * сворачивать нечего: за ними и пришли.
+ * Карточки крупные, а разговоров у иного собственника полсотни: без своей
+ * прокрутки договор и публикация уехали бы на несколько экранов вниз.
  */
-function Feed({ events, fold, colleagues, onNote }: {
-  events: Event[]; fold: boolean; colleagues: Colleague[];
+function Feed({ events, colleagues, onNote }: {
+  events: Event[]; colleagues: Colleague[];
   onNote: (id: string, n: NoteChange) => void;
 }) {
-  const months: Array<{ name: string; runs: Event[][] }> = [];
+  const months: Array<{ name: string; items: Event[] }> = [];
   for (const e of events) {
     const name = monthOf(e.at);
-    let m = months[months.length - 1];
-    if (!m || m.name !== name) months.push(m = { name, runs: [] });
-    const run = m.runs[m.runs.length - 1];
-    if (e.call && run?.[0].call) run.push(e); else m.runs.push([e]);
+    const m = months[months.length - 1];
+    if (m && m.name === name) m.items.push(e); else months.push({ name, items: [e] });
   }
-  const call = (e: Event) => <li key={e.call!.id}><CallItem r={e.call!} /></li>;
-
   return (
-    <div className="feed">
-      {months.map((m, i) => (
-        <section key={`${m.name}-${i}`} aria-label={m.name}>
-          <h3 className="feed-month">{m.name}</h3>
-          {m.runs.map((run) => {
-            if (run[0].act) {
-              return <Row key={run[0].act.id} a={run[0].act} colleagues={colleagues} onNote={onNote} />;
-            }
-            // Прятать один звонок под щелчок смысла нет: строка строку и займёт.
-            const cut = fold && run.length > CALLS_SHOWN + 1 ? CALLS_SHOWN : run.length;
-            const rest = run.slice(cut);
-            return (
-              <div key={`calls-${run[0].call!.id}`} className="feed-calls">
-                <ul>{run.slice(0, cut).map(call)}</ul>
-                {rest.length > 0 ? (
-                  <details className="feed-rest">
-                    <summary>ещё {rest.length} {plural(rest.length, 'звонок', 'звонка', 'звонков')}</summary>
-                    <ul>{rest.map(call)}</ul>
-                  </details>
-                ) : null}
-              </div>
-            );
-          })}
-        </section>
-      ))}
+    <div className="feed-scroll" tabIndex={0} role="region" aria-label="Лента событий">
+      <div className="feed">
+        {months.map((m, i) => (
+          <section key={`${m.name}-${i}`} aria-label={m.name}>
+            <h3 className="feed-month">{m.name}</h3>
+            {m.items.map((e) => (e.act
+              ? <Row key={e.act.id} a={e.act} colleagues={colleagues} onNote={onNote} />
+              : (
+                <div key={`call-${e.call!.id}`} className="act call" data-kind="call">
+                  <CallItem r={e.call!} />
+                </div>
+              )))}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
+
+/** «2026-12-30T10:00» — завтра в этот час, как ждёт поле срока. */
+function tomorrowAt(hour: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(hour)}:00`;
+}
+
+/** Следующий шаг одним нажатием: он заполняет форму, а записывает человек. */
+const STEPS: Array<{ title: string; kind: string; body: string; hour: number; only?: string }> = [
+  { title: 'Перезвонить', kind: 'task', body: 'Перезвонить', hour: 10 },
+  { title: 'Назначить показ', kind: 'showing', body: 'Показ', hour: 15 },
+  { title: 'Отправить варианты', kind: 'task', body: 'Отправить варианты', hour: 10, only: 'requirement' },
+];
 
 /**
  * Блок активностей на карточке сущности.
@@ -422,12 +418,15 @@ export function Activities({
         setMentioned([]);
         setPicking(false);
         setWide(false);
+        setKind('note');
+        setDue('');
       }
       return result;
     },
     { error: null },
   );
   const [kind, setKind] = useState('note');
+  const [due, setDue] = useState('');
   // Форма свёрнута до поля, пока в неё не встали: целиком она занимала
   // пол-экрана и отодвигала ленту, ради которой карточку открывают.
   const [wide, setWide] = useState(false);
@@ -465,7 +464,11 @@ export function Activities({
   // Закреплённое стоит над лентой и в ней не повторяется.
   const pinned = everything.filter((r) => r.pinned_at)
     .sort((x, y) => (x.pinned_at! < y.pinned_at! ? 1 : -1));
-  const mine = everything.filter((r) => !r.pinned_at);
+  // Дела впереди ленты: что предстоит, важнее того, что было, а в ленте
+  // задача на завтра терялась под звонками прошлого месяца.
+  const ahead = calls ? everything.filter((r) => isTask(r.kind) && !r.done && !r.pinned_at)
+    .sort((x, y) => ((x.due_at ?? '') < (y.due_at ?? '') ? -1 : 1)) : [];
+  const mine = everything.filter((r) => !r.pinned_at && !ahead.includes(r));
 
   // Лента одна на карточку объекта и заявки, а номера в них разных людей.
   const whose = entityType === 'object' ? 'этого объекта' : 'этого клиента';
@@ -488,7 +491,7 @@ export function Activities({
   return (
     <>
       <h2>
-        {merged ? `Хронология (${merged.length + pinned.length})` : `Активности (${open.length + pinned.length})`}
+        {merged ? `Хронология (${merged.length + pinned.length + ahead.length})` : `Активности (${open.length + pinned.length})`}
       </h2>
 
       {/* Над формой, а не под ней: «внесли задаток» должно быть видно
@@ -500,28 +503,23 @@ export function Activities({
       ) : null}
 
       {calls ? (
-        <div className="feed-pick" role="group" aria-label="Что показывать">
-          {([
-            ['all', `всё (${everything.length + calls.length})`],
-            ['acts', `заметки и задачи (${everything.length})`],
-            ['calls', `звонки (${calls.length})`],
-          ] as const).map(([v, title]) => (
-            <button key={v} type="button" aria-pressed={show === v}
-                    onClick={() => setShow(v)}>
-              {title}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Честность счётчика. Карточка берёт последние полсотни
-          разговоров — у иного собственника их сто двадцать четыре, и
-          тянуть все на карточку незачем. Но «звонки (50)» без этой
-          строки читалось бы как «всего их пятьдесят». */}
-      {moreCalls ? (
-        <p className="key" style={{ marginTop: -6, marginBottom: 12 }}>
-          Показаны последние {calls?.length} разговоров — их больше.
-        </p>
+        <section className="ahead" aria-label="Что нужно сделать">
+          <h3>Что нужно сделать</h3>
+          {ahead.map((a) => <Row key={a.id} a={a} colleagues={colleagues} />)}
+          <div className="ahead-steps">
+            {ahead.length === 0 ? <p>Следующий шаг не поставлен. Что дальше?</p> : null}
+            {STEPS.filter((x) => !x.only || x.only === entityType).map((x) => (
+              <button key={x.title} type="button" className="ghost" onClick={() => {
+                setKind(x.kind);
+                setDue(tomorrowAt(x.hour));
+                // Набранное не затираем: шаг выбирают и посреди заметки.
+                setBody((t) => (t.trim() ? t : x.body));
+                setWide(true);
+                bodyRef.current?.focus();
+              }}>{x.title}</button>
+            ))}
+          </div>
+        </section>
       ) : null}
 
       <form ref={formRef} action={formAction} className="stack card act-form"
@@ -538,7 +536,8 @@ export function Activities({
           </select>
           {/* Срок осмысленен для задач и назначенных показов. */}
           {kind === 'task' || kind === 'showing' ? (
-            <input name="due_at" type="datetime-local" aria-label="Срок" />
+            <input name="due_at" type="datetime-local" aria-label="Срок"
+                   value={due} onChange={(e) => setDue(e.target.value)} />
           ) : null}
           {/* Поставить на коллегу можно задачу и показ. Заметку и звонок —
               нет: это запись о том, что сделал ТЫ, и приписать её другому
@@ -664,6 +663,31 @@ export function Activities({
         {state.error ? <p className="error">{state.error}</p> : null}
       </form>
 
+      {calls ? (
+        <div className="feed-pick" role="group" aria-label="Что показывать">
+          {([
+            ['all', `всё (${mine.length + calls.length})`],
+            ['acts', `заметки и задачи (${mine.length})`],
+            ['calls', `звонки (${calls.length})`],
+          ] as const).map(([v, title]) => (
+            <button key={v} type="button" aria-pressed={show === v}
+                    onClick={() => setShow(v)}>
+              {title}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Честность счётчика. Карточка берёт последние полсотни
+          разговоров — у иного собственника их сто двадцать четыре, и
+          тянуть все на карточку незачем. Но «звонки (50)» без этой
+          строки читалось бы как «всего их пятьдесят». */}
+      {moreCalls ? (
+        <p className="key" style={{ marginTop: -6, marginBottom: 12 }}>
+          Показаны последние {calls?.length} разговоров — их больше.
+        </p>
+      ) : null}
+
       {merged ? (
         merged.length === 0 ? (pinned.length > 0 && show !== 'calls' ? null :
           <p className="empty">
@@ -676,7 +700,7 @@ export function Activities({
           /* Лента с направляющей: события нанизаны на одну линию, у
              каждого своя засечка. Порядок виден краем глаза, не читая
              дат, — а именно за порядком сюда и приходят. */
-          <Feed events={merged} fold={show === 'all'} colleagues={colleagues} onNote={onNote} />
+          <Feed events={merged} colleagues={colleagues} onNote={onNote} />
         )
       ) : (
         <>

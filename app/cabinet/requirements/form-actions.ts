@@ -135,6 +135,32 @@ export async function updateRequirement(formData: FormData): Promise<FormResult>
   redirect(`/cabinet/requirements/${id}`);
 }
 
+export type TermsResult = { error: string | null };
+
+/**
+ * Условия подбора — из самой карточки, без перехода на страницу правки.
+ *
+ * Шлёт только их: остальные поля в эту форму не входят, и трогать их она
+ * не вправе. Право и порядок границ проверяет тот же editRequirement.
+ */
+export async function saveTerms(formData: FormData): Promise<TermsResult> {
+  const id = String(formData.get('id') ?? '');
+  const error = await attempt(() => editRequirement(id, {
+    budget_min_minor: money(formData.get('budget_min')),
+    budget_max_minor: money(formData.get('budget_max')),
+    budget_currency: str(formData.get('budget_currency')),
+    zones: list(formData.get('zones')),
+    rooms: numbers(formData.get('rooms')),
+    kinds: checks(formData, 'kinds'),
+    area_min: area(formData.get('area_min')),
+    area_max: area(formData.get('area_max')),
+  }));
+  if (error) return { error };
+  revalidatePath(`/cabinet/requirements/${id}`);
+  revalidatePath('/cabinet/requirements');
+  return { error: null };
+}
+
 /**
  * Включить или выключить отслеживание заявки.
  *

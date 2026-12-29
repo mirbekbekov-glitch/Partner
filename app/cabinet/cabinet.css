@@ -4870,37 +4870,47 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @media (max-width: 720px) { .crm-shell.crm-shell .crm-content .req-person button.ghost { min-height: 40px; } }
 
 /* ═══════════════════════════════════════════════════════════════════
-   ХРОНОЛОГИЯ: НАПИСАННОЕ ЛЮДЬМИ — КАРТОЧКОЙ, ЗВОНКИ — ТИХОЙ СТРОКОЙ
+   ХРОНОЛОГИЯ: ВСЁ КРУПНО, У КАЖДОГО РОДА СВОЙ ЗНАЧОК И ЦВЕТ
    ═══════════════════════════════════════════════════════════════════ */
 .act-form:not([data-wide]) > :not(textarea, input) { display: none; }
 .crm-content .act-form:not([data-wide]) { padding: 10px; }
 .act-form:not([data-wide]) > textarea { min-height: 0; height: 46px; resize: none; overflow: hidden; }
 
-.feed-month { margin: 20px 0 10px; font-size: .9375rem; font-weight: 700; color: var(--muted); }
-.feed > section:first-child > .feed-month { margin-top: 6px; }
+/* Лента прокручивается в себе: карточки крупные, а публикация и договор
+   под ней остаются на своём месте. */
+.feed-scroll { max-height: max(560px, calc(100dvh - 120px)); overflow-y: auto; padding: 0 10px 8px 0; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+.feed-scroll:focus-visible { outline: 2px solid var(--info-fg); outline-offset: 2px; border-radius: 16px; }
+.feed-month { margin: 22px 0 12px; font-size: 1rem; font-weight: 700; color: var(--muted); }
+.feed > section:first-child > .feed-month { margin-top: 4px; }
+.crm-content .feed .act { padding: 16px 18px; margin-bottom: 14px; }
+.crm-content .act:not([data-kind='note']) .act-body { font-size: 1.0625rem; line-height: 1.5; }
+.act-finds > summary { cursor: pointer; width: fit-content; padding: 8px 0; font-weight: 600; color: var(--info-fg); }
 
-.feed-calls { margin: 0 0 12px; padding: 2px 14px; border-radius: 14px; background: var(--sunk); }
-.feed-calls ul { list-style: none; margin: 0; padding: 0; }
-.feed-calls li + li, .feed-rest[open] > ul { border-top: 1px solid var(--line); }
-.feed-rest > summary, .call-more > summary, .act-finds > summary {
-  cursor: pointer; width: fit-content; padding: 8px 0; font-size: .875rem; font-weight: 600; color: var(--info-fg);
-}
-.call-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 40px; font-size: .84375rem; color: var(--muted); }
-.call-ico { color: var(--c-cyan); display: grid; }
-.call-ico[data-missed], .call-missed { color: var(--c-rose); }
-.call-what { display: inline-flex; gap: 8px; }
-.call-what b { font-weight: 600; color: var(--fg); }
-.call-more { margin-left: auto; }
-.call-more[open] { flex: 1 0 100%; margin: 0 0 10px; }
-.call-line .transcript p { color: var(--fg); overflow-wrap: anywhere; }
-.crm-content .act-none { margin: 6px 0 0; font-size: .9375rem; font-style: italic; color: var(--muted); }
+.call-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 1.0625rem; }
+.call-top .act-ico { background: var(--c-cyan); width: 34px; height: 34px; }
+.call-top .act-ico[data-missed] { background: var(--c-rose); }
+.call-time { font-weight: 600; }
+.call-missed { color: var(--c-rose); font-weight: 600; }
+.call-top .act-when { margin-left: auto; font-size: .9375rem; }
+.crm-content .call-who { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 8px 0 0; font-size: 1rem; color: var(--fg); }
+.act.call .call-rec { margin-top: 12px; }
+.call-text { margin-top: 12px; padding: 12px 14px; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px;
+  font-size: 1rem; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+
+.ahead { margin: 0 0 14px; }
+.crm-content .ahead > h3 { margin: 0 0 10px; font-size: 1.0625rem; font-weight: 700; }
+.ahead-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ahead-steps > p { flex: 1 0 100%; margin: 0; color: var(--fg); }
+.crm-content .act-none { margin: 6px 0 0; font-style: italic; color: var(--muted); }
 /* Список коллег сжимается: на телефоне он выталкивал страницу вбок. */
 .act .hand-over { max-width: 100%; }
 .act .hand-over select { flex: 1 1 140px; min-width: 0; max-width: 260px; }
-/* Кнопки дела — мельче самого дела: читают задачу, а не их. */
-.crm-shell.crm-shell .crm-content .act .actions :is(button.ghost, select) { min-height: 36px; padding-block: 5px; font-size: .9rem; }
 @media (max-width: 720px) {
-  .call-line { padding: 6px 0; }
-  .call-more { margin-left: 0; }
-  .crm-shell.crm-shell .crm-content .act .actions :is(button.ghost, select) { min-height: 40px; }
+  .feed-scroll { padding-right: 2px; }
+  .crm-content .feed .act { padding: 14px; }
+  .call-top .act-when { margin-left: 0; flex: 1 0 100%; }
 }
+
+/* Условия клиента правятся на месте. */
+.terms { display: grid; gap: 14px; margin-top: 12px; }
+.terms-acts { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -246,6 +246,7 @@ import { MANY_FINDS } from '@/lib/track-finds';
 // @ts-expect-error — модуль без типов: он общий с прогоном схемы
 import { statementsOf } from '../../db/d1/statements.mjs';
 import trackFindsSql from '../../db/d1/0080_track_finds.sql?raw';
+import dueBishkekSql from '../../db/d1/0085_due_bishkek.sql?raw';
 import {
   awayFromMarket, median, quantile, rateFromPairs, valuate, type Comparable,
 } from '@/lib/market/valuation';
@@ -9485,6 +9486,19 @@ export default {
 
     await loginAs(db, anna);
     const client = await createContact({ name: 'Клиент Отслеж', phone: '0555 77 00 11' });
+    // Срок набран в Бишкеке: «15:00» — это 09:00 UTC, а не 15:00.
+    {
+      const obj = await db.prepare('select id from objects limit 1').first<{ id: string }>();
+      const due = await createActivity({ kind: 'task', entity_type: 'object', entity_id: obj!.id,
+        body: 'проверка пояса', due_at: '2027-02-01T15:00' });
+      check('срок из поля хранится по Бишкеку', due.due_at === '2027-02-01T09:00:00.000Z', String(due.due_at));
+      await db.prepare("update activities set due_at = '2027-01-11T18:00' where id = ?").bind(due.id).run();
+      for (let i = 0; i < 2; i += 1) for (const sql of statementsOf(dueBishkekSql)) await db.prepare(sql).run();
+      const old = await db.prepare('select due_at from activities where id = ?').bind(due.id).first<{ due_at: string }>();
+      check('старый срок без пояса поправлен один раз', old?.due_at === '2027-01-11T12:00:00.000Z', String(old?.due_at));
+      await db.prepare('delete from activities where id = ?').bind(due.id).run();
+    }
+
     const trackedReq = await createRequirement({
       deal_type: 'sale', contact_id: client.id,
       budget_max_minor: 60000_00, zones: ['Асанбай'], rooms: [2],
