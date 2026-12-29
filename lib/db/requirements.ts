@@ -7,7 +7,7 @@ import { knownClient, requireFreePhone, updateContact } from './contacts';
 import { Forbidden, Invalid, NotFound } from './errors';
 import {
   cleanCodes, COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL,
-  NEED_LABEL, PURPOSE_LABEL, splitRequirementText,
+  NEED_LABEL, PURPOSE_LABEL,
 } from '@/lib/request-labels';
 
 /**
@@ -244,14 +244,13 @@ export async function createRequirement(
   const id = newId();
   writes.push(stmt(
     `insert into requirements (id, contact_id, deal_type, budget_min_minor,
-                               budget_max_minor, budget_currency, zones, rooms, kinds,
+                               budget_max_minor, zones, rooms, kinds,
                                area_min, area_max, purpose, deadline,
                                requirements_text, activity, subkinds, needs,
                                source_object_id, agent_id, status, search_text,
                                created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
-    // Валюта терялась: форма её присылала, а «200 000 сом» ложились долларами.
-    id, contactId, input.deal_type, min, max, cleanCurrency(input.budget_currency),
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+    id, contactId, input.deal_type, min, max,
     toJson(input.zones ?? []), toJson(input.rooms ?? []),
     toJson(cleanKinds(input.kinds)),
     areaMin, areaMax, cleanPurpose(input.purpose),
@@ -301,20 +300,6 @@ export type RequirementPatch = Partial<Pick<NewRequirement,
   /** Имя клиента. Ложится в контакт, а не в заявку: см. updateRequirement. */
   client_name?: string | null;
 };
-
-/**
- * Сменить заголовок карточки — слова клиента, и только их.
- *
- * Справка о переносе из Битрикса лежит в том же поле и остаётся как была:
- * по ней заявка сверяется с Битриксом.
- */
-export async function setRequirementWish(id: string, wish: string): Promise<void> {
-  const before = await requireOwnRequirement(id);
-  const { source } = splitRequirementText(before.requirements_text);
-  await updateRequirement(id, {
-    requirements_text: [wish.trim(), source].filter(Boolean).join('\n\n'),
-  });
-}
 
 export async function updateRequirement(
   id: string,

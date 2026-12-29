@@ -4751,15 +4751,3 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-shell.crm-shell .showing-x:hover { background: var(--sunk); color: var(--fg); }
 /* «Жумакадыров» на узком телефоне упирался в рамку. */
 @media (max-width: 420px) { .race-bench li { font-size: 0.75rem; } }
-/* Заголовок потребности правится на месте: карандаш в конце строки. */
-.crm-shell.crm-shell .req-pen {
-  display: inline-grid; place-items: center; width: 34px; height: 34px; min-height: 0; margin: -4px 0 -4px 8px; padding: 0;
-  border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); box-shadow: none;
-  vertical-align: middle; cursor: pointer;
-}
-.crm-shell.crm-shell .req-pen:hover, .crm-shell.crm-shell .req-pen:focus-visible { border-color: var(--fg); color: var(--fg); }
-.req-rename { display: grid; gap: 8px; width: min(640px, 100%); margin: 0; }
-.crm-shell .req-rename textarea { width: 100%; box-sizing: border-box; font-size: 1.125rem; font-weight: 600; line-height: 1.35; }
-.crm-shell .req-rename :is(.key, .error) { margin: 0; }
-.crm-shell .req-top > div:has(.req-rename) { flex: 1; }
-.req-rename > .inline { display: flex; flex-wrap: wrap; gap: 8px; }
