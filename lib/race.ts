@@ -18,6 +18,10 @@ export type Score = {
   taken: number;
   /** Разные номера, которым звонил сам. */
   made: number;
+  /** Проведённые показы: записаны в карточке и отмечены сделанными. */
+  shows: number;
+  /** Все исходящие звонки, с повторами: план считает работу, а не людей. */
+  out: number;
 };
 
 export type Runner = Score & {
@@ -68,3 +72,43 @@ export function onFire(runners: Runner[]): string | null {
   const top = Math.max(0, ...runners.map(calls));
   return top > 0 ? runners.find((r) => calls(r) === top)?.id ?? null : null;
 }
+
+/**
+ * ПЛАН НА НЕДЕЛЮ, на каждого агента. Цифры назвал Мирбек 29.12.2026.
+ *
+ * Отдельно от очков: очки решают, кто впереди, а план — сделана ли
+ * неделя. Можно быть первым и всё равно его не выполнить.
+ */
+export const PLAN = { shows: 18, deals: 1, out: 100 } as const;
+export type PlanKey = keyof typeof PLAN;
+export const PLAN_KEYS = Object.keys(PLAN) as PlanKey[];
+
+/** С какой недели план спрашивается: за прошлые его никто не ставил. */
+export const PLAN_SINCE = '2026-12-28';
+
+type Done = Pick<Score, PlanKey>;
+
+/** Чего ещё не хватает; пусто — план выполнен. */
+export const planLeft = (s: Done): Array<{ what: PlanKey; left: number }> =>
+  PLAN_KEYS.filter((k) => s[k] < PLAN[k]).map((what) => ({ what, left: PLAN[what] - s[what] }));
+
+/**
+ * Пора ли торопить: с четверга, в выходные — сильнее. День бишкекский.
+ *
+ * До четверга недобор — это просто середина недели, и горящий в
+ * понедельник индикатор перестали бы замечать к среде.
+ */
+export function planAlarm(ref: Date): 'soon' | 'last' | null {
+  const day = new Date(ref.getTime() + 6 * 3600_000).getUTCDay();
+  if (day === 4 || day === 5) return 'soon';
+  return day === 6 || day === 0 ? 'last' : null;
+}
+
+/**
+ * «Лузер»: прошлая неделя без плана, и эта его ещё не выполнила.
+ *
+ * Снимается в ту минуту, когда план этой недели закрыт, а не в следующий
+ * понедельник: исправился — значит исправился.
+ */
+export const isLoser = (last: Done, now: Done, lastFrom: string): boolean =>
+  lastFrom >= PLAN_SINCE && planLeft(last).length > 0 && planLeft(now).length > 0;

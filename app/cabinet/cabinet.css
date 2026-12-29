@@ -4584,6 +4584,45 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @keyframes st-apple { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) { .st-apple { animation: none !important; } }
 
+/* План недели: три шкалы. С четверга недобранное горит оранжевым, в
+   выходные — красным. */
+.race { --plan: #1D5FBF; --met: #14785F; --warm: #C2410C; --warm-bg: #FFF1E6; --hot: #C81E2B; --hot-bg: #FDE8EA; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .race { --plan: #7FB2FF; --met: #6FD3B4; --warm: #FFB27A; --warm-bg: #3A2413; --hot: #FF9AA2; --hot-bg: #3D171B; }
+}
+:root[data-theme='dark'] .race { --plan: #7FB2FF; --met: #6FD3B4; --warm: #FFB27A; --warm-bg: #3A2413; --hot: #FF9AA2; --hot-bg: #3D171B; }
+.race [data-alarm='soon'] { --plan: var(--warm); --glow: var(--warm-bg); }
+.race [data-alarm='last'] { --plan: var(--hot); --glow: var(--hot-bg); }
+.race-plan { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
+.race-plan > li {
+  position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; padding-bottom: 7px;
+  font-size: 0.8125rem; line-height: 1.35; color: var(--muted);
+}
+.race-plan b { color: var(--fg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.race-plan > li[data-met] b { color: var(--met); }
+.race-plan > li[data-alarm] b { color: var(--plan); }
+.race-plan > li::before, .race-plan > li::after { content: ''; position: absolute; inset: auto 0 0; height: 4px; border-radius: 999px; background: var(--sunk); }
+.race-plan > li::after { width: calc(var(--done) * 100%); background: var(--plan); }
+.race-plan > li[data-met]::after { background: var(--met); }
+.race-plan > li[data-alarm]::before { background: var(--plan); opacity: .28; animation: race-alarm 1.1s ease-in-out infinite alternate; }
+.race-stage p.race-met, .race-stage p.race-push { display: flex; align-items: center; gap: 7px; margin: 7px 0 0; font-size: 0.8125rem; font-weight: 700; line-height: 1.3; }
+.race-stage p.race-met { color: var(--met); }
+.race-stage p.race-push { padding: 5px 10px; border: 1.5px solid var(--plan); border-radius: 10px; background: var(--glow); color: var(--plan); }
+.race-push > .lucide { flex: none; animation: race-siren .55s ease-in-out infinite alternate; }
+.race-push[data-alarm='last'] > .lucide { animation-duration: .3s; }
+.race-idle { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.race-idle[data-alarm] { color: var(--plan); font-weight: 700; }
+.race-idle > .lucide { animation: race-siren .55s ease-in-out infinite alternate; }
+.race-loser {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 8px 1px 6px; vertical-align: middle;
+  border: 1.5px dashed var(--hot); border-radius: 999px; background: var(--hot-bg); color: var(--hot);
+  font-size: 0.75rem; font-weight: 800; line-height: 1.4; rotate: -3deg;
+}
+.race-bench .race-loser { display: flex; width: max-content; margin: 2px 0; }
+@keyframes race-alarm { from { opacity: .18; } to { opacity: .85; } }
+@keyframes race-siren { from { transform: rotate(-11deg) scale(.95); } to { transform: rotate(11deg) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .race-plan > li::before { animation: none !important; } }
+
 /* Человечков таскают мышкой (RaceToys.tsx). Пальцем — только вбок: вверх и
    вниз палец по-прежнему листает страницу. */
 .race-runner, .sitter-box { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }

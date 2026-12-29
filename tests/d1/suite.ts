@@ -192,7 +192,7 @@ import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/e
 import { sendGroupMessage } from '@/lib/db/notify';
 import { agentMonths } from '@/lib/db/stats';
 import { weekRace } from '@/lib/db/week-race';
-import { champions, onFire, standings } from '@/lib/race';
+import { champions, isLoser, onFire, PLAN, planAlarm, planLeft, standings } from '@/lib/race';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -2507,7 +2507,11 @@ export default {
       check('первое нажатие отмечает, второе время не сдвигает',
         read?.first === true && again?.first === false && again.at === read.at);
       check('администратор видит, что прочитано', (await rowOf('Звонкова')).includes('прочитал в'));
-      check('без Telegram — так и сказано', (await rowOf('Безбота')).includes('Telegram не привязан'),
+      // Строка разная до и после срока её задачи: сначала дел нет, потом
+      // просрочено. Сказано должно быть в обеих.
+      check('без Telegram — так и сказано',
+        (await teamDigest(today)).split('\n')
+          .some((l) => l.includes('Безбота') && l.includes('Telegram не привязан')),
         await teamDigest(today));
 
       await db.prepare(
@@ -10450,12 +10454,36 @@ export default {
       check('закрытая сделка выводит вперёд',
         after.now[0].id === rival && after.now[0].deals === 1 && after.now[0].points === 31,
         JSON.stringify(after.now[0]));
+      // --- План недели ---
+      const show = (when: string, done: number, kind = 'showing') => db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, body, due_at, done, done_at,
+                                 created_at, updated_at)
+         values (?, ?, 'requirement', ?, ?, 'гонка-план', ?, ?, ?, ?, ?)`,
+      ).bind(crypto.randomUUID(), kind, need.id, rival, new Date(when).toISOString(), done,
+        done ? new Date(when).toISOString() : null, iso(), iso()).run();
+      await show('2031-03-04T12:00:00+06:00', 1);
+      await show('2031-03-04T13:00:00+06:00', 1);
+      await show('2031-03-04T14:00:00+06:00', 0);
+      await show('2031-03-04T15:00:00+06:00', 1, 'task');
+      await show('2031-03-02T12:00:00+06:00', 1);
+      await ring(rival, '880000004', 'out', 0, '2031-03-04T11:00:00+06:00');
+      const plan = await weekRace(wed);
+      const his = plan.now.find((a) => a.id === rival);
+      check('показ засчитан проведённым и в свою неделю, звонки — все, очки — за разные номера',
+        his?.shows === 2 && his.out === 2 && his.made === 1
+        && plan.last.find((a) => a.id === rival)?.shows === 1, JSON.stringify(his));
+      check('не выполнил прошлую и эту — лузер; пришедший посреди недели — нет',
+        plan.losers.includes(rival), JSON.stringify(plan.losers));
+      await db.prepare('update agents set created_at = ? where id = ?')
+        .bind('2031-02-26T00:00:00.000Z', rival).run();
+      check('за неполную неделю план не спрашивается', !(await weekRace(wed)).losers.includes(rival));
+      await db.prepare("delete from activities where body = 'гонка-план'").run();
       check('денег в гонке нет', !/fee|share|minor|price/.test(JSON.stringify(after)));
       await close(null);
       await db.prepare("delete from calls where client_phone_normalized like '88000000%'").run();
 
       const s = (id: string, deals: number, taken: number, made: number) =>
-        ({ id, name: id, deals, taken, made });
+        ({ id, name: id, deals, taken, made, shows: 0, out: made });
       check('полное равенство — чемпионов двое, без очков — никого',
         champions(standings([s('а', 0, 1, 0), s('б', 0, 0, 2), s('в', 0, 0, 1)])).length === 2
         && champions(standings([s('а', 0, 0, 0)])).length === 0);
@@ -10463,6 +10491,18 @@ export default {
       check('сделка выводит вперёд, а огонь остаётся у того, кто больше звонит',
         mixed[0].id === 'сделка' && onFire(mixed) === 'звонарь'
         && onFire(standings([s('а', 1, 0, 0)])) === null);
+      const full = { shows: PLAN.shows, deals: PLAN.deals, out: PLAN.out };
+      check('план: показывает недобор, выполненный — пусто',
+        planLeft(full).length === 0
+        && JSON.stringify(planLeft({ ...full, out: 40 })) === '[{"what":"out","left":60}]');
+      check('надпись снимается сразу, как выполнен новый план, и не задним числом',
+        isLoser({ ...full, deals: 0 }, { ...full, out: 1 }, '2026-12-28')
+        && !isLoser({ ...full, deals: 0 }, full, '2026-12-28')
+        && !isLoser(full, { ...full, out: 1 }, '2026-12-28')
+        && !isLoser({ ...full, deals: 0 }, { ...full, out: 1 }, '2026-12-21'));
+      check('горит с четверга по бишкекскому времени, в выходные сильнее',
+        ['2026-12-30T23:59', '2026-12-31T00:01', '2027-01-01T12:00', '2027-01-02T00:01', '2027-01-03T23:59', '2027-01-04T00:01']
+          .map((t) => planAlarm(new Date(`${t}:00+06:00`))).join() === ',soon,soon,last,last,');
       check('при равных очках выше тот, у кого сделка',
         standings([s('а', 0, 15, 0), s('б', 1, 0, 0)])[0].id === 'б');
     }

@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
-import { Handshake, PhoneIncoming, PhoneOutgoing, Trophy, Zap } from 'lucide-react';
+import { Check, PhoneIncoming, Siren, Snail, Trophy, Zap } from 'lucide-react';
 import type { WeekRace as Data } from '@/lib/db/week-race';
-import { bestIn, champions, onFire, POINTS } from '@/lib/race';
+import {
+  bestIn, champions, onFire, PLAN, PLAN_KEYS, planLeft, POINTS, type PlanKey, type Runner,
+} from '@/lib/race';
 import { plural } from '@/lib/plural';
 import { nameShort } from '@/lib/person-name';
 import { RunnerToy, SitterToy } from './RaceToys';
@@ -9,6 +11,12 @@ import { RunnerToy, SitterToy } from './RaceToys';
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
   'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const day = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+const PLAN_NAME: Record<PlanKey, string> = { shows: 'Показы', deals: 'Сделки', out: 'Звонки' };
+/** Чего не хватает, словами: «18 показов, 1 сделка, 97 звонков». */
+const lack = (a: Runner) => planLeft(a).map(({ what, left }) => `${left} ${
+  what === 'shows' ? plural(left, 'показ', 'показа', 'показов')
+    : what === 'deals' ? plural(left, 'сделка', 'сделки', 'сделок')
+      : plural(left, 'звонок', 'звонка', 'звонков')}`).join(', ');
 const pts = (n: number) => `${n} ${plural(n, 'очко', 'очка', 'очков')}`;
 
 /**
@@ -20,14 +28,15 @@ const pts = (n: number) => `${n} ${plural(n, 'очко', 'очка', 'очков
 export function WeekRace({ r }: { r: Data }) {
   const crowned = champions(r.last);
   const champion = new Set(crowned.map((c) => c.id));
-  const rows = r.now.filter((a) => a.points > 0);
-  const bench = r.now.filter((a) => a.points === 0);
+  // Показ очков не даёт, но провёл показ — уже не сидишь.
+  const works = (a: Runner) => a.points > 0 || a.shows > 0;
+  const rows = r.now.filter(works);
+  const bench = r.now.filter((a) => !works(a));
+  const loser = new Set(r.losers);
   const top = Math.max(1, ...rows.map((a) => a.points));
   const started = rows.length > 0;
   const burning = onFire(r.now);
-  const best = {
-    deals: bestIn(r.now, 'deals'), taken: bestIn(r.now, 'taken'), made: bestIn(r.now, 'made'),
-  };
+  const bestTaken = bestIn(r.now, 'taken');
 
   return (
     <section className="card race">
@@ -72,6 +81,7 @@ export function WeekRace({ r }: { r: Data }) {
                   <span className="race-name">
                     {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
+                    {loser.has(a.id) ? <Loser /> : null}
                   </span>
                   {nitro ? (
                     <span className="race-nitro" title="Закрыл сделку на этой неделе">
@@ -84,15 +94,10 @@ export function WeekRace({ r }: { r: Data }) {
                   <RunnerToy>{fire ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></RunnerToy>
                   <span className="race-ground"><span /></span>
                 </div>
+                <Plan a={a} alarm={r.alarm} />
                 <div className="race-facts">
-                  <span data-best={best.deals === a.id ? '' : undefined} title="Закрытые сделки">
-                    <Handshake size={15} aria-hidden /><span className="sr">сделок</span>{a.deals}
-                  </span>
-                  <span data-best={best.taken === a.id ? '' : undefined} title="Принятые звонки, разные номера">
-                    <PhoneIncoming size={15} aria-hidden /><span className="sr">принято</span>{a.taken}
-                  </span>
-                  <span data-best={best.made === a.id ? '' : undefined} title="Исходящие звонки, разные номера">
-                    <PhoneOutgoing size={15} aria-hidden /><span className="sr">позвонил</span>{a.made}
+                  <span data-best={bestTaken === a.id ? '' : undefined} title="Принятые звонки, разные номера">
+                    <PhoneIncoming size={15} aria-hidden />принято {a.taken}
                   </span>
                   <span className="race-gap">
                     {a.place === 1 ? 'впереди'
@@ -114,6 +119,11 @@ export function WeekRace({ r }: { r: Data }) {
                   <span>
                     {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
+                    {loser.has(a.id) ? <Loser /> : null}
+                    <small className="race-idle" data-alarm={r.alarm ?? undefined} title={`До плана: ${lack(a)}`}>
+                      {r.alarm ? <Siren size={13} aria-hidden /> : null}
+                      план {PLAN_KEYS.length - planLeft(a).length} из {PLAN_KEYS.length}
+                    </small>
                   </span>
                 </li>
               ))}
@@ -123,14 +133,56 @@ export function WeekRace({ r }: { r: Data }) {
       </div>
 
       <details className="race-rule">
-        <summary>Как считаются очки</summary>
+        <summary>Как считаются очки и план</summary>
         <p className="key">
           Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
           Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
           Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
         </p>
+        <p className="key">
+          План на неделю каждому: {PLAN.shows} показов, хотя бы {PLAN.deals} сделка, {PLAN.out} исходящих
+          звонков. Показ засчитывается, когда он записан в карточке объекта или клиента и отмечен
+          сделанным. Звонки — все исходящие, с повторами. С четверга недобор горит. Не выполнил план —
+          со следующей недели «Лузер», пока не выполнишь новый.
+        </p>
       </details>
     </section>
+  );
+}
+
+/** План недели: три шкалы, а с четверга — чего не хватает, и оно горит. */
+function Plan({ a, alarm }: { a: Runner; alarm: Data['alarm'] }) {
+  const left = lack(a);
+  return (
+    <>
+      <ul className="race-plan" aria-label="План недели">
+        {PLAN_KEYS.map((k) => {
+          const met = a[k] >= PLAN[k];
+          return (
+            <li key={k} data-met={met ? '' : undefined} data-alarm={met ? undefined : alarm ?? undefined}
+              style={{ '--done': Math.min(1, a[k] / PLAN[k]).toFixed(3) } as CSSProperties}>
+              <span>{PLAN_NAME[k]}</span><b>{a[k]}/{PLAN[k]}</b>
+            </li>
+          );
+        })}
+      </ul>
+      {left === '' ? (
+        <p className="race-met"><Check size={15} aria-hidden />План недели выполнен</p>
+      ) : alarm ? (
+        <p className="race-push" data-alarm={alarm}>
+          <Siren size={16} aria-hidden />
+          <span>{alarm === 'last' ? 'Последние дни!' : 'Поднажми!'} Осталось: {left}</span>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function Loser() {
+  return (
+    <span className="race-loser" title="План прошлой недели не выполнен. Надпись снимется, как только будет выполнен план этой.">
+      <Snail size={14} aria-hidden />Лузер
+    </span>
   );
 }
 
