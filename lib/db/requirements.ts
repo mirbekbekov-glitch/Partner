@@ -244,13 +244,14 @@ export async function createRequirement(
   const id = newId();
   writes.push(stmt(
     `insert into requirements (id, contact_id, deal_type, budget_min_minor,
-                               budget_max_minor, zones, rooms, kinds,
+                               budget_max_minor, budget_currency, zones, rooms, kinds,
                                area_min, area_max, purpose, deadline,
                                requirements_text, activity, subkinds, needs,
                                source_object_id, agent_id, status, search_text,
                                created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
-    id, contactId, input.deal_type, min, max,
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)`,
+    // Валюта терялась: форма её присылала, а «200 000 сом» ложились долларами.
+    id, contactId, input.deal_type, min, max, cleanCurrency(input.budget_currency),
     toJson(input.zones ?? []), toJson(input.rooms ?? []),
     toJson(cleanKinds(input.kinds)),
     areaMin, areaMax, cleanPurpose(input.purpose),
