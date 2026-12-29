@@ -43,6 +43,7 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
   const phone = String(form.get('phone') ?? '').trim();
   const key = String(form.get('funnel') ?? '') as FunnelKey | 'skip';
   const typed = String(form.get('name') ?? '');
+  const lead_source = String(form.get('lead_source') ?? '');
 
   if (!phone) return { ok: false, text: 'Номер потерялся.' };
 
@@ -73,6 +74,7 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
         deal_type: funnel.deal,
         client_name: name,
         client_phone: phone,
+        client_lead_source: lead_source,
         requirements_text: `Пришёл звонком. Что нужно — уточнить.`,
       });
       await markCallsHandled(phone, `спрос: ${funnel.label}`);
@@ -85,6 +87,7 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
       phone,
       roles: ['owner'],
       source: 'звонок',
+      lead_source,
       note: `Позвонил сам. Хочет ${funnel.label}.`,
     });
     await markCallsHandled(phone, `объект: ${funnel.label}`);

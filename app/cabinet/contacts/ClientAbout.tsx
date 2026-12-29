@@ -8,8 +8,10 @@ import { saveClientAbout } from './actions';
 const OTHER = 'other';
 
 /** Выбор источника: список и своё слово, если в нём нет нужного. */
-export function LeadSourcePick({ id, value, onPick, name, disabled }: {
+export function LeadSourcePick({ id, value, onPick, name, disabled, ask }: {
   id: string; value: string; name?: string; disabled?: boolean;
+  /** Вопрос первой строкой списка — там, где подписи над полем нет. */
+  ask?: string;
   /** Готовое значение: код, слово или пусто. */
   onPick?: (v: string) => void;
 }) {
@@ -20,11 +22,12 @@ export function LeadSourcePick({ id, value, onPick, name, disabled }: {
   return (
     <>
       <select id={id} name={name && pick !== OTHER ? name : undefined} value={pick} disabled={disabled}
+        aria-label={ask}
         onChange={(e) => {
           setPick(e.target.value);
           if (e.target.value !== OTHER) onPick?.(e.target.value);
         }}>
-        <option value="">не указано</option>
+        <option value="">{ask ?? 'не указано'}</option>
         {LEAD_SOURCES.map(([code, title]) => <option key={code} value={code}>{title}</option>)}
         <option value={OTHER}>Другое…</option>
       </select>

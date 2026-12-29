@@ -4813,3 +4813,4 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-shell .client-about :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
 .crm-shell .client-about .error { grid-column: 1 / -1; margin: 0; }
 .client-facts { margin: 12px 0; }
+.crm-shell .call-new-form select { width: 100%; box-sizing: border-box; }

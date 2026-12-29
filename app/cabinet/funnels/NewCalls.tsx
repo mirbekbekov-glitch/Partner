@@ -1,9 +1,10 @@
 'use client';
 
-import { useActionState, useEffect } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { NewCallRow } from '@/lib/db/calls';
 import { activityWhen } from '@/lib/activity-format';
+import { LeadSourcePick } from '../contacts/ClientAbout';
 import { sortCall, type Sorted } from './call-actions';
 
 /**
@@ -29,11 +30,26 @@ const FUNNELS = [
 
 function Card({ r }: { r: NewCallRow }) {
   const router = useRouter();
-  const [said, action, pending] = useActionState<Sorted | null, FormData>(sortCall, null);
+  const [said, setSaid] = useState<Sorted | null>(null);
+  const [pending, start] = useTransition();
 
-  // Разобранный звонок ведёт туда, где с ним работают дальше: к заявке
-  // или к форме объекта. Ждём ответа действия, а не угадываем заранее.
-  useEffect(() => { if (said?.ok && said.go) router.push(said.go); }, [said, router]);
+  /* Разобранный звонок ведёт туда, где с ним работают дальше: к заявке
+     или к форме объекта.
+
+     Переход — здесь же, а не в useEffect по ответу. Вместе с ответом
+     приходит доска уже без этого звонка, карточка снимается раньше, чем
+     эффект успевает сработать, и агент оставался на доске: звонок исчез, а
+     форма объекта так и не открылась. */
+  const run = (fd: FormData) => start(async () => {
+    setSaid(null);
+    try {
+      const r = await sortCall(null, fd);
+      if (r.ok && r.go) router.push(r.go);
+      else setSaid(r);
+    } catch {
+      setSaid({ ok: false, text: 'Не записалось. Проверьте связь и нажмите ещё раз.' });
+    }
+  });
 
   return (
     <article className="card call-new">
@@ -58,10 +74,24 @@ function Card({ r }: { r: NewCallRow }) {
                src={`/api/calls/${r.call_id}/recording`} />
       ) : null}
 
-      <form action={action} className="call-new-form">
+      {/* Отправляем сами: после отказа React вернул бы поля к начальным, и
+          имя с источником пришлось бы вводить заново. */}
+      <form action={run} className="call-new-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const by = (e.nativeEvent as SubmitEvent).submitter;
+          run(new FormData(e.currentTarget, by));
+        }}
+        /* Enter в поле нажал бы первую кнопку — «Снять», — и собственник
+           уехал бы в арендаторы. Воронку выбирают только кнопкой. */
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
+        }}>
         <input type="hidden" name="phone" value={r.phone} />
         <input name="name" type="text" placeholder="Имя, если назвался"
                aria-label="Имя звонившего" />
+        <LeadSourcePick id={`from-${r.phone_normalized}`} name="lead_source" value=""
+          ask="Откуда пришёл?" disabled={pending} />
 
         <div className="call-new-pick">
           {FUNNELS.map((f) => (
