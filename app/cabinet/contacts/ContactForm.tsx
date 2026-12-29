@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
+import { startTransition, useActionState, useState } from 'react';
 import { lookupByPhone, type ContactResult, type LookupResult } from './actions';
 
 export { ROLE_RU } from '@/lib/contact-roles';
@@ -50,7 +50,13 @@ export function ContactForm({
   }
 
   return (
-    <form action={formAction} className="stack">
+    /* Отправляем сами: после ответа React возвращает поля к начальным, и
+       отказ «такой номер уже записан» стирал всё набранное. */
+    <form action={formAction} className="stack" onSubmit={(e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      startTransition(() => formAction(fd));
+    }}>
       {draft?.id ? <input type="hidden" name="id" value={draft.id} /> : null}
 
       <div className="grid2">
