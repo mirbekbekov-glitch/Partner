@@ -69,6 +69,7 @@ import {
   createRequirement, getRequirement, setRequirementFee, setRequirementStage,
   updateRequirement,
 } from '@/lib/db/requirements';
+import { addRequirementContact, removeRequirementContact, requirementPeople } from '@/lib/db/requirement-people';
 import { createActivity, editNote, pinNote, reassignActivity, recordShowing, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
@@ -181,7 +182,7 @@ import {
 import {
   knownClient,
   addPhone, contactPhones, createContact, findContactByPhone,
-  addObjectContact, mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
+  addObjectContact, getContact, mergeContacts, removeObjectOwnership, setObjectOwnership, transferContact,
   updateContact,
 } from '@/lib/db/contacts';
 import { commissionShares, commissionTotal } from '@/lib/db/commission';
@@ -2149,6 +2150,89 @@ export default {
     await loginAs(db, boris);
     check('после передачи новый владелец телефон видит',
       (await contactPhones(hers.id)).length === 1);
+
+    // -----------------------------------------------------------------
+    // Ещё контакты в заявке
+    // -----------------------------------------------------------------
+    {
+      await loginAs(db, anna);
+      const boss = await createContact({ name: 'Директор Кореи', phone: '0701 10 10 10', company: 'КОИКА' });
+      const reqId = crypto.randomUUID();
+      const seedReq = (id: string, contact: string, agent: string) => db.prepare(
+        `insert into requirements (id, contact_id, deal_type, agent_id, status, created_at, updated_at)
+         values (?, ?, 'rent', ?, 'new', ?, ?)`,
+      ).bind(id, contact, agent, iso(), iso()).run();
+      await seedReq(reqId, boss.id, anna);
+
+      const acc = await addRequirementContact(reqId, { name: 'Бухгалтер Ли', phone: '0701 20 20 20', role: 'бухгалтер' });
+      const list = await requirementPeople(reqId);
+      check('контакт добавлен в заявку с должностью и телефоном',
+        acc.created && list.length === 1 && list[0].name === 'Бухгалтер Ли'
+        && list[0].role === 'бухгалтер' && list[0].phone === '+996701202020', JSON.stringify(list));
+      check('компания взята у клиента', (await getContact(acc.contact_id))?.company === 'КОИКА');
+      const twice = await addRequirementContact(reqId, { name: 'x', phone: '+996701202020' });
+      check('тот же номер второй записи не заводит и должность не стирает',
+        !twice.created && (await requirementPeople(reqId))[0].role === 'бухгалтер'
+        && (await requirementPeople(reqId)).length === 1);
+      await throws('сам клиент вторым контактом не становится',
+        () => addRequirementContact(reqId, { name: '', phone: '0701 10 10 10' }), Conflict);
+      await throws('без имени и номера не добавить', () => addRequirementContact(reqId, { name: ' ' }), Invalid);
+      await throws('обрывок номера не принимается',
+        () => addRequirementContact(reqId, { name: 'Кто-то', phone: '0701' }), Invalid);
+      check('заявка видна с карточки бухгалтера',
+        (await requirementList({ contactId: acc.contact_id })).rows.some((r) => r.id === reqId));
+      check('и находится по его номеру',
+        (await requirementList({ q: '701202020' })).rows.some((r) => r.id === reqId));
+
+      await loginAs(db, boris);
+      const seen = await requirementPeople(reqId);
+      check('чужому агенту контакт закрыт целиком',
+        seen.length === 1 && seen[0].contact_id === null && seen[0].name === null
+        && seen[0].phone === null && seen[0].owner_name !== null, JSON.stringify(seen));
+      check('и по номеру заявку он не находит',
+        !(await requirementList({ q: '701202020' })).rows.some((r) => r.id === reqId));
+      await throws('чужую заявку не дополнить', () => addRequirementContact(reqId, { name: 'Чужой' }), Forbidden);
+      await throws('и из чужой не убрать', () => removeRequirementContact(reqId, acc.contact_id), Forbidden);
+      const reqB = crypto.randomUUID();
+      const bc = await createContact({ name: 'Клиент Бориса Б', phone: '0701 30 30 30' });
+      await seedReq(reqB, bc.id, boris);
+      await throws('закрытый контакт коллеги к своей заявке не привязать',
+        () => addRequirementContact(reqB, { name: '', phone: '0701 20 20 20' }), Conflict);
+
+      const chief2 = await seedAgent(db, 'Админ контактов');
+      await db.prepare("update agents set role = 'admin' where id = ?").bind(chief2).run();
+      await loginAs(db, chief2);
+      const byAdmin = await addRequirementContact(reqId, { name: 'Завхоз Пак', phone: '0701 40 40 40' });
+      await loginAs(db, anna);
+      check('добавленный админом виден агенту заявки',
+        (await requirementPeople(reqId)).some((m) => m.phone === '+996701404040'));
+
+      // Объединение: участие переезжает, а не пропадает.
+      const dup = await createContact({ name: 'Ли', phone: '0701 50 50 50' });
+      await mergeContacts(dup.id, acc.contact_id);
+      check('объединение не теряет участие в заявке',
+        (await requirementPeople(reqId)).some((m) => m.contact_id === dup.id && m.role === 'бухгалтер'));
+
+      // Передача: бухгалтер едет с заявкой, а тот, у кого своя заявка, — нет.
+      await seedReq(crypto.randomUUID(), byAdmin.contact_id, anna);
+      const moved = await transferContact(boss.id, boris);
+      check('вместе с клиентом переехал один человек', moved.people === 1, JSON.stringify(moved));
+      await loginAs(db, boris);
+      const after = await requirementPeople(reqId);
+      check('новый агент видит бухгалтера, а завхоз со своей заявкой остался у прежнего',
+        after.find((m) => m.role === 'бухгалтер')?.phone != null
+        && after.filter((m) => m.contact_id === null).length === 1, JSON.stringify(after));
+      await removeRequirementContact(reqId, dup.id);
+      check('убран из заявки, а контакт остался',
+        (await requirementPeople(reqId)).length === 1 && (await getContact(dup.id)) !== null);
+
+      await db.prepare('delete from requirements where contact_id in (?, ?, ?)').bind(boss.id, bc.id, byAdmin.contact_id).run();
+      const orphans = await db.prepare('select count(*) as n from requirement_contacts').first<{ n: number }>();
+      check('с заявкой уходят и связи', orphans?.n === 0);
+      await db.prepare('delete from contacts where id in (?, ?, ?, ?)').bind(boss.id, bc.id, byAdmin.contact_id, dup.id).run();
+      await db.prepare("update agents set status = 'blocked', role = 'agent' where id = ?").bind(chief2).run();
+      await loginAs(db, boris);
+    }
 
     // -----------------------------------------------------------------
     // Доли собственности: сумма не выходит за единицу

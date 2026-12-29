@@ -20,7 +20,9 @@ import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { toggleTracked } from '../form-actions';
 import { Offers } from './Offers';
-import { CALLS_SHOWN, contactCalls } from '@/lib/db/calls';
+import { CALLS_SHOWN, contactsCalls } from '@/lib/db/calls';
+import { requirementPeople } from '@/lib/db/requirement-people';
+import { People } from '../People';
 import { offersOf } from '@/lib/db/offers';
 import { SITE_URL } from '@/lib/site';
 import {
@@ -67,7 +69,9 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
   const me = await currentAgent();
   const canTrack = me?.id === requirement.agent_id || me?.role === 'admin';
 
-  const [matches, objects, colleagues, activities, pick, offers, calls] = await Promise.all([
+  const peopleSoon = requirementPeople(id);
+
+  const [matches, objects, colleagues, activities, pick, offers, people, calls] = await Promise.all([
     requirementMatches(id),
     // Объекты того же направления: подбор аренды к покупке бессмыслен, и
     // слой доступа такой подбор всё равно отклонит.
@@ -83,7 +87,14 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     // который агент вёл по этой самой заявке, приходилось искать через
     // карточку контакта. Сбой не должен ронять карточку: заявка важнее
     // списка звонков.
-    contactCalls(requirement.contact_id, CALLS_SHOWN + 1).catch(() => []),
+    //
+    // И по номерам остальных людей заявки — только открытых смотрящему:
+    // у закрытых contact_id пуст (инвариант 4).
+    peopleSoon,
+    peopleSoon.then((list) => contactsCalls([
+      ...(requirement.client_name ? [requirement.contact_id] : []),
+      ...list.flatMap((p) => p.contact_id ?? []),
+    ], CALLS_SHOWN + 1)).catch(() => []),
   ]);
 
 
@@ -326,6 +337,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
                 lead={requirement.client_lead_source} isCompany={requirement.client_kind === 'company'}
                 canEdit={requirement.client_mine || me?.role === 'admin'} />
             ) : null}
+            <People requirementId={requirement.id} people={people} canEdit={canTrack} />
             <p className="key" style={{ marginTop: 12 }}>
               Ведёт {requirement.agent_name ?? '—'}
             </p>
@@ -339,7 +351,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
                   idValue={requirement.contact_id}
                   colleagues={(colleagues ?? []) as Colleague[]}
                   what="клиента"
-                  warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности и подборы по ним — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
+                  warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности, добавленные к ним люди и подборы — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
                 />
               </div>
             ) : null}

@@ -4853,3 +4853,13 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-shell .client-about .error { grid-column: 1 / -1; margin: 0; }
 .client-facts { margin: 12px 0; }
 .crm-shell .call-new-form select { width: 100%; box-sizing: border-box; }
+
+/* Ещё люди заявки — под главным клиентом, той же колонкой. */
+.req-people { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.req-people ul { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 14px; }
+.req-person { display: flex; justify-content: space-between; align-items: start; gap: 10px; margin-bottom: 6px; }
+.req-person > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.crm-shell.crm-shell .crm-content .req-person button.ghost {
+  min-height: 0; padding: 4px 8px; border: 0; background: none; box-shadow: none; font-size: .875rem; }
+.crm-shell.crm-shell .crm-content .req-person button.ghost:hover { text-decoration: underline; }
+@media (max-width: 720px) { .crm-shell.crm-shell .crm-content .req-person button.ghost { min-height: 40px; } }
