@@ -35,7 +35,11 @@ export async function middleware(request: NextRequest) {
 
     if (!request.cookies.get(SESSION_COOKIE)) {
       const login = new URL('/login', request.url);
-      login.searchParams.set('next', pathname);
+      // Вместе с доводами: ссылка бота «запишите показ» без них привела бы
+      // после входа просто на дашборд. _rsc — служебный, переходов сайта.
+      const back = new URL(request.nextUrl.pathname + request.nextUrl.search, request.url);
+      back.searchParams.delete('_rsc');
+      login.searchParams.set('next', back.pathname + back.search);
       return NextResponse.redirect(login);
     }
     return NextResponse.next();

@@ -5,6 +5,8 @@ import { siteUrl } from '@/lib/site';
 import { plural } from '@/lib/plural';
 import { phoneText } from '@/lib/contact-links';
 import { HOUSE_GAP, type HouseGap } from '@/lib/house-gap';
+import { PLAN, planAlarm, planLeft, percent, type Runner } from '@/lib/race';
+import { weekRunners } from './week-race';
 
 /**
  * УТРЕННЯЯ СВОДКА ЗАДАЧ: каждому агенту свои.
@@ -28,7 +30,8 @@ import { HOUSE_GAP, type HouseGap } from '@/lib/house-gap';
  *
  * Пустых сводок не бывает. «У вас нет задач» каждое утро приучает
  * пролистывать бота не глядя — и тогда непрочитанным окажется то
- * единственное утро, когда задача была.
+ * единственное утро, когда задача была. Невыполненный план недели — дело,
+ * а не пустота; выполненный сам по себе сообщения не стоит.
  */
 
 /** Конец сегодняшнего дня по Бишкеку, в UTC. */
@@ -127,6 +130,21 @@ function housePart(rows: HouseRow[]): string {
     line('price', 'разная цена'),
     `Список: ${siteUrl('/cabinet/objects?house=1&src=me')}`,
   ].filter(Boolean).join('\n');
+}
+
+/**
+ * План недели одной строкой и ссылка, которая сразу открывает «Записать показ».
+ *
+ * Выше звонков и дел: с него начинается неделя, а в хвосте длинной сводки
+ * его первым и отрезало бы. С четверга строка торопит — как и гонка.
+ */
+function planPart(r: Runner, at: Date): string {
+  if (planLeft(r).length === 0) return '\n🏁 План недели выполнен. Отличная работа!';
+  const alarm = planAlarm(at);
+  const push = alarm === 'last' ? '🔥 Последние дни! ' : alarm === 'soon' ? '🔥 Поднажмите! ' : '';
+  return `\n${push}План недели: показы ${r.shows} из ${PLAN.shows}, сделки ${r.deals} из ${PLAN.deals}, `
+    + `звонки ${r.out} из ${PLAN.out}. Пройдено ${percent(r.progress)}%.\n`
+    + `Провели показ — запишите: ${siteUrl('/cabinet?pokaz=1')}`;
 }
 
 export type Digest = { agent_id: string; telegram_id: number; body: string };
@@ -255,6 +273,15 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
     day, only ?? null,
   );
 
+  // План — у тех, кто в гонке. Не посчитался — сводка уходит без него:
+  // звонки и дела важнее.
+  const plans = new Map<string, Runner>();
+  try {
+    for (const r of await weekRunners(at)) plans.set(r.id, r);
+  } catch (e) {
+    console.error('план недели в сводку', e);
+  }
+
   type Mine = {
     telegram_id: number; tasks: typeof rows; calls: WaitingCall[]; house: HouseRow[];
   };
@@ -269,6 +296,22 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
   for (const r of rows) mine(r).tasks.push(r);
   for (const c of callRows) mine(c).calls.push(c);
   for (const h of houseRows) mine(h).house.push(h);
+
+  // У кого из дел один план — утром пишем и ему. Напоминание по просьбе
+  // ради плана не собираем: просили о делах, а их уже нет.
+  if (!only && plans.size > 0) {
+    const linked = await all<{ agent_id: string; telegram_id: number }>(
+      `select ag.id as agent_id, ag.telegram_id from agents ag
+        where ag.status = 'approved' and ag.telegram_id is not null
+          and not exists (select 1 from digest_sent d
+                           where d.agent_id = ag.id and d.day = ? and d.error is null)`,
+      day,
+    );
+    for (const a of linked) {
+      const plan = plans.get(a.agent_id);
+      if (plan && planLeft(plan).length > 0) mine(a);
+    }
+  }
 
   return [...byAgent.entries()].map(([agentId, { telegram_id, tasks, calls, house }]) => {
     // Просроченное — от свежего к старому: недельное ещё можно спасти, а
@@ -293,6 +336,8 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
 
     const parts = [only ? '⏰ Напоминаю, как просили. Что ещё ждёт вас сегодня.'
       : 'Доброе утро! Что ждёт вас сегодня.'];
+    const plan = plans.get(agentId);
+    if (plan) parts.push(planPart(plan, at));
     if (calls.length > 0) parts.push(callsPart(calls, at));
     if (today.length > 0) parts.push(list('Сегодня', today, SHOW_TODAY, false));
     if (house.length > 0) parts.push(housePart(house));

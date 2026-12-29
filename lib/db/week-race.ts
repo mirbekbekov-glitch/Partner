@@ -29,7 +29,17 @@ const localDay = (d: Date) => new Date(d.getTime() + 6 * 3600_000).toISOString()
 
 export async function weekRace(ref = new Date()): Promise<WeekRace> {
   const me = await requireAgent();
+  return { me: me.id, ...await countWeek(ref, me.id) };
+}
 
+/**
+ * Те же бегуны без входа в кабинет — для утреннего сообщения бота.
+ * Наружу отдавать нельзя: своих ворот у функции нет.
+ */
+export const weekRunners = async (ref: Date): Promise<Runner[]> => (await countWeek(ref, '')).now;
+
+/** also — кого взять, даже если он ещё не звонил: себя в кабинете видят всегда. */
+async function countWeek(ref: Date, also: string): Promise<Omit<WeekRace, 'me'>> {
   const start = periodStart('week', ref);
   const before = periodStart('week', ref, 1).toISOString();
   const end = periodStart('week', ref, -1);
@@ -56,7 +66,7 @@ export async function weekRace(ref = new Date()): Promise<WeekRace> {
                            where v.agent_id = a.id and v.kind = 'showing' and v.done = 1)
                or exists (select 1 from requirements r
                            where r.agent_id = a.id and r.closed_at is not null))`,
-      me.id, before,
+      also, before,
     ),
     all<{ id: string; now: number; taken: number; made: number; out: number }>(
       `select agent_id as id, started_at >= ?2 as now,
@@ -120,7 +130,7 @@ export async function weekRace(ref = new Date()): Promise<WeekRace> {
   const [now, last] = [week(1), week(0)];
 
   return {
-    me: me.id, from: localDay(start), to: localDay(new Date(end.getTime() - 1)),
+    from: localDay(start), to: localDay(new Date(end.getTime() - 1)),
     now, last, alarm: planAlarm(ref),
     failed: people.filter((p) => {
       const a = last.find((x) => x.id === p.id);
