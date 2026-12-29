@@ -12,6 +12,7 @@ import {
 } from '@/lib/db/calls';
 import { SupplyBoard } from './SupplyBoard';
 import { TabStrip } from './TabStrip';
+import { BoardMemory } from './BoardMemory';
 import { DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
 import { parseFilters } from '@/lib/list-params';
 import { approvedColleagues } from '@/lib/db/agents';
@@ -222,12 +223,17 @@ export default async function Funnels({
     error = e instanceof Error ? e.message : 'Не удалось загрузить воронки.';
   }
 
+  // Доска целиком, со вкладкой и отбором: на неё вернёт крестик карточки.
+  const here = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) =>
+    [v].flat().filter((x): x is string => Boolean(x)).map((x) => [k, x]))).toString();
+
   const more = current.side === 'demand'
     ? '/cabinet/requirements'
     : '/cabinet/objects';
 
   return (
     <>
+      <BoardMemory href={here ? `${BASE}?${here}` : BASE} />
       {/* Заголовок и фильтры — в одной строке: на доске каждая строка
           шапки отнимается у карточек. Раскрытые фильтры переносятся на
           свою строку целиком, иначе форма не помещается рядом с

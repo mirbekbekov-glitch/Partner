@@ -9,6 +9,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
 import { PickObjects } from './PickObjects';
+import { CloseCard } from './CloseCard';
 import { FeeForm } from './FeeForm';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
@@ -214,9 +215,13 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           «Создать» в шапке, и второй красный прямоугольник на экране
           спорил бы с ней. Цвет при этом называет действие — прежняя
           заливка чернилами не говорила ничего. */}
-      <Link className="btn ink" href={`/cabinet/requirements/${requirement.id}/edit`}>
-        Редактировать
-      </Link>
+      <div className="req-acts">
+        <Link className="btn ink" href={`/cabinet/requirements/${requirement.id}/edit`}>
+          Редактировать
+        </Link>
+        <CloseCard fallback={requirement.deal_type === 'sale'
+          ? '/cabinet/funnels?f=buy' : '/cabinet/funnels'} />
+      </div>
       </header>
 
       {requirement.status === 'in_deal' ? (

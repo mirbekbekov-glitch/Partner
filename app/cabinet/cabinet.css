@@ -3728,7 +3728,18 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .req-top > div { min-width: 0; }
 .req-top .req-wish { margin: 0; font-size: clamp(1.35rem, 2vw, 1.75rem); overflow-wrap: anywhere; }
 .req-top > .btn { flex: none; }
-@media (max-width: 560px) { .req-top { flex-direction: column; } }
+.req-top > .req-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+/* Крестик — в самом углу карточки, как у окон: туда за ним и тянутся. */
+.crm-content a.req-close {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px;
+  border: 1.5px solid var(--line); background: var(--panel); color: var(--fg);
+}
+.crm-content a.req-close:hover, .crm-content a.req-close:focus-visible { border-color: var(--fg); background: var(--sunk); }
+@media (max-width: 560px) {
+  .req-top { flex-direction: column; position: relative; }
+  .req-top:has(.req-close) > div:first-child { padding-right: 52px; }
+  .crm-content a.req-close { position: absolute; top: 0; right: 0; width: 44px; height: 44px; }
+}
 .req-from { margin: 0 0 12px; }
 .obj-facts + .req-gaps { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .req-gaps p { margin: 0 0 6px; }
@@ -3741,7 +3752,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-content .obj-panel .req-client-name { margin: 0 0 10px; }
 .crm-content .card > h2:first-child { margin-top: 0; }
 @media (pointer: coarse), (max-width: 760px) {
-  .crm-content .req-top > .btn, .crm-content .writelinks .btn { min-height: 40px; display: inline-flex; align-items: center; }
+  .crm-content .req-top > .btn, .crm-content .req-acts > .btn, .crm-content .writelinks .btn { min-height: 40px; display: inline-flex; align-items: center; }
   .req-gaps a { display: inline-block; padding: 9px 0; }
 }
 
