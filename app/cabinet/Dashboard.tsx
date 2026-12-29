@@ -2,9 +2,14 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, ChevronRight, Clock,
-  Globe, Handshake, MailQuestion, Percent, PhoneIncoming, Timer, UserPlus, type LucideIcon,
+  Filter, Globe, Handshake, MailQuestion, PhoneIncoming, Trophy, Users, type LucideIcon,
 } from 'lucide-react';
+import { DashPop } from './DashPop';
 import { DayDial } from './DayDial';
+import { WeekRace } from './WeekRace';
+import type { WeekRace as WeekRaceData } from '@/lib/db/week-race';
+import { nameShort } from '@/lib/person-name';
+import { percent } from '@/lib/race';
 import type { Dashboard as Data, DashMode, DashPeriod, Kpi } from '@/lib/db/dashboard';
 import { OPEN_STAGE_RU as STAGE_RU } from '@/lib/deal-stages';
 import { plural } from '@/lib/plural';
@@ -31,44 +36,6 @@ function href(mode: DashMode, period: DashPeriod) {
   return s ? `/cabinet?${s}` : '/cabinet';
 }
 
-function Sparkline({ series, label }: { series: Array<number | null>; label: string }) {
-  const w = 96; const h = 28; const pad = 3;
-  const vals = series.filter((v): v is number => v !== null);
-  if (vals.length < 2) return <span className="dash-spark-empty" aria-hidden />;
-  const max = Math.max(...vals); const min = Math.min(...vals);
-  const span = max - min || 1;
-  const x = (i: number) => pad + (i * (w - pad * 2)) / (series.length - 1);
-  const y = (v: number) => h - pad - ((v - min) / span) * (h - pad * 2);
-  // Пропуск в данных — разрыв линии, а не провал в ноль: «не было заявок»
-  // и «некому было считать» — разные вещи.
-  const parts: string[][] = [[]];
-  series.forEach((v, i) => {
-    if (v === null) { if (parts[parts.length - 1].length) parts.push([]); return; }
-    parts[parts.length - 1].push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
-  });
-  const last = series.length - 1;
-  return (
-    <svg className="dash-spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} role="img"
-      aria-label={`${label}: последние ${series.length} периодов`}>
-      {/* Заливка под линией — не украшение: по голой линии в 28 пикселей
-          высотой трудно понять, где верх, а где низ. Заливка даёт форму,
-          которую видно боковым зрением, не вчитываясь в цифры. Рисуется
-          только у сплошного куска: протянуть заливку через разрыв значит
-          соврать о тех периодах, где данных не было. */}
-      {parts.filter((p) => p.length > 1).map((p, i) => (
-        <polygon key={`f${i}`} className="dash-spark-fill"
-          points={`${p[0].split(',')[0]},${h} ${p.join(' ')} ${p[p.length - 1].split(',')[0]},${h}`} />
-      ))}
-      {parts.filter((p) => p.length > 1).map((p, i) => (
-        <polyline key={i} points={p.join(' ')} fill="none" />
-      ))}
-      {series[last] !== null ? (
-        <circle cx={x(last)} cy={y(series[last] as number)} r={2.5} />
-      ) : null}
-    </svg>
-  );
-}
-
 /** Инициалы для кружка: две первые буквы слов, а у почты — одна. */
 function initials(name: string): string {
   const words = name.trim().split(/[\s.]+/).filter(Boolean);
@@ -78,34 +45,24 @@ function initials(name: string): string {
 }
 
 /**
- * Плитка «Новые звонки» — первая в ряду показателей.
+ * «Новые звонки» — первое из чисел.
  *
  * Стоит там, где раньше был блок комиссии: с комиссией на главной нечего
  * делать, а неразобранный звонок — это человек, которому ещё не
  * ответили. Число то же, что на вкладке «Новые звонки» в воронках, и
  * считает его тот же запрос, так что разойтись они не могут.
  *
- * Сравнения с прошлым периодом у неё нет намеренно: это не итог за
+ * Сравнения с прошлым периодом у него нет намеренно: это не итог за
  * период, а очередь на сейчас.
  */
-function CallsCard({ n }: { n: number }) {
+function CallsCell({ n }: { n: number }) {
   return (
-    <Link className="dash-kpi card" href="/cabinet/funnels?f=calls" data-hue="blue">
-      <span className="dash-kpi-label">
-        <span className="nav-mark"><PhoneIncoming size={22} aria-hidden /></span>Новые звонки
+    <Link className="strip-cell" href="/cabinet/funnels?f=calls" data-hue="blue" data-wait={n > 0 ? '' : undefined}>
+      <span className="strip-label">Новые звонки</span>
+      <span className="strip-value">{n}</span>
+      <span className="strip-note">
+        {n > 0 ? `${plural(n, 'ждёт', 'ждут', 'ждут')} разбора` : 'все разобраны'}
       </span>
-      <div className="dash-kpi-row">
-        <span className="dash-kpi-value">{n}</span>
-      </div>
-      {n > 0 ? (
-        <>
-          <span className="dash-delta wait">
-            {plural(n, 'ждёт', 'ждут', 'ждут')} разбора →
-          </span>
-        </>
-      ) : (
-        <span className="dash-delta">все разобраны</span>
-      )}
     </Link>
   );
 }
@@ -122,15 +79,6 @@ const KPI_HREF: Record<Kpi['id'], string> = {
   closed: '/cabinet/deals',
 };
 
-/** Свой значок и цвет: пять одинаковых плиток приходилось читать, чтобы
- *  найти нужную, а не узнавать. */
-const KPI_LOOK: Record<Kpi['id'], { icon: LucideIcon; hue: string }> = {
-  leads: { icon: UserPlus, hue: 'violet' },
-  conversion: { icon: Percent, hue: 'cyan' },
-  response: { icon: Timer, hue: 'amber' },
-  closed: { icon: Handshake, hue: 'green' },
-};
-
 const SOURCE_LOOK: Array<{ icon: LucideIcon; hue: string }> = [
   { icon: Globe, hue: 'violet' }, { icon: Building2, hue: 'amber' }, { icon: PhoneIncoming, hue: 'blue' },
 ];
@@ -138,58 +86,77 @@ const SOURCE_LOOK: Array<{ icon: LucideIcon; hue: string }> = [
 /** То же для строк «Откуда приходят», в порядке, в котором их отдаёт база. */
 const SOURCE_HREF = ['/cabinet/requests', '/cabinet/leads', '/cabinet/funnels?f=calls'];
 
-function KpiCard({ k, period }: { k: Kpi; period: DashPeriod }) {
+function KpiCell({ k, period }: { k: Kpi; period: DashPeriod }) {
   const good = k.delta === null || k.delta === 0 ? null
     : (k.delta > 0) !== k.lowerIsBetter;
-  const { icon: Icon, hue } = KPI_LOOK[k.id];
   return (
-    <Link className="dash-kpi card" href={KPI_HREF[k.id]} data-hue={hue}>
-      <span className="dash-kpi-label">
-        <span className="nav-mark"><Icon size={22} aria-hidden /></span>{k.label}
+    <Link className="strip-cell" href={KPI_HREF[k.id]}>
+      <span className="strip-label">{k.label}</span>
+      <span className="strip-value">
+        {k.value === null ? '—' : k.value}
+        {k.value !== null && k.unit ? <small>{k.unit === '%' ? '%' : ' мин'}</small> : null}
       </span>
-      <div className="dash-kpi-row">
-        <span className="dash-kpi-value">
-          {k.value === null ? '—' : k.value}
-          {k.value !== null && k.unit ? <small>{k.unit === '%' ? '%' : ' мин'}</small> : null}
+      {/* «Без изменений» и «пока нет данных» под каждым нулём были шумом:
+          прочерк и ноль говорят это сами. */}
+      {good === null ? null : (
+        <span className={`strip-note dash-delta ${good ? 'up' : 'down'}`} title={PREV[period]}>
+          {k.delta! > 0 ? <ArrowUpRight size={14} aria-hidden /> : <ArrowDownRight size={14} aria-hidden />}
+          {k.delta! > 0 ? '+' : '−'}{Math.abs(k.delta!)}{k.unit === '%' ? ' п.п.' : k.unit ? ' мин' : ''}
+          <span className="sr"> {PREV[period]}</span>
         </span>
-        <Sparkline series={k.series} label={k.label} />
-      </div>
-      <span className={`dash-delta ${good === null ? '' : good ? 'up' : 'down'}`}>
-        {k.delta === null || k.delta === 0 ? (
-          k.value === null ? 'пока нет данных' : 'без изменений'
-        ) : (
-          <>
-            {k.delta > 0 ? <ArrowUpRight size={14} aria-hidden /> : <ArrowDownRight size={14} aria-hidden />}
-            {k.delta > 0 ? '+' : '−'}{Math.abs(k.delta)}{k.unit === '%' ? ' п.п.' : k.unit ? ' мин' : ''} {PREV[period]}
-          </>
-        )}
-      </span>
+      )}
     </Link>
   );
 }
 
-export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
+/** «1 Эржан 33% · 2 Нурлан 1%» шкалами: видно, кто где, не открывая гонку. */
+function RacePeek({ r }: { r: WeekRaceData }) {
+  const rows = r.now.filter((a) => a.points > 0 || a.shows > 0).slice(0, 3);
+  if (!rows.length) return null;
+  return (
+    <span className="race-peek">
+      {rows.map((a) => (
+        <span key={a.id} data-first={a.place === 1 ? '' : undefined}>
+          <span>{a.place}. {nameShort(a.name)}{a.id === r.me ? ' (вы)' : ''}</span>
+          <i><i style={{ width: `${Math.max(2, percent(a.progress))}%` }} /></i>
+          <b>{percent(a.progress)}%</b>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Дашборд: на виду — за что браться, остальное плашками.
+ *
+ * Сверху числа одной строкой, под ними «Требует внимания» и задачи рядом.
+ * Справки — воронка, каналы, звонки по часам, лента, гонка, сделки,
+ * итоги команды — открываются окном по щелчку: каждая нужна, но не каждый
+ * раз, а стоя на экране все вместе, они прятали первое.
+ */
+export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more = [] }: {
   d: Data;
   /** Строки «требует внимания», которые считает сама главная. */
   extra: Data['attention'];
-  /** Сколько номеров ждут разбора; null — посчитать не удалось, плитки нет. */
+  /** Сколько номеров ждут разбора; null — посчитать не удалось, числа нет. */
   newCalls: number | null;
+  /** Карточка задач. Её собирает главная. */
+  tasks: ReactNode;
+  /** Новые заявки по объектам: это работа, поэтому на виду. */
+  leads?: ReactNode;
+  race: WeekRaceData | null;
   /** «Команда сегодня» — только у администратора. */
   team?: ReactNode;
-  /** «Гонка недели» — у всех. */
-  race?: ReactNode;
-  /** Правая колонка: задачи и лента. Их собирает главная. */
-  side: ReactNode;
-  /** Блоки главной, которые идут под сводкой в основной колонке. */
-  children?: ReactNode;
+  /** Плашки, которые собирает сама главная. */
+  more?: ReactNode;
 }) {
   const attention = [...d.attention.filter((a) => a.tone === 'bad'), ...extra,
     ...d.attention.filter((a) => a.tone !== 'bad')];
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
   const first = d.funnel[0]?.n ?? 0;
-  // Сделок нет ни открытых, ни закрытых: две карточки «пока пусто» подряд
-  // занимали пол-экрана и говорили одно и то же — хватает строки.
+  const calls = d.dial.totalIn + d.dial.totalOut;
+  const came = d.sources.reduce((n, x) => n + x.n, 0);
   const noDeals = d.mode !== 'team' && d.nearest.length === 0 && !anyMonths;
   const topSource = Math.max(1, ...d.sources.map((x) => x.n));
 
@@ -218,28 +185,24 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
         </div>
       </div>
 
-      {/* Числа — во всю ширину, над обеими колонками. Внутри основной
-          колонки пять плиток сжимались до 146 px, и подписи
-          («Конверсия лид → сделка») ломались в четыре строки: проверено
-          на живых данных при ширине окна 1536. */}
-      <div className="dash-kpis">
-        {newCalls === null ? null : <CallsCard n={newCalls} />}
-        {d.kpis.map((k) => <KpiCard key={k.id} k={k} period={d.period} />)}
+      <div className="card dash-strip">
+        {newCalls === null ? null : <CallsCell n={newCalls} />}
+        {d.kpis.map((k) => <KpiCell key={k.id} k={k} period={d.period} />)}
       </div>
 
-      {/* Сводка слева, задачи и лента справа. Раньше задачи и «Последние
-          действия» лежали внизу страницы, под графиками, и до них надо
-          было листать; это то, с чем агент работает весь день. На узком
-          экране колонка уходит под сводку — см. .dash-shell. */}
-      <div className="dash-shell">
-      <div className="dash-main">
+      {/* Гонка — под числами, сводка команды — первой из плашек: так просил
+          Мирбек. Здесь одна строка, вся гонка — в окне. */}
+      {race ? (
+        <DashPop title="Гонка недели" hue="amber" icon={<Trophy size={20} />}
+          note={race.alarm ? 'план недели горит' : 'кто впереди по плану'}
+          preview={<RacePeek r={race} />}>
+          <WeekRace r={race} />
+        </DashPop>
+      ) : null}
 
-      {/* ДВА СТОЛБЦА, каждый своей высоты. Слева — за что браться: что
-          горит и где застревает. Справа — откуда идёт работа: когда
-          звонят и каким каналом приходят. Одной сеткой по рядам короткий
-          список оставлял под собой пустоту в высоту круга. */}
-      <div className="dash-cols">
-        <div className="dash-stack">
+      {/* Рабочее: что горит и что я должен. Порядок в разметке — он же
+          порядок на телефоне. */}
+      <div className="dash-now">
           <section className="card today">
           <div className="head">
             <h2>Требует внимания</h2>
@@ -264,6 +227,17 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </ul>
           )}
           </section>
+        <div className="dash-stack">
+          {tasks}
+          {leads}
+        </div>
+      </div>
+
+      <h2 className="sr">Подробнее</h2>
+      <div className="dash-more">
+        {team}
+        <DashPop title="Воронка потребностей" hue="blue" icon={<Filter size={20} />}
+          note={first === 0 ? 'новых нет' : `${first} ${plural(first, 'новая', 'новые', 'новых')}, до сделки ${d.funnel[3]?.n ?? 0}`}>
         <section className="card">
           <div className="head">
             <h2>Воронка потребностей</h2>
@@ -292,6 +266,9 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </ul>
           )}
         </section>
+        </DashPop>
+        <DashPop title="Откуда приходят" hue="violet" icon={<Globe size={20} />}
+          note={came === 0 ? 'обращений за период нет' : `${came} ${plural(came, 'обращение', 'обращения', 'обращений')}`}>
         <section className="card">
           <div className="head">
             <h2>Откуда приходят</h2>
@@ -319,19 +296,17 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             })}
           </ul>
         </section>
-        </div>
-        <div className="dash-stack">
-          {race}
+        </DashPop>
+        <DashPop title="Когда звонят" hue="cyan" icon={<PhoneIncoming size={20} />}
+          note={calls === 0 ? 'звонков за период нет'
+            : `${d.dial.totalIn} ${plural(d.dial.totalIn, 'входящий', 'входящих', 'входящих')}, без ответа ${d.dial.totalMissed}`}>
           <section className="card">
             <DayDial d={d.dial} periodLabel={d.periodLabel} />
           </section>
-        </div>
-      </div>
-
-      {/* Гонка — под плитками, сводка команды — следом: так просил Мирбек. */}
-      {team}
-
-      {d.mode === 'team' ? (
+        </DashPop>
+        {d.mode === 'team' ? (
+          <DashPop title="Агенты" hue="green" icon={<Users size={20} />} wide
+            note={`${d.agents.length} ${plural(d.agents.length, 'агент', 'агента', 'агентов')}: комиссия и ответ`}>
         <section className="card">
           <div className="head">
             <h2>Агенты, {d.periodLabel}</h2>
@@ -369,12 +344,16 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </div>
           )}
         </section>
-      ) : noDeals ? (
-        <p className="card dash-quiet">
-          Сделок пока нет: ни открытых, ни закрытых за полгода. Сделка начинается из
-          подбора. <Link href="/cabinet/deals">Все сделки →</Link>
-        </p>
-      ) : (
+          </DashPop>
+        ) : null}
+        {/* Сделок нет ни открытых, ни закрытых — плашки нет: сказать ей
+            нечего, а «Закрыто сделок 0» уже стоит в строке чисел. */}
+        {noDeals ? null : (
+          <DashPop title="Сделки и комиссия" hue="green" icon={<Handshake size={20} />} wide
+            note={d.mode !== 'team' && d.nearest.length
+              ? `${d.nearest.length} ${plural(d.nearest.length, 'ближайшая', 'ближайшие', 'ближайших')} к закрытию`
+              : 'по месяцам'}>
+            {d.mode === 'team' ? null : (
         <section className="card">
           <div className="head">
             <h2>Ближе всего к закрытию</h2>
@@ -414,11 +393,7 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </div>
           )}
         </section>
-      )}
-
-
-      {noDeals ? null : (
-      <div className="dash-grid">
+            )}
         <section className="card">
           <div className="head">
             <h2>Комиссия по месяцам</h2>
@@ -464,22 +439,9 @@ export function Dashboard({ d, extra, newCalls, team, race, side, children }: {
             </p>
           )}
         </section>
-      </div>
-      )}
-
-      </div>
-
-      {/* Порядок в разметке — сводка, задачи с лентой, остальное — и есть
-          порядок на телефоне: задачи не должны оказываться под графиками
-          и плитками. На широком экране колонка встаёт справа на всю
-          высоту сеткой, см. .dash-shell. */}
-      <aside className="dash-side" aria-label="Задачи и лента">
-        {side}
-      </aside>
-
-      <div className="dash-below">
-        {children}
-      </div>
+          </DashPop>
+        )}
+        {more}
       </div>
     </div>
   );

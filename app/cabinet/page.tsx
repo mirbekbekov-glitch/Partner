@@ -1,6 +1,7 @@
 import { when } from '@/lib/when';
 import { plural } from '@/lib/plural';
 import Link from 'next/link';
+import { Database, History, LineChart, Users } from 'lucide-react';
 import {
   cabinetCounters, myActivities, myActivityCounts, leadFeed, recentActivity,
 } from '@/lib/db/cabinet';
@@ -14,8 +15,8 @@ import { newCallsCount } from '@/lib/db/calls';
 import { teamToday } from '@/lib/db/team-digest';
 import { TeamToday } from './TeamToday';
 import { weekRace } from '@/lib/db/week-race';
-import { WeekRace } from './WeekRace';
 import { Dashboard } from './Dashboard';
+import { DashPop } from './DashPop';
 import { DigestRow } from './DigestRow';
 
 export const metadata = { title: 'Дашборд' };
@@ -96,10 +97,7 @@ export default async function CabinetHome({
   const matches = n?.matches ?? 0;
   const openDeals = n?.open_deals ?? 0;
 
-  /* Правая колонка дашборда: что я должен и что уже сделано. Раньше оба
-     списка лежали внизу страницы, под графиками. */
-  const side = (
-    <>
+  const tasksCard = (
       <section className="card cab-digest">
         <div className="head">
           <h2>Задачи</h2>
@@ -125,7 +123,9 @@ export default async function CabinetHome({
           <p className="key">и ещё {tasksTotal - tasks.length}</p>
         ) : null}
       </section>
+  );
 
+  const recentCard = (
       <section className="card cab-digest">
         {/* Ссылки «все задачи» здесь нет намеренно: она уже стоит в списке
             дел выше и вела бы туда же. */}
@@ -148,20 +148,10 @@ export default async function CabinetHome({
           </ul>
         )}
       </section>
-    </>
   );
 
-  /* То, что идёт под сводкой в основной колонке. */
-  const below = (
+  const base = (
     <>
-      <div className="sr">
-        <h2>Работа</h2>
-        {/* Кнопки «Новый объект» и «Новая потребность» убраны: то же
-            самое делает «Создать» в шапке, которое стоит на каждой
-            странице кабинета и открывается с клавиатуры. Красный на
-            экране остаётся один. */}
-      </div>
-
       {/* Плитки — в порядке рабочего дня: что сдаём, кому, за сколько и с
           кем. «Контакты» последние: число красивое, но делать с ним нечего.
 
@@ -198,12 +188,11 @@ export default async function CabinetHome({
         </Link>
       </div>
 
-      {/* Ниже плиток страница была пуста, и агент начинал день с экрана,
-          с которого нечего делать. Здесь три списка, за которыми он сюда и
-          приходит: что он должен, что ему пришло и что он уже сделал.
-          Каждый — выжимка; полный список за ссылкой. */}
-      {/* Пусто — блока нет: сами заявки появляются и в «Требует внимания». */}
-      {leads.rows.length === 0 ? null : (
+    </>
+  );
+
+  /* Пусто — блока нет. */
+  const leadsCard = leads.rows.length === 0 ? null : (
       <div className="cab-digest">
         <section className="card">
           <div className="head">
@@ -240,23 +229,37 @@ export default async function CabinetHome({
           ) : null}
         </section>
       </div>
-      )}
+  );
 
+  const teamBusy = team?.people.filter((p) => p.busy).length ?? 0;
+
+  /* Справки главной — плашками, рядом со справками дашборда. */
+  const more = (
+    <>
+      <DashPop title="Последние действия" hue="steel" icon={<History size={20} />}
+        note={recent.length === 0 ? 'записей пока нет' : 'выполненное и заметки'}>
+        {recentCard}
+      </DashPop>
+      <DashPop title="База" hue="blue" icon={<Database size={20} />} wide
+        note={`${objects} ${plural(objects, 'объект', 'объекта', 'объектов')}, ${requirements} ${plural(requirements, 'потребность', 'потребности', 'потребностей')}`}>
+        <section className="card">
+          <div className="head"><h2>База</h2></div>
+          {base}
+        </section>
+      </DashPop>
       {/* Сравнение агентов — только админу, и это не оформление, а правило
           доступа: сделку видят её стороны или админ (isDealParty), и сводка
           по заработку всех разом обошла бы его стороной. Проверку делает
-          слой данных; здесь блок просто не запрашивается.
-
-          Стоит НИЖЕ выжимок. Полгода по месяцам — это разбор итогов, к
-          нему садятся раз в месяц; занимая половину первого экрана, он
-          отодвигал вниз то, зачем на главную заходят каждый день. */}
+          слой данных; здесь блок просто не запрашивается. */}
       {stats ? (
-        <AgentChart
-          months={stats.months}
-          agents={stats.agents}
-          rate={stats.rate}
-          skipped={stats.skipped}
-        />
+        <DashPop title="Сравнение агентов" hue="violet" icon={<LineChart size={20} />} wide note="полгода по месяцам">
+          <AgentChart
+            months={stats.months}
+            agents={stats.agents}
+            rate={stats.rate}
+            skipped={stats.skipped}
+          />
+        </DashPop>
       ) : null}
     </>
   );
@@ -271,14 +274,19 @@ export default async function CabinetHome({
         <Dashboard
           d={dash}
           newCalls={callsWaiting}
-          team={team ? <TeamToday t={team} /> : null}
-          race={race ? <WeekRace r={race} /> : null}
-          side={side}
+          tasks={tasksCard}
+          leads={leadsCard}
+          race={race}
+          team={team ? (
+            <DashPop title="Команда сегодня" hue="green" icon={<Users size={20} />} wide
+              note={teamBusy ? `копится у ${teamBusy} из ${team.people.length}` : 'ни у кого не копится'}>
+              <TeamToday t={team} />
+            </DashPop>
+          ) : null}
+          more={more}
           extra={[
-            ...(leads.total ? [{
-              tone: 'bad' as const, href: '/cabinet/leads',
-              text: `${leads.total} ${plural(leads.total, 'заявка по объекту ждёт', 'заявки по объектам ждут', 'заявок по объектам ждут')} ответа`,
-            }] : []),
+            // Новых заявок по объектам здесь нет: они целиком стоят рядом
+            // карточкой, а просроченные ответы дашборд считает сам.
             ...(needMandate ? [{
               tone: 'warn' as const, href: '/cabinet/objects?state=draft',
               // Публиковать их теперь можно — строка осталась потому, что
@@ -294,16 +302,15 @@ export default async function CabinetHome({
               text: `${verbalOld} ${plural(verbalOld, 'договор держится', 'договора держатся', 'договоров держатся')} на устной договорённости дольше месяца`,
             }] : []),
           ]}
-        >
-          {below}
-        </Dashboard>
+        />
       ) : (
         <>
           <h1>Дашборд</h1>
           <p className="error">Сводку сейчас посчитать не удалось. Списки ниже работают.</p>
-          <div className="dash-shell">
-            <aside className="dash-side" aria-label="Задачи и лента">{side}</aside>
-            <div className="dash-below">{below}</div>
+          <div className="dash">
+            {tasksCard}
+            {leadsCard}
+            <div className="dash-more">{more}</div>
           </div>
         </>
       )}
