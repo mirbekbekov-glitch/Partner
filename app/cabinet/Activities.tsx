@@ -26,6 +26,7 @@ export { KIND_RU } from '@/lib/activity-kinds';
 import { KIND_RU, isTask } from '@/lib/activity-kinds';
 import type { Find } from '@/lib/track-finds';
 import { Finds } from './Finds';
+import { plural } from '@/lib/plural';
 
 export type ActivityRow = {
   id: string;
@@ -141,9 +142,11 @@ export function ActivityMeta({ a }: { a: ActivityRow }) {
       {a.done ? <span className="key">выполнено {when(a.done_at)}</span> : null}
       {a.overdue ? <span className="warn">просрочено</span> : null}
       {a.due_at && !a.done ? <span className="key">срок {when(a.due_at)}</span> : null}
-      {a.is_shared ? (
-        <span className="key" title="Видна агентам вашего агентства">общая</span>
-      ) : null}
+      {/* «Общая» стояла почти под каждой записью и ничего не выделяла:
+          помечаем исключение, а не правило. */}
+      {a.is_shared ? null : (
+        <span className="key" title="Видите вы и админ">личная</span>
+      )}
     </>
   );
 }
@@ -237,8 +240,15 @@ function Row({ a, colleagues, onNote }: {
                     onDone={(n) => { setEditing(false); onNote?.(a.id, n); }} />
       ) : a.body ? (
         <Body text={a.finds?.length ? a.body.split('\n')[0] : a.body} />
+      ) : a.files?.length ? null : (
+        // Пустая запись без пояснения читалась как поломка.
+        <p className="act-none">без текста</p>
+      )}
+      {/* На карточке объекта чужие объекты задачи — справка: полный список
+          открывают в «Работе», здесь он под щелчком. */}
+      {a.finds?.length ? (
+        <details className="act-finds"><summary>Показать объекты и клиентов</summary><Finds finds={a.finds} /></details>
       ) : null}
-      {a.finds?.length ? <Finds finds={a.finds} /> : null}
 
       {/* Кому ушло. Строка нужна не ради порядка, а ради честности: у
           коллеги без привязанного бота отметка останется только здесь,
@@ -278,6 +288,71 @@ function Row({ a, colleagues, onNote }: {
         </div>
       ) : <ActivityActions a={a} colleagues={colleagues} />}
       {pinError ? <p className="error" role="alert">{pinError}</p> : null}
+    </div>
+  );
+}
+
+type Event = { at: string; act: ActivityRow | null; call: CallRow | null };
+
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август',
+  'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+
+/** «Декабрь 2026» по Бишкеку. Своим словарём: сервер и браузер склоняют по-разному. */
+function monthOf(at: string): string {
+  const d = new Date(Date.parse(at) + 6 * 3600_000);
+  return Number.isNaN(d.getTime()) ? '' : `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+/** Звонков подряд показываем столько, остальные сворачиваем. */
+const CALLS_SHOWN = 2;
+
+/**
+ * Лента по месяцам; звонки подряд — одной стопкой.
+ *
+ * Полсотни разговоров между двумя заметками прятали обе. Стопка держит на
+ * виду два последних, остальные под щелчком. Когда смотрят только звонки,
+ * сворачивать нечего: за ними и пришли.
+ */
+function Feed({ events, fold, colleagues, onNote }: {
+  events: Event[]; fold: boolean; colleagues: Colleague[];
+  onNote: (id: string, n: NoteChange) => void;
+}) {
+  const months: Array<{ name: string; runs: Event[][] }> = [];
+  for (const e of events) {
+    const name = monthOf(e.at);
+    let m = months[months.length - 1];
+    if (!m || m.name !== name) months.push(m = { name, runs: [] });
+    const run = m.runs[m.runs.length - 1];
+    if (e.call && run?.[0].call) run.push(e); else m.runs.push([e]);
+  }
+  const call = (e: Event) => <li key={e.call!.id}><CallItem r={e.call!} /></li>;
+
+  return (
+    <div className="feed">
+      {months.map((m, i) => (
+        <section key={`${m.name}-${i}`} aria-label={m.name}>
+          <h3 className="feed-month">{m.name}</h3>
+          {m.runs.map((run) => {
+            if (run[0].act) {
+              return <Row key={run[0].act.id} a={run[0].act} colleagues={colleagues} onNote={onNote} />;
+            }
+            // Прятать один звонок под щелчок смысла нет: строка строку и займёт.
+            const cut = fold && run.length > CALLS_SHOWN + 1 ? CALLS_SHOWN : run.length;
+            const rest = run.slice(cut);
+            return (
+              <div key={`calls-${run[0].call!.id}`} className="feed-calls">
+                <ul>{run.slice(0, cut).map(call)}</ul>
+                {rest.length > 0 ? (
+                  <details className="feed-rest">
+                    <summary>ещё {rest.length} {plural(rest.length, 'звонок', 'звонка', 'звонков')}</summary>
+                    <ul>{rest.map(call)}</ul>
+                  </details>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+      ))}
     </div>
   );
 }
@@ -346,12 +421,16 @@ export function Activities({
         setBody('');
         setMentioned([]);
         setPicking(false);
+        setWide(false);
       }
       return result;
     },
     { error: null },
   );
   const [kind, setKind] = useState('note');
+  // Форма свёрнута до поля, пока в неё не встали: целиком она занимала
+  // пол-экрана и отодвигала ленту, ради которой карточку открывают.
+  const [wide, setWide] = useState(false);
   const [body, setBody] = useState('');
   const [mentioned, setMentioned] = useState<Colleague[]>([]);
   const [picking, setPicking] = useState(false);
@@ -424,7 +503,7 @@ export function Activities({
         <div className="feed-pick" role="group" aria-label="Что показывать">
           {([
             ['all', `всё (${everything.length + calls.length})`],
-            ['acts', `записи (${everything.length})`],
+            ['acts', `заметки и задачи (${everything.length})`],
             ['calls', `звонки (${calls.length})`],
           ] as const).map(([v, title]) => (
             <button key={v} type="button" aria-pressed={show === v}
@@ -445,7 +524,8 @@ export function Activities({
         </p>
       ) : null}
 
-      <form ref={formRef} action={formAction} className="stack card">
+      <form ref={formRef} action={formAction} className="stack card act-form"
+            data-wide={wide || undefined} onFocus={() => setWide(true)}>
         <input type="hidden" name="entity_type" value={entityType} />
         <input type="hidden" name="entity_id" value={entityId} />
 
@@ -484,7 +564,8 @@ export function Activities({
                     const at = e.target.value.slice(0, e.target.selectionStart ?? 0);
                     if (at.endsWith('@')) setPicking(true);
                   }}
-                  placeholder="что произошло или что нужно сделать" />
+                  aria-label="Текст записи"
+                  placeholder={wide ? 'что произошло или что нужно сделать' : 'Написать заметку или задачу…'} />
 
         {mentioned.map((m) => (
           <input key={m.id} type="hidden" name="mentions" value={m.id} />
@@ -578,6 +659,7 @@ export function Activities({
           <button type="submit" disabled={pending}>
             {pending ? 'Записываем…' : 'Записать'}
           </button>
+          <button type="button" className="ghost" onClick={() => setWide(false)}>Свернуть</button>
         </div>
         {state.error ? <p className="error">{state.error}</p> : null}
       </form>
@@ -594,11 +676,7 @@ export function Activities({
           /* Лента с направляющей: события нанизаны на одну линию, у
              каждого своя засечка. Порядок виден краем глаза, не читая
              дат, — а именно за порядком сюда и приходят. */
-          <div className="feed">
-            {merged.map((e) => (e.act
-              ? <Row key={e.act.id} a={e.act} colleagues={colleagues} onNote={onNote} />
-              : <div key={`call-${e.call!.id}`} className="act call" data-kind="call"><CallItem r={e.call!} /></div>))}
-          </div>
+          <Feed events={merged} fold={show === 'all'} colleagues={colleagues} onNote={onNote} />
         )
       ) : (
         <>
