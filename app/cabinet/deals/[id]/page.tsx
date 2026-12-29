@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { activityFeed, dealCard, objectPeople } from '@/lib/db/cabinet';
 import { approvedColleagues } from '@/lib/db/agents';
 import { Activities, type ActivityRow, type Colleague } from '../../Activities';
+import { CardRail } from '../../CardRail';
 import { ContactCell } from '../../HiddenContact';
 import { money, day } from '@/lib/list-params';
 import { KIND_LABEL, type Tone } from '@/lib/request-labels';
@@ -81,6 +82,7 @@ export default async function DealCard({ params }: { params: Promise<{ id: strin
 
   return (
     <>
+      <CardRail path={`/cabinet/deals/${d.id}`} back="/cabinet/deals" board={false} />
       {/* ГЛАВНОЕ НАВЕРХУ, как в карточке Битрикса: что за сделка, по
           какому объекту, на какую сумму и где она сейчас. Раньше люди,
           деньги и лента шли подряд одинаковыми плашками, и сумма

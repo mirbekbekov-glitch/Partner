@@ -3723,16 +3723,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .req-top .req-wish { margin: 0; font-size: clamp(1.35rem, 2vw, 1.75rem); overflow-wrap: anywhere; }
 .req-top > .btn { flex: none; }
 .req-top > .req-acts { display: flex; align-items: center; gap: 8px; flex: none; }
-/* Крестик — в самом углу карточки, как у окон: туда за ним и тянутся. */
-.crm-content a.req-close {
-  display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px;
-  border: 1.5px solid var(--line); background: var(--panel); color: var(--fg);
-}
-.crm-content a.req-close:hover, .crm-content a.req-close:focus-visible { border-color: var(--fg); background: var(--sunk); }
 @media (max-width: 560px) {
   .req-top { flex-direction: column; position: relative; }
-  .req-top:has(.req-close) > div:first-child { padding-right: 52px; }
-  .crm-content a.req-close { position: absolute; top: 0; right: 0; width: 44px; height: 44px; }
 }
 .req-from { margin: 0 0 12px; }
 .obj-facts + .req-gaps { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -4914,3 +4906,42 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Условия клиента правятся на месте. */
 .terms { display: grid; gap: 14px; margin-top: 12px; }
 .terms-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ── КНОПКИ СБОКУ КАРТОЧКИ ───────────────────────────────
+   Стоят в своём поле слева и едут за прокруткой. Высоты у полосы нет:
+   карточка под ней не сдвигается. На телефоне остаётся один крестик в
+   углу — ссылка, вкладки и печать там есть у самого браузера. */
+.crm-content .card-rail :is(a, button) {
+  display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; margin: 0;
+  border: 1.5px solid var(--line-ink); border-radius: 14px; background: var(--panel); color: var(--fg);
+  box-shadow: var(--sh-md);
+}
+.crm-content .card-rail :is(a, button):is(:hover, :focus-visible) { border-color: var(--c-blue); background: var(--c-blue-bg); color: var(--c-blue); }
+.crm-content .card-rail a.card-rail-x { height: 52px; border-color: var(--c-blue); background: var(--c-blue); color: var(--panel); }
+.crm-content .card-rail a.card-rail-x:is(:hover, :focus-visible) { border-color: var(--fg); background: var(--fg); color: var(--panel); }
+@media (min-width: 901px) {
+  .crm-page:has(.card-rail) { padding-left: 58px; }
+  .card-rail { position: sticky; top: 76px; z-index: 5; height: 0; margin-left: -58px; width: 44px; }
+  .card-rail > div { display: flex; flex-direction: column; gap: 8px; }
+}
+@media (max-width: 900px) {
+  .crm-page:has(.card-rail) { position: relative; }
+  .card-rail { position: absolute; top: 0; right: 0; z-index: 2; }
+  .crm-content .card-rail :is(button, .card-rail-go) { display: none; }
+  .crm-content .card-rail a.card-rail-x { height: 44px; }
+  .crm-page:has(.card-rail) :is(.req-top, .req-eyebrow) { padding-right: 54px; }
+  .crm-page:has(.card-rail) .req-top .req-eyebrow { padding-right: 0; }
+}
+
+/* ПЕЧАТЬ КАРТОЧКИ: только содержание. Меню, кнопки и формы на бумаге —
+   пустое место, а лента в рамке напечаталась бы одним экраном. */
+@media print {
+  .toast-tray { display: none; }
+  .crm-shell:has(.card-rail) { display: block; }
+  .crm-shell:has(.card-rail) :is(.crm-sidebar, .crm-rail, .crm-mobilebar, .crm-topbar, .crm-strip, .crm-tabs, .card-rail,
+    .req-top .btn, .stage-wrap, .ahead-steps, .act-form, .feed-pick, audio, form, button) { display: none !important; }
+  .crm-content:has(.card-rail) { max-width: none; padding: 0; }
+  .crm-page:has(.card-rail) { padding: 0; animation: none; }
+  .crm-page:has(.card-rail) :is(.feed-scroll, .call-text) { max-height: none; overflow: visible; }
+  .crm-page:has(.card-rail) :is(.act, .obj-panel) { break-inside: avoid; box-shadow: none; }
+}

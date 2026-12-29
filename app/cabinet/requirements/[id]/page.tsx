@@ -9,7 +9,7 @@ import { approvedColleagues } from '@/lib/db/agents';
 import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
 import { PickObjects } from './PickObjects';
-import { CloseCard } from './CloseCard';
+import { CardRail } from '../../CardRail';
 import { FeeForm } from './FeeForm';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
@@ -185,6 +185,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
   return (
     <>
+      <CardRail path={`/cabinet/requirements/${requirement.id}`}
+        back={requirement.deal_type === 'sale' ? '/cabinet/funnels?f=buy' : '/cabinet/funnels'} />
       {/* ГЛАВНОЕ — НАВЕРХУ И КРУПНО. В карточку заходят за двумя вещами:
           что человек ищет и как с ним связаться. Раньше запрос стоял
           мелкой строкой «Требования» в общей плашке, слитый со справкой
@@ -222,8 +224,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         <Link className="btn ink" href={`/cabinet/requirements/${requirement.id}/edit`}>
           Редактировать
         </Link>
-        <CloseCard fallback={requirement.deal_type === 'sale'
-          ? '/cabinet/funnels?f=buy' : '/cabinet/funnels'} />
       </div>
       </header>
 

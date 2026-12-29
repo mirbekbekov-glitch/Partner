@@ -4,6 +4,7 @@ import { stateLabel } from '@/lib/object-state';
 import { StageBar, type Stage } from '../../StageBar';
 import { AddPerson } from '../AddPerson';
 import { addObjectPerson, saveObjectNote } from '../people-actions';
+import { CardRail } from '../../CardRail';
 import { PrivateNote } from '../PrivateNote';
 import { moveObjectStage } from '../../funnels/supply-actions';
 import { KIND_LABEL, PUBLICATION_TONE, areaText } from '@/lib/request-labels';
@@ -367,6 +368,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
 
   return (
     <div className="obj-page">
+      <CardRail path={`/cabinet/objects/${object.id}`} back="/cabinet/objects" />
       <FlashToast />
       {/* ШАПКА. Что за объект, сколько стоит и в каком он состоянии —
           тремя строками, а не третью экрана. Цена стоит рядом с
