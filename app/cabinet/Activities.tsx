@@ -1,6 +1,8 @@
 'use client';
 
 import { useActionState, useRef, useState } from 'react';
+import { MessageSquareText } from 'lucide-react';
+import { linkParts } from '@/lib/linkify';
 import {
   addActivity,
   toggleActivity,
@@ -142,6 +144,19 @@ export function ActivityMeta({ a }: { a: ActivityRow }) {
 
 export { activityWhen } from '@/lib/activity-format';
 
+/** Текст записи. Адреса нажимаются и открываются рядом, карточка остаётся. */
+function Body({ text }: { text: string }) {
+  return (
+    // Длинное полужирным читать тяжело: выделяем короткое, а простыню
+    // оставляем обычным начертанием.
+    <p className="act-body" data-long={text.length > 280 || undefined}>
+      {linkParts(text).map((p, i) => (p.href
+        ? <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
+        : p.text))}
+    </p>
+  );
+}
+
 function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
   return (
     <div className="act" data-kind={a.kind}>
@@ -152,6 +167,9 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
           это особенно заметно — событие без времени выпадает из
           порядка, ради которого ленту и читают. */}
       <div className="act-head">
+        {a.kind === 'note' ? (
+          <span className="act-ico" aria-hidden="true"><MessageSquareText size={16} /></span>
+        ) : null}
         <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
         <span className="act-when">{when(a.created_at)}</span>
         <span className="act-who">{a.agent_name ?? (a.mine ? 'вы' : '—')}</span>
@@ -160,7 +178,7 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
 
       {/* У дневной задачи робота строки текста повторяют список находок. */}
       {a.body ? (
-        <p className="act-body">{a.finds?.length ? a.body.split('\n')[0] : a.body}</p>
+        <Body text={a.finds?.length ? a.body.split('\n')[0] : a.body} />
       ) : null}
       {a.finds?.length ? <Finds finds={a.finds} /> : null}
 

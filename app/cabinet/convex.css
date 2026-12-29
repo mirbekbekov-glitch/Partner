@@ -111,6 +111,8 @@
   .form-sec:not([data-sec]), .hist, .bulk-bar:not([data-active='true'])
 ) { border-color: var(--edge); }
 .crm-shell.crm-shell .crm-content .act { border-radius: 16px; }
+/* Заметка — на своей подложке, остальные записи на общей. */
+.crm-shell.crm-shell .crm-content .act[data-kind='note'] { background: var(--c-blue-bg); }
 /* Личное не для всех, поэтому не выступает, а утоплено. */
 .crm-shell.crm-shell .crm-content .obj-private {
   background: linear-gradient(180deg, var(--cx-in-a), var(--cx-in-b));
@@ -194,6 +196,11 @@
 .crm-shell.crm-shell .crm-content .tag[data-tone='warn'] {
   color: var(--cx-wait-fg); border-color: var(--cx-wait-b);
   background: linear-gradient(180deg, var(--cx-wait-a), var(--cx-wait-b));
+}
+
+/* У заметки вместо плашки значок: слово рядом с ним — просто слово. */
+.crm-shell.crm-shell .crm-content .act[data-kind='note'] .act-head .tag {
+  padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: .95rem;
 }
 
 /* «Обратите внимание» — белая плашка с красной точкой. Песочных на
