@@ -2447,8 +2447,8 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-content .tag[data-kind='call']    { background: var(--c-cyan-bg);   color: var(--c-cyan); }
 .crm-content .tag[data-kind='showing'] { background: var(--c-violet-bg); color: var(--c-violet); }
 .crm-content .tag[data-kind='task']    { background: var(--c-amber-bg);  color: var(--c-amber); }
-.crm-content .tag[data-kind='note']    { background: var(--c-steel-bg);  color: var(--c-steel); }
-.crm-content .tag[data-kind='message'] { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-kind='note']    { background: var(--c-blue-bg);   color: var(--c-blue); }
+.crm-content .tag[data-kind='message'] { background: var(--c-steel-bg);  color: var(--c-steel); }
 /* Входящий и исходящий: разный цвет видно в списке на двести строк
    раньше, чем прочитаешь слово. */
 .crm-content .tag[data-dir='in']       { background: var(--c-green-bg);  color: var(--c-green); }
@@ -3356,8 +3356,32 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-content .act[data-kind='call']    { --act: var(--c-cyan); }
 .crm-content .act[data-kind='showing'] { --act: var(--c-violet); }
 .crm-content .act[data-kind='task']    { --act: var(--c-amber); }
-.crm-content .act[data-kind='note']    { --act: var(--c-steel); }
-.crm-content .act[data-kind='message'] { --act: var(--c-blue); }
+.crm-content .act[data-kind='note']    { --act: var(--c-blue); }
+.crm-content .act[data-kind='message'] { --act: var(--c-steel); }
+
+/* ЗАМЕТКА — главное в ленте: её написал человек, и ради неё карточку
+   открывают. Среди звонков она терялась — тот же размер, тот же серый
+   (просьба агентов, 29.12.2026, образец — комментарии Битрикса). Поэтому
+   у неё одной подложка, значок и текст в своей рамке. */
+.crm-content .act[data-kind='note'] { position: relative; }
+.crm-content .act[data-kind='note'] .act-head { align-items: center; padding-right: 84px; }
+.crm-content .act[data-kind='note'] .act-who { color: var(--fg); font-weight: 600; }
+.act-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--c-blue); color: var(--panel); }
+.crm-content .act-body { overflow-wrap: anywhere; }
+.crm-content .act-body a { color: var(--c-blue); text-decoration: underline; text-underline-offset: 3px; }
+.crm-content .act[data-kind='note'] .act-body {
+  margin-top: 10px; padding: 12px 14px; border-radius: 12px;
+  background: var(--panel); border: 1px solid color-mix(in srgb, var(--c-blue) 25%, var(--panel));
+  font-size: 1.0625rem; line-height: 1.5; font-weight: 600; color: var(--fg);
+}
+.crm-content .act[data-kind='note'] .act-body[data-long] { font-weight: 400; }
+/* «Удалить» — в угол и без рамки: кнопка под каждой заметкой весила
+   больше самой заметки. */
+.crm-content .act[data-kind='note'] > .actions { position: absolute; top: 10px; right: 10px; margin: 0; }
+.crm-content .act[data-kind='note'] > .actions button.ghost:not(.danger) {
+  min-height: 0; padding: 6px 8px; border: 0; background: none; box-shadow: none; font-size: .875rem; }
+.crm-content .act[data-kind='note'] > .actions button.ghost:not(.danger):hover { text-decoration: underline; }
 
 /* Просроченная задача — красная рамка поверх вида: срок важнее того,
    чем запись была задумана. Это единственное место в ленте, где цвет
