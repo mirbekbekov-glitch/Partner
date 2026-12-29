@@ -10519,6 +10519,23 @@ export default {
           .map((a) => a.id).join() === 'принимал');
     }
 
+    // --- Валюта новой потребности -----------------------------------------
+    {
+      await loginAs(db, await seedAgent(db, 'Валютная'));
+      const saved = async (currency?: string) => {
+        const { id } = await createRequirement({
+          client_name: 'Бюджетный', deal_type: 'rent', budget_max_minor: 200_000_00, budget_currency: currency,
+        });
+        const row = await db.prepare('select budget_max_minor as m, budget_currency as c from requirements where id = ?')
+          .bind(id).first<{ m: number; c: string }>();
+        await db.prepare('delete from requirements where id = ?').bind(id).run();
+        return `${row?.m} ${row?.c}`;
+      };
+      check('новая потребность в сомах остаётся в сомах', (await saved('KGS')) === '20000000 KGS');
+      check('в долларах и без валюты — доллары',
+        (await saved('USD')) === '20000000 USD' && (await saved()) === '20000000 USD');
+    }
+
     // --- План недели в утреннем сообщении --------------------------------
     {
       const runner = await seedAgent(db, 'Плановая Нина');
