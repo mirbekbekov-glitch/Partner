@@ -20,7 +20,7 @@ import { HOUSE_GAP } from '@/lib/house-gap';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
 import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
-import { missingTerms } from '@/lib/requirement-title';
+import { missingTerms, titleFromTerms } from '@/lib/requirement-title';
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
 import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
 import {
@@ -67,7 +67,7 @@ import {
 } from '@/lib/db/offers';
 import {
   createRequirement, getRequirement, setRequirementFee, setRequirementStage,
-  updateRequirement,
+  setRequirementWish, updateRequirement,
 } from '@/lib/db/requirements';
 import { createActivity, reassignActivity, recordShowing, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
@@ -10517,6 +10517,42 @@ export default {
       check('недели до плана остаются по очкам: объявленный чемпион не меняется',
         champions(standings([s('принимал', 0, 40, 1), { ...s('звонил', 0, 0, 5), out: 60 }], false))
           .map((a) => a.id).join() === 'принимал');
+    }
+
+    // --- Заголовок потребности ---------------------------------------------
+    {
+      const hers = await seedAgent(db, 'Заголовкина');
+      const stranger = await seedAgent(db, 'Посторонний');
+      await loginAs(db, hers);
+      const need = await createRequirement({
+        client_name: 'Аймира', deal_type: 'rent', kinds: ['commercial'], subkinds: ['office'],
+        activity: 'офис курсов', area_max: 120, zones: ['Центр'], budget_max_minor: 200_000_00, budget_currency: 'KGS',
+      });
+      const line = async () => {
+        const r = await requirementCard(need.id);
+        return titleFromTerms(r!).replace(/\s/g, ' ');
+      };
+      check('без слов клиента заголовок — из условий',
+        (await line()) === 'Офис · до 120 м² · офис курсов · Центр · до 200 000 сом', await line());
+      await updateRequirement(need.id, { area_max: 90 });
+      check('условия сменились — сменился и он', (await line()).includes('до 90 м²'), await line());
+      check('ничего не известно — заголовка из условий нет', titleFromTerms({
+        area_min: null, area_max: null, budget_min: null, budget_max: null, budget_currency: 'USD' }) === '');
+
+      await db.prepare('update requirements set requirements_text = ? where id = ?')
+        .bind('старые слова\n\nИз Битрикс24: сделка 17', need.id).run();
+      await setRequirementWish(need.id, '  Офис под курсы ');
+      const text = async () => (await db.prepare('select requirements_text as t, search_text as s from requirements where id = ?')
+        .bind(need.id).first<{ t: string | null; s: string }>());
+      check('правка заголовка не трогает справку из Битрикса, и поиск её знает',
+        (await text())?.t === 'Офис под курсы\n\nИз Битрикс24: сделка 17'
+        && (await text())?.s.includes('офис под курсы') === true, JSON.stringify(await text()));
+      await db.prepare("update requirements set requirements_text = 'слова' where id = ?").bind(need.id).run();
+      await setRequirementWish(need.id, '');
+      check('пустой заголовок стирает слова', (await text())?.t === null, JSON.stringify(await text()));
+      await loginAs(db, stranger);
+      await throws('чужой заголовок не изменить', () => setRequirementWish(need.id, 'моё'), Forbidden);
+      await db.prepare('delete from requirements where id = ?').bind(need.id).run();
     }
 
     // --- План недели в утреннем сообщении --------------------------------
