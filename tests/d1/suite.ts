@@ -69,7 +69,7 @@ import {
   createRequirement, getRequirement, setRequirementFee, setRequirementStage,
   updateRequirement,
 } from '@/lib/db/requirements';
-import { createActivity, reassignActivity, recordShowing, setActivityDone } from '@/lib/db/activities';
+import { createActivity, editNote, pinNote, reassignActivity, recordShowing, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
   archiveRequest, restoreRequest,
@@ -3565,6 +3565,37 @@ export default {
       const tally = await myActivityCounts();
       check('в числах вкладок заметки тоже нет',
         tally.due === 2 && tally.nodate === 0 && tally.overdue === 0, JSON.stringify(tally));
+
+      // Закрепить и исправить заметку.
+      await loginAs(db, bakyt);
+      const pinnedNote = await pinNote(memo.id, true);
+      check('коллега по агентству может закрепить чужую общую заметку', pinnedNote.pinned_at !== null);
+      await throws('но не исправить её', () => editNote(memo.id, 'чужие слова'), Forbidden);
+      const secret = await make('note', 'личная заметка Бакыта', false);
+      await loginAs(db, azat);
+      check('закреплённая идёт в ленте первой',
+        (await activityFeed('object', forSale.id))[0]?.id === memo.id);
+      await throws('чужую личную закрепить нельзя', () => pinNote(secret.id, true), NotFound);
+      await throws('пустой текст не сохраняется', () => editNote(memo.id, '  '), Invalid);
+      check('без изменений заметка не помечается', (await editNote(memo.id, 'заметка Азата')).edited_at === null);
+      await editNote(memo.id, ' исправил Азат ');
+      const fixed = (await activityFeed('object', forSale.id)).find((r) => r.id === memo.id);
+      check('автор исправил, и это видно',
+        fixed?.body === 'исправил Азат' && Boolean(fixed.edited_at) && Boolean(fixed.pinned_at), JSON.stringify(fixed));
+      const trail = await db.prepare(
+        "select group_concat(diff) as d from audit_log where entity_type = 'activities' and entity_id = ?",
+      ).bind(memo.id).first<{ d: string }>();
+      check('в журнале правка есть, а прежнего текста нет',
+        trail!.d.includes('edited_at') && !trail!.d.includes('заметка Азата'), trail!.d);
+      const chore = await make('task', 'временная');
+      await throws('задачу закрепить нельзя', () => pinNote(chore.id, true), Invalid);
+      await db.prepare('delete from activities where id = ?').bind(chore.id).run();
+      check('открепить можно', (await pinNote(memo.id, false)).pinned_at === null);
+      await loginAs(db, chief);
+      await throws('админ чужую заметку не правит', () => editNote(memo.id, 'x'), Forbidden);
+      await loginAs(db, outsider);
+      await throws('агенту без агентства заметка не видна', () => pinNote(memo.id, true), NotFound);
+      await loginAs(db, azat);
 
       const mates = await bodies(bakyt);
       check('общую задачу коллеги по агентству видно', mates.includes('задача Бакыта'));

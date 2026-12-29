@@ -3,6 +3,7 @@ import { all, batch, bool, flag, newId, now, one, stmt } from './sql';
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { Forbidden, Invalid, NotFound } from './errors';
+import { ACTIVITY_VISIBLE } from './activity-visible';
 import { periodStart } from './dashboard';
 
 /**
@@ -26,6 +27,8 @@ export type ActivityRow = {
   is_shared: number;
   created_at: string;
   updated_at: string;
+  pinned_at: string | null;
+  edited_at: string | null;
 };
 
 /** Таблица, в которой живёт сущность этого типа. */
@@ -245,6 +248,65 @@ export async function setActivityDone(id: string, done: boolean): Promise<Activi
 
   const row = await one<ActivityRow>('select * from activities where id = ?', id);
   if (!row) throw new NotFound('Активность не найдена');
+  return row;
+}
+
+/**
+ * Исправить свою заметку.
+ *
+ * Только автор, и админ тоже нет: заметка подписана именем, и чужая правка
+ * была бы словами, которых человек не говорил. Удалить её админ может.
+ *
+ * Прежний текст в журнал не пишем: чаще всего исправляют как раз лишнее —
+ * вписанный по ошибке телефон, — и копия в журнале свела бы правку на нет.
+ */
+export async function editNote(id: string, body: string): Promise<ActivityRow> {
+  const agent = await requireAgent();
+  const before = await visibleNote(id, agent.id);
+  if (before.agent_id !== agent.id) throw new Forbidden('Исправить заметку может только её автор');
+
+  const text = body.trim();
+  if (!text) throw new Invalid('Заметка не может быть пустой. Если она не нужна, удалите её');
+  if (text === before.body) return before;
+
+  const at = now();
+  await batch([
+    stmt('update activities set body = ?, edited_at = ?, updated_at = ? where id = ?',
+      text, at, at, id),
+    auditStmt('activities', id, 'update', agent.id,
+      { edited_at: { from: before.edited_at, to: at } }),
+  ]);
+  return { ...before, body: text, edited_at: at, updated_at: at };
+}
+
+/**
+ * Закрепить заметку над лентой или снять.
+ *
+ * Может каждый, кому она видна: «внесли задаток» важно всей команде, а не
+ * только тому, кто это записал.
+ */
+export async function pinNote(id: string, pinned: boolean): Promise<ActivityRow> {
+  const agent = await requireAgent();
+  const before = await visibleNote(id, agent.id);
+  if ((before.pinned_at !== null) === pinned) return before;
+
+  const at = now();
+  const to = pinned ? at : null;
+  await batch([
+    stmt('update activities set pinned_at = ?, updated_at = ? where id = ?', to, at, id),
+    auditStmt('activities', id, 'update', agent.id,
+      { pinned_at: { from: before.pinned_at, to } }),
+  ]);
+  return { ...before, pinned_at: to, updated_at: at };
+}
+
+/** Заметка, если спрашивающий её видит. Чужая личная — «не найдена». */
+async function visibleNote(id: string, me: string): Promise<ActivityRow> {
+  const row = await one<ActivityRow>(
+    `select a.* from activities a where a.id = ?2 and (${ACTIVITY_VISIBLE})`, me, id,
+  );
+  if (!row) throw new NotFound('Заметка не найдена');
+  if (row.kind !== 'note') throw new Invalid('Закрепить и исправить можно только заметку');
   return row;
 }
 

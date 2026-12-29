@@ -1,14 +1,18 @@
 'use client';
 
-import { useActionState, useRef, useState } from 'react';
-import { MessageSquareText } from 'lucide-react';
+import { useActionState, useRef, useState, useTransition } from 'react';
+import { MessageSquareText, Pin } from 'lucide-react';
 import { linkParts } from '@/lib/linkify';
 import {
   addActivity,
   toggleActivity,
   deleteActivity,
   reassign,
+  saveNote,
+  setNotePinned,
   type ActivityResult,
+  type NoteChange,
+  type NoteResult,
 } from './activity-actions';
 
 export type Colleague = { id: string; full_name: string };
@@ -42,6 +46,8 @@ export type ActivityRow = {
   files?: Array<{ id: string; note: string | null; mine: boolean }>;
   mentions?: Array<{ id: string; name: string; delivered: boolean }>;
   finds?: Find[];
+  pinned_at?: string | null;
+  edited_at?: string | null;
 };
 
 import { activityWhen as when } from '@/lib/activity-format';
@@ -157,9 +163,51 @@ function Body({ text }: { text: string }) {
   );
 }
 
-function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
+/** Текст заметки в поле. Введённое остаётся, если сохранить не вышло. */
+function NoteEditor({ a, onDone, onCancel }: {
+  a: ActivityRow; onDone: (n: NoteChange) => void; onCancel: () => void;
+}) {
+  const [text, setText] = useState(a.body ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, start] = useTransition();
   return (
-    <div className="act" data-kind={a.kind}>
+    <form className="act-edit" onSubmit={(e) => {
+      e.preventDefault();
+      start(async () => {
+        const r = await saveNote(a.id, text);
+        if (r.note) onDone(r.note); else setError(r.error);
+      });
+    }}>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus
+                rows={Math.min(10, Math.max(2, Math.ceil(text.length / 60)))}
+                aria-label="Текст заметки" aria-invalid={error ? true : undefined} />
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      <div className="act-edit-row">
+        <button type="submit" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
+        <button type="button" className="ghost" onClick={onCancel}>Отмена</button>
+      </div>
+    </form>
+  );
+}
+
+function Row({ a, colleagues, onNote }: {
+  a: ActivityRow; colleagues?: Colleague[];
+  /** Заметку закрепили или исправили: лента обновляет её у себя. */
+  onNote?: (id: string, n: NoteChange) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinning, start] = useTransition();
+  const note = a.kind === 'note' && onNote !== undefined;
+
+  const pin = () => start(async () => {
+    const r: NoteResult = await setNotePinned(a.id, !a.pinned_at);
+    setPinError(r.error);
+    if (r.note) onNote?.(a.id, r.note);
+  });
+
+  return (
+    <div className="act" data-kind={a.kind} data-pinned={a.pinned_at ? true : undefined}>
       {/* КОГДА И КТО — у каждой записи, и у своей тоже.
           Подпись стояла только под чужими: своя запись висела без даты
           и без имени, и через неделю нельзя было сказать, когда её
@@ -168,16 +216,26 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
           порядка, ради которого ленту и читают. */}
       <div className="act-head">
         {a.kind === 'note' ? (
-          <span className="act-ico" aria-hidden="true"><MessageSquareText size={16} /></span>
+          <span className="act-ico" aria-hidden="true">
+            {a.pinned_at ? <Pin size={16} /> : <MessageSquareText size={16} />}
+          </span>
         ) : null}
-        <span className="tag" data-kind={a.kind}>{KIND_RU[a.kind] ?? a.kind}</span>
+        <span className="tag" data-kind={a.kind}>
+          {a.pinned_at ? 'закреплено' : KIND_RU[a.kind] ?? a.kind}
+        </span>
         <span className="act-when">{when(a.created_at)}</span>
         <span className="act-who">{a.agent_name ?? (a.mine ? 'вы' : '—')}</span>
         <ActivityMeta a={a} />
+        {a.edited_at ? (
+          <span className="key" title={`Исправлена ${when(a.edited_at)}`}>изменено</span>
+        ) : null}
       </div>
 
       {/* У дневной задачи робота строки текста повторяют список находок. */}
-      {a.body ? (
+      {editing ? (
+        <NoteEditor a={a} onCancel={() => setEditing(false)}
+                    onDone={(n) => { setEditing(false); onNote?.(a.id, n); }} />
+      ) : a.body ? (
         <Body text={a.finds?.length ? a.body.split('\n')[0] : a.body} />
       ) : null}
       {a.finds?.length ? <Finds finds={a.finds} /> : null}
@@ -208,7 +266,18 @@ function Row({ a, colleagues }: { a: ActivityRow; colleagues?: Colleague[] }) {
         </div>
       ) : null}
 
-      <ActivityActions a={a} colleagues={colleagues} />
+      {editing ? null : note ? (
+        <div className="note-acts">
+          <button type="button" className="ghost" onClick={pin} disabled={pinning}>
+            {a.pinned_at ? 'открепить' : 'закрепить'}
+          </button>
+          {a.mine ? (
+            <button type="button" className="ghost" onClick={() => setEditing(true)}>изменить</button>
+          ) : null}
+          <ActivityActions a={a} colleagues={colleagues} />
+        </div>
+      ) : <ActivityActions a={a} colleagues={colleagues} />}
+      {pinError ? <p className="error" role="alert">{pinError}</p> : null}
     </div>
   );
 }
@@ -308,7 +377,16 @@ export function Activities({
   // Свежие записи идут первыми и не дублируются с теми, что приехали со
   // страницы после её следующей загрузки.
   const seen = new Set(rows.map((r) => r.id));
-  const mine = [...fresh.filter((r) => !seen.has(r.id)), ...rows];
+  // Закреплённое и исправленное — тоже из ответа, поверх пришедшего.
+  const [notes, setNotes] = useState<Record<string, NoteChange>>({});
+  const onNote = (id: string, n: NoteChange) => setNotes((m) => ({ ...m, [id]: n }));
+  const everything = [...fresh.filter((r) => !seen.has(r.id)), ...rows]
+    .map((r) => (notes[r.id] ? { ...r, ...notes[r.id] } : r));
+
+  // Закреплённое стоит над лентой и в ней не повторяется.
+  const pinned = everything.filter((r) => r.pinned_at)
+    .sort((x, y) => (x.pinned_at! < y.pinned_at! ? 1 : -1));
+  const mine = everything.filter((r) => !r.pinned_at);
 
   // Лента одна на карточку объекта и заявки, а номера в них разных людей.
   const whose = entityType === 'object' ? 'этого объекта' : 'этого клиента';
@@ -331,14 +409,22 @@ export function Activities({
   return (
     <>
       <h2>
-        {merged ? `Хронология (${merged.length})` : `Активности (${open.length})`}
+        {merged ? `Хронология (${merged.length + pinned.length})` : `Активности (${open.length + pinned.length})`}
       </h2>
+
+      {/* Над формой, а не под ней: «внесли задаток» должно быть видно
+          сразу, как открыли карточку. */}
+      {pinned.length > 0 ? (
+        <section className="pins" aria-label="Закреплено">
+          {pinned.map((a) => <Row key={a.id} a={a} onNote={onNote} />)}
+        </section>
+      ) : null}
 
       {calls ? (
         <div className="feed-pick" role="group" aria-label="Что показывать">
           {([
-            ['all', `всё (${mine.length + calls.length})`],
-            ['acts', `записи (${mine.length})`],
+            ['all', `всё (${everything.length + calls.length})`],
+            ['acts', `записи (${everything.length})`],
             ['calls', `звонки (${calls.length})`],
           ] as const).map(([v, title]) => (
             <button key={v} type="button" aria-pressed={show === v}
@@ -497,7 +583,7 @@ export function Activities({
       </form>
 
       {merged ? (
-        merged.length === 0 ? (
+        merged.length === 0 ? (pinned.length > 0 && show !== 'calls' ? null :
           <p className="empty">
             {show === 'acts' ? 'Записей пока нет — их заводят здесь, формой выше.'
               : show === 'calls' ? `Звонков по номерам ${whose} нет.`
@@ -510,17 +596,17 @@ export function Activities({
              дат, — а именно за порядком сюда и приходят. */
           <div className="feed">
             {merged.map((e) => (e.act
-              ? <Row key={e.act.id} a={e.act} colleagues={colleagues} />
+              ? <Row key={e.act.id} a={e.act} colleagues={colleagues} onNote={onNote} />
               : <div key={`call-${e.call!.id}`} className="act call" data-kind="call"><CallItem r={e.call!} /></div>))}
           </div>
         )
       ) : (
         <>
-          {open.length === 0 && done.length === 0 ? (
+          {open.length === 0 && done.length === 0 && pinned.length === 0 ? (
             <p className="empty">Записей пока нет.</p>
           ) : null}
 
-          {open.map((a) => <Row key={a.id} a={a} colleagues={colleagues} />)}
+          {open.map((a) => <Row key={a.id} a={a} colleagues={colleagues} onNote={onNote} />)}
 
           {done.length > 0 ? (
             <>
