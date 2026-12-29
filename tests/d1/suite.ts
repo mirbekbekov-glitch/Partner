@@ -10917,6 +10917,77 @@ export default {
       await db.prepare('update agents set telegram_id = null where id in (?, ?)').bind(runner, chief).run();
     }
 
+    // --- Забытые после КП в утреннем сообщении ----------------------------
+    {
+      const keeper = await seedAgent(db, 'Забывчивая Анара');
+      await db.prepare('update agents set telegram_id = 555000779 where id = ?').bind(keeper).run();
+      const nine = new Date('2033-03-02T09:04:00+06:00');
+      const noon = new Date('2033-03-02T12:00:00+06:00');
+      const bodyAt = async (at: Date, only?: string) =>
+        (await dailyDigests(at, only)).find((d) => d.agent_id === keeper)?.body ?? '';
+      const needs: string[] = [];
+      const put = async (name: string, stage: string, born: string) => {
+        const phone = `99677900${String(1000 + needs.length)}`;
+        const r = await createRequirement({ client_name: name, client_phone: `+${phone}`, deal_type: 'rent' });
+        await db.prepare('update requirements set agent_id = ?, status = ?, stage = ?, created_at = ?, origin_at = null where id = ?')
+          .bind(keeper, stage === 'kp_sent' || stage === 'qualified' ? 'qualified' : 'in_showings', stage, `${born}T05:00:00.000Z`, r.id).run();
+        await db.prepare('delete from audit_log where entity_id = ?').bind(r.id).run();
+        needs.push(r.id);
+        return r.id;
+      };
+      await put('Рано Квалова', 'qualified', '2032-06-01');
+      check('до КП клиент в утреннее сообщение не попадает', (await bodyAt(nine)) === '');
+      await put('Давняя КП', 'kp_sent', '2032-05-01');
+      const fresh = await put('Недавняя КП', 'kp_sent', '2032-12-02');
+      const shown = await put('Показова Зоя', 'showings', '2032-04-01');
+      const decide = await put('Решаева Ия', 'deciding', '2032-03-01');
+      await put('Живая Вера', 'kp_sent', '2033-02-20');
+      await db.prepare('update requirements set requirements_text = ? where id = ?')
+        .bind('дом у парка\r\n\r\nИз Битрикс24: воронка «Покупка», стадия «Новая», заведена 01.03.2032.', decide).run();
+
+      const am = await bodyAt(nine);
+      const order = ['Решаева Ия', 'Показова Зоя', 'Недавняя КП'].map((x) => am.indexOf(x));
+      check('утром трое: ближе к сделке — первыми, при равном этапе — недавние',
+        am.includes('Забытые клиенты после КП (4) — позвоните сегодня')
+        && order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1]))
+        && !/Давняя КП|Живая|Квалова/.test(am), am);
+      check('в строке этап, сколько тишины, номер и ссылка на карточку',
+        am.includes('«КП отправлено», тишина 89 дней') && am.includes('+996 779 00 10')
+        && am.includes(`/cabinet/requirements/${fresh}`), am);
+      check('пожелание видно, а приписка переноса — нет',
+        am.includes('\n   дом у парка\n') && !am.includes('Битрикс'), am);
+
+      const note = (id: string, who: string, body: string, at: Date) => db.prepare(
+        `insert into activities (id, kind, entity_type, entity_id, agent_id, body, done, created_at, updated_at)
+         values (?, 'note', 'requirement', ?, ?, ?, 0, ?, ?)`,
+      ).bind(id, who, keeper, body, at.toISOString(), at.toISOString()).run();
+      await note('keep-1', decide, 'думает до пятницы', new Date('2033-03-02T10:00:00+06:00'));
+      await db.prepare(
+        `insert into calls (id, external_id, direction, client_phone, client_phone_normalized, agent_id,
+                            answered, started_at, handled_at, created_at, updated_at)
+         select 'keep-c', 'keep-c', 'out', p.phone, p.phone_normalized, ?2, 0, ?3, ?3, ?3, ?3
+           from contact_phones p join requirements r on r.contact_id = p.contact_id where r.id = ?1`,
+      ).bind(shown, keeper, new Date('2033-03-02T10:30:00+06:00').toISOString()).run();
+      const later = await bodyAt(noon, keeper);
+      check('написал и позвонил — в напоминании остался один из троих, новых не подсунули',
+        later.includes('сегодня ещё не позвонили') && later.includes('Недавняя КП')
+        && !/Решаева|Показова|Давняя КП/.test(later), later);
+      const team = await teamDigest('2033-03-02', noon);
+      check('администратору видно: сколько забыто и сколько вспомнил',
+        team.includes('забыто после КП: 2, вспомнил сегодня: 2'), team);
+
+      await note('keep-2', fresh, 'не отвечает', new Date('2033-03-02T11:00:00+06:00'));
+      check('все трое сделаны — напоминать не о чем', !(await bodyAt(noon, keeper)).includes('Забытые'));
+      const next = await bodyAt(new Date('2033-03-03T09:04:00+06:00'));
+      check('назавтра на их месте следующий',
+        next.includes('Забытые клиенты после КП (1)') && next.includes('Давняя КП') && !next.includes('Решаева'), next);
+
+      await db.prepare("delete from activities where id like 'keep-%'").run();
+      await db.prepare("delete from calls where id = 'keep-c'").run();
+      for (const id of needs) await db.prepare('delete from requirements where id = ?').bind(id).run();
+      await db.prepare('update agents set telegram_id = null where id = ?').bind(keeper).run();
+    }
+
     // --- Показ одной кнопкой ---------------------------------------------
     {
       const guide = await seedAgent(db, 'Показная Вера');

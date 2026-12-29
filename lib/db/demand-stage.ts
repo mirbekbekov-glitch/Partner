@@ -20,6 +20,9 @@ export const DEMAND_STAGE = (r: string) => `case
     else ${r}.status
   end`;
 
+/** Запись сделал человек, а не робот, который сам подбирает объекты. */
+export const byHand = (a: string) => `instr(coalesce(${a}.body, ''), 'Новый объект по заявке') <> 1`;
+
 /** Сколько дней без движения — это уже «забыли». */
 export const QUIET_DAYS = 30;
 
@@ -42,20 +45,28 @@ export const HOT_STAGES = ['kp_sent', 'showings', 'deciding'];
  *
  * Не по updated_at: его двигают переносы и раздача заявок, и после любой из
  * них «живой» оказалась бы вся база разом.
+ *
+ * before — «как было к этому часу»: движение после него не видно. Так
+ * узнают, кого забыли к утру, а днём уже вспомнили.
  */
-export const quietSql = (r: string, since: string) => `not (
+export const quietSql = (r: string, since: string, before?: string) => {
+  const within = (col: string) => (before
+    ? `(${col} >= ${since} and ${col} < ${before})` : `${col} >= ${since}`);
+  return `not (
     coalesce(${r}.origin_at, ${r}.created_at) >= ${since}
     or exists (select 1 from activities qa
                 where qa.entity_type = 'requirement' and qa.entity_id = ${r}.id
-                  and instr(coalesce(qa.body, ''), 'Новый объект по заявке') <> 1
-                  and (qa.created_at >= ${since} or qa.done_at >= ${since}
+                  and ${byHand('qa')}
+                  and (${within('qa.created_at')} or ${within('qa.done_at')}
                        or (qa.done = 0 and qa.kind in (${TASK_KINDS.map((k) => `'${k}'`).join(', ')})
+                           ${before ? `and qa.created_at < ${before}` : ''}
                            and coalesce(qa.due_at, ${since}) >= ${since})))
     or exists (select 1 from contact_phones qp
                  join calls qc on qc.client_phone_normalized = qp.phone_normalized
-                where qp.contact_id = ${r}.contact_id and qc.started_at >= ${since})
+                where qp.contact_id = ${r}.contact_id and ${within('qc.started_at')})
     or exists (select 1 from audit_log ql
                 where ql.entity_type = 'requirements' and ql.entity_id = ${r}.id
-                  and ql.at >= ${since} and ql.actor_agent_id is not null
+                  and ${within('ql.at')} and ql.actor_agent_id is not null
                   and json_extract(ql.diff, '$.stage') is not null
                   and json_type(ql.diff, '$.source') is not 'text'))`;
+};

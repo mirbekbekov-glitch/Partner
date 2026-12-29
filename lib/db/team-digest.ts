@@ -1,6 +1,7 @@
 import 'server-only';
 import { all, now, one, run } from './sql';
 import { bishkekDay, hhmm } from './digest';
+import { forgottenByAgent } from './forgotten';
 import { requireAdmin } from './session';
 import { siteUrl } from '@/lib/site';
 import { plural } from '@/lib/plural';
@@ -34,6 +35,8 @@ export type TeamPerson = {
   busy: boolean;
   state: TeamState;
   calls: number; late: number;
+  /** Забыты после КП, и скольких забытых сегодня вспомнил. */
+  forgotten: number; recalled: number;
   callsBefore: number; callsToday: number; tasksBefore: number; tasksToday: number;
 };
 
@@ -65,7 +68,7 @@ const SENT_BY = '09:10';
 export async function teamDay(day = bishkekDay(), at = new Date()): Promise<TeamDay> {
   const iso = at.toISOString();
 
-  const [rows, free] = await Promise.all([
+  const [rows, free, silent] = await Promise.all([
     all<{
       id: string; name: string; linked: number;
       sent_at: string | null; read_at: string | null; error: string | null;
@@ -112,6 +115,11 @@ export async function teamDay(day = bishkekDay(), at = new Date()): Promise<Team
       `select count(*) as count, min(created_at) as oldest from requests
         where status = 'new' and agent_id is null`,
     ),
+    // Не посчиталось — сводка уходит без этой строки: звонки важнее.
+    forgottenByAgent(at).catch((e) => {
+      console.error('забытые по команде', e);
+      return new Map() as Awaited<ReturnType<typeof forgottenByAgent>>;
+    }),
   ]);
 
   const state = (p: typeof rows[number]): TeamState => {
@@ -128,7 +136,9 @@ export async function teamDay(day = bishkekDay(), at = new Date()): Promise<Team
 
   const people = rows.map((p): TeamPerson => ({
     id: p.id, name: p.name, linked: p.linked === 1,
-    busy: Boolean(p.sent_at) || p.calls + p.late + p.calls_before + p.calls_today
+    forgotten: silent.get(p.id)?.clients.length ?? 0,
+    recalled: silent.get(p.id)?.done ?? 0,
+    busy: Boolean(p.sent_at) || (silent.get(p.id)?.clients.length ?? 0) > 0 || p.calls + p.late + p.calls_before + p.calls_today
       + p.tasks_before + p.tasks_today > 0,
     state: state(p), calls: p.calls, late: p.late,
     callsBefore: p.calls_before, callsToday: p.calls_today,
@@ -160,8 +170,10 @@ export async function teamDigest(day = bishkekDay(), at = new Date()): Promise<s
   const lines = people.filter((p) => p.busy).map((p) => [
     `${p.name} — ${MARK[p.state.tone]}${p.state.text}`,
     `   ждёт: ${n(p.calls, 'звонок', 'звонка', 'звонков')}, просрочено ${n(p.late, 'задача', 'задачи', 'задач')}`,
+    p.forgotten + p.recalled > 0
+      ? `   забыто после КП: ${p.forgotten}, вспомнил сегодня: ${p.recalled}` : null,
     `   разобрал вчера: ${doneText(p.callsBefore, p.tasksBefore) ?? 'ничего'}; сегодня: ${doneText(p.callsToday, p.tasksToday) ?? 'ничего'}`,
-  ].join('\n'));
+  ].filter(Boolean).join('\n'));
 
   const idle = people.filter((p) => !p.busy);
   const unlinked = idle.filter((p) => !p.linked).map((p) => p.name);
