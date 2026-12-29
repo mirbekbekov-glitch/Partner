@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import {
   createActivity, deleteActivity as removeActivity, setActivityDone,
-  reassignActivity as handOver, recordShowing,
+  reassignActivity as handOver, recordShowing, editNote, pinNote,
 } from '@/lib/db/activities';
 import { currentAgent } from '@/lib/db/session';
 import { addMentions, markMention } from '@/lib/db/mentions';
@@ -152,6 +152,32 @@ export async function toggleActivity(formData: FormData): Promise<ActivityResult
 
   touch();
   return { error };
+}
+
+/**
+ * Исправить и закрепить заметку.
+ *
+ * Новое состояние возвращается в ответе, а карточка не перерисовывается:
+ * причина та же, что у addActivity, — это секунды ожидания ради одной строки.
+ */
+export type NoteChange = { body: string | null; pinned_at: string | null; edited_at: string | null };
+export type NoteResult = { error: string | null; note?: NoteChange };
+
+async function changed(work: () => Promise<NoteChange>): Promise<NoteResult> {
+  let note: NoteChange | undefined;
+  const error = await attempt(async () => {
+    const r = await work();
+    note = { body: r.body, pinned_at: r.pinned_at, edited_at: r.edited_at };
+  });
+  return { error, note: error ? undefined : note };
+}
+
+export async function saveNote(id: string, body: string): Promise<NoteResult> {
+  return changed(() => editNote(String(id), String(body)));
+}
+
+export async function setNotePinned(id: string, pinned: boolean): Promise<NoteResult> {
+  return changed(() => pinNote(String(id), pinned === true));
 }
 
 export async function deleteActivity(formData: FormData): Promise<ActivityResult> {

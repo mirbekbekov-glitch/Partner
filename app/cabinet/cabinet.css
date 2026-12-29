@@ -3364,7 +3364,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    (просьба агентов, 29.12.2026, образец — комментарии Битрикса). Поэтому
    у неё одной подложка, значок и текст в своей рамке. */
 .crm-content .act[data-kind='note'] { position: relative; }
-.crm-content .act[data-kind='note'] .act-head { align-items: center; padding-right: 84px; }
+.crm-content .act[data-kind='note'] .act-head { align-items: center; padding-right: 250px; }
 .crm-content .act[data-kind='note'] .act-who { color: var(--fg); font-weight: 600; }
 .act-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
   background: var(--c-blue); color: var(--panel); }
@@ -3376,12 +3376,27 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   font-size: 1.0625rem; line-height: 1.5; font-weight: 600; color: var(--fg);
 }
 .crm-content .act[data-kind='note'] .act-body[data-long] { font-weight: 400; }
-/* «Удалить» — в угол и без рамки: кнопка под каждой заметкой весила
-   больше самой заметки. */
-.crm-content .act[data-kind='note'] > .actions { position: absolute; top: 10px; right: 10px; margin: 0; }
-.crm-content .act[data-kind='note'] > .actions button.ghost:not(.danger) {
+/* Действия заметки — в угол и без рамок: кнопки под каждой заметкой
+   весили больше самой заметки. На телефоне угла не хватает — под текст. */
+.note-acts { position: absolute; top: 10px; right: 10px; display: flex; flex-wrap: wrap; opacity: .8; }
+.act:hover .note-acts, .act:focus-within .note-acts { opacity: 1; }
+.crm-content .note-acts > .actions { margin: 0; opacity: 1; }
+.crm-shell.crm-shell .crm-content .act .note-acts button.ghost:not(.danger) {
   min-height: 0; padding: 6px 8px; border: 0; background: none; box-shadow: none; font-size: .875rem; }
-.crm-content .act[data-kind='note'] > .actions button.ghost:not(.danger):hover { text-decoration: underline; }
+.crm-shell.crm-shell .crm-content .act .note-acts button.ghost:not(.danger):hover { text-decoration: underline; }
+@media (max-width: 720px) {
+  .crm-content .act[data-kind='note'] .act-head { padding-right: 0; }
+  .note-acts { position: static; margin: 6px 0 -4px -8px; }
+  .crm-shell.crm-shell .crm-content .act .note-acts button.ghost:not(.danger) { min-height: 40px; }
+}
+/* Закреплённая: жёлтый кант и скрепка вместо значка разговора. */
+.pins { margin-bottom: 14px; }
+.crm-content .act[data-pinned] { border-color: color-mix(in srgb, var(--c-amber) 55%, var(--edge)); border-left-color: var(--c-amber); }
+.act[data-pinned] .act-ico { background: var(--c-amber); }
+.crm-content .act[data-pinned] .act-head .tag { color: var(--c-amber); }
+.act-edit { display: grid; gap: 10px; margin-top: 10px; }
+.act-edit textarea { width: 100%; font-size: 1.0625rem; line-height: 1.5; }
+.act-edit-row { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Просроченная задача — красная рамка поверх вида: срок важнее того,
    чем запись была задумана. Это единственное место в ленте, где цвет

@@ -26,6 +26,7 @@ import {
 import { usdRate } from './fx';
 import { maskPhones, nameWithoutPhone } from '../requirement-title';
 import { TASK_KINDS } from '../activity-kinds';
+import { ACTIVITY_VISIBLE } from './activity-visible';
 import { HAS_MANY_FINDS, MANY_FINDS, type Find } from '../track-finds';
 
 /**
@@ -2468,6 +2469,9 @@ export type ActivityItem = {
   mine: boolean;
   overdue: boolean;
   entity_title: string | null;
+  /** Закреплена над лентой и правлена автором. Только в ленте карточки. */
+  pinned_at?: string | null;
+  edited_at?: string | null;
   /** Вложения записи: снимки переписок, фото с осмотра, документы. */
   files?: ActivityFile[];
   mentions?: ActivityMention[];
@@ -2520,31 +2524,6 @@ function toActivity(r: Omit<ActivityItem, 'done' | 'is_shared' | 'mine' | 'overd
   };
 }
 
-/**
- * Кому видна запись ленты.
- *
- * Своя — всегда. Админу — всё. Общая — агентам ПОДТВЕРЖДЁННОГО агентства
- * её автора, то же правило и те же три условия, что у адреса, телефона
- * собственника и переписок.
- *
- * Раньше этого условия в запросе не было вовсе: лента отдавала каждую
- * запись любому, кто открывал карточку, — в том числе агенту чужого
- * агентства, — хотя под формой было написано, что запись видят только
- * автор и администратор. Интерфейс обещал, запрос не держал.
- */
-const ACTIVITY_VISIBLE = `
-  a.agent_id = ?1
-  or exists (select 1 from agents vadm where vadm.id = ?1 and vadm.role = 'admin')
-  or (a.is_shared = 1 and exists (
-        select 1 from agents vme
-          join agents vauthor on vauthor.organization_id = vme.organization_id
-         where vme.id = ?1
-           and vme.organization_id is not null
-           and vme.org_confirmed = 1
-           and vauthor.org_confirmed = 1
-           and vauthor.id = a.agent_id))
-`;
-
 export async function activityFeed(
   entityType: string,
   entityId: string,
@@ -2555,6 +2534,7 @@ export async function activityFeed(
   const rows = await all<Parameters<typeof toActivity>[0]>(
     `select a.id, a.kind, a.entity_type, a.entity_id, a.body, a.due_at,
             a.done, a.done_at, a.is_shared, a.created_at, a.agent_id,
+            a.pinned_at, a.edited_at,
             ag.full_name as agent_name,
             (a.agent_id = ?1) as mine,
             (a.done = 0 and a.due_at is not null and a.due_at < ?4) as overdue,
@@ -2563,7 +2543,8 @@ export async function activityFeed(
        left join agents ag on ag.id = a.agent_id
       where a.entity_type = ?2 and a.entity_id = ?3
         and (${ACTIVITY_VISIBLE})
-      order by coalesce(a.due_at, a.created_at) desc limit 200`,
+      -- Закреплённые первыми: иначе старая выпала бы за предел в 200.
+      order by a.pinned_at is null, coalesce(a.due_at, a.created_at) desc limit 200`,
     me.id, entityType, entityId, at,
   );
 
