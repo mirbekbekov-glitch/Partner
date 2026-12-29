@@ -1,6 +1,7 @@
 'use client';
 
 import { ToastProvider } from './Toaster';
+import { ShowingDialog } from './ShowingDialog';
 import { Topbar } from './Topbar';
 import { Suspense } from 'react';
 import { Progress } from './Progress';
@@ -36,6 +37,7 @@ export function CabinetOuterLayout({
               месте при переходе между разделами, а меняется только эта
               часть — ей и въезжать. */}
           <div className="crm-page">{content}</div>
+          <ShowingDialog />
         </div>
       </div>
     </ToastProvider>

@@ -69,7 +69,7 @@ import {
   createRequirement, getRequirement, setRequirementFee, setRequirementStage,
   updateRequirement,
 } from '@/lib/db/requirements';
-import { createActivity, reassignActivity, setActivityDone } from '@/lib/db/activities';
+import { createActivity, reassignActivity, recordShowing, setActivityDone } from '@/lib/db/activities';
 import { listLeads, setLeadStatus, submitLead } from '@/lib/db/leads';
 import {
   archiveRequest, restoreRequest,
@@ -162,7 +162,7 @@ import {
   activeMandateOf, activityFeed, cabinetCounters, contactCard, contactDuplicates,
   contactList, contactObjects,
   dealCounts, dealList, duplicatesOf, myActivities, myActivityCounts, objectCard, objectList, objectMatches,
-  objectTally, taskOwners, taskStrip,
+  objectTally, showingChoices, taskOwners, taskStrip,
   requirementCard, requirementList, supplyList, supplyStageCounts,
 } from '@/lib/db/cabinet';
 import {
@@ -192,7 +192,7 @@ import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/e
 import { sendGroupMessage } from '@/lib/db/notify';
 import { agentMonths } from '@/lib/db/stats';
 import { weekRace } from '@/lib/db/week-race';
-import { champions, planFailed, onFire, PLAN, planAlarm, planLeft, standings } from '@/lib/race';
+import { champions, percent, planFailed, onFire, PLAN, planAlarm, planLeft, progressOf, standings } from '@/lib/race';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -10446,8 +10446,11 @@ export default {
         && open.last.find((a) => a.id === rival)?.taken === 1, `${open.from} ${open.to}`);
       check('чемпион прошлой недели — кто набрал тогда',
         champions(open.last).map((a) => a.id).join() === rival);
-      check('впереди пока Гонщикова, догнать — две',
-        open.now[0].id === runner && open.now.find((a) => a.id === rival)?.behind === 2);
+      check('по плану вровень — впереди та, у кого больше очков',
+        open.now[0].id === runner && open.now.find((a) => a.id === rival)?.place === 2
+        && open.now.find((a) => a.id === rival)?.behind === 0);
+      check('четыре звонка из ста — это старт, а не финиш',
+        percent(progressOf({ shows: 0, deals: 0, out: 4 })) === 1);
 
       await close('2031-03-05T09:00:00+06:00');
       const after = await weekRace(wed);
@@ -10485,7 +10488,7 @@ export default {
       const s = (id: string, deals: number, taken: number, made: number) =>
         ({ id, name: id, deals, taken, made, shows: 0, out: made });
       check('полное равенство — чемпионов двое, без очков — никого',
-        champions(standings([s('а', 0, 1, 0), s('б', 0, 0, 2), s('в', 0, 0, 1)])).length === 2
+        champions(standings([s('а', 0, 1, 2), s('б', 0, 1, 2), s('в', 0, 0, 2)])).length === 2
         && champions(standings([s('а', 0, 0, 0)])).length === 0);
       const mixed = standings([s('звонарь', 0, 5, 9), s('сделка', 1, 0, 1), s('тихий', 0, 0, 0)]);
       check('сделка выводит вперёд, а огонь остаётся у того, кто больше звонит',
@@ -10505,6 +10508,66 @@ export default {
           .map((t) => planAlarm(new Date(`${t}:00+06:00`))).join() === ',soon,soon,last,last,');
       check('при равных очках выше тот, у кого сделка',
         standings([s('а', 0, 15, 0), s('б', 1, 0, 0)])[0].id === 'б');
+      check('на финише только закрывший всё: перебор одного другого не заменяет',
+        progressOf(full) === 1 && progressOf({ ...full, out: 900, shows: 0 }) < 0.67
+        && percent(progressOf({ ...full, out: 99 })) === 99
+        && percent(progressOf({ ...full, shows: 17 })) === 98);
+      check('впереди тот, кто дальше по плану, а не у кого больше принятых',
+        standings([s('принимает', 0, 40, 1), { ...s('показывает', 0, 0, 1), shows: 9 }])[0].id === 'показывает');
+      check('недели до плана остаются по очкам: объявленный чемпион не меняется',
+        champions(standings([s('принимал', 0, 40, 1), { ...s('звонил', 0, 0, 5), out: 60 }], false))
+          .map((a) => a.id).join() === 'принимал');
+    }
+
+    // --- Показ одной кнопкой ---------------------------------------------
+    {
+      const guide = await seedAgent(db, 'Показная Вера');
+      const other = await seedAgent(db, 'Чужая Рита');
+      await loginAs(db, guide);
+      const flat = await createObject({
+        deal_type: 'sale', kind: 'flat', address: 'Бишкек', landmark: 'Показная / Эркиндик',
+        price_minor: 70_000_00, currency: 'USD', rooms: 2, area: 54,
+      });
+      check('в окне сначала свои, но только те, что на сайте', (await showingChoices('')).length === 0);
+      await db.prepare("update objects set publication_state = 'published', published_at = ? where id = ?")
+        .bind(iso(), flat.id).run();
+      const own = await showingChoices('');
+      check('свой опубликованный виден без набора, по ориентиру, а не «Бишкек»',
+        own.length === 1 && own[0].id === flat.id && own[0].place === 'Показная / Эркиндик', JSON.stringify(own));
+
+      const first = await recordShowing({ object_id: flat.id, note: '  Асель, подумает ' });
+      const race = (await weekRace()).now.find((a) => a.id === guide);
+      check('показ сразу сделан и сразу в плане недели',
+        first.counted && first.week === 1 && race?.shows === 1 && (race?.progress ?? 0) > 0.018,
+        JSON.stringify([first, race]));
+      const feed = (await activityFeed('object', flat.id)).find((r) => r.id === first.id);
+      check('в карточке объекта он стоит выполненным, с заметкой',
+        feed?.kind === 'showing' && Boolean(feed.done) && feed.body === 'Асель, подумает', JSON.stringify(feed));
+
+      // Шесть дней назад — почти всегда прошлая неделя; в воскресенье — эта.
+      const old = await recordShowing({ object_id: flat.id, ago: 6 });
+      const sunday = new Date(Date.now() + 6 * 3600_000).getUTCDay() === 0;
+      check('забытый показ ложится в свой день, а не в сегодняшний',
+        old.counted === sunday && old.week === (sunday ? 2 : 1)
+        && new Date(old.at).toISOString().slice(11, 16) === '06:00', JSON.stringify(old));
+      await throws('показ старше недели не записать', () => recordShowing({ object_id: flat.id, ago: 7 }), Invalid);
+      await throws('завтрашний — тоже', () => recordShowing({ object_id: flat.id, ago: -1 }), Invalid);
+      await throws('и на несуществующий объект', () => recordShowing({ object_id: 'нет такого' }), NotFound);
+
+      await db.prepare("update objects set address = 'Тайная 17' where id = ?").bind(flat.id).run();
+      await loginAs(db, other);
+      check('чужой объект находится по любым словам места, без учёта регистра',
+        (await showingChoices('эркиндик ПОКАЗНАЯ')).map((o) => o.id).join() === flat.id
+        && (await showingChoices('')).length === 0);
+      check('но точный адрес чужого поиском не нащупать',
+        !(await showingChoices('тайная')).some((o) => o.id === flat.id));
+      const hers = await recordShowing({ object_id: flat.id });
+      check('показ чужого объекта засчитан тому, кто показывал', hers.week === 1);
+
+      await db.prepare("delete from activities where entity_id = ?").bind(flat.id).run();
+      await db.prepare("update objects set publication_state = 'withdrawn' where id = ?").bind(flat.id).run();
+      check('снятый объект в окне не предлагается', (await showingChoices('показная')).length === 0);
+      await db.prepare('update objects set address = ? where id = ?').bind('Бишкек', flat.id).run();
     }
 
     // --- Сообщение в группу ---------------------------------------------

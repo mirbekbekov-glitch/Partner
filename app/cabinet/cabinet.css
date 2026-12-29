@@ -4325,19 +4325,23 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   border-radius: 50%; background: var(--gold-bar); color: #2B1B00; vertical-align: middle;
 }
 
-/* Дорожка. Место бегуна — доля от ведущего. Фигура нарисована на 88 px и
+/* Дорожка. Место бегуна — доля плана недели, в конце флаг. Фигура нарисована на 88 px и
    уменьшена до 57: рисунок один, а размер сцены меняется здесь. */
 .race-lane { position: relative; height: 66px; }
 .race-runner {
   position: absolute; left: 0; bottom: 5px; width: 88px; height: 93px;
-  margin-left: calc(var(--at) * (100% - 57px)); transform: scale(.65); transform-origin: 0 100%;
+  /* 28 px до флага: добежать до него можно, только закрыв план целиком. */
+  margin-left: calc(var(--at) * (100% - 85px)); transform: scale(.65); transform-origin: 0 100%;
   animation: race-in 1.2s cubic-bezier(.2, .7, .3, 1) backwards;
 }
 .race-ground { position: absolute; inset: auto 0 0; height: 5px; border-radius: 999px; background: var(--sunk); overflow: hidden; }
 .race-ground > span {
   display: block; height: 100%; border-radius: inherit;
-  width: calc(28px + var(--at) * (100% - 57px)); background: var(--run);
+  /* До ног бегуна, а на финише — вся. */
+  width: calc(28px + var(--at) * (100% - 85px)); background: var(--run);
 }
+.race-list > li[data-done] .race-runner { margin-left: calc(100% - 57px); }
+.race-list > li[data-done] .race-ground > span { width: 100%; }
 .race-list > li[data-first] .race-ground > span { background: var(--gold-bar); }
 
 /* Ореол — готовым градиентом, а не размытием: он не пересчитывается. */
@@ -4584,6 +4588,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @keyframes st-apple { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
 @media (prefers-reduced-motion: reduce) { .st-apple { animation: none !important; } }
 
+.race-finish { position: absolute; right: 0; bottom: 5px; opacity: .55; }
+.race-finish .pole { fill: none; stroke: var(--fg); stroke-width: 2.4; stroke-linecap: round; }
+.race-finish .cloth { fill: var(--panel); stroke: var(--fg); stroke-width: 1.2; }
+.race-finish .check { fill: var(--fg); }
+.race-list > li[data-done] .race-finish { opacity: 1; }
 /* План недели: три шкалы. С четверга недобранное горит оранжевым, в
    выходные — красным. */
 .race { --plan: #1D5FBF; --met: #14785F; --warm: #C2410C; --warm-bg: #FFF1E6; --hot: #C81E2B; --hot-bg: #FDE8EA; }
@@ -4693,3 +4702,52 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .value-table th, .value-table td { min-width: 0; width: auto; }
 .value-table .tbl-sub { white-space: normal; }
 @media (min-width: 761px) { .value-table { width: 100%; font-size: 0.875rem; } }
+
+/* Окно «Записать показ». Правила с .crm-shell: у кнопок кабинета есть
+   общий вид, и он точнее одиночного класса. */
+.crm-create-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+  border: 0; border-radius: var(--r-md); background: none; box-shadow: none; color: var(--fg);
+  font: inherit; font-size: 0.9375rem; text-align: left; cursor: pointer;
+}
+.crm-create-menu button:hover, .crm-create-menu button:focus-visible { background: var(--sunk); }
+/* Пункты меню — одним цветом: общий синий для ссылок их перекрашивал. */
+.crm-shell.crm-shell .crm-create-menu a { color: var(--fg); }
+/* Даты под названием, кнопка справа на обе строки: рядом втроём они в
+   узкой карточке не помещались, и кнопка уезжала на свою строку. */
+.crm-shell .crm-content .card.race > .head { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 12px; }
+.crm-shell .crm-content .card.race > .head > .key { margin: 0; }
+.crm-shell.crm-shell .showing-btn {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 5px 12px; min-height: 34px;
+  border: 1.5px solid var(--fg); border-radius: 999px; background: var(--panel); color: var(--fg); box-shadow: none;
+  font-size: 0.875rem; font-weight: 700; cursor: pointer; grid-area: 1 / 2 / 3 / 3;
+}
+.crm-shell.crm-shell .showing-btn:hover { background: var(--sunk); }
+.showing {
+  width: min(480px, calc(100vw - 24px)); max-height: min(640px, calc(100dvh - 24px)); margin: auto; padding: 0; overflow: hidden;
+  border: 1.5px solid var(--fg); border-radius: 20px; background: var(--panel); color: var(--fg); box-shadow: var(--sh-lg);
+}
+.showing:focus { outline: none; }
+.showing::backdrop { background: rgba(15, 18, 24, .5); }
+.showing-in { display: flex; flex-direction: column; gap: 12px; max-height: inherit; padding: 18px 20px 20px; box-sizing: border-box; }
+.showing-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.showing-top h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.1875rem; }
+.showing .key { margin: 0; }
+.showing input, .showing select, .showing textarea { width: 100%; min-height: 44px; box-sizing: border-box; font-size: 1rem; }
+.showing-hits { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; margin: 0 -6px; padding: 0 6px 2px; }
+.crm-shell.crm-shell .showing-hits > button, .crm-shell.crm-shell .showing-picked {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; flex: none; width: 100%; min-height: 48px; padding: 8px 12px;
+  border: 1px solid var(--line-ink); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: none;
+  font: inherit; line-height: 1.3; text-align: left; white-space: normal; cursor: pointer;
+}
+.crm-shell.crm-shell .showing-hits > button:hover { background: var(--sunk); border-color: var(--fg); }
+.showing b { font-weight: 700; } .showing small { display: block; font-size: 0.875rem; font-weight: 400; color: var(--muted); }
+.crm-shell.crm-shell .showing-picked { flex-direction: row; align-items: center; gap: 10px; border: 1.5px solid #14785F; background: color-mix(in srgb, #14785F 10%, var(--panel)); }
+.showing-picked > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .showing-picked > svg { flex: none; color: #14785F; }
+.showing-picked em { flex: none; font-style: normal; font-size: 0.875rem; text-decoration: underline; color: var(--muted); }
+.showing-row { display: flex; flex-direction: column; gap: 5px; } .showing-row label { font-size: 0.875rem; font-weight: 600; }
+.crm-shell.crm-shell .showing-save { width: 100%; min-height: 48px; border-radius: 14px; font-size: 1rem; font-weight: 700; }
+.crm-shell.crm-shell .showing-x { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--muted); box-shadow: none; cursor: pointer; }
+.crm-shell.crm-shell .showing-x:hover { background: var(--sunk); color: var(--fg); }
+/* «Жумакадыров» на узком телефоне упирался в рамку. */
+@media (max-width: 420px) { .race-bench li { font-size: 0.75rem; } }

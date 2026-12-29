@@ -1,14 +1,23 @@
 /**
  * ГОНКА НЕДЕЛИ: очки, места и чемпион. Без базы — файл берёт и тест.
  *
- * Очки, а не три отдельных списка: тот, кто закрыл сделку, и тот, кто всю
- * неделю на телефоне, должны стоять на одной шкале, иначе «кто впереди»
- * зависит от того, на какой список смотреть.
+ * Впереди тот, кто дальше прошёл по плану недели (PLAN ниже). Очки решают,
+ * когда по плану вровень: в них есть и принятые звонки, которых в плане нет.
  *
  * Сделка весит как день на телефоне: за месяц их единицы, а звонков
  * десятки, и при малом весе сделка не двигала бы шкалу вовсе.
  */
 export const POINTS = { deal: 30, taken: 2, made: 1 } as const;
+
+/**
+ * ПЛАН НА НЕДЕЛЮ, на каждого агента. Цифры назвал Мирбек 29.12.2026.
+ *
+ * План и есть дорожка: показы, сделка и звонки весят поровну, финиш —
+ * когда закрыто всё. Очки остались для тех, кто идёт вровень.
+ */
+export const PLAN = { shows: 18, deals: 1, out: 100 } as const;
+export type PlanKey = keyof typeof PLAN;
+export const PLAN_KEYS = Object.keys(PLAN) as PlanKey[];
 
 export type Score = {
   id: string; name: string;
@@ -26,7 +35,9 @@ export type Score = {
 
 export type Runner = Score & {
   points: number;
-  /** Сколько очков до того, кто строкой выше; 0 — впереди или вровень. */
+  /** Сколько плана сделано, 0…1. Единица — только когда закрыто всё. */
+  progress: number;
+  /** На сколько отстаёт от того, кто строкой выше, долей плана. */
   behind: number;
   place: number;
 };
@@ -34,24 +45,48 @@ export type Runner = Score & {
 export const pointsOf = (s: Pick<Score, 'deals' | 'taken' | 'made'>): number =>
   s.deals * POINTS.deal + s.taken * POINTS.taken + s.made * POINTS.made;
 
-/** Расставить по местам. При равных очках — у кого больше сделок. */
-export function standings(scores: Score[]): Runner[] {
-  const sorted = scores.map((s) => ({ ...s, points: pointsOf(s) }))
-    .sort((a, b) => b.points - a.points || b.deals - a.deals
+/**
+ * Где на дорожке: среднее по трём частям плана, каждая не больше целой.
+ *
+ * Раньше место считалось от ведущего, и он стоял у финиша с четырьмя
+ * звонками из ста. Финиш — это план, а не «лучше остальных»: перебор
+ * звонков не заменяет ни показов, ни сделки.
+ */
+export const progressOf = (s: Pick<Score, PlanKey>): number =>
+  PLAN_KEYS.reduce((sum, k) => sum + Math.min(1, s[k] / PLAN[k]), 0) / PLAN_KEYS.length;
+
+/** Проценты вниз: 99,7% — ещё не финиш, и сотней их показывать нельзя. */
+export const percent = (share: number): number => Math.floor(share * 100 + 1e-9);
+
+/** С какой недели бегут по плану. До неё впереди был тот, у кого больше очков. */
+const TRACK_SINCE = '2026-12-28';
+export const runsByPlan = (from: string): boolean => from >= TRACK_SINCE;
+
+/**
+ * Расставить по местам: кто дальше по плану; вровень — у кого больше очков.
+ *
+ * byPlan = false — для недель до плана: чемпион, уже объявленный по очкам,
+ * не должен смениться от того, что правила стали другими.
+ */
+export function standings(scores: Score[], byPlan = true): Runner[] {
+  const sorted = scores
+    .map((s) => ({ ...s, points: pointsOf(s), progress: byPlan ? progressOf(s) : 0 }))
+    .sort((a, b) => b.progress - a.progress || b.points - a.points || b.deals - a.deals
       || a.name.localeCompare(b.name, 'ru'));
 
   let place = 0;
   return sorted.map((s, i) => {
     const above = sorted[i - 1];
-    // Равные очки и сделки — одно место: алфавит не повод для второго.
-    if (!above || above.points !== s.points || above.deals !== s.deals) place = i + 1;
-    return { ...s, place, behind: above ? above.points - s.points : 0 };
+    // Всё поровну — одно место: алфавит не повод для второго.
+    if (!above || above.progress !== s.progress || above.points !== s.points
+      || above.deals !== s.deals) place = i + 1;
+    return { ...s, place, behind: above ? above.progress - s.progress : 0 };
   });
 }
 
-/** Чемпионы: обычно один, при полном равенстве — все. Без очков — никто. */
+/** Чемпионы: обычно один, при полном равенстве — все. Ничего не сделал — никто. */
 export const champions = (runners: Runner[]): Runner[] =>
-  runners.filter((r) => r.place === 1 && r.points > 0);
+  runners.filter((r) => r.place === 1 && (r.points > 0 || r.progress > 0));
 
 /** Кто первый в отдельном деле; при равенстве или нуле — никто. */
 export function bestIn(runners: Runner[], what: 'deals' | 'taken' | 'made'): string | null {
@@ -72,16 +107,6 @@ export function onFire(runners: Runner[]): string | null {
   const top = Math.max(0, ...runners.map(calls));
   return top > 0 ? runners.find((r) => calls(r) === top)?.id ?? null : null;
 }
-
-/**
- * ПЛАН НА НЕДЕЛЮ, на каждого агента. Цифры назвал Мирбек 29.12.2026.
- *
- * Отдельно от очков: очки решают, кто впереди, а план — сделана ли
- * неделя. Можно быть первым и всё равно его не выполнить.
- */
-export const PLAN = { shows: 18, deals: 1, out: 100 } as const;
-export type PlanKey = keyof typeof PLAN;
-export const PLAN_KEYS = Object.keys(PLAN) as PlanKey[];
 
 /** С какой недели план спрашивается: за прошлые его никто не ставил. */
 export const PLAN_SINCE = '2026-12-28';

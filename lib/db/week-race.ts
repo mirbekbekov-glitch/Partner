@@ -2,7 +2,7 @@ import 'server-only';
 import { all } from './sql';
 import { requireAgent } from './session';
 import { periodStart } from './dashboard';
-import { planFailed, planAlarm, standings, type Runner, type Score } from '../race';
+import { planFailed, planAlarm, runsByPlan, standings, type Runner, type Score } from '../race';
 
 /**
  * Гонка недели — видна всем агентам, на то она и гонка.
@@ -107,6 +107,7 @@ export async function weekRace(ref = new Date()): Promise<WeekRace> {
     ),
   ]);
 
+  const lastFrom = localDay(new Date(before));
   const week = (now: 0 | 1): Runner[] => standings(people.map((p): Score => {
     const c = calls.find((x) => x.id === p.id && x.now === now);
     const d = closed.find((x) => x.id === p.id && x.now === now);
@@ -115,9 +116,8 @@ export async function weekRace(ref = new Date()): Promise<WeekRace> {
       id: p.id, name: p.name, deals: d?.n ?? 0, taken: c?.taken ?? 0, made: c?.made ?? 0,
       shows: v?.n ?? 0, out: c?.out ?? 0,
     };
-  }));
+  }), runsByPlan(now ? localDay(start) : lastFrom));
   const [now, last] = [week(1), week(0)];
-  const lastFrom = localDay(new Date(before));
 
   return {
     me: me.id, from: localDay(start), to: localDay(new Date(end.getTime() - 1)),

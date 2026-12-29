@@ -2,11 +2,12 @@ import type { CSSProperties } from 'react';
 import { Check, PhoneIncoming, Siren, Trophy, Zap } from 'lucide-react';
 import type { WeekRace as Data } from '@/lib/db/week-race';
 import {
-  bestIn, champions, onFire, PLAN, PLAN_KEYS, planLeft, POINTS, type PlanKey, type Runner,
+  bestIn, champions, onFire, percent, PLAN, PLAN_KEYS, planLeft, POINTS, type PlanKey, type Runner,
 } from '@/lib/race';
 import { plural } from '@/lib/plural';
 import { nameShort } from '@/lib/person-name';
 import { RunnerToy, SitterToy } from './RaceToys';
+import { ShowingButton } from './ShowingDialog';
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля',
   'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -33,7 +34,7 @@ export function WeekRace({ r }: { r: Data }) {
   const rows = r.now.filter(works);
   const bench = r.now.filter((a) => !works(a));
   const failed = new Set(r.failed);
-  const top = Math.max(1, ...rows.map((a) => a.points));
+  const top = Math.max(0.001, ...rows.map((a) => a.progress));
   const started = rows.length > 0;
   const burning = onFire(r.now);
   const bestTaken = bestIn(r.now, 'taken');
@@ -43,6 +44,7 @@ export function WeekRace({ r }: { r: Data }) {
       <div className="head">
         <h2>Гонка недели</h2>
         <p className="key">{day(r.from)} — {day(r.to)}</p>
+        <ShowingButton />
       </div>
 
       {/* Тёмная сцена в светлом кабинете — намеренно: свечение видно только
@@ -53,7 +55,8 @@ export function WeekRace({ r }: { r: Data }) {
             <span className="race-cup"><Flame /><Trophy size={26} aria-hidden /></span>
             <div>
               <small>
-                {crowned.length > 1 ? 'Чемпионы' : 'Чемпион'} прошлой недели, {pts(crowned[0].points)}
+                {crowned.length > 1 ? 'Чемпионы' : 'Чемпион'} прошлой недели, {
+                  crowned[0].progress > 0 ? `${percent(crowned[0].progress)}% плана` : pts(crowned[0].points)}
               </small>
               <b>{crowned.map((c) => nameShort(c.name)).join(', ')}</b>
             </div>
@@ -64,18 +67,20 @@ export function WeekRace({ r }: { r: Data }) {
 
         <ol className="race-list">
           {rows.map((a) => {
-            const share = a.points / top;
+            // Бежит — где по плану, шевелит ногами — как у ведущего или ленивее.
+            const pace = a.progress / top;
+            const done = a.progress === 1;
             const first = a.place === 1;
             const fire = a.id === burning;
             // Сделка на этой неделе — азот: шаг вдвое быстрее, до её конца.
             const nitro = a.deals > 0;
-            const step = (1.05 - share * 0.5) / (nitro ? 2 : 1);
+            const step = (1.05 - pace * 0.5) / (nitro ? 2 : 1);
             return (
               <li key={a.id} data-first={first ? '' : undefined} data-fire={fire ? '' : undefined}
-                data-nitro={nitro ? '' : undefined}
-                /* --at — где бежит, --step — как быстро: ведущий делает
+                data-nitro={nitro ? '' : undefined} data-done={done ? '' : undefined}
+                /* --at — сколько плана пройдено, --step — как быстро: ведущий делает
                    шаг за 0,55 с, отстающий заметно ленивее. */
-                style={{ '--at': share.toFixed(3), '--step': `${step.toFixed(2)}s` } as CSSProperties}>
+                style={{ '--at': a.progress.toFixed(3), '--step': `${step.toFixed(2)}s` } as CSSProperties}>
                 <div className="race-line">
                   <span className="race-place">{a.place}</span>
                   <span className="race-name">
@@ -88,9 +93,10 @@ export function WeekRace({ r }: { r: Data }) {
                       <Zap size={13} aria-hidden />Азот ×2
                     </span>
                   ) : null}
-                  <b>{a.points}</b>
+                  <b title="Сколько плана недели сделано">{percent(a.progress)}%</b>
                 </div>
                 <div className="race-lane" aria-hidden>
+                  <Finish />
                   <RunnerToy>{fire ? <Trail /> : null}{nitro ? <Nitro /> : null}<RunnerFigure nitro={nitro} /></RunnerToy>
                   <span className="race-ground"><span /></span>
                 </div>
@@ -99,9 +105,10 @@ export function WeekRace({ r }: { r: Data }) {
                   <span data-best={bestTaken === a.id ? '' : undefined} title="Принятые звонки, разные номера">
                     <PhoneIncoming size={15} aria-hidden />принято {a.taken}
                   </span>
+                  <span>{pts(a.points)}</span>
                   <span className="race-gap">
                     {a.place === 1 ? 'впереди'
-                      : a.behind === 0 ? 'вровень' : `догнать: ${a.behind}`}
+                      : a.behind === 0 ? 'вровень' : `догнать: ${Math.max(1, percent(a.behind))}%`}
                   </span>
                 </div>
               </li>
@@ -135,13 +142,17 @@ export function WeekRace({ r }: { r: Data }) {
       <details className="race-rule">
         <summary>Как считаются очки и план</summary>
         <p className="key">
-          Сделка — {POINTS.deal} очков, принятый звонок — {POINTS.taken}, исходящий — {POINTS.made}.
-          Один номер считается один раз за неделю. Огонь — у кого больше всех звонков.
-          Азот — за закрытую сделку: до конца недели бежишь вдвое быстрее.
+          Дорожка — это план недели. Показы, сделка и звонки весят поровну, по трети; до финиша
+          добегает тот, кто закрыл все три. Лишние звонки показов не заменяют.
+        </p>
+        <p className="key">
+          Вровень по плану — выше тот, у кого больше очков: сделка {POINTS.deal}, принятый
+          звонок {POINTS.taken}, исходящий {POINTS.made}, один номер считается раз за неделю.
+          Огонь — у кого больше всех звонков. Азот — за закрытую сделку, до конца недели.
         </p>
         <p className="key">
           План на неделю каждому: {PLAN.shows} показов, хотя бы {PLAN.deals} сделка, {PLAN.out} исходящих
-          звонков. Показ засчитывается, когда он записан в карточке объекта или клиента и отмечен
+          звонков. Показ записывают кнопкой «+ Показ» или в карточке, отметив его
           сделанным. Звонки — все исходящие, с повторами. С четверга недобор горит. Не выполнил план —
           со следующей недели грустный значок у имени, пока не выполнишь новый.
         </p>
@@ -167,7 +178,7 @@ function Plan({ a, alarm }: { a: Runner; alarm: Data['alarm'] }) {
         })}
       </ul>
       {left === '' ? (
-        <p className="race-met"><Check size={15} aria-hidden />План недели выполнен</p>
+        <p className="race-met"><Check size={15} aria-hidden />Финиш! План недели выполнен</p>
       ) : alarm ? (
         <p className="race-push" data-alarm={alarm}>
           <Siren size={16} aria-hidden />
@@ -175,6 +186,17 @@ function Plan({ a, alarm }: { a: Runner; alarm: Data['alarm'] }) {
         </p>
       ) : null}
     </>
+  );
+}
+
+/** Клетчатый флаг в конце дорожки. */
+function Finish() {
+  return (
+    <svg className="race-finish" viewBox="0 0 24 60" width="24" height="60">
+      <path className="pole" d="M22 60V2" />
+      <path className="cloth" d="M2 3H21V21H2Z" />
+      <path className="check" d="M2 3h4.75v6H2zM11.5 3h4.75v6H11.5zM6.75 9h4.75v6H6.75zM16.25 9H21v6h-4.75zM2 15h4.75v6H2zM11.5 15h4.75v6H11.5z" />
+    </svg>
   );
 }
 

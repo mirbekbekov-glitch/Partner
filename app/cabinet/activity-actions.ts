@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import {
   createActivity, deleteActivity as removeActivity, setActivityDone,
-  reassignActivity as handOver,
+  reassignActivity as handOver, recordShowing,
 } from '@/lib/db/activities';
 import { currentAgent } from '@/lib/db/session';
 import { addMentions, markMention } from '@/lib/db/mentions';
@@ -11,7 +11,8 @@ import { sendTelegram } from '@/lib/telegram-send';
 import { putProof } from '@/lib/db/proofs';
 import { attempt } from '@/lib/db/report';
 import { Invalid, NotFound } from '@/lib/db/errors';
-import { activityFeed, dealCard } from '@/lib/db/cabinet';
+import { activityFeed, dealCard, showingChoices } from '@/lib/db/cabinet';
+import { PLAN } from '@/lib/race';
 import { STAGE_TASKS } from '@/lib/deal-stages';
 
 export type ActivityResult = {
@@ -259,4 +260,41 @@ export async function addStageTasks(dealId: string): Promise<{ error: string | n
   });
   touch();
   return { error };
+}
+
+/**
+ * Объекты для окна «Записать показ»: пусто — свои опубликованные, с буквами
+ * — поиск по всей базе. Показывают и чужие объекты, поэтому не только свои.
+ */
+export async function showingObjects(
+  q: string,
+): Promise<Array<{ id: string; label: string; more: string }>> {
+  const found = await showingChoices(q.trim().length >= 2 ? q : '');
+  return found.map((o) => ({
+    id: o.id,
+    label: o.place,
+    more: [
+      o.deal_type === 'sale' ? 'продажа' : 'аренда',
+      o.rooms ? `${o.rooms} комн.` : null,
+      o.area ? `${o.area.toLocaleString('ru-RU')} м²` : null,
+      `${Math.round(o.price).toLocaleString('ru-RU')} ${o.currency === 'USD' ? '$' : 'сом'}`,
+    ].filter(Boolean).join(' · '),
+  }));
+}
+
+/** Записать проведённый показ. Возвращает, что сказать агенту. */
+export async function addShowing(
+  objectId: string, ago: number, note: string,
+): Promise<{ error: string | null; said: string }> {
+  let said = '';
+  const error = await attempt(async () => {
+    const r = await recordShowing({ object_id: objectId, ago, note });
+    // Админ в гонке не бежит, и плана у него нет.
+    if ((await currentAgent())?.role === 'admin') said = 'Показ записан';
+    else if (r.counted) said = `Показ записан: ${r.week} из ${PLAN.shows} за неделю`;
+    else said = 'Показ записан за прошлую неделю, в план этой не вошёл';
+  });
+  revalidatePath('/cabinet/activities');
+  revalidatePath('/cabinet');
+  return { error, said };
 }
