@@ -10,6 +10,7 @@ import { currentAgent } from '@/lib/db/session';
 import { Activities, type ActivityRow } from '../../Activities';
 import { PickObjects } from './PickObjects';
 import { FeeForm } from './FeeForm';
+import { WishTitle } from './WishTitle';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
 import { isStubName } from '@/lib/call-name';
@@ -25,12 +26,12 @@ import { SITE_URL } from '@/lib/site';
 import {
   COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, NEED_LABEL,
   PURPOSE_LABEL,
-  areaText, demandStageTitle, demandStageTone, splitRequirementText,
+  areaText, budgetText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
 import { StageBar } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
 import { WriteLinks } from '../../WriteLinks';
-import { clientWish, maskPhones, missingTerms, nameWithoutPhone } from '@/lib/requirement-title';
+import { clientWish, maskPhones, missingTerms, nameWithoutPhone, titleFromTerms } from '@/lib/requirement-title';
 import { CURRENCY } from '@/lib/list-params';
 
 
@@ -50,7 +51,7 @@ export async function generateMetadata(
   const r = await requirementCard(id).catch(() => null);
   if (!r) return { title: 'Заявка' };
   const wish = clientWish(splitRequirementText(r.requirements_text).wish, r.client_name !== null);
-  const head = wish || (r.client_name ? nameWithoutPhone(r.client_name) : 'Заявка');
+  const head = wish || titleFromTerms(r) || (r.client_name ? nameWithoutPhone(r.client_name) : 'Заявка');
   return { title: head.length > 50 ? `${head.slice(0, 47)}…` : head };
 }
 
@@ -138,7 +139,6 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
   // Только заполненное: пустая строка «Бюджет — – —» занимала место и
   // выглядела как данные.
-  const hasBudget = requirement.budget_min != null || requirement.budget_max != null;
   const facts = [
     { label: 'Тип', value: requirement.kinds?.length
       ? requirement.kinds.map((k) => KIND_LABEL[k] ?? k).join(', ') : '' },
@@ -148,9 +148,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
     { label: 'Вид помещения', value: requirement.subkinds?.length
       ? requirement.subkinds.map((k) => COMMERCIAL_LABEL[k] ?? k).join(', ') : '' },
     { label: 'Площадь', value: areaText(requirement.area_min, requirement.area_max) ?? '' },
-    { label: 'Бюджет', value: hasBudget
-      ? `${money(requirement.budget_min, requirement.budget_currency)} – ${money(requirement.budget_max, requirement.budget_currency)}`
-      : '' },
+    { label: 'Бюджет', value: budgetText(requirement.budget_min, requirement.budget_max,
+      CURRENCY[requirement.budget_currency] ?? requirement.budget_currency) },
     { label: 'Район', value: requirement.zones?.length ? requirement.zones.join(', ') : '' },
     { label: 'Комнат', value: requirement.rooms?.length ? requirement.rooms.join(', ') : '' },
     { label: 'Для чего', value: requirement.purpose
@@ -164,7 +163,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
   const missing = missingTerms(requirement);
 
-  const title = wish || facts.map((f) => f.value).join(' · ')
+  // Своих слов нет — заголовок из условий: дополнил их, сменился и он.
+  const title = wish || titleFromTerms(requirement)
     || (clientName && !isStubName(clientName) ? nameWithoutPhone(clientName) : 'Пожелания не записаны');
 
   return (
@@ -186,9 +186,10 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
         {' · заведена '}
         {whenDate(requirement.origin_at ?? requirement.created_at)}
       </p>
-      <h1 className="req-wish">
-        {title}
-      </h1>
+      {/* Номер в тексте закрыт — править нечего: сохранилась бы заглушка. */}
+      {canTrack && clientName !== null
+        ? <WishTitle id={requirement.id} title={title} wish={wish} />
+        : <h1 className="req-wish">{title}</h1>}
       </div>
 
       {/* РЕДАКТИРОВАНИЕ НАВЕРХУ, в одной строке с заголовком.
