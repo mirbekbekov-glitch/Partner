@@ -354,7 +354,16 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
           <section className="obj-panel">
             <h3>Отслеживание</h3>
             <p className="req-track">
-              {requirement.tracked === 1 ? (
+              {requirement.tracked === 1 && !hasBudget ? (
+                // «Включено» здесь было бы неправдой: без бюджета робот
+                // заявку пропускает, и агент ждал бы задачу, которой не будет.
+                <span className="tbl-note">
+                  Ждёт бюджета: без него робот объекты не подбирает.
+                  {canTrack ? (
+                    <> <Link href={`/cabinet/requirements/${requirement.id}/edit`}>Указать бюджет</Link></>
+                  ) : null}
+                </span>
+              ) : requirement.tracked === 1 ? (
                 <>
                   <span className="ok">включено</span>{' '}
                   <span className="tbl-note">
@@ -365,7 +374,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
               ) : (
                 <span className="tbl-note">
                   {canTrack
-                    ? 'Выключено. Включите — и новый подходящий объект станет задачей.'
+                    ? `Выключено. Включите — и новый подходящий объект станет задачей.${
+                      hasBudget ? '' : ' Нужен бюджет: без него робот не подбирает.'}`
                     : 'Выключено.'}
                 </span>
               )}
