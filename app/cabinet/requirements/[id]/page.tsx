@@ -31,7 +31,8 @@ import {
 import { StageBar } from '../../StageBar';
 import { moveRequirement } from '../../funnels/actions';
 import { WriteLinks } from '../../WriteLinks';
-import { clientWish, maskPhones, missingTerms, nameWithoutPhone, titleFromTerms } from '@/lib/requirement-title';
+import { clientWish, maskPhones, missingTerms, nameWithoutPhone } from '@/lib/requirement-title';
+import { titleFromTerms } from '@/lib/need-title';
 import { CURRENCY } from '@/lib/list-params';
 
 

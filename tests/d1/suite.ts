@@ -20,7 +20,8 @@ import { HOUSE_GAP } from '@/lib/house-gap';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
 import { exportHref, pageHref, parseFilters, sortHref } from '@/lib/list-params';
-import { missingTerms, titleFromTerms } from '@/lib/requirement-title';
+import { missingTerms } from '@/lib/requirement-title';
+import { titleFromTerms } from '@/lib/need-title';
 import { SESSION_COOKIE, currentAgent, endSession, sessionAgent } from '@/lib/db/session';
 import { contactsByPhone, saveComments } from '@/lib/db/bitrix-comments';
 import {
