@@ -31,7 +31,7 @@ export function TeamToday({ t }: { t: TeamDay }) {
           <table className="dash-table">
             <thead>
               <tr>
-                <th>Агент</th><th>Сводка</th><th>Ждут звонки</th><th>Просрочено</th>
+                <th>Агент</th><th>Сводка</th><th>Ждут звонки</th><th>Просрочено</th><th>Забыты после КП</th>
                 <th>Разобрал вчера</th><th>Сегодня</th>
               </tr>
             </thead>
@@ -45,6 +45,9 @@ export function TeamToday({ t }: { t: TeamDay }) {
                       ? <Link href={`/cabinet/funnels?f=calls&cagent=${p.id}`}>{p.calls}</Link> : '0'}
                   </td>
                   <td data-l="Просрочено задач">{p.late}</td>
+                  <td data-l="Забыты после КП">
+                    {p.forgotten}{p.recalled > 0 ? `, сегодня вспомнил ${p.recalled}` : ''}
+                  </td>
                   <Done label="Разобрал вчера" text={doneText(p.callsBefore, p.tasksBefore)} />
                   <Done label="Разобрал сегодня" text={doneText(p.callsToday, p.tasksToday)} />
                 </tr>

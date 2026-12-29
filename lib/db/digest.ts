@@ -7,6 +7,8 @@ import { phoneText } from '@/lib/contact-links';
 import { HOUSE_GAP, type HouseGap } from '@/lib/house-gap';
 import { PLAN, planAlarm, planLeft, percent, type Runner } from '@/lib/race';
 import { weekRunners } from './week-race';
+import { FORGOTTEN_PER_DAY, forgottenByAgent, type Forgotten } from './forgotten';
+import { demandStageTitle } from '@/lib/request-labels';
 
 /**
  * УТРЕННЯЯ СВОДКА ЗАДАЧ: каждому агенту свои.
@@ -22,6 +24,9 @@ import { weekRunners } from './week-race';
  *
  * НЕРАЗОБРАННЫЕ ЗВОНКИ — первыми. Они копятся молча: у звонка нет срока,
  * и в просроченном он не всплывёт никогда, сколько бы ни ждал.
+ *
+ * ЗАБЫТЫЕ ПОСЛЕ КП — по трое в день, сразу за звонками: клиенту уже
+ * предложили, и дешевле вспомнить его, чем искать нового.
  *
  * ДЛИННЫЕ СПИСКИ — ВЫЖИМКОЙ. Telegram не принимает сообщения длиннее
  * 4096 знаков и отказывает целиком. У агента со 170 просроченными делами
@@ -145,6 +150,23 @@ function planPart(r: Runner, at: Date): string {
   return `\n${push}План недели: показы ${r.shows} из ${PLAN.shows}, сделки ${r.deals} из ${PLAN.deals}, `
     + `звонки ${r.out} из ${PLAN.out}. Пройдено ${percent(r.progress)}%.\n`
     + `Провели показ — запишите: ${siteUrl('/cabinet?pokaz=1')}`;
+}
+
+/** Забытые после КП: кому позвонить сегодня, с номером и карточкой. */
+function forgottenPart(show: Forgotten[], total: number, at: Date, again: boolean): string {
+  const lines = show.map((c) => {
+    const days = Math.floor((at.getTime() - Date.parse(c.last_at)) / 86_400_000);
+    return [
+      `• ${brief(c.name, 60)} — «${demandStageTitle('rent', c.stage)}», тишина ${days} ${plural(days, 'день', 'дня', 'дней')}`,
+      c.wish ? `   ${brief(c.wish, 80)}` : null,
+      c.phone ? `   ${phoneText(c.phone) ?? c.phone}` : null,
+      `   ${siteUrl(`/cabinet/requirements/${c.id}`)}`,
+    ].filter(Boolean).join('\n');
+  });
+  const all_ = total > show.length ? `\nВсе: ${siteUrl('/cabinet/requirements?quiet=hot&src=me')}` : '';
+  return `\nЗабытые клиенты после КП (${total}) — ${again ? 'сегодня ещё не позвонили' : 'позвоните сегодня'}:\n`
+    + `${lines.join('\n')}${all_}\n`
+    + 'Запишите на карточке, что ответили: клиент уйдёт из списка, завтра придут следующие.';
 }
 
 export type Digest = { agent_id: string; telegram_id: number; body: string };
@@ -282,6 +304,20 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
     console.error('план недели в сводку', e);
   }
 
+  // Забытые — тоже отдельно: без них сводка всё равно нужна.
+  let forgotten: Awaited<ReturnType<typeof forgottenByAgent>> = new Map();
+  try {
+    forgotten = await forgottenByAgent(at, only);
+  } catch (e) {
+    console.error('забытые в сводку', e);
+  }
+  /* Утром трое. В напоминании — сколько осталось до трёх: новые вместо
+     сделанных превратили бы его в список без конца. */
+  const recall = (id: string): Forgotten[] => {
+    const his = forgotten.get(id);
+    return his ? his.clients.slice(0, Math.max(0, FORGOTTEN_PER_DAY - (only ? his.done : 0))) : [];
+  };
+
   type Mine = {
     telegram_id: number; tasks: typeof rows; calls: WaitingCall[]; house: HouseRow[];
   };
@@ -297,19 +333,21 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
   for (const c of callRows) mine(c).calls.push(c);
   for (const h of houseRows) mine(h).house.push(h);
 
-  // У кого из дел один план — утром пишем и ему. Напоминание по просьбе
-  // ради плана не собираем: просили о делах, а их уже нет.
-  if (!only && plans.size > 0) {
+  // У кого из дел одни забытые или один план — пишем и ему. Напоминание по
+  // просьбе ради плана не собираем: просили о делах, а их уже нет.
+  if (plans.size > 0 || forgotten.size > 0) {
     const linked = await all<{ agent_id: string; telegram_id: number }>(
       `select ag.id as agent_id, ag.telegram_id from agents ag
         where ag.status = 'approved' and ag.telegram_id is not null
-          and not exists (select 1 from digest_sent d
-                           where d.agent_id = ag.id and d.day = ? and d.error is null)`,
-      day,
+          and (?2 is null or ag.id = ?2)
+          and (?2 is not null or not exists (
+                select 1 from digest_sent d
+                 where d.agent_id = ag.id and d.day = ?1 and d.error is null))`,
+      day, only ?? null,
     );
     for (const a of linked) {
       const plan = plans.get(a.agent_id);
-      if (plan && planLeft(plan).length > 0) mine(a);
+      if ((!only && plan && planLeft(plan).length > 0) || recall(a.agent_id).length > 0) mine(a);
     }
   }
 
@@ -339,6 +377,10 @@ export async function dailyDigests(now?: Date, only?: string): Promise<Digest[]>
     const plan = plans.get(agentId);
     if (plan) parts.push(planPart(plan, at));
     if (calls.length > 0) parts.push(callsPart(calls, at));
+    const silent = recall(agentId);
+    if (silent.length > 0) {
+      parts.push(forgottenPart(silent, forgotten.get(agentId)?.clients.length ?? silent.length, at, Boolean(only)));
+    }
     if (today.length > 0) parts.push(list('Сегодня', today, SHOW_TODAY, false));
     if (house.length > 0) parts.push(housePart(house));
     if (late.length > 0) parts.push(list('Просрочено', late, SHOW_LATE, true));
