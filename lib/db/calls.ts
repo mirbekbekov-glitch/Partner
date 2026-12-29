@@ -638,3 +638,83 @@ export async function markCallsHandled(phone: string, as: string): Promise<numbe
   );
 }
 
+
+/* ── «НЕ ПО ДЕЛУ» ─────────────────────────────────────────────────────
+ *
+ * Отложенный номер исчезал отовсюду, и ошибочное нажатие теряло клиента
+ * молча. Здесь он виден и возвращается в разбор.
+ *
+ * Права те же, что у новых звонков: агент видит и возвращает номера,
+ * которые звонили ему, администратор — все.
+ *
+ * Номера, которого здесь нет намеренно, два вида: по нему уже позвонили
+ * снова (он и так стоит в новых) и он уже у контакта (возвращать некуда —
+ * его звонки на карточке).
+ */
+export type AsideCallRow = NewCallRow & {
+  /** Когда отложили и кто. */
+  aside_at: string;
+  aside_by: string | null;
+};
+
+const ASIDE = `c.handled_as = 'не по делу'
+        and c.client_phone_normalized <> ''
+        and not exists (select 1 from contact_phones p
+                         where p.phone_normalized = c.client_phone_normalized)
+        and not exists (select 1 from calls w
+                         where w.client_phone_normalized = c.client_phone_normalized
+                           and w.handled_at is null)
+        and (? = 1 or c.agent_id = ?)`;
+
+export async function asideCalls(limit = 100): Promise<AsideCallRow[]> {
+  const agent = await requireAgent();
+  const all_ = await isAdmin();
+  // Голые столбцы при max(started_at) SQLite берёт из той же строки, то
+  // есть у последнего звонка: его и слушают, проверяя, не клиент ли это.
+  return all<AsideCallRow>(
+    `select c.client_phone as phone, c.client_phone_normalized as phone_normalized,
+            count(*) as times, min(c.started_at) as first_at, max(c.started_at) as last_at,
+            c.direction as last_direction, c.agent_id, c.id as call_id,
+            a.full_name as agent_name, c.handled_at as aside_at, h.full_name as aside_by,
+            case when coalesce(c.recording_url, '') = '' then 0 else 1 end as has_recording,
+            c.answered
+       from calls c
+       left join agents a on a.id = c.agent_id
+       left join agents h on h.id = c.handled_by
+      where ${ASIDE}
+      group by c.client_phone_normalized
+      order by c.handled_at desc
+      limit ?`,
+    all_ ? 1 : 0, agent.id, limit,
+  );
+}
+
+/** Сколько номеров отложено — для подписи переключателя. */
+export async function asideCallsCount(): Promise<number> {
+  const agent = await requireAgent();
+  const all_ = await isAdmin();
+  const row = await one<{ n: number }>(
+    `select count(distinct c.client_phone_normalized) as n from calls c where ${ASIDE}`,
+    all_ ? 1 : 0, agent.id,
+  );
+  return row?.n ?? 0;
+}
+
+/**
+ * Вернуть номер в новые звонки.
+ *
+ * Снимается ТОЛЬКО отметка «не по делу»: звонок, из которого уже завели
+ * заявку или собственника, этим путём в разбор не вернуть.
+ */
+export async function returnCalls(phone: string): Promise<number> {
+  const agent = await requireAgent();
+  const key = normalizePhone(phone);
+  if (!key) return 0;
+  const all_ = await isAdmin();
+  return run(
+    `update calls set handled_at = null, handled_by = null, handled_as = null
+      where handled_as = 'не по делу' and client_phone_normalized = ?
+        and (? = 1 or agent_id = ?)`,
+    key, all_ ? 1 : 0, agent.id,
+  );
+}

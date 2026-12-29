@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { canHandleCall, markCallsHandled } from '@/lib/db/calls';
+import { canHandleCall, markCallsHandled, returnCalls } from '@/lib/db/calls';
 import { createContact } from '@/lib/db/contacts';
 import { createRequirement } from '@/lib/db/requirements';
 import { canonicalPhone } from '@/lib/db/normalize';
@@ -58,7 +58,7 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
     if (key === 'skip') {
       await markCallsHandled(phone, 'не по делу');
       revalidatePath('/cabinet/funnels');
-      return { ok: true, text: 'Убрали из колонки.' };
+      return { ok: true, text: 'Убрали в «Не по делу».' };
     }
 
     const funnel = FUNNELS[key as FunnelKey];
@@ -97,6 +97,20 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
       text: 'Завели собственника.',
       go: `/cabinet/objects/new?owner=${encodeURIComponent(contact.id)}&deal=${funnel.deal}`,
     };
+  } catch (e) {
+    return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
+  }
+}
+
+/** Вернуть отложенный номер в новые звонки. */
+export async function returnCall(_prev: Sorted | null, form: FormData): Promise<Sorted> {
+  const phone = String(form.get('phone') ?? '').trim();
+  try {
+    const n = await returnCalls(phone);
+    revalidatePath('/cabinet/funnels');
+    return n > 0
+      ? { ok: true, text: 'Номер снова в новых звонках.' }
+      : { ok: false, text: 'Номер уже вернули или его отложил другой агент.' };
   } catch (e) {
     return { ok: false, text: e instanceof Error ? e.message : 'Не вышло.' };
   }

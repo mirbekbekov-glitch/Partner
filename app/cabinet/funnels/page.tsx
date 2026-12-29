@@ -5,7 +5,11 @@ import {
 } from '@/lib/db/cabinet';
 import { Board } from './Board';
 import { NewCalls } from './NewCalls';
-import { newCallAgents, newCalls, newCallsCount, type NewCallRow } from '@/lib/db/calls';
+import { AsideCalls } from './AsideCalls';
+import {
+  asideCalls, asideCallsCount, newCallAgents, newCalls, newCallsCount,
+  type AsideCallRow, type NewCallRow,
+} from '@/lib/db/calls';
 import { SupplyBoard } from './SupplyBoard';
 import { TabStrip } from './TabStrip';
 import { DEMAND_STAGES, KIND_FILTER, kindsOf } from '@/lib/request-labels';
@@ -91,6 +95,8 @@ export default async function Funnels({
   // Отбор звонков живёт в адресе, как и всё остальное: вкладку с
   // «исходящими Кайрата» пересылают коллеге и открывают из закладки.
   const callDir = sp.cdir === 'in' || sp.cdir === 'out' ? sp.cdir : null;
+  // Отложенные «не по делу» — вид той же вкладки, а не отдельная страница.
+  const onAside = onCalls && sp.cview === 'aside';
   const callAgent = typeof sp.cagent === 'string' && sp.cagent ? sp.cagent : null;
   const callsHref = (next: { dir?: 'in' | 'out' | null; agent?: string | null }) => {
     const p = new URLSearchParams({ f: CALLS_TAB });
@@ -121,6 +127,8 @@ export default async function Funnels({
   let error: string | null = null;
   let calls: NewCallRow[] = [];
   let callsWaiting = 0;
+  let aside: AsideCallRow[] = [];
+  let asideTotal = 0;
   let callAgents: { id: string; name: string; n: number }[] = [];
 
   // Счётчик новых звонков считается всегда, как и подписи воронок:
@@ -129,11 +137,13 @@ export default async function Funnels({
   try {
     callsWaiting = await newCallsCount();
     if (onCalls) {
-      [calls, callAgents] = await Promise.all([
-        newCalls(100, { agentId: callAgent, direction: callDir }),
+      [calls, callAgents, aside, asideTotal] = await Promise.all([
+        onAside ? [] : newCalls(100, { agentId: callAgent, direction: callDir }),
         // Список агентов — БЕЗ учёта выбранного агента, иначе выбранный
         // остался бы в фильтре один и переключиться было бы некуда.
         newCallAgents(),
+        onAside ? asideCalls() : [],
+        asideCallsCount(),
       ]);
     }
   } catch {
@@ -358,12 +368,20 @@ export default async function Funnels({
 
       {onCalls ? (
         <>
+          {onAside ? (
+            <p className="sub">
+              Номера, которые отметили «не по делу». Послушайте запись: если это
+              клиент или собственник, верните номер в новые звонки. Позвонит
+              снова — вернётся сам.
+            </p>
+          ) : (
           <p className="sub">
             Звонки на ваш номер с тех, кого ещё нет ни у одного контакта.
             «Снять» и «Купить» заводят заявку клиента, «Сдать» и «Продать» —
             собственника и форму объекта. Чужие звонки сюда не попадают:
             клиент остаётся у того, кто с ним говорил.
           </p>
+          )}
           {/* ФИЛЬТРЫ — ссылками, со счётчиками. Направление и «чей
               звонок» — два вопроса, которые задают каждый раз: «кто мне
               звонил, пока меня не было» и «кому я не дозвонился».
@@ -371,16 +389,20 @@ export default async function Funnels({
               неразобранных звонков в списке нет вовсе. */}
           <div className="callfilters">
             <span className="views">
-              <Link className={callDir ? 'view' : 'view on'} href={callsHref({ dir: null })}>
+              <Link className={callDir || onAside ? 'view' : 'view on'} href={callsHref({ dir: null })}>
                 Все
               </Link>
               <Link className={callDir === 'in' ? 'view on' : 'view'}
                     href={callsHref({ dir: 'in' })}>Входящие</Link>
               <Link className={callDir === 'out' ? 'view on' : 'view'}
                     href={callsHref({ dir: 'out' })}>Исходящие</Link>
+              <Link className={onAside ? 'view on' : 'view'}
+                    href={`${BASE}?f=${CALLS_TAB}&cview=aside`}>
+                Не по делу <b className="mono">{asideTotal}</b>
+              </Link>
             </span>
 
-            {callAgents.length > 1 ? (
+            {!onAside && callAgents.length > 1 ? (
               <span className="zonerow">
                 <Link className="zone" aria-current={!callAgent ? 'true' : undefined}
                       href={callsHref({ agent: null })}>
@@ -397,7 +419,7 @@ export default async function Funnels({
             ) : null}
           </div>
 
-          <NewCalls rows={calls} />
+          {onAside ? <AsideCalls rows={aside} /> : <NewCalls rows={calls} />}
         </>
       ) : current.side === 'demand'
         ? <Board rows={demandRows} isAdmin={isAdmin} deal={current.deal} counts={counts} />
