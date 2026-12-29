@@ -251,7 +251,7 @@ import {
 import { configShape, moizvonkiConfig, toCall } from '@/lib/moizvonki';
 import {
   CALLS_SHOWN, callRecording, callsToTranscribe, contactCalls, firstCallAt, lastCallAt,
-  canHandleCall, markCallsHandled, newCallAgents, newCalls, newCallsCount,
+  asideCalls, asideCallsCount, returnCalls, canHandleCall, markCallsHandled, newCallAgents, newCalls, newCallsCount,
   saveCalls,
   saveTranscript,
 } from '@/lib/db/calls';
@@ -9762,6 +9762,41 @@ export default {
       await loginAs(db, anna);
       check('свой звонок на месте',
         (await newCalls()).some((r) => r.phone_normalized === '770554433'));
+
+      // «НЕ ПО ДЕЛУ»: отложенный номер виден и возвращается — своему.
+      await markCallsHandled('0770 55 44 33', 'не по делу');
+      const put = (await asideCalls()).find((r) => r.phone_normalized === '770554433');
+      check('отложенный номер виден в «Не по делу»', put !== undefined);
+      check('видно, кто отложил', Boolean(put?.aside_by), String(put?.aside_by));
+      check('счётчик отложенных сходится со списком',
+        (await asideCallsCount()) === (await asideCalls()).length);
+
+      await loginAs(db, boris);
+      check('чужой отложенный номер не виден',
+        (await asideCalls()).every((r) => r.phone_normalized !== '770554433'));
+      check('и вернуть его нельзя', (await returnCalls('0770 55 44 33')) === 0);
+
+      await loginAs(db, anna);
+      check('свой возвращается', (await returnCalls('0770 55 44 33')) > 0);
+      check('снова ждёт разбора',
+        (await newCalls()).some((r) => r.phone_normalized === '770554433'));
+      check('и из отложенных ушёл',
+        (await asideCalls()).every((r) => r.phone_normalized !== '770554433'));
+
+      // Возврат снимает только «не по делу»: заведённую заявку не трогает.
+      await markCallsHandled('0770 55 44 33', 'спрос: купить');
+      check('разобранный в заявку так не вернуть', (await returnCalls('0770 55 44 33')) === 0);
+      await db.prepare(`update calls set handled_at = null, handled_by = null, handled_as = null
+                         where external_id = ?`).bind(ownCall).run();
+
+      // Позвонил снова — стоит в новых, а в отложенных его уже нет.
+      await markCallsHandled('0770 55 44 33', 'не по делу');
+      await saveCalls([callOf({ db_call_id: 'mz-again', client_number: '0770 55 44 33' })]);
+      check('позвонил снова — из отложенных ушёл сам',
+        (await asideCalls()).every((r) => r.phone_normalized !== '770554433'));
+      await db.prepare(`delete from calls where external_id = 'mz-again'`).run();
+      await db.prepare(`update calls set handled_at = null, handled_by = null, handled_as = null
+                         where external_id = ?`).bind(ownCall).run();
     }
 
     // --- СЛАГ В АДРЕСЕ ОБЪЯВЛЕНИЯ --------------------------------------
