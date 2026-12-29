@@ -73,8 +73,7 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
         deal_type: funnel.deal,
         client_name: name,
         client_phone: phone,
-        // Слов клиента ещё нет — и писать за него нечего: заглушка
-        // оставалась заголовком и после того, как условия заполнили.
+        requirements_text: `Пришёл звонком. Что нужно — уточнить.`,
       });
       await markCallsHandled(phone, `спрос: ${funnel.label}`);
       revalidatePath('/cabinet/funnels');
