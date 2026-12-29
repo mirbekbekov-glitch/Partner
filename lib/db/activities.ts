@@ -3,6 +3,7 @@ import { all, batch, bool, flag, newId, now, one, stmt } from './sql';
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { Forbidden, Invalid, NotFound } from './errors';
+import { periodStart } from './dashboard';
 
 /**
  * Активности: звонки, показы, задачи, заметки.
@@ -154,6 +155,58 @@ export async function createActivity(input: NewActivity): Promise<ActivityRow> {
   const row = await one<ActivityRow>('select * from activities where id = ?', id);
   if (!row) throw new NotFound('Активность не сохранилась');
   return row;
+}
+
+/** На сколько дней назад можно записать показ, забытый вовремя. */
+export const SHOWING_BACK_DAYS = 6;
+
+/**
+ * Проведённый показ — одной записью, сразу сделанной.
+ *
+ * Через карточку это три шага: завести показ со сроком, найти его в ленте,
+ * отметить. При плане в восемнадцать показов на неделю их просто не
+ * записывали — к 29.12.2026 в базе не было ни одного.
+ *
+ * Только прошедший и не старше недели: назначенный ждёт в карточке, а
+ * задним числом прошлую неделю не переписывают.
+ */
+export async function recordShowing(input: {
+  object_id: string; ago?: number; note?: string | null;
+}): Promise<{ id: string; at: string; week: number; counted: boolean }> {
+  const agent = await requireAgent();
+  await checkTarget('object', input.object_id);
+
+  const ago = input.ago ?? 0;
+  if (!Number.isInteger(ago) || ago < 0 || ago > SHOWING_BACK_DAYS) {
+    throw new Invalid('Записать можно показ за последние семь дней');
+  }
+  const at = now();
+  // Сегодняшний — сейчас, прошлый — в полдень того дня по Бишкеку: точного
+  // часа никто не вспомнит, а день от этого не съедет.
+  const day = new Date(Date.parse(at) + 6 * 3600_000 - ago * 86_400_000).toISOString().slice(0, 10);
+  const when = ago === 0 ? at : new Date(`${day}T12:00:00+06:00`).toISOString();
+
+  const id = newId();
+  await batch([
+    stmt(
+      `insert into activities (id, kind, entity_type, entity_id, agent_id, body,
+                               due_at, done, done_at, is_shared, created_at, updated_at)
+       values (?, 'showing', 'object', ?, ?, ?, ?, 1, ?, 1, ?, ?)`,
+      id, input.object_id, agent.id, (input.note ?? '').trim().slice(0, 1000) || null,
+      when, when, at, at,
+    ),
+    auditStmt('activities', id, 'insert', agent.id, {
+      kind: 'showing', entity_type: 'object', done_at: { from: null, to: when },
+    }),
+  ]);
+
+  const from = periodStart('week', new Date(at)).toISOString();
+  const week = await one<{ n: number }>(
+    `select count(*) as n from activities
+      where agent_id = ? and kind = 'showing' and done = 1 and done_at >= ?`,
+    agent.id, from,
+  );
+  return { id, at: when, week: week?.n ?? 0, counted: when >= from };
 }
 
 /**

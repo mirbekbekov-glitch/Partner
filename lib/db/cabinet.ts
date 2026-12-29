@@ -683,6 +683,54 @@ export async function objectTally(query: ObjectQuery = {}): Promise<{
   };
 }
 
+/**
+ * Объекты для окна «Записать показ». Пусто — свои на сайте, с буквами —
+ * любые, кроме снятых: показывают и чужое.
+ *
+ * Своим запросом, а не objectList. Тот ищет по адресу, а у перенесённых с
+ * house.kg в адресе один «Бишкек», и место названо только ориентиром. Слова
+ * сверяются здесь, а не в SQL: like и lower() в SQLite не знают кириллицы.
+ * Ищем только по тому, что агенту и показываем: точный адрес чужого
+ * объекта нельзя ни увидеть, ни нащупать поиском.
+ */
+export async function showingChoices(q: string): Promise<Array<{
+  id: string; place: string; deal_type: string; rooms: number | null; area: number | null;
+  price: number; currency: string;
+}>> {
+  const me = await asker();
+  const rows = await all<{
+    id: string; address: string; landmark: string | null; zone: string | null; city: string | null;
+    deal_type: string; rooms: number | null; area: number | null; price: number; currency: string;
+    exact: number; mine: number; live: number;
+  }>(
+    `select o.id, o.address, o.landmark, o.zone, o.city, o.deal_type, o.rooms, o.area,
+            o.price_minor / 100.0 as price, o.currency,
+            (${addressExact('o', me.id, me.admin).sql}) as exact,
+            coalesce((select m.listing_agent_id from mandates m
+                       where m.object_id = o.id and m.status = 'active' limit 1),
+                     o.created_by_agent_id) = ?1 as mine,
+            o.publication_state = 'published' as live
+       from objects o
+      where o.publication_state <> 'withdrawn'
+      order by mine desc, live desc, o.actual_at desc
+      limit 3000`,
+    me.id,
+  );
+
+  const words = searchText(q).split(' ').filter(Boolean);
+  return rows
+    // Ориентир вперёд: «Московская / Эркиндик» узнают, а «Бишкек» — нет.
+    .map((o) => ({ ...o, place: o.exact ? o.landmark?.trim() || o.address : publicPlace(o) }))
+    .filter((o) => {
+      if (words.length === 0) return o.mine === 1 && o.live === 1;
+      const text = searchText(o.place, o.exact ? o.address : null, o.zone, o.city);
+      return words.every((w) => text.includes(w));
+    })
+    .slice(0, words.length === 0 ? 40 : 12)
+    .map(({ id, place, deal_type, rooms, area, price, currency }) =>
+      ({ id, place, deal_type, rooms, area, price, currency }));
+}
+
 export async function objectList(query: {
   state?: string | null;
   view?: ObjectView;
