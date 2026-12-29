@@ -10,6 +10,8 @@ import { plural } from '../plural';
 import { contactVisible } from './visibility';
 import { OPEN_STAGE_RU } from '../deal-stages';
 import { dayDial, type Dial } from '../day-dial';
+import { demandStageTitle } from '../request-labels';
+import { DEMAND_STAGE, HOT_STAGES, quietSince, quietSql } from './demand-stage';
 
 /**
  * Дашборд кабинета: сколько заработано, что будет, что горит.
@@ -31,7 +33,7 @@ import { dayDial, type Dial } from '../day-dial';
  */
 
 export type DashMode = 'mine' | 'team';
-export type DashPeriod = 'week' | 'month' | 'quarter';
+export type DashPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'quarter';
 
 /** Вес этапа: насколько вероятно, что сделка на нём дойдёт до денег. */
 export const STAGE_WEIGHT: Record<OpenStatus, number> = {
@@ -67,7 +69,9 @@ export function periodStart(kind: DashPeriod, ref: Date, back = 0): Date {
   const y = local.getUTCFullYear();
   const m = local.getUTCMonth();
   let utc: number;
-  if (kind === 'month') {
+  if (kind === 'today' || kind === 'yesterday') {
+    utc = Date.UTC(y, m, local.getUTCDate() - back - (kind === 'yesterday' ? 1 : 0));
+  } else if (kind === 'month') {
     utc = Date.UTC(y, m - back, 1);
   } else if (kind === 'quarter') {
     utc = Date.UTC(y, Math.floor(m / 3) * 3 - back * 3, 1);
@@ -117,19 +121,11 @@ const idxOf = (bs: Array<{ from: string; to: string }>, at: string | null) => {
   return -1;
 };
 
-export type Kpi = {
-  id: 'leads' | 'conversion' | 'response' | 'closed';
-  label: string;
-  /** Значение текущего периода; null — данных нет (а не ноль). */
-  value: number | null;
-  unit: '' | '%' | 'мин';
-  /** Шесть значений для спарклайна, последнее — текущее. */
-  series: Array<number | null>;
-  /** Изменение к прошлому периоду; null — сравнивать не с чем. */
-  delta: number | null;
-  /** Меньше — лучше (время ответа). */
-  lowerIsBetter: boolean;
-};
+/** Число за период и такое же за прошлый. */
+export type Pair = { n: number; before: number };
+
+/** Этап воронки сейчас: сколько заявок и по скольким больше месяца тишина. */
+export type PipeStage = { key: string; label: string; n: number; quiet: number };
 
 export type DashDeal = {
   id: string;
@@ -154,7 +150,16 @@ export type Dashboard = {
     plan: number | null;
     skipped: number;
   };
-  kpis: Kpi[];
+  /** Новые заявки: заведённые, непринятые с сайта и по объектам. */
+  fresh: Pair;
+  /** Закрыто. Тем же правилом, что в гонке; who — чьи, от большего. */
+  won: Pair & { who: Array<{ name: string; n: number }> };
+  /** Ответ на заявку с сайта в среднем, минут; null — отвечать было не на что. */
+  response: number | null;
+  /** Заявки в работе прямо сейчас, по этапам. От периода не зависит. */
+  pipeline: PipeStage[];
+  /** После КП: сколько всего и сколько из них забыто. */
+  hot: { n: number; quiet: number };
   months: Array<{ label: string; fact: number; forecast: number; plan: number | null; current: boolean }>;
   attention: Array<{ tone: 'bad' | 'warn'; text: string; href: string }>;
   funnel: Array<{ label: string; n: number }>;
@@ -177,19 +182,20 @@ type OpenRow = {
 };
 
 export async function dashboard(
-  wantMode: DashMode = 'mine',
-  period: DashPeriod = 'month',
+  /** null — как принято: администратору команда, агенту своё. */
+  wantMode: DashMode | null = null,
+  period: DashPeriod = 'week',
+  ref = new Date(),
 ): Promise<Dashboard> {
   const agent = await requireAgent();
   const isAdmin = agent.role === 'admin';
   // «Команда» — только админу. Не отказ, а тихий возврат к «Моим»: ссылку с
   // ?mode=team мог переслать коллега, и агенту незачем видеть ошибку.
-  const mode: DashMode = wantMode === 'team' && isAdmin ? 'team' : 'mine';
+  const mode: DashMode = isAdmin && wantMode !== 'mine' ? 'team' : 'mine';
   if (mode === 'team') await requireAdmin();
   const me = agent.id;
   const team = mode === 'team';
 
-  const ref = new Date();
   const bs = buckets(period, ref);
   const ms = buckets('month', ref);
   const since = bs[0].from < ms[0].from ? bs[0].from : ms[0].from;
@@ -212,7 +218,8 @@ export async function dashboard(
   // Всё разом: ни один запрос не нуждается в ответе другого, а каждое
   // ожидание по очереди — ещё одна дорога до базы.
   const [closed, open, targets, leadRows, requestRows, callRows,
-         closedNeeds, dealStarts, reqFunnel, usd, late, lateLeads, overdue, people] =
+         closedNeeds, reqFunnel, usd, late, lateLeads, overdue, people,
+         freshNeeds, wins, pipeRows] =
     await Promise.all([
       all<ClosedRow>(
         `select d.closed_at, d.listing_agent_id as la, d.closing_agent_id as ca,
@@ -266,9 +273,11 @@ export async function dashboard(
       ),
       all<{
         created_at: string; agent_id: string | null; first_response_at: string | null;
-        in_deal: number;
+        in_deal: number; loose: number;
       }>(
         `select q.created_at, q.agent_id, q.first_response_at,
+                -- Ещё не стала потребностью: та посчитана сама по себе.
+                rq.id is null and q.archive_reason is not 'spam' as loose,
                 case when rq.status in ('in_deal', 'closed') then 1 else 0 end as in_deal
            from requests q left join requirements rq on rq.id = q.requirement_id
           where q.created_at >= ?1`,
@@ -301,13 +310,10 @@ export async function dashboard(
         // периода, и по bs[0] часть месяцев осталась бы пустой.
         since, ...(team ? [] : [me]),
       ),
-      all<{ created_at: string }>(
-        `select d.created_at from deals d where d.created_at >= ?1 ${party}`,
-        bs[0].from, ...partyParams,
-      ),
       all<{ status: string; n: number }>(
         `select status, count(*) as n from requirements
-          where created_at >= ?1 and created_at < ?2 ${team ? '' : 'and agent_id = ?3'}
+          where coalesce(origin_at, created_at) >= ?1 and coalesce(origin_at, created_at) < ?2
+                ${team ? '' : 'and agent_id = ?3'}
           group by status`,
         bs[cur].from, bs[cur].to, ...partyParams,
       ),
@@ -340,6 +346,47 @@ export async function dashboard(
             order by coalesce(full_name, email)`,
         )
         : [],
+      // Новые потребности — за период и за прошлый. У перенесённых из
+      // Битрикса день заведения свой, а не день переноса.
+      one<{ now: number; before: number }>(
+        `select sum(at >= ?2 and at < ?3) as now, sum(at < ?2) as before from (
+           select coalesce(r.origin_at, r.created_at) as at from requirements r
+            where 1 = 1 ${team ? '' : 'and r.agent_id = ?4'})
+          where at >= ?1`,
+        bs[cur - 1].from, bs[cur].from, bs[cur].to, ...partyParams,
+      ),
+      /* Закрытое — ровно по правилу гонки (week-race.ts): заявка, объект
+         «закрыли мы» и сделка, но одно и то же дважды не берём. Раньше
+         считались сделки и заявки С КОМИССИЕЙ, и при двух закрытых за
+         день на дашборде стоял ноль. */
+      all<{ a: string; b: string | null; at: string }>(
+        `select r.agent_id as a, null as b, r.closed_at as at from requirements r
+          where r.status = 'closed' and r.closed_at >= ?1 and r.closed_at < ?2
+            and not exists (select 1 from deals d
+                             where d.requirement_id = r.id and d.status = 'closed')
+         union all
+         select coalesce((select m.listing_agent_id from mandates m
+                           where m.object_id = o.id order by m.created_at desc limit 1),
+                         o.created_by_agent_id), null, o.withdrawn_at
+           from objects o
+          where o.withdrawn_reason = 'closed_by_us'
+            and o.withdrawn_at >= ?1 and o.withdrawn_at < ?2
+            and not exists (select 1 from deals d
+                             where d.object_id = o.id and d.status = 'closed'
+                               and d.closed_at >= ?1)
+         union all
+         select d.closing_agent_id, nullif(d.listing_agent_id, d.closing_agent_id), d.closed_at
+           from deals d
+          where d.status = 'closed' and d.closed_at >= ?1 and d.closed_at < ?2`,
+        bs[cur - 1].from, bs[cur].to,
+      ),
+      all<{ stage: string; n: number; quiet: number }>(
+        `select ${DEMAND_STAGE('r')} as stage, count(*) as n, sum(${quietSql('r', '?1')}) as quiet
+           from requirements r
+          where r.status not in ('closed', 'lost') ${team ? '' : 'and r.agent_id = ?2'}
+          group by 1`,
+        quietSince(ref), ...partyParams,
+      ),
     ]);
 
   const rate = usd?.som_per_unit ?? null;
@@ -353,11 +400,9 @@ export async function dashboard(
   let skipped = 0;
   const factBy = bs.map(() => 0);
   const factMonth = ms.map(() => 0);
-  const closedBy = bs.map(() => 0);
   for (const d of closed) {
     const usd = toUsd(shareOf(d.la, d.ca, d.ls, d.cs), d.cur);
     const i = idxOf(bs, d.closed_at);
-    if (i >= 0) closedBy[i] += 1;
     if (usd === null) { skipped += 1; continue; }
     if (i >= 0) factBy[i] += usd;
     const j = idxOf(ms, d.closed_at);
@@ -376,7 +421,6 @@ export async function dashboard(
   for (const r of closedNeeds) {
     const usd = toUsd(r.fee_minor, r.cur);
     const i = idxOf(bs, r.closed_at);
-    if (i >= 0) closedBy[i] += 1;
     if (usd === null) { skipped += 1; continue; }
     if (i >= 0) factBy[i] += usd;
     const j = idxOf(ms, r.closed_at);
@@ -400,15 +444,15 @@ export async function dashboard(
       weighted: (usd ?? 0) * STAGE_WEIGHT[d.status],
     };
   });
-  const pipeline = openDeals.reduce((s, d) => s + d.weighted, 0);
+  const expected = openDeals.reduce((s, d) => s + d.weighted, 0);
 
   const planByMonth = new Map(targets.map((t) => [t.month, t.fee_minor / MINOR]));
   const planFor = (months: string[], from: string, to: string): number | null => {
     const got = months.filter((m) => planByMonth.has(m));
     if (!got.length) return null;
     let sum = got.reduce((s, m) => s + (planByMonth.get(m) ?? 0), 0);
-    if (period === 'week') {
-      // Неделя берёт долю месячного плана по числу дней.
+    if (period !== 'month' && period !== 'quarter') {
+      // Неделя и день берут долю месячного плана по числу дней.
       const l = new Date(Date.parse(from) + TZ_MS);
       const days = new Date(Date.UTC(l.getUTCFullYear(), l.getUTCMonth() + 1, 0)).getUTCDate();
       sum = sum * ((Date.parse(to) - Date.parse(from)) / 86_400_000) / days;
@@ -419,7 +463,7 @@ export async function dashboard(
   const fact = Math.round(factBy[cur]);
   const fee = {
     fact,
-    forecast: Math.round(factBy[cur] + pipeline),
+    forecast: Math.round(factBy[cur] + expected),
     plan: planFor(bs[cur].months, bs[cur].from, bs[cur].to),
     skipped,
   };
@@ -428,7 +472,7 @@ export async function dashboard(
   const months = ms.map((b, i) => ({
     label: b.label,
     fact: Math.round(factMonth[i]),
-    forecast: i === curMonth ? Math.round(pipeline) : 0,
+    forecast: i === curMonth ? Math.round(expected) : 0,
     plan: planByMonth.has(b.months[0]) ? Math.round(planByMonth.get(b.months[0]) ?? 0) : null,
     current: i === curMonth,
   }));
@@ -448,7 +492,7 @@ export async function dashboard(
     if (!team && q.agent_id !== me) continue;
     const i = idxOf(bs, q.created_at);
     if (i < 0) continue;
-    leadsBy[i] += 1;
+    leadsBy[i] += q.loose;
     if (i === cur) { reqCur += 1; reqDeals += q.in_deal; }
     if (q.first_response_at) {
       respSum[i] += Math.max(0, (Date.parse(q.first_response_at) - Date.parse(q.created_at)) / 60000);
@@ -473,24 +517,35 @@ export async function dashboard(
     ...dayDial(dialTeam ? nowCalls : myCalls),
     whose: dialTeam ? 'team' as const : 'mine' as const,
   };
-  const startsBy = bs.map(() => 0);
-  for (const d of dealStarts) { const i = idxOf(bs, d.created_at); if (i >= 0) startsBy[i] += 1; }
+  const response = respN[cur] ? Math.round(respSum[cur] / respN[cur]) : null;
+  const fresh: Pair = {
+    n: (freshNeeds?.now ?? 0) + leadsBy[cur],
+    before: (freshNeeds?.before ?? 0) + leadsBy[cur - 1],
+  };
 
-  const conv = bs.map((_, i) => (leadsBy[i] ? Math.round((startsBy[i] / leadsBy[i]) * 100) : null));
-  const resp = bs.map((_, i) => (respN[i] ? Math.round(respSum[i] / respN[i]) : null));
-  const delta = (s: Array<number | null>) =>
-    s[cur] === null || s[cur - 1] === null ? null : (s[cur] as number) - (s[cur - 1] as number);
+  // ── Закрытое: за период и за прошлый, и кто закрыл ─────────────────
+  const mineWin = (w: { a: string; b: string | null }) => team || w.a === me || w.b === me;
+  const winsIn = (i: number) => wins.filter((w) => mineWin(w) && idxOf(bs, w.at) === i);
+  const wonBy = (id: string) => winsIn(cur).filter((w) => w.a === id || w.b === id).length;
+  const won: Dashboard['won'] = {
+    n: winsIn(cur).length,
+    before: winsIn(cur - 1).length,
+    who: people.map((p) => ({ name: p.full_name?.trim() || p.email || 'Без имени', n: wonBy(p.id) }))
+      .filter((p) => p.n > 0).sort((a, b) => b.n - a.n),
+  };
 
-  const kpis: Kpi[] = [
-    { id: 'leads', label: 'Новые лиды', value: leadsBy[cur], unit: '', series: leadsBy,
-      delta: leadsBy[cur] - leadsBy[cur - 1], lowerIsBetter: false },
-    { id: 'conversion', label: 'Конверсия лид → сделка', value: conv[cur], unit: '%', series: conv,
-      delta: delta(conv), lowerIsBetter: false },
-    { id: 'response', label: 'Ответ на заявку в среднем', value: resp[cur], unit: 'мин', series: resp,
-      delta: delta(resp), lowerIsBetter: true },
-    { id: 'closed', label: 'Закрыто сделок', value: closedBy[cur], unit: '', series: closedBy,
-      delta: closedBy[cur] - closedBy[cur - 1], lowerIsBetter: false },
-  ];
+  // ── Воронка прямо сейчас ───────────────────────────────────────────
+  const inPipe = new Map(pipeRows.map((r) => [r.stage, r]));
+  const pipeline = ['new', 'qualified', 'kp_sent', 'showings', 'deciding', 'waiting', 'in_deal']
+    // «В сделке» показываем, только когда там кто-то есть: сделками
+    // агентство почти не пользуется, и пустой этап стоял бы всегда.
+    .filter((k) => k !== 'in_deal' || inPipe.has(k))
+    .map((k): PipeStage => ({
+      key: k, label: demandStageTitle('rent', k),
+      n: inPipe.get(k)?.n ?? 0, quiet: inPipe.get(k)?.quiet ?? 0,
+    }));
+  const hot = pipeline.filter((x) => HOT_STAGES.includes(x.key))
+    .reduce((s, x) => ({ n: s.n + x.n, quiet: s.quiet + x.quiet }), { n: 0, quiet: 0 });
 
   // ── Воронка потребностей текущего периода ──────────────────────────
   const fc = new Map(reqFunnel.map((r) => [r.status, r.n]));
@@ -545,18 +600,16 @@ export async function dashboard(
   let agents: Dashboard['agents'] = [];
   if (team) {
     agents = people.map((p) => {
-      let feeSum = 0; let n = 0;
+      let feeSum = 0;
       for (const d of closed) {
         if (idxOf(bs, d.closed_at) !== cur) continue;
         const own = (d.la === p.id ? d.ls ?? 0 : 0) + (d.ca === p.id ? d.cs ?? 0 : 0);
         if (!own) continue;
-        n += 1;
         feeSum += toUsd(own, d.cur) ?? 0;
       }
       // И комиссии с заявок этого агента — тем же счётом.
       for (const r of closedNeeds) {
         if (r.agent_id !== p.id || idxOf(bs, r.closed_at) !== cur) continue;
-        n += 1;
         feeSum += toUsd(r.fee_minor, r.cur) ?? 0;
       }
 
@@ -567,7 +620,7 @@ export async function dashboard(
       }
       return {
         id: p.id, name: p.full_name?.trim() || p.email || 'Без имени',
-        fee: Math.round(feeSum), closed: n, response: rn ? Math.round(rs / rn) : null,
+        fee: Math.round(feeSum), closed: wonBy(p.id), response: rn ? Math.round(rs / rn) : null,
       };
     }).sort((a, b) => b.fee - a.fee || b.closed - a.closed);
 
@@ -582,12 +635,14 @@ export async function dashboard(
   const l = new Date(Date.parse(bs[cur].from) + TZ_MS);
   const MONTH_FULL = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль',
     'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
-  const periodLabel = period === 'week' ? 'эта неделя'
+  const periodLabel = period === 'today' ? 'сегодня'
+    : period === 'yesterday' ? 'вчера'
+    : period === 'week' ? 'эта неделя'
     : period === 'month' ? MONTH_FULL[l.getUTCMonth()]
     : `${Math.floor(l.getUTCMonth() / 3) + 1} квартал`;
 
   return {
-    mode, period, isAdmin, periodLabel, fee, kpis, months,
+    mode, period, isAdmin, periodLabel, fee, fresh, won, response, pipeline, hot, months,
     attention: attention.slice(0, 6), funnel, sources, dial, nearest, agents,
   };
 }

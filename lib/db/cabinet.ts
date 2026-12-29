@@ -1,4 +1,5 @@
 import 'server-only';
+import { DEMAND_STAGE, HOT_STAGES, quietSince, quietSql } from './demand-stage';
 import { cache } from 'react';
 import { isStubName } from '@/lib/call-name';
 import { all, holders, jsonArray, one } from './sql';
@@ -1448,26 +1449,6 @@ function personSearch(
   };
 }
 
-/**
- * Колонка доски спроса — одним выражением, в запросе.
- *
- * Та же формула, что demandStageOf в lib/request-labels.ts: сделка и
- * её исход главнее этапа; без этапа колонка следует из статуса.
- */
-const DEMAND_STAGE = (r: string) => `case
-    -- Отчего проиграли — не колонка на доске: «нашли сами» это
-    -- проигранная сделка, а не пятое состояние рядом с ней. Причина
-    -- достаётся отбором, и отбор смотрит на саму колонку stage, а не
-    -- на это выражение.
-    -- Повторяет demandStageOf в lib/request-labels.ts: разъедутся —
-    -- доска и карточка заявки скажут про неё разное.
-    when ${r}.stage in ('refused', 'self_found') then 'lost'
-    when ${r}.status in ('in_deal', 'closed', 'lost') then ${r}.status
-    when ${r}.stage is not null then ${r}.stage
-    when ${r}.status = 'in_showings' then 'showings'
-    else ${r}.status
-  end`;
-
 export async function requirementList(query: {
   status?: string | null;
   stages?: string[] | null;
@@ -1486,6 +1467,8 @@ export async function requirementList(query: {
   rooms?: number | null;
   /** Чего не записано: any, budget, zone, area, kind. */
   gap?: string | null;
+  /** Больше месяца без движения: '1' — все, 'hot' — только после КП. */
+  quiet?: string | null;
   mine?: boolean;
   /** Кто ведёт заявку. */
   agentId?: string | null;
@@ -1619,6 +1602,15 @@ export async function requirementList(query: {
     const one = no[query.gap];
     where.push(one ?? `(${Object.values(no).join(' or ')})`);
     if (!query.status && !query.stage) where.push(`r.status not in ('closed', 'lost')`);
+  }
+
+  if (query.quiet) {
+    const since = mark();
+    params.push(quietSince());
+    where.push(`r.status not in ('closed', 'lost') and ${quietSql('r', since)}`);
+    if (query.quiet === 'hot') {
+      where.push(`${DEMAND_STAGE('r')} in (${HOT_STAGES.map((x) => `'${x}'`).join(', ')})`);
+    }
   }
 
   if (query.mine) where.push('r.agent_id = ?1');

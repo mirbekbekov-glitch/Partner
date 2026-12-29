@@ -21,6 +21,7 @@ export const requirementQuery = (f: Filters) => ({
   areaTo: f.areaTo,
   rooms: f.rooms,
   gap: f.gap,
+  quiet: f.quiet,
   mine: f.src === 'me',
   sort: f.sort,
   dir: f.dir,

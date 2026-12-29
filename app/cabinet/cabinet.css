@@ -2161,8 +2161,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .seg a:hover { color: var(--fg); }
 .seg a[aria-current='page'] { background: var(--panel); color: var(--fg); box-shadow: var(--sh-sm); }
 
-.dash-kpi-label { color: var(--muted); font-size: 0.875rem; font-weight: 600; }
-
 /* Шкала плана: факт поверх прогноза, черта — план. Концы скруглены
    только у самой шкалы: факт и прогноз — части одной полосы. */
 
@@ -2174,21 +2172,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .sw.plan { width: 2px; height: 12px; border-radius: 1px; background: var(--fg); }
 
 .dash-calm { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok-fg); font-weight: 600; }
-
-/* auto-fit, а не четыре столбца: плиток стало пять («Новые звонки»),
-   и при любой ширине они делят ряд поровну, а не оставляют одну
-   сиротой на второй строке. */
-.dash-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
-.dash-kpi { display: flex; flex-direction: column; gap: 6px; }
-.dash-kpi-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
-.dash-kpi-value { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.dash-kpi-value small { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
-.dash-spark polyline { stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.dash-spark circle { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
-.dash-spark-empty { width: 96px; height: 28px; }
-.dash-delta { display: inline-flex; align-items: center; gap: 2px; font-size: 0.8125rem; color: var(--muted); }
-.dash-delta.up { color: var(--ok-fg); }
-.dash-delta.down { color: var(--error-fg); }
 
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .dash-empty { margin: 0; }
@@ -2241,10 +2224,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
-  .dash-kpis { gap: 10px; }
   .dash .card { padding: 14px; }
-  .dash-kpi-value { font-size: 1.375rem; }
-  .dash-spark, .dash-spark-empty { display: none; }
   .dash-funnel li { grid-template-columns: 7.5em minmax(0, 1fr) 4.5em; }
   .crm-topbar-date { font-size: 0.8125rem; }
 }
@@ -2638,7 +2618,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .sk-title { height: 26px; width: 40%; margin: 0 0 18px; border-radius: var(--r-md); }
 .sk-card { height: 86px; margin-bottom: 10px; border-radius: var(--r-md); }
 .sk-row { height: 44px; margin-bottom: 6px; border-radius: var(--r-sm); }
-.sk-tile { height: 92px; border-radius: var(--r-lg); }
+.sk-tile { height: 128px; border-radius: 22px; }
+.sk-pipe { height: 258px; border-radius: 22px; }
+.dash-sk { display: grid; gap: 16px; }
 /* Скелетон доски повторяет её сетку, включая цвет этапов: пока данные
    идут, уже видно, сколько колонок будет и какие. Иначе доска
    «прыгает» из одного столбца в четыре. */
@@ -2929,12 +2911,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    столько же внимания, в сто раз меньше краски. */
 
 /* Шкала тоньше и в рамке: это полоса-показатель, а не поле ввода. */
-
-/* ── 3. Размеры показателей ──────────────────────────────── */
-.dash-kpi-value { font-size: 1.875rem; }
-.dash-spark-fill { fill: color-mix(in srgb, var(--c-green) 12%, transparent); stroke: none; }
-.dash-spark polyline { stroke: var(--c-green); }
-.dash-spark circle { fill: var(--c-green); }
 
 /* ── 6. Таблицы: строка 48, числа вправо, кружок с инициалами ── */
 .dash-table th, .dash-table td { height: 48px; padding: 0 10px; }
@@ -3626,17 +3602,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .dash-below { grid-column: 1; grid-row: 2; }
   .dash-side { grid-column: 2; grid-row: 1 / span 2; }
 }
-/* Телефон: пять плиток по 170 px в ряд не встают, и auto-fit складывал
-   их в один столбец — пять экранов прокрутки до воронки. Две в ряд,
-   «Новые звонки» во всю ширину сверху. */
-@media (max-width: 560px) {
-  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-kpis > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
-}
-
-/* Ссылка действия под числом плитки: «Разобрать →». */
-.dash-kpi-link { align-self: flex-start; font-size: 0.875rem; font-weight: 700; }
-
 /* Таблица с рамкой у каждой ячейки. Обычная .dash-table делит только
    строки; здесь столбцов пять и значения разного рода, без вертикалей
    они сливались. */
@@ -3654,9 +3619,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    Плитка и строка воронки — ссылки целиком: число само по себе тупик,
    за ним всегда хотят увидеть записи. Вид у них прежний, меняется
    только отклик на наведение — по нему и видно, что сюда можно нажать. */
-.crm-content a.dash-kpi { color: inherit; text-decoration: none; }
-.crm-content a.dash-kpi:hover { border-color: var(--fg); box-shadow: var(--sh-md); }
-.crm-content a.dash-kpi .dash-kpi-link { color: var(--accent); text-decoration: underline; }
 .dash-funnel li:has(> .dash-funnel-go) { display: block; }
 .crm-content a.dash-funnel-go {
   display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 5.5em;
@@ -3674,10 +3636,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    колонку из четырёх — рядом пустота на три четверти ширины. Гибкий ряд
    делит последнюю строку между теми, кто в ней оказался. На телефоне
    остаётся сетка по две: там своё правило выше. */
-@media (min-width: 561px) {
-  .dash-kpis { display: flex; flex-wrap: wrap; }
-  .dash-kpis > * { flex: 1 1 170px; min-width: 0; }
-}
 
 /* На телефоне строки сводки, ставшие ссылками, — под палец: 40 px.
    Строка воронки была 30 px, ссылка источника — 19: соседние строки
@@ -4156,13 +4114,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
    ═══════════════════════════════════════════════════════════════════ */
 .crm-content .dash .card { padding: 22px 24px; }
 .crm-content .dash .head h2 { font-size: 1.25rem; letter-spacing: -.01em; }
-.dash-kpi { gap: 10px; }
-.dash-kpi-label { display: flex; align-items: center; gap: 12px; min-height: 42px; font-size: 0.9375rem; line-height: 1.25; color: var(--fg); }
-.dash-kpi-value { font-size: 2.25rem; line-height: 1.1; }
-.dash-delta { font-size: 0.875rem; }
-.dash-kpi .dash-spark polyline { stroke: var(--hue); }
-.dash-kpi .dash-spark circle { fill: var(--hue); }
-.dash-kpi .dash-spark-fill { fill: color-mix(in srgb, var(--hue) 14%, transparent); }
 
 /* Ширину меряем у колонки сводки, а не у окна: рядом может стоять
    колонка задач, а может и не стоять. */
@@ -4170,18 +4121,11 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .dash-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .dash-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; }
 .today ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.crm-content a.today-row {
-  display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 14px;
-  border: 1px solid var(--edge, var(--line)); border-radius: 18px;
-  background: var(--panel); color: var(--fg); text-decoration: none;
-}
-.crm-content a.today-row:hover { border-color: var(--hue); background: var(--hue-bg); }
 .today-text { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; }
 .today-chip {
   flex: none; padding: 4px 11px; border-radius: var(--r-full);
   background: var(--hue-bg); color: var(--hue); font-size: 0.8125rem; font-weight: 700;
 }
-.crm-content a.today-row:hover .today-chip { background: var(--panel); }
 .today-go { flex: none; color: var(--muted); }
 .dash-calm { font-size: 1.0625rem; }
 
@@ -4230,10 +4174,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 @media (max-width: 560px) {
   .crm-content .dash .card { padding: 16px; }
-  .dash-kpi-value { font-size: 1.75rem; }
-  .dash-kpi .nav-mark { width: 36px; height: 36px; }
-  .dash-kpi-label { gap: 9px; font-size: 0.875rem; }
-  .crm-content a.today-row { gap: 11px; padding: 10px 12px; }
   .crm-content a.dash-funnel-go { font-size: 0.9375rem; grid-template-columns: 8.6em minmax(0, 1fr) 4.5em; }
 }
 
@@ -4496,7 +4436,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .dash-below { grid-column: 1 / -1; }
 }
 .dash .digest .row { flex-wrap: wrap; gap: 0 8px; }
-.dash-kpis, .dash-shell, .dash-main, .dash-side, .dash-below, .dash-cols, .dash-stack, .dash-grid { gap: 12px; }
+.dash-shell, .dash-main, .dash-side, .dash-below, .dash-cols, .dash-stack, .dash-grid { gap: 12px; }
 .crm-content .dash .card { padding: 14px 16px; }
 .crm-content .dash .card .head > :is(h2, .key, .dash-legend) { flex: 0 1 auto; width: auto; order: 0; }
 .crm-content .dash .card > .head, .crm-content .dash .dial > .head, .crm-content .dash .ag-head > div:first-child {
@@ -4507,17 +4447,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-content .dash .cab-digest .head > a.key { margin-left: auto; }
 
 /* Плитки: число и подпись, без третьего этажа. */
-.dash-kpi { gap: 4px; }
-.dash-kpi-label { min-height: 32px; gap: 9px; font-size: 0.875rem; }
-.dash-kpi .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
-.dash-kpi .nav-mark svg { width: 17px; height: 17px; }
-.dash-kpi-value { font-size: 1.625rem; }
-.dash-delta { font-size: 0.8125rem; }
-
-.crm-content a.today-row { min-height: 46px; padding: 7px 10px; gap: 10px; border-radius: 13px; }
 .today ul { gap: 7px; }
-.today-row .nav-mark, .source .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
-.today-row .nav-mark svg, .source .nav-mark svg { width: 17px; height: 17px; }
+.source .nav-mark { width: 30px; height: 30px; border-radius: 10px; }
+.source .nav-mark svg { width: 17px; height: 17px; }
 .today-text { font-size: 0.9375rem; line-height: 1.3; }
 
 .crm-content a.dash-funnel-go { min-height: 30px; font-size: 0.9375rem; }
@@ -4583,7 +4515,6 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 
 @media (max-width: 560px) {
   .crm-content .dash .card { padding: 12px 14px; }
-  .dash-kpi-value { font-size: 1.5rem; }
 }
 .crm-content .dash .ag-card { margin: 0; padding: 0; }
 .dial-body svg { overflow: visible; }
@@ -4727,7 +4658,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* Дашборд: у БЕЛЫХ карточек рамка чёрная — так просил Мирбек. Цветные
    плитки сверху и строки внутри карточек остаются цветными. Цвет текста,
    а не #000: в тёмной теме рамка обязана быть светлой. */
-.crm-shell.crm-shell .crm-content .dash :is(.card:not(.dash-kpi), .tile, .tile[data-hue]) { border: 1.5px solid var(--fg); }
+.crm-shell.crm-shell .crm-content .dash :is(.card, .tile, .tile[data-hue]) { border: 1.5px solid var(--fg); }
 
 /* «Взять» и «Закрыть» у свободной заявки — в одну строку: столбиком они
    вдвое поднимали высоту каждой строки ленты. */
@@ -4789,44 +4720,86 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 @media (max-width: 420px) { .race-bench li { font-size: 0.75rem; } }
 
 /* ═══════════════════════════════════════════════════════════════════
-   ДАШБОРД: НА ВИДУ — РАБОЧЕЕ, СПРАВКИ — ПЛАШКАМИ
+   ДАШБОРД: СВЕРХУ ВОРОНКА, НИЖЕ ЧИСЛА, ГОНКА И ДЕЛА
+   Вид выбран Мирбеком 29.12.2026: серо-зелёный фон, белые карточки в
+   чёрных рамках и один цветной блок — лента воронки.
    ═══════════════════════════════════════════════════════════════════ */
-/* Числа одной строкой: пять крупных цветных плиток с нулями спорили с
-   «Требует внимания» и выигрывали. */
-.crm-content .dash .dash-strip { display: flex; flex-wrap: wrap; padding: 6px; gap: 2px; }
-.crm-content a.strip-cell {
-  flex: 1 1 150px; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline;
-  gap: 0 8px; padding: 10px 14px; border-radius: 12px; color: var(--fg); text-decoration: none;
+.crm-shell.crm-shell:has(.dash, .dash-sk) {
+  --dash-bg: color-mix(in srgb, #14584B 8%, var(--bg));
+  background: var(--dash-bg);
 }
-.crm-content a.strip-cell:hover { background: var(--sunk); }
-.strip-label { grid-column: 1 / -1; font-size: 0.875rem; color: var(--muted); }
-.strip-value { font-size: 1.5rem; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.strip-value small { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
-.strip-note { font-size: 0.8125rem; color: var(--muted); }
-.strip-cell[data-wait] :is(.strip-value, .strip-note) { color: var(--hue); }
+.crm-content:has(.dash) :is(.crm-topbar, .crm-strip) { background: var(--dash-bg); border-color: transparent; }
+.dash-head h1 { font-size: 1.75rem; line-height: 1.15; }
+.dash-head .sub::first-letter { text-transform: uppercase; }
+/* Заголовок, период и «Создать» — одной строкой. Полоса дел здесь лишняя:
+   те же задачи стоят карточкой. На узком экране всё как везде. */
+@media (min-width: 1200px) {
+  .crm-content:has(.dash) .crm-topbar { height: 0; margin: 0; padding-block: 0; align-items: flex-start; position: relative; z-index: 6; }
+  .crm-content:has(.dash) :is(.crm-topbar-date, .crm-strip) { display: none; }
+  .crm-content:has(.dash) .crm-create { margin: 9px 0 0 auto; }
+  .dash-head { min-height: 64px; padding-right: 176px; align-items: center; }
+}
 
-.dash-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.pipe {
+  padding: 20px 28px 18px; border-radius: 22px; color: #FFFFFF;
+  background: linear-gradient(105deg, #0E3530, #134F45 60%, #145A4C); box-shadow: 0 10px 26px rgba(14, 53, 48, .22);
+}
+.pipe-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 26px; }
+.crm-content .pipe-head :is(h2, p) { margin: 0; color: inherit; }
+.pipe-head h2 { font-size: 1.25rem; font-weight: 800; }
+.crm-content a.pipe-key { margin-left: auto; color: inherit; text-decoration: none; }
+.pipe-key i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 4px; background: #FF8A73; vertical-align: -1px; }
+.pipe-band { display: block; width: 100%; height: 88px; margin: 12px 0 4px; }
+.pipe-all { fill: #5E9E8F; }
+.pipe-cold { fill: #FF8A73; }
+.pipe ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 8px; }
+.pipe li { display: grid; justify-items: center; align-content: start; text-align: center; }
+.crm-content a.pipe-stage { display: grid; gap: 1px; padding: 2px 4px; border-radius: 12px; color: inherit; text-decoration: none; }
+.pipe-stage span { font-size: 0.9375rem; line-height: 1.25; color: #DDEBE7; }
+.pipe-stage b { font-size: 2.125rem; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.crm-content a.pipe-quiet { padding: 2px 10px; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; color: #FFC4B6; text-decoration: none; }
+.pipe-fine { padding: 2px 10px; font-size: 0.9375rem; color: #B5DDD2; }
+.crm-content .pipe a:hover { background: rgba(255, 255, 255, .12); }
+.crm-content .pipe a:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 1px; }
+.crm-content a.pipe-key:hover { background: none; text-decoration: underline; }
+
+.dash-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.crm-content .dash a.dash-tile { display: grid; align-content: start; gap: 2px; padding: 14px 22px 16px; color: var(--fg); text-decoration: none; }
+.dash-tile span { font-weight: 600; }
+.dash-tile b { font-size: 2.875rem; line-height: 1.05; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--hue, var(--fg)); }
+.dash-tile small { font-size: 0.9375rem; color: var(--muted); }
+.crm-content .dash a.dash-tile:hover { background: var(--sunk); }
+
+.crm-content .dash-att ul { list-style: none; margin: 0; padding: 0; }
+.crm-content .dash-att li + li { border-top: 1px solid var(--line); }
+.crm-content .dash-att li a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 6px; border-radius: 10px; color: var(--fg); text-decoration: none; }
+.dash-att li a::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c-amber); }
+.dash-att li a[data-tone='bad']::before { background: var(--accent); }
+.dash-att li a > span { flex: 1; min-width: 0; }
+.dash-att li a > b { font-size: 0.9375rem; color: var(--c-amber); }
+.dash-att li a[data-tone='bad'] > b { color: var(--c-rose); }
+.crm-content .dash-att li a:hover { background: var(--sunk); }
+
+.dash-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .dash-now > * { container-type: inline-size; }
 .dash-now .cab-digest { margin: 0; }
 @media (min-width: 1000px) { .dash-now:not([data-solo]) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
-.crm-content .dash .pop a.today-row { min-height: 56px; padding: 8px 12px; border-radius: 14px; }
+/* Стопки кончаются на одной линии: пол-экрана пустоты под одной из них
+   выглядело недоделанным. Растёт последняя карточка. */
+.dash-now > .dash-stack { gap: 16px; }
+.dash-now > .dash-stack > :last-child { flex: 1 0 auto; }
+.dash-now > .dash-stack > div.cab-digest { display: grid; }
 
-.dash-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.dash-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .crm-shell.crm-shell .crm-content .pop-tile {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 68px; padding: 12px 14px;
-  border: 1px solid var(--edge, var(--line)); border-radius: 18px; background: var(--panel); color: var(--fg);
+  border: 1.5px solid var(--fg); border-radius: 18px; background: var(--panel); color: var(--fg);
   box-shadow: none; font: inherit; text-align: left; white-space: normal; cursor: pointer;
 }
 .crm-shell.crm-shell .crm-content .pop-tile:hover { border-color: var(--hue); background: var(--hue-bg); }
 .pop-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .pop-text b { font-weight: 700; }
 .pop-note { font-size: 0.875rem; color: var(--muted); }
-/* «Требует внимания» — строкой: число срочного видно сразу, список в окне. */
-.crm-shell.crm-shell .crm-content .pop-tile[data-row] { min-height: 60px; border-color: color-mix(in srgb, var(--hue) 55%, var(--panel)); }
-.pop-tile[data-row] .pop-text { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
-.pop-tile[data-row] .pop-text b { font-size: 1.125rem; }
-.pop-tile[data-row] .pop-note { color: var(--hue); font-size: 1rem; font-weight: 700; }
-
 .pop {
   width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0; overflow: hidden;
   border: 1.5px solid var(--fg); border-radius: 20px; background: var(--panel); color: var(--fg); box-shadow: var(--sh-lg);
@@ -4944,4 +4917,27 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .crm-page:has(.card-rail) { padding: 0; animation: none; }
   .crm-page:has(.card-rail) :is(.feed-scroll, .call-text) { max-height: none; overflow: visible; }
   .crm-page:has(.card-rail) :is(.act, .obj-panel) { break-inside: avoid; box-shadow: none; }
+}
+
+/* «Принимают решение» здесь в две строки: числа всё равно на одной линии. */
+@media (max-width: 1340px) {
+  .pipe-stage span { min-height: 2.5em; display: grid; align-items: end; }
+}
+/* Воронка на телефоне: шесть этапов в ряд не помещаются — по три. */
+@media (max-width: 760px) {
+  .pipe { padding: 16px 12px 14px; border-radius: 18px; }
+  .pipe-head { padding: 0 6px; }
+  .crm-content a.pipe-key { margin-left: 0; min-height: 44px; display: inline-flex; align-items: center; white-space: pre-wrap; }
+  .pipe-band { height: 56px; }
+  .pipe ol { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 4px; }
+  .crm-content a.pipe-stage { padding: 2px 4px; }
+  .pipe-stage span { font-size: 0.78rem; }
+  .pipe-stage b { font-size: 1.625rem; }
+  .crm-content a.pipe-quiet { min-height: 40px; display: grid; align-items: center; }
+  .crm-shell.crm-shell .crm-content .dash-switches .seg { flex-wrap: nowrap; }
+  .crm-shell.crm-shell .crm-content .dash-switches .seg a { padding-inline: 8px; font-size: 0.875rem; }
+  .dash-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .crm-content .dash a.dash-tile { padding: 12px 14px; }
+  .dash-tile b { font-size: 2.25rem; }
+  .dash-tile small { font-size: 0.8125rem; }
 }

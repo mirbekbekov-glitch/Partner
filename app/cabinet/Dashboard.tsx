@@ -1,35 +1,40 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  AlertTriangle, ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, ChevronRight, Clock,
+  Building2, CheckCircle2,
   Filter, Globe, Handshake, MailQuestion, PhoneIncoming, Users, type LucideIcon,
 } from 'lucide-react';
 import { DashPop } from './DashPop';
 import { DayDial } from './DayDial';
 import { WeekRace } from './WeekRace';
 import type { WeekRace as WeekRaceData } from '@/lib/db/week-race';
-import type { Dashboard as Data, DashMode, DashPeriod, Kpi } from '@/lib/db/dashboard';
+import { Pipeline } from './Pipeline';
+import type { Dashboard as Data, DashMode, DashPeriod } from '@/lib/db/dashboard';
 import { OPEN_STAGE_RU as STAGE_RU } from '@/lib/deal-stages';
 import { plural } from '@/lib/plural';
 
 const usd = (n: number) => '$' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 const PERIODS: Array<{ id: DashPeriod; label: string }> = [
+  { id: 'today', label: 'Сегодня' },
+  { id: 'yesterday', label: 'Вчера' },
   { id: 'week', label: 'Неделя' },
   { id: 'month', label: 'Месяц' },
   { id: 'quarter', label: 'Квартал' },
 ];
 
-const PREV: Record<DashPeriod, string> = {
-  week: 'к прошлой неделе', month: 'к прошлому месяцу', quarter: 'к прошлому кварталу',
+/** С чем сравнивают число: «вчера было 3». */
+const BEFORE: Record<DashPeriod, string> = {
+  today: 'вчера', yesterday: 'днём раньше', week: 'на прошлой неделе',
+  month: 'в прошлом месяце', quarter: 'в прошлом квартале',
 };
 
 /** Ссылка-переключатель: режим и период живут в адресе, а не в состоянии
  *  страницы, поэтому вид можно переслать и обновить, а JS не нужен. */
-function href(mode: DashMode, period: DashPeriod) {
+function href(mode: DashMode, period: DashPeriod, isAdmin: boolean) {
   const q = new URLSearchParams();
-  if (mode !== 'mine') q.set('mode', mode);
-  if (period !== 'month') q.set('period', period);
+  if (mode !== (isAdmin ? 'team' : 'mine')) q.set('mode', mode);
+  if (period !== 'week') q.set('period', period);
   const s = q.toString();
   return s ? `/cabinet?${s}` : '/cabinet';
 }
@@ -42,41 +47,6 @@ function initials(name: string): string {
   return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 }
 
-/**
- * «Новые звонки» — первое из чисел.
- *
- * Стоит там, где раньше был блок комиссии: с комиссией на главной нечего
- * делать, а неразобранный звонок — это человек, которому ещё не
- * ответили. Число то же, что на вкладке «Новые звонки» в воронках, и
- * считает его тот же запрос, так что разойтись они не могут.
- *
- * Сравнения с прошлым периодом у него нет намеренно: это не итог за
- * период, а очередь на сейчас.
- */
-function CallsCell({ n }: { n: number }) {
-  return (
-    <Link className="strip-cell" href="/cabinet/funnels?f=calls" data-hue="blue" data-wait={n > 0 ? '' : undefined}>
-      <span className="strip-label">Новые звонки</span>
-      <span className="strip-value">{n}</span>
-      <span className="strip-note">
-        {n > 0 ? `${plural(n, 'ждёт', 'ждут', 'ждут')} разбора` : 'все разобраны'}
-      </span>
-    </Link>
-  );
-}
-
-/**
- * Куда ведёт плитка: в раздел, где лежат записи, из которых сложилось
- * число. Не точная выборка «за этот период» — у разделов свои фильтры, —
- * а место, где с этим числом работают.
- */
-const KPI_HREF: Record<Kpi['id'], string> = {
-  leads: '/cabinet/requests',
-  conversion: '/cabinet/funnels',
-  response: '/cabinet/requests',
-  closed: '/cabinet/deals',
-};
-
 const SOURCE_LOOK: Array<{ icon: LucideIcon; hue: string }> = [
   { icon: Globe, hue: 'violet' }, { icon: Building2, hue: 'amber' }, { icon: PhoneIncoming, hue: 'blue' },
 ];
@@ -84,39 +54,30 @@ const SOURCE_LOOK: Array<{ icon: LucideIcon; hue: string }> = [
 /** То же для строк «Откуда приходят», в порядке, в котором их отдаёт база. */
 const SOURCE_HREF = ['/cabinet/requests', '/cabinet/leads', '/cabinet/funnels?f=calls'];
 
-function KpiCell({ k, period }: { k: Kpi; period: DashPeriod }) {
-  const good = k.delta === null || k.delta === 0 ? null
-    : (k.delta > 0) !== k.lowerIsBetter;
+/** Число плиткой: что считаем, сколько и к чему это относится. */
+function Tile({ label, n, note, hue, href: to }: {
+  label: string; n: number; note: string; hue: string; href: string;
+}) {
   return (
-    <Link className="strip-cell" href={KPI_HREF[k.id]}>
-      <span className="strip-label">{k.label}</span>
-      <span className="strip-value">
-        {k.value === null ? '—' : k.value}
-        {k.value !== null && k.unit ? <small>{k.unit === '%' ? '%' : ' мин'}</small> : null}
-      </span>
-      {/* «Без изменений» и «пока нет данных» под каждым нулём были шумом:
-          прочерк и ноль говорят это сами. */}
-      {good === null ? null : (
-        <span className={`strip-note dash-delta ${good ? 'up' : 'down'}`} title={PREV[period]}>
-          {k.delta! > 0 ? <ArrowUpRight size={14} aria-hidden /> : <ArrowDownRight size={14} aria-hidden />}
-          {k.delta! > 0 ? '+' : '−'}{Math.abs(k.delta!)}{k.unit === '%' ? ' п.п.' : k.unit ? ' мин' : ''}
-          <span className="sr"> {PREV[period]}</span>
-        </span>
-      )}
+    <Link className="card dash-tile" href={to} data-hue={hue}>
+      <span>{label}</span>
+      <b>{n}</b>
+      <small>{note}</small>
     </Link>
   );
 }
 
 /**
- * Дашборд: на виду — за что браться, остальное плашками.
+ * Дашборд: сверху вся воронка, под ней четыре числа, дальше гонка и дела.
  *
- * Сверху числа одной строкой, под ними строка «Требует внимания», дальше
- * гонка и задачи рядом. Справки — воронка, каналы, звонки по часам, лента, сделки,
- * итоги команды — открываются окном по щелчку: каждая нужна, но не каждый
- * раз, а стоя на экране все вместе, они прятали первое.
+ * Вид выбрал Мирбек 29.12.2026 из двух эскизов. Главный блок один — лента
+ * воронки: по ней видно и сколько клиентов на каждом этапе, и сколько из
+ * них забыто. Справки, которые смотрят раз в неделю, — плашками внизу.
  */
-export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more = [] }: {
+export function Dashboard({ d, today, extra, newCalls, tasks, leads, race, team, more = [] }: {
   d: Data;
+  /** «Вторник, 29 декабря». */
+  today: string;
   /** Строки «требует внимания», которые считает сама главная. */
   extra: Data['attention'];
   /** Сколько номеров ждут разбора; null — посчитать не удалось, числа нет. */
@@ -133,9 +94,9 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
 }) {
   const attention = [...d.attention.filter((a) => a.tone === 'bad'), ...extra,
     ...d.attention.filter((a) => a.tone !== 'bad')];
+  const shown = attention.slice(0, 5);
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
-  const urgent = attention.filter((a) => a.tone === 'bad').length;
   const first = d.funnel[0]?.n ?? 0;
   const calls = d.dial.totalIn + d.dial.totalOut;
   const came = d.sources.reduce((n, x) => n + x.n, 0);
@@ -147,68 +108,65 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
       <div className="dash-head">
         <div>
           <h1>Дашборд</h1>
-          <p className="sub">
-            {d.mode === 'team' ? 'Вся команда' : 'Ваши сделки и заявки'}, {d.periodLabel}
-          </p>
+          <p className="sub">{today}</p>
         </div>
         <div className="dash-switches">
           {d.isAdmin ? (
             <nav className="seg" aria-label="Чьи цифры" data-hue="green">
-              <Link href={href('mine', d.period)} aria-current={d.mode === 'mine' ? 'page' : undefined}>Мои</Link>
-              <Link href={href('team', d.period)} aria-current={d.mode === 'team' ? 'page' : undefined}>Команда</Link>
+              <Link href={href('mine', d.period, true)} aria-current={d.mode === 'mine' ? 'page' : undefined}>Мои</Link>
+              <Link href={href('team', d.period, true)} aria-current={d.mode === 'team' ? 'page' : undefined}>Команда</Link>
             </nav>
           ) : null}
           <nav className="seg" aria-label="Период" data-hue="green">
             {PERIODS.map((p) => (
-              <Link key={p.id} href={href(d.mode, p.id)}
+              <Link key={p.id} href={href(d.mode, p.id, d.isAdmin)}
                 aria-current={d.period === p.id ? 'page' : undefined}>{p.label}</Link>
             ))}
           </nav>
         </div>
       </div>
 
-      <div className="card dash-strip">
-        {newCalls === null ? null : <CallsCell n={newCalls} />}
-        {d.kpis.map((k) => <KpiCell key={k.id} k={k} period={d.period} />)}
-      </div>
+      <Pipeline stages={d.pipeline} mine={d.mode === 'mine'} />
 
-      {/* Одна строка с числом срочного, список — в окне: так просил Мирбек.
-          Пусто — строка остаётся и говорит, что всё под контролем. */}
-      <DashPop title="Требует внимания" row hue={urgent ? 'rose' : attention.length ? 'amber' : 'green'}
-        icon={attention.length ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
-        note={attention.length === 0 ? 'всё под контролем'
-          : [urgent ? `${urgent} срочно` : '', attention.length > urgent ? `${attention.length - urgent} проверить` : '']
-            .filter(Boolean).join(', ')}>
-          <section className="card today">
-          <div className="head">
-            <h2>Требует внимания</h2>
-            <p className="key">Просроченное и то, что держит работу</p>
-          </div>
-          {attention.length === 0 ? (
-            <p className="dash-calm"><CheckCircle2 size={22} aria-hidden /> Всё под контролем</p>
-          ) : (
-            <ul>
-              {attention.map((a, i) => (
-                <li key={i}>
-                  <Link className="today-row" href={a.href} data-hue={a.tone === 'bad' ? 'rose' : 'amber'}>
-                    <span className="nav-mark">
-                      {a.tone === 'bad' ? <AlertTriangle size={22} aria-hidden /> : <Clock size={22} aria-hidden />}
-                    </span>
-                    <span className="today-text">{a.text}</span>
-                    <span className="today-chip">{a.tone === 'bad' ? 'Срочно' : 'Проверить'}</span>
-                    <ChevronRight size={18} aria-hidden className="today-go" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          </section>
-      </DashPop>
+      <div className="dash-tiles">
+        {newCalls === null ? null : (
+          <Tile label="Звонки ждут разбора" n={newCalls} hue={newCalls > 0 ? 'blue' : 'green'}
+            href="/cabinet/funnels?f=calls"
+            note={newCalls > 0 ? 'звонили, а в воронку не записаны' : 'все разобраны'} />
+        )}
+        <Tile label="Новые заявки" n={d.fresh.n} hue="ink" href="/cabinet/requirements?sort=origin&dir=desc"
+          note={`${BEFORE[d.period]} было ${d.fresh.before}`} />
+        <Tile label="Забыты после КП" n={d.hot.quiet} hue={d.hot.quiet > 0 ? 'rose' : 'green'}
+          href={`/cabinet/requirements?quiet=hot${d.mode === 'mine' ? '&src=me' : ''}`}
+          note={d.hot.n === 0 ? 'после КП никого нет'
+            : `из ${d.hot.n}: больше месяца тишина`} />
+        <Tile label="Закрыто сделок" n={d.won.n} hue="green"
+          href={`/cabinet/requirements?stage=closed&sort=updated&dir=desc${d.mode === 'mine' ? '&src=me' : ''}`}
+          note={d.won.who.length ? d.won.who.slice(0, 2).map((w) => `${w.name} ${w.n}`).join(', ')
+            : `${BEFORE[d.period]} было ${d.won.before}`} />
+      </div>
 
       {/* Гонка — целиком и всегда на виду: ради неё сюда и смотрят. */}
       <div className="dash-now" data-solo={race ? undefined : ''}>
         {race ? <div className="dash-stack"><WeekRace r={race} /></div> : null}
         <div className="dash-stack">
+          <section className="card dash-att">
+            <div className="head"><h2>Требует внимания</h2></div>
+            {shown.length === 0 ? (
+              <p className="dash-calm"><CheckCircle2 size={22} aria-hidden /> Всё под контролем</p>
+            ) : (
+              <ul>
+                {shown.map((a, i) => (
+                  <li key={i}>
+                    <Link href={a.href} data-tone={a.tone}>
+                      <span>{a.text}</span>
+                      <b>{a.tone === 'bad' ? 'Срочно' : 'Проверить'}</b>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           {tasks}
           {leads}
         </div>
@@ -217,12 +175,12 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
       <h2 className="sr">Подробнее</h2>
       <div className="dash-more">
         {team}
-        <DashPop title="Воронка потребностей" hue="blue" icon={<Filter size={20} />}
+        <DashPop title="Сколько доходит до сделки" hue="blue" icon={<Filter size={20} />}
           note={first === 0 ? 'новых нет' : `${first} ${plural(first, 'новая', 'новые', 'новых')}, до сделки ${d.funnel[3]?.n ?? 0}`}>
         <section className="card">
           <div className="head">
-            <h2>Воронка потребностей</h2>
-            <p className="key">Сколько доходит до каждого этапа</p>
+            <h2>Сколько доходит до сделки</h2>
+            <p className="key">Новые заявки, {d.periodLabel}: где они сейчас</p>
           </div>
           {first === 0 ? (
             <p className="key dash-empty">За этот период новых потребностей нет.</p>
@@ -255,6 +213,9 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
             <h2>Откуда приходят</h2>
             <p className="key">Обращения за период по каналам</p>
           </div>
+          {d.response === null ? null : (
+            <p className="key">Ответ на заявку с сайта — в среднем {d.response} мин.</p>
+          )}
           <ul className="sources">
             {d.sources.map((x, i) => {
               const { icon: Icon, hue } = SOURCE_LOOK[i] ?? { icon: MailQuestion, hue: 'steel' };

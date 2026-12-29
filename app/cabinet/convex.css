@@ -417,14 +417,6 @@
    Красный предупреждает, поэтому на дашборде он остаётся срочному и
    кнопке «Создать». Плитка залита своим цветом. Переключатели оба
    зелёные: разный цвет рядом читался как светофор. */
-.crm-shell.crm-shell .crm-content a.dash-kpi {
-  border-color: color-mix(in srgb, var(--hue) 30%, var(--panel));
-  background: linear-gradient(180deg, var(--hue-bg), color-mix(in srgb, var(--hue-bg) 45%, var(--panel)));
-}
-.crm-shell.crm-shell .crm-content a.dash-kpi:hover { border-color: var(--hue); }
-.crm-shell.crm-shell .dash-kpi .nav-mark { background: var(--hue); color: var(--panel); }
-.crm-shell.crm-shell .crm-content a.dash-kpi .dash-kpi-link,
-.crm-shell.crm-shell .dash-kpi .dash-delta.wait { color: var(--hue); }
 .crm-shell.crm-shell .crm-content .dash-switches .seg a[aria-current='page'] {
   color: var(--panel); border-color: var(--hue); background: var(--hue);
 }
@@ -445,10 +437,6 @@
    серым, внутренние строки на тон тише внешней рамки. */
 .crm-shell.crm-shell .crm-content .dash { --edge: #BDB6AA; }
 .crm-shell.crm-shell .crm-content .dash .card { border-width: 1.5px; }
-.crm-shell.crm-shell .crm-content .dash a.dash-kpi { border-color: color-mix(in srgb, var(--hue) 60%, var(--panel)); }
-.crm-shell.crm-shell .crm-content .dash a.dash-kpi:hover { border-color: var(--hue); }
-.crm-shell.crm-shell .crm-content .dash a.today-row { border-color: color-mix(in srgb, var(--hue) 38%, var(--panel)); }
-.crm-shell.crm-shell .crm-content .dash a.today-row:hover { border-color: var(--hue); }
 .crm-shell.crm-shell .crm-content .dash .seg:has(> a) { border: 1px solid var(--edge); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .crm-shell.crm-shell .crm-content .dash { --edge: #756D63; }
@@ -476,7 +464,7 @@
 .crm-shell.crm-shell .crm-content .feed-pick button:not([aria-pressed='true']),
 .crm-shell.crm-shell .crm-content .seg a:not([aria-current='page']) { color: var(--fg); }
 .crm-shell.crm-shell .crm-content :is(
-  .card:not(.dash-kpi), .obj-panel, .filters, .tbl-wrap, .hist, .bulk-bar, .form-sec:not([data-sec])
+  .card, .obj-panel, .filters, .tbl-wrap, .hist, .bulk-bar, .form-sec:not([data-sec])
 ) { border: 1.5px solid var(--fg); }
 /* На телефоне таблица распадается на карточки: обведена каждая, а не
    весь список разом. */
