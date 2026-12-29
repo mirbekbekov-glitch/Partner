@@ -2619,7 +2619,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .sk-card { height: 86px; margin-bottom: 10px; border-radius: var(--r-md); }
 .sk-row { height: 44px; margin-bottom: 6px; border-radius: var(--r-sm); }
 .sk-tile { height: 128px; border-radius: 22px; }
-.sk-pipe { height: 258px; border-radius: 22px; }
+.sk-pipe { height: 222px; border-radius: 22px; }
 .dash-sk { display: grid; gap: 16px; }
 /* Скелетон доски повторяет её сетку, включая цвет этапов: пока данные
    идут, уже видно, сколько колонок будет и какие. Иначе доска
@@ -4722,7 +4722,7 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 /* ═══════════════════════════════════════════════════════════════════
    ДАШБОРД: СВЕРХУ ВОРОНКА, НИЖЕ ЧИСЛА, ГОНКА И ДЕЛА
    Вид выбран Мирбеком 29.12.2026: серо-зелёный фон, белые карточки в
-   чёрных рамках и один цветной блок — лента воронки.
+   чёрных рамках и один цветной блок — воронка.
    ═══════════════════════════════════════════════════════════════════ */
 .crm-shell.crm-shell:has(.dash, .dash-sk) {
   --dash-bg: color-mix(in srgb, #14584B 8%, var(--bg));
@@ -4741,26 +4741,28 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 }
 
 .pipe {
-  padding: 20px 28px 18px; border-radius: 22px; color: #FFFFFF;
-  background: linear-gradient(105deg, #0E3530, #134F45 60%, #145A4C); box-shadow: 0 10px 26px rgba(14, 53, 48, .22);
+  /* Светло-зелёный в обеих темах от фона карточки: тёмный блок Мирбек
+     попросил сделать светлее, а рамка здесь та же, что у остальных. */
+  --pipe-rest: color-mix(in srgb, var(--c-green) 50%, var(--panel)); --pipe-cold: #EE6F55;
+  padding: 20px 28px 18px; border: 1.5px solid var(--fg); border-radius: 22px; color: var(--fg);
+  background: color-mix(in srgb, #2FA37F 28%, var(--panel));
 }
 .pipe-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 26px; }
 .crm-content .pipe-head :is(h2, p) { margin: 0; color: inherit; }
 .pipe-head h2 { font-size: 1.25rem; font-weight: 800; }
 .crm-content a.pipe-key { margin-left: auto; color: inherit; text-decoration: none; }
-.pipe-key i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 4px; background: #FF8A73; vertical-align: -1px; }
-.pipe-band { display: block; width: 100%; height: 88px; margin: 12px 0 4px; }
-.pipe-all { fill: #5E9E8F; }
-.pipe-cold { fill: #FF8A73; }
-.pipe ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 8px; }
+.pipe-key i { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 4px; background: var(--pipe-cold); vertical-align: -1px; }
+.pipe-bar { display: block; width: min(100%, 170px); height: 10px; margin: 7px auto 5px; overflow: hidden; border-radius: 999px; background: var(--pipe-rest); }
+.pipe-bar > i { display: block; height: 100%; background: var(--pipe-cold); }
+.pipe ol { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 8px; }
 .pipe li { display: grid; justify-items: center; align-content: start; text-align: center; }
-.crm-content a.pipe-stage { display: grid; gap: 1px; padding: 2px 4px; border-radius: 12px; color: inherit; text-decoration: none; }
-.pipe-stage span { font-size: 0.9375rem; line-height: 1.25; color: #DDEBE7; }
+.crm-content a.pipe-stage { display: grid; gap: 1px; width: 100%; padding: 2px 4px; border-radius: 12px; color: inherit; text-decoration: none; }
+.pipe-stage span { font-size: 0.9375rem; line-height: 1.25; }
 .pipe-stage b { font-size: 2.125rem; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.crm-content a.pipe-quiet { padding: 2px 10px; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; color: #FFC4B6; text-decoration: none; }
-.pipe-fine { padding: 2px 10px; font-size: 0.9375rem; color: #B5DDD2; }
-.crm-content .pipe a:hover { background: rgba(255, 255, 255, .12); }
-.crm-content .pipe a:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 1px; }
+.crm-content a.pipe-quiet { padding: 2px 10px; border-radius: 999px; font-size: 0.9375rem; font-weight: 600; color: color-mix(in srgb, var(--c-rose) 85%, var(--fg)); text-decoration: none; }
+.pipe-fine { padding: 2px 10px; font-size: 0.9375rem; }
+.crm-content .pipe a:hover { background: color-mix(in srgb, var(--panel) 55%, transparent); }
+.crm-content .pipe a:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .crm-content a.pipe-key:hover { background: none; text-decoration: underline; }
 
 .dash-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
@@ -4928,11 +4930,12 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .pipe { padding: 16px 12px 14px; border-radius: 18px; }
   .pipe-head { padding: 0 6px; }
   .crm-content a.pipe-key { margin-left: 0; min-height: 44px; display: inline-flex; align-items: center; white-space: pre-wrap; }
-  .pipe-band { height: 56px; }
   .pipe ol { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 4px; }
   .crm-content a.pipe-stage { padding: 2px 4px; }
   .pipe-stage span { font-size: 0.78rem; }
   .pipe-stage b { font-size: 1.625rem; }
+  .pipe-bar { width: 84%; }
+  .pipe-fine { padding-inline: 0; white-space: nowrap; }
   .crm-content a.pipe-quiet { min-height: 40px; display: grid; align-items: center; }
   .crm-shell.crm-shell .crm-content .dash-switches .seg { flex-wrap: nowrap; }
   .crm-shell.crm-shell .crm-content .dash-switches .seg a { padding-inline: 8px; font-size: 0.875rem; }
