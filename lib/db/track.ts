@@ -51,6 +51,11 @@ const PER_RUN = 100;
 /** Сколько объектов назвать в тексте задачи: он уходит и в Telegram. */
 const NAMED = 10;
 
+/** Указан ли бюджет хоть с одной стороны: без него робот заявку не берёт. */
+const hasBudget = (r: {
+  budget_min_minor: number | null; budget_max_minor: number | null;
+}) => r.budget_min_minor !== null || r.budget_max_minor !== null;
+
 export type TrackReport = {
   requirements: number;
   /** Задач заведено — по одной на агента с находками. */
@@ -164,14 +169,22 @@ export async function trackRequirements(): Promise<TrackReport> {
     // objectMatchesRequirement, здесь оно только раньше: спрашивать сотню
     // объектов, чтобы сто раз получить «нет», незачем.
     //
+    // Заявка БЕЗ БЮДЖЕТА тоже ждёт: так решил Мирбек 29.12.2026. Из 159
+    // заявок первой дневной задачи бюджет был у 18, и одному клиенту
+    // предлагались офисы и за 120, и за 608 тысяч — такой список не
+    // обзванивают. Бюджет впишут — следующий прогон её возьмёт.
+    //
+    // Правило стоит ТОЛЬКО здесь, а не в общем подборе: на карточке
+    // заявки агент смотрит сам и вправе увидеть всё похожее.
+    //
     // Отметку просмотра всё равно двигаем — ниже, общим путём: иначе
     // каждый прогон перебирал бы те же заявки заново.
-    const narrows = requirementNarrows(req);
+    const ready = hasBudget(r) && requirementNarrows(req);
 
     // Только опубликованные ПОЗЖЕ отметки — то есть новые с прошлого
     // прогона. Объект, который уже был в каталоге, когда включили
     // отслеживание, — это история, а не новость.
-    const objects = narrows ? await freshSince(since, r.deal_type) : [];
+    const objects = ready ? await freshSince(since, r.deal_type) : [];
 
     const mine: AgentRun = byAgent.get(r.agent_id) ?? { checked: [], found: new Map() };
     byAgent.set(r.agent_id, mine);

@@ -9454,6 +9454,22 @@ export default {
       reportEmpty.tasks === 0 && afterEmpty === beforeEmpty,
       `${JSON.stringify(reportEmpty)}, было ${beforeEmpty}, стало ${afterEmpty}`);
 
+    // Район и комнаты есть, бюджета нет — робот ждёт. Бюджет вписали —
+    // следующий новый объект приходит, а пропущенный не догоняет.
+    await db.prepare(
+      `update requirements set tracked_checked_at = ?, zones = '["Асанбай"]', rooms = '[2]' where id = ?`,
+    ).bind(new Date(Date.now() - 3600_000).toISOString(), trackedReq.id).run();
+    check('заявка без бюджета задач не заводит',
+      (await trackRequirements()).tasks === 0 && await trkFinds() === beforeEmpty, await trkFinds());
+    await db.prepare(`update requirements set budget_max_minor = 6000000, tracked_checked_at = ? where id = ?`)
+      .bind(new Date(Date.now() - 1000).toISOString(), trackedReq.id).run();
+    await seedPub('trk-budget', 2, 55000_00, 'Асанбай', iso());
+    const withBudget = await trackRequirements();
+    check('бюджет вписали — робот заявку берёт',
+      withBudget.tasks === 1 && (await trkFinds()).includes('trk-budget'), JSON.stringify(withBudget));
+    await db.prepare(`delete from activities where id in
+      (select activity_id from track_finds where object_id = 'trk-budget')`).run();
+
     // Ради чего переделано: два объекта на две заявки — одна задача, а не
     // четыре. Так у агента набиралось под триста задач за прогон.
     {
