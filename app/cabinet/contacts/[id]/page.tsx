@@ -7,6 +7,7 @@ import {
 import { approvedColleagues } from '@/lib/db/agents';
 import { money } from '@/lib/list-params';
 import { Activities, type ActivityRow } from '../../Activities';
+import { CardRail } from '../../CardRail';
 import { TransferForm, type Colleague } from '../../TransferForm';
 import { transferContact } from '../../transfer-actions';
 import { ContactForm, type ContactDraft } from '../ContactForm';
@@ -106,6 +107,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
 
   return (
     <div className="obj-page">
+      <CardRail path={`/cabinet/contacts/${id}`} back="/cabinet/contacts" board={false} />
       <header className="req-top">
         <div>
           <p className="req-eyebrow">
