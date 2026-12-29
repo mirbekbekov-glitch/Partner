@@ -180,7 +180,11 @@ export async function knownClient(id: string | null | undefined): Promise<KnownC
 export const contactSearch = (name: string, company?: string | null): string =>
   searchText(name, company);
 
-export async function createContact(input: NewContact): Promise<ContactView> {
+/**
+ * ownerId — на кого записать, если не на себя. Из формы не приходит:
+ * передаёт только слой доступа, уже проверив право (requirement-people).
+ */
+export async function createContact(input: NewContact, ownerId?: string): Promise<ContactView> {
   const agent = await requireAgent();
 
   const name = input.name.trim();
@@ -200,7 +204,7 @@ export async function createContact(input: NewContact): Promise<ContactView> {
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, input.kind ?? 'person', name,
       blank(input.telegram), blank(input.source),
-      blank(input.company), cleanLeadSource(input.lead_source), agent.id,
+      blank(input.company), cleanLeadSource(input.lead_source), ownerId ?? agent.id,
       toJson(input.roles ?? []), blank(input.note),
       // Поиск идёт по этой колонке, а не по name: lower() в SQLite не
       // приводит кириллицу, и поиск по имени был регистрозависимым.
@@ -359,6 +363,8 @@ export type TransferReport = {
   contact_name: string;
   requirements: number;
   matches: number;
+  /** Ещё люди его заявок, переехавшие вместе с ним. */
+  people: number;
 };
 
 /**
@@ -391,7 +397,7 @@ export async function transferContact(
   if (toAgentId === before.owner_agent_id) {
     return {
       contact_id: contactId, contact_name: before.name,
-      requirements: 0, matches: 0,
+      requirements: 0, matches: 0, people: 0,
     };
   }
 
@@ -408,8 +414,34 @@ export async function transferContact(
     contactId,
   );
 
+  // Остальные люди открытых заявок едут следом: иначе новый агент получил бы
+  // заявку, а телефон бухгалтера остался бы у прежнего. Кроме тех, кто нужен
+  // прежнему сам по себе: у кого своя открытая заявка, объект или чужая
+  // открытая заявка.
+  const people = await all<{ id: string }>(
+    `select c.id from contacts c
+      where c.owner_agent_id = ?2
+        and c.id in (select rc.contact_id from requirement_contacts rc
+                       join requirements r on r.id = rc.requirement_id
+                      where r.contact_id = ?1 and r.status not in ('closed', 'lost'))
+        and not exists (select 1 from requirements own
+                         where own.contact_id = c.id and own.status not in ('closed', 'lost'))
+        and not exists (select 1 from object_ownerships oo where oo.contact_id = c.id)
+        and not exists (select 1 from requirement_contacts xc
+                          join requirements x on x.id = xc.requirement_id
+                         where xc.contact_id = c.id and x.contact_id <> ?1
+                           and x.status not in ('closed', 'lost'))`,
+    contactId, before.owner_agent_id,
+  );
+
   const at = now();
   await batch([
+    ...people.flatMap((p) => [
+      stmt('update contacts set owner_agent_id = ?, updated_at = ? where id = ?', toAgentId, at, p.id),
+      auditStmt('contacts', p.id, 'update', agent.id, {
+        owner_agent_id: { from: before.owner_agent_id, to: toAgentId },
+      }),
+    ]),
     stmt('update contacts set owner_agent_id = ?, updated_at = ? where id = ?',
       toAgentId, at, contactId),
     stmt(
@@ -434,6 +466,7 @@ export async function transferContact(
     contact_name: before.name,
     requirements: counts?.reqs ?? 0,
     matches: counts?.matches ?? 0,
+    people: people.length,
   };
 }
 
@@ -568,6 +601,23 @@ export async function mergeContacts(
     //    Поэтому правило «closing-агент подбора = агент потребности» не
     //    затронуто и подборы двигать не нужно.
     stmt('update requirements set contact_id = ? where contact_id = ?', keepId, mergeId),
+
+    //    Участие в чужих заявках — тоже: удаление записи унесло бы его
+    //    каскадом. Повтор снимаем, как и себя самого у собственной заявки.
+    stmt(
+      `insert or ignore into requirement_contacts
+              (requirement_id, contact_id, role, created_at, created_by_agent_id)
+       select requirement_id, ?, role, created_at, created_by_agent_id
+         from requirement_contacts where contact_id = ?`,
+      keepId, mergeId,
+    ),
+    stmt('delete from requirement_contacts where contact_id = ?', mergeId),
+    stmt(
+      `delete from requirement_contacts where contact_id = ?1
+          and exists (select 1 from requirements r
+                       where r.id = requirement_contacts.requirement_id and r.contact_id = ?1)`,
+      keepId,
+    ),
 
     // 4. Активности.
     stmt(

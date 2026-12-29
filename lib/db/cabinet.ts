@@ -1530,7 +1530,8 @@ export async function requirementList(query: {
     const found = personSearch(
       query.q.trim(),
       'r.search_text',
-      'from contacts pc where pc.id = r.contact_id',
+      `from contacts pc where (pc.id = r.contact_id or pc.id in (
+         select rc.contact_id from requirement_contacts rc where rc.requirement_id = r.id))`,
       pv.sql,
       mark,
     );
@@ -1622,7 +1623,14 @@ export async function requirementList(query: {
 
   if (query.mine) where.push('r.agent_id = ?1');
   if (query.agentId) { where.push(`r.agent_id = ${mark()}`); params.push(query.agentId); }
-  if (query.contactId) { where.push(`r.contact_id = ${mark()}`); params.push(query.contactId); }
+  // Свои и те, где человек записан ещё одним контактом: бухгалтера,
+  // который перезвонил, иначе не с чем было бы связать.
+  if (query.contactId) {
+    const who = mark();
+    where.push(`(r.contact_id = ${who} or r.id in (
+      select rc.requirement_id from requirement_contacts rc where rc.contact_id = ${who}))`);
+    params.push(query.contactId);
+  }
 
   const rows = await all<Omit<RequirementListItem, 'zones' | 'rooms' | 'kinds' | 'mine'> & {
     zones: string; rooms: string; kinds: string; mine: number; total_count: number;

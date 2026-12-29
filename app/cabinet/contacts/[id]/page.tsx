@@ -82,7 +82,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
       areaText(r.area_min, r.area_max),
       r.zones.join(', '),
     ].filter(Boolean).join(' · ');
-    const wish = clientWish(splitRequirementText(r.requirements_text).wish, true);
+    const wish = clientWish(splitRequirementText(r.requirements_text).wish, r.client_name !== null);
     const budget = r.budget_min != null || r.budget_max != null
       ? [
         r.budget_min != null ? `от ${money(r.budget_min, r.budget_currency)}` : '',
@@ -150,7 +150,7 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
                   idValue={c.id}
                   colleagues={(colleagues ?? []) as Colleague[]}
                   what="клиента"
-                  warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности и подборы по ним — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
+                  warning="Клиент перейдёт коллеге целиком: контакт, все его открытые потребности, добавленные к ним люди и подборы — вместе с долей closing-агента в комиссии. Телефон вы больше видеть не будете."
                 />
                 <details className="obj-more">
                   <summary>Изменить имя, роли, заметку</summary>

@@ -29,7 +29,8 @@ export async function transferContact(formData: FormData): Promise<TransferResul
       error: null,
       done:
         `Клиент «${r.contact_name}» передан. Переехало потребностей: `
-        + `${r.requirements}, подборов: ${r.matches}.`,
+        + `${r.requirements}, подборов: ${r.matches}`
+        + `${r.people > 0 ? `, ещё контактов: ${r.people}` : ''}.`,
     };
   } catch (e) {
     return { error: explain(e), done: null };
