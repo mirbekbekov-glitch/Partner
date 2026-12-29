@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { keepPlace, takePlace } from './board-place';
 
 /**
  * ДОСКА С ПРОКРУТКОЙ ВБОК, КОТОРУЮ ВИДНО.
@@ -28,6 +29,11 @@ export function BoardScroller({ children }: { children: ReactNode }) {
     setRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
   }, []);
 
+  const onScroll = () => {
+    measure();
+    if (ref.current) keepPlace(ref.current.scrollLeft, ref.current.scrollTop);
+  };
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -41,6 +47,9 @@ export function BoardScroller({ children }: { children: ReactNode }) {
       measure();
     };
     fit();
+    // Вернулись из карточки крестиком — на ту же колонку и ту же высоту.
+    const back = takePlace();
+    if (back) el.scrollTo(back);
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     window.addEventListener('resize', fit);
@@ -61,7 +70,7 @@ export function BoardScroller({ children }: { children: ReactNode }) {
         <button type="button" className="board-arrow board-arrow-left"
           aria-label="Показать колонки левее" onClick={() => step(-1)}>‹</button>
       ) : null}
-      <div className="board" ref={ref} onScroll={measure}>
+      <div className="board" ref={ref} onScroll={onScroll}>
         {children}
       </div>
       {right ? (
