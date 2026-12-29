@@ -6,13 +6,13 @@ import { lookupByPhone, type ContactResult, type LookupResult } from './actions'
 
 export { ROLE_RU } from '@/lib/contact-roles';
 import { ROLE_RU } from '@/lib/contact-roles';
+import { LeadSourcePick } from './ClientAbout';
 
 export type ContactDraft = {
   id?: string;
   kind: string;
   name: string;
   telegram: string | null;
-  source: string | null;
   roles: string[] | null;
   note: string | null;
 };
@@ -136,12 +136,22 @@ export function ContactForm({
           <input id="telegram" name="telegram" type="text" placeholder="@nickname"
                  defaultValue={draft?.telegram ?? ''} />
         </div>
-        <div className="field">
-          <label className="key" htmlFor="source">Источник</label>
-          <input id="source" name="source" type="text" placeholder="рекомендация, сайт, lalafo"
-                 defaultValue={draft?.source ?? ''} />
-        </div>
+        {/* В правке их нет: они открыты прямо в карточке, строкой выше. */}
+        {mode === 'create' ? (
+          <div className="field">
+            <label className="key" htmlFor="company">Компания, где работает</label>
+            <input id="company" name="company" type="text" maxLength={120} autoComplete="off"
+                   placeholder="ОсОО Ромашка" />
+          </div>
+        ) : null}
       </div>
+
+      {mode === 'create' ? (
+        <div className="field">
+          <label className="key" htmlFor="lead_source">Откуда пришёл</label>
+          <LeadSourcePick id="lead_source" name="lead_source" value="" />
+        </div>
+      ) : null}
 
       <div className="field">
         <label className="key" htmlFor="note">Заметка</label>

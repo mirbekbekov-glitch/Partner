@@ -186,6 +186,8 @@ export type ContactListItem = {
   name: string;
   telegram: string | null;
   source: string | null;
+  company: string | null;
+  lead_source: string | null;
   roles: string[];
   note: string | null;
   created_at: string;
@@ -206,7 +208,8 @@ export async function contactList(
   role?: string | null,
   perPage?: number | null,
   /** mine — кого привёл я; open — у кого есть потребность в работе. */
-  only: { mine?: boolean; open?: boolean } = {},
+  /** lead — откуда пришёл: код источника, 'none' — не записано. */
+  only: { mine?: boolean; open?: boolean; lead?: string | null } = {},
 ): Promise<Page<ContactListItem>> {
   const me = await asker();
   const visible = contactVisible('c', me.id, me.admin);
@@ -242,6 +245,12 @@ export async function contactList(
     params.push(`%"${role.trim()}"%`);
   }
 
+  if (only.lead === 'none') filter += ' and c.lead_source is null';
+  else if (only.lead) {
+    filter += ` and c.lead_source = ?${params.length + 1}`;
+    params.push(only.lead);
+  }
+
   if (only.mine) filter += ' and c.owner_agent_id = ?1';
   // То же условие, что у числа «в работе» в строке списка.
   if (only.open) {
@@ -252,7 +261,8 @@ export async function contactList(
   const rows = await all<Omit<ContactListItem, 'roles' | 'mine'> & {
     roles: string; mine: number; total_count: number;
   }>(
-    `select c.id, c.kind, c.name, c.telegram, c.source, c.roles, c.note,
+    `select c.id, c.kind, c.name, c.telegram, c.source, c.company, c.lead_source,
+            c.roles, c.note,
             c.created_at, c.owner_agent_id,
             ag.full_name as owner_name,
             count(*) over () as total_count,
@@ -273,7 +283,7 @@ export async function contactList(
         name: 'c.search_text',
         objects: 'objects_count',
         requirements: 'requirements_count',
-        source: 'c.source',
+        source: 'coalesce(c.lead_source, c.source)',
       }, 'c.created_at desc', sort, dir)} ${limitOffset(page, perPage)}`,
     ...params,
   );
@@ -897,7 +907,8 @@ export async function contactCard(id: string): Promise<ContactListItem | null> {
   const row = await one<Omit<ContactListItem, 'roles' | 'mine'> & {
     roles: string; mine: number;
   }>(
-    `select c.id, c.kind, c.name, c.telegram, c.source, c.roles, c.note,
+    `select c.id, c.kind, c.name, c.telegram, c.source, c.company, c.lead_source,
+            c.roles, c.note,
             c.created_at, c.owner_agent_id,
             ag.full_name as owner_name,
             (c.owner_agent_id = ?1) as mine,
@@ -1357,6 +1368,7 @@ export type RequirementListItem = {
   agent_id: string;
   agent_name: string | null;
   client_name: string | null;
+  client_company: string | null;
   client_phone: string | null;
   /** Когда заявка появилась: у перенесённых — дата из Битрикса, у своих — null. */
   origin_at: string | null;
@@ -1627,6 +1639,9 @@ export async function requirementList(query: {
             -- Имя клиента — только тому, кому инвариант 4 его открывает.
             (select case when ${visible.sql} then c.name end
                from contacts c where c.id = r.contact_id) as client_name,
+            -- Компания называет клиента не хуже имени — и закрыта так же.
+            (select case when ${visible.sql} then c.company end
+               from contacts c where c.id = r.contact_id) as client_company,
             -- Телефон — за тем же условием, что и имя: инвариант 4 между
             -- ними не различает. В списке он нужнее, чем в карточке: по
             -- лиду звонят, а не читают его. Так же сделано у объектов.
@@ -1700,7 +1715,8 @@ export async function requirementCard(id: string) {
     fee_minor: number | null; fee_currency: string | null; closed_at: string | null;
     closed_reason: string | null; created_at: string; updated_at: string;
     client_name: string | null; client_phone: string | null;
-    client_telegram: string | null;
+    client_telegram: string | null; client_company: string | null;
+    client_lead_source: string | null; client_kind: string | null; client_mine: number;
     agent_name: string | null; origin_at: string | null; stage: string;
     tracked: number; tracked_checked_at: string | null;
   }>(
@@ -1728,7 +1744,16 @@ export async function requirementCard(id: string) {
             -- Ник для Telegram за тем же условием, что имя и номер: это
             -- такой же способ связаться с человеком (инвариант 4).
             (select case when ${visible.sql} then c.telegram end
-               from contacts c where c.id = r.contact_id) as client_telegram
+               from contacts c where c.id = r.contact_id) as client_telegram,
+            (select case when ${visible.sql} then c.company end
+               from contacts c where c.id = r.contact_id) as client_company,
+            (select case when ${visible.sql} then c.lead_source end
+               from contacts c where c.id = r.contact_id) as client_lead_source,
+            (select case when ${visible.sql} then c.kind end
+               from contacts c where c.id = r.contact_id) as client_kind,
+            -- Кто вправе менять запись клиента: тот, кто его ведёт.
+            (select c.owner_agent_id = ?1
+               from contacts c where c.id = r.contact_id) as client_mine
        from requirements r
        left join agents ag on ag.id = r.agent_id
        -- Объявление, по которому позвонили; left join, потому что его
@@ -1745,6 +1770,7 @@ export async function requirementCard(id: string) {
     kinds: jsonArray<string>(row.kinds),
     subkinds: jsonArray<string>(row.subkinds),
     needs: jsonArray<string>(row.needs),
+    client_mine: row.client_mine === 1,
   };
 }
 

@@ -20,8 +20,10 @@ import { offersOfContact } from '@/lib/db/owner-offers';
 import { offerOutcomeTitle, offerOutcomeTone, offerReason } from '@/lib/offer-labels';
 import { whenDate } from '@/lib/when';
 import { updateContact } from '../actions';
-import { isStubName } from '@/lib/call-name';
-import { clientWish, nameWithoutPhone } from '@/lib/requirement-title';
+import { clientTitle } from '@/lib/client-title';
+import { currentAgent } from '@/lib/db/session';
+import { ClientAbout } from '../ClientAbout';
+import { clientWish } from '@/lib/requirement-title';
 import {
   KIND_LABEL, areaText, demandStageTitle, demandStageTone, splitRequirementText,
 } from '@/lib/request-labels';
@@ -66,8 +68,9 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
   // приходит из представления; админ правит и чужие, поэтому форму
   // показываем, если правка вообще прошла бы — ошибку покажет база.
   const canEdit = c.mine;
+  const admin = (await currentAgent())?.role === 'admin';
 
-  const name = isStubName(c.name) ? 'Без имени' : nameWithoutPhone(c.name);
+  const name = clientTitle(c.name, c.company) ?? 'Без имени';
   const roles = (c.roles ?? []).map((r) => ROLE_RU[r] ?? r).join(', ');
 
   /* СТРОКА ПОТРЕБНОСТИ. Подписью был один бюджет, а он у большинства
@@ -134,8 +137,10 @@ export default async function ContactCard({ params }: { params: Promise<{ id: st
             {c.note ? <p className="client-note">{c.note}</p> : null}
             <p className="key">
               {c.mine ? 'Ваш клиент' : `Ведёт ${c.owner_name ?? '—'}`}
-              {c.source ? ` · источник: ${c.source}` : ''}
+              {c.source ? ` · ${c.source}` : ''}
             </p>
+            <ClientAbout id={c.id} company={c.company} lead={c.lead_source}
+              canEdit={canEdit || admin} isCompany={c.kind === 'company'} />
 
             {canEdit ? (
               <>

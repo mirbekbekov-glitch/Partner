@@ -51,7 +51,8 @@ export async function createContact(formData: FormData): Promise<ContactResult> 
       kind: (str(formData.get('kind')) ?? 'person') as 'person',
       name: str(formData.get('name')) ?? '',
       telegram: str(formData.get('telegram')),
-      source: str(formData.get('source')),
+      company: str(formData.get('company')),
+      lead_source: str(formData.get('lead_source')),
       roles: roles(formData),
       note: str(formData.get('note')),
       // Телефон уходит вместе с контактом одним батчем: иначе возможно
@@ -75,7 +76,6 @@ export async function updateContact(formData: FormData): Promise<ContactResult> 
     kind: (str(formData.get('kind')) ?? 'person') as 'person',
     name: str(formData.get('name')) ?? '',
     telegram: str(formData.get('telegram')),
-    source: str(formData.get('source')),
     roles: roles(formData),
     note: str(formData.get('note')),
   }));
@@ -85,6 +85,21 @@ export async function updateContact(formData: FormData): Promise<ContactResult> 
   revalidatePath(`/cabinet/contacts/${id}`);
   revalidatePath('/cabinet/contacts');
   return { error: null };
+}
+
+/** Компания и источник — по одному полю, прямо из карточки. */
+export async function saveClientAbout(
+  id: string, patch: { company?: string; lead_source?: string },
+): Promise<ContactResult> {
+  const error = await attempt(() => editContact(id, {
+    ...(typeof patch.company === 'string' ? { company: patch.company } : {}),
+    ...(typeof patch.lead_source === 'string' ? { lead_source: patch.lead_source } : {}),
+  }));
+  revalidatePath(`/cabinet/contacts/${id}`);
+  revalidatePath('/cabinet/contacts');
+  revalidatePath('/cabinet/requirements', 'layout');
+  revalidatePath('/cabinet/funnels');
+  return { error };
 }
 
 export async function addPhone(formData: FormData): Promise<ContactResult> {

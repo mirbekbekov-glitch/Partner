@@ -2,6 +2,7 @@ import { contactList } from '@/lib/db/cabinet';
 import { EXPORT_LIMIT, parseFilters } from '@/lib/list-params';
 import { csvResponse, toCsv } from '@/lib/csv';
 import { ROLE_RU } from '@/lib/contact-roles';
+import { isLeadCode, leadSourceTitle } from '@/lib/lead-source';
 import { exportFailed, tooLong } from '../../export-response';
 
 /**
@@ -20,7 +21,8 @@ export async function GET(request: Request) {
   try {
     const page = await contactList(
       f.q, f.sort, f.dir, 1, role, EXPORT_LIMIT,
-      { mine: f.src === 'me', open: f.open },
+      { mine: f.src === 'me', open: f.open,
+        lead: f.lead === 'none' || isLeadCode(f.lead) ? f.lead : null },
     );
 
     const refused = tooLong(page);
@@ -28,10 +30,12 @@ export async function GET(request: Request) {
     const { rows } = page;
 
     const csv = toCsv(
-      ['Имя', 'Тип', 'Роли', 'Телефоны', 'Telegram', 'Объектов',
-       'Потребностей', 'В работе', 'Источник', 'Привёл'],
+      ['Имя', 'Компания', 'Откуда пришёл', 'Тип', 'Роли', 'Телефоны', 'Telegram', 'Объектов',
+       'Потребностей', 'В работе', 'Как заведён', 'Привёл'],
       rows.map((c) => [
         c.name,
+        c.company,
+        leadSourceTitle(c.lead_source),
         c.kind === 'company' ? 'компания' : 'человек',
         (c.roles ?? []).map((r) => ROLE_RU[r] ?? r).join(', '),
         c.phones,

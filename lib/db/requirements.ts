@@ -3,8 +3,9 @@ import { batch, jsonArray, newId, now, one, stmt, toJson } from './sql';
 import { auditStmt, diffOf } from './audit';
 import { isAdmin, requireAgent } from './session';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
-import { knownClient, requireFreePhone, updateContact } from './contacts';
+import { contactSearch, knownClient, requireFreePhone, updateContact } from './contacts';
 import { Forbidden, Invalid, NotFound } from './errors';
+import { cleanLeadSource } from '@/lib/lead-source';
 import {
   cleanCodes, COMMERCIAL_LABEL, DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL,
   NEED_LABEL, PURPOSE_LABEL,
@@ -128,6 +129,8 @@ export type NewRequirement = {
   contact_id?: string | null;
   client_name?: string | null;
   client_phone?: string | null;
+  client_company?: string | null;
+  client_lead_source?: string | null;
   budget_min_minor?: number | null;
   budget_max_minor?: number | null;
   budget_currency?: string | null;
@@ -208,9 +211,11 @@ export async function createRequirement(
 
     writes.push(stmt(
       `insert into contacts (id, kind, name, owner_agent_id, roles, source,
-                             search_text, created_at, updated_at)
-       values (?, 'person', ?, ?, ?, 'заведён с потребностью', ?, ?, ?)`,
-      contactId, clientName, agent.id, toJson(roles), searchText(clientName), at, at,
+                             company, lead_source, search_text, created_at, updated_at)
+       values (?, 'person', ?, ?, ?, 'заведён с потребностью', ?, ?, ?, ?, ?)`,
+      contactId, clientName, agent.id, toJson(roles),
+      input.client_company?.trim() || null, cleanLeadSource(input.client_lead_source),
+      contactSearch(clientName, input.client_company?.trim()), at, at,
     ));
     writes.push(auditStmt('contacts', contactId, 'insert', agent.id, { name: clientName }));
 

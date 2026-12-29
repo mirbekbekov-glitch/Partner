@@ -5,6 +5,7 @@ import { isAdmin, requireAgent } from './session';
 import { canEditObject, canSeeContact } from './access';
 import { canonicalPhone, normalizePhone, searchText } from './normalize';
 import { Conflict, Forbidden, Invalid, NotFound } from './errors';
+import { cleanLeadSource } from '@/lib/lead-source';
 
 /**
  * Контакты — инвариант 4 и правило «один человек — одна запись».
@@ -24,6 +25,8 @@ export type ContactRow = {
   name: string;
   telegram: string | null;
   source: string | null;
+  company: string | null;
+  lead_source: string | null;
   owner_agent_id: string;
   roles: string;
   note: string | null;
@@ -133,7 +136,11 @@ export type NewContact = {
   telegram?: string | null;
   roles?: string[];
   note?: string | null;
+  /** Каким путём запись попала в базу. */
   source?: string | null;
+  company?: string | null;
+  /** Откуда клиент узнал о нас: см. lib/lead-source.ts. */
+  lead_source?: string | null;
 };
 
 /**
@@ -169,6 +176,10 @@ export async function knownClient(id: string | null | undefined): Promise<KnownC
   return { id, name: contact.name, phone: phone?.phone ?? null };
 }
 
+/** По чему контакт находят: имя первым — по нему же список и сортируется. */
+export const contactSearch = (name: string, company?: string | null): string =>
+  searchText(name, company);
+
 export async function createContact(input: NewContact): Promise<ContactView> {
   const agent = await requireAgent();
 
@@ -184,15 +195,16 @@ export async function createContact(input: NewContact): Promise<ContactView> {
   const at = now();
   const writes = [
     stmt(
-      `insert into contacts (id, kind, name, telegram, source, owner_agent_id,
-                             roles, note, search_text, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `insert into contacts (id, kind, name, telegram, source, company, lead_source,
+                             owner_agent_id, roles, note, search_text, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id, input.kind ?? 'person', name,
-      blank(input.telegram), blank(input.source), agent.id,
+      blank(input.telegram), blank(input.source),
+      blank(input.company), cleanLeadSource(input.lead_source), agent.id,
       toJson(input.roles ?? []), blank(input.note),
       // Поиск идёт по этой колонке, а не по name: lower() в SQLite не
       // приводит кириллицу, и поиск по имени был регистрозависимым.
-      searchText(name), at, at,
+      contactSearch(name, input.company), at, at,
     ),
     auditStmt('contacts', id, 'insert', agent.id, { name }),
   ];
@@ -227,7 +239,8 @@ async function requireOwnContact(id: string): Promise<ContactRow> {
 
 export async function updateContact(
   id: string,
-  patch: Partial<Pick<NewContact, 'name' | 'kind' | 'telegram' | 'roles' | 'note' | 'source'>>,
+  patch: Partial<Pick<NewContact, 'name' | 'kind' | 'telegram' | 'roles' | 'note' | 'source'
+    | 'company' | 'lead_source'>>,
 ): Promise<ContactView> {
   const agent = await requireAgent();
   const before = await requireOwnContact(id);
@@ -237,9 +250,14 @@ export async function updateContact(
     const name = patch.name.trim();
     if (!name) throw new Invalid('Имя обязательно');
     next.name = name;
-    // Вместе с именем, в том же наборе колонок: иначе поиск нашёл бы
-    // контакт по прежнему имени и не нашёл по новому.
-    next.search_text = searchText(name);
+  }
+  if (patch.company !== undefined) next.company = blank(patch.company);
+  if (patch.lead_source !== undefined) next.lead_source = cleanLeadSource(patch.lead_source);
+  // Вместе с именем и компанией, в том же наборе колонок: иначе поиск нашёл
+  // бы контакт по прежнему имени и не нашёл по новому.
+  if (next.name !== undefined || next.company !== undefined) {
+    next.search_text = contactSearch(
+      next.name ?? before.name, next.company !== undefined ? next.company : before.company);
   }
   if (patch.kind !== undefined)     next.kind = patch.kind;
   if (patch.telegram !== undefined) next.telegram = blank(patch.telegram);
@@ -562,9 +580,12 @@ export async function mergeContacts(
     //    склеиваются — терять написанное человеком незачем.
     stmt(
       `update contacts set roles = ?, telegram = coalesce(telegram, ?),
-                           source = coalesce(source, ?), note = ?, updated_at = ?
+                           source = coalesce(source, ?), company = coalesce(company, ?),
+                           lead_source = coalesce(lead_source, ?), search_text = ?,
+                           note = ?, updated_at = ?
         where id = ?`,
-      toJson(roles), merge.telegram, merge.source, note, at, keepId,
+      toJson(roles), merge.telegram, merge.source, merge.company, merge.lead_source,
+      contactSearch(keep.name, keep.company ?? merge.company), note, at, keepId,
     ),
 
     // 6. И только теперь удаляем: всё снято, CASCADE нечего уносить,
@@ -588,6 +609,8 @@ export async function mergeContacts(
       kind: merge.kind,
       telegram: merge.telegram,
       source: merge.source,
+      company: merge.company,
+      lead_source: merge.lead_source,
       roles: jsonArray<string>(merge.roles),
       note: merge.note,
       owner_agent_id: merge.owner_agent_id,

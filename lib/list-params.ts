@@ -36,6 +36,8 @@ export type Filters = {
   sort: string | null;
   dir: Dir;
   role: string | null;
+  /** Откуда пришёл клиент: код из lib/lead-source.ts или 'none'. */
+  lead: string | null;
   /** Вкладка списка заявок. Проверяется страницей, здесь только переносится. */
   tab: string | null;
   src: Source;
@@ -138,6 +140,7 @@ export function parseFilters(sp: Record<string, string | string[] | undefined>):
     sort: one('sort')?.trim() || null,
     dir: one('dir') === 'asc' ? 'asc' : 'desc',
     role: one('role')?.trim() || null,
+    lead: one('lead')?.trim() || null,
     tab: one('tab')?.trim() || null,
     zone: one('zone')?.trim() || null,
     state: pick(one('state'), STATES),
@@ -186,6 +189,7 @@ export function pageHref(base: string, f: Filters, page: number) {
   if (f.open) p.set('open', '1');
   if (f.src) p.set('src', f.src);
   if (f.role) p.set('role', f.role);
+  if (f.lead) p.set('lead', f.lead);
   if (f.tab) p.set('tab', f.tab);
   if (f.sort) { p.set('sort', f.sort); p.set('dir', f.dir); }
   if (page > 1) p.set('page', String(page));

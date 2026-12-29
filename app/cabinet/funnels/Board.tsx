@@ -1,14 +1,14 @@
 'use client';
 
 import { whenDate } from '@/lib/when';
-import { isStubName } from '@/lib/call-name';
 import { useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { BoardScroller } from './BoardScroller';
 import { moveRequirement, type MovableStage } from './actions';
 import type { RequirementListItem } from '@/lib/db/cabinet';
 import { money } from '@/lib/list-params';
-import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-title';
+import { clientWish, missingLine } from '@/lib/requirement-title';
+import { clientTitle } from '@/lib/client-title';
 import {
   DEMAND_FINAL, DEMAND_STAGES, KIND_LABEL, areaText, demandStageOf,
   splitRequirementText,
@@ -310,9 +310,8 @@ export function Board(
         <Link className="board-title" draggable={false} href={`/cabinet/requirements/${r.id}`}>
           {r.client_name === null
             ? <span className="hidden-contact">клиент скрыт</span>
-            : isStubName(r.client_name)
-              ? <span className="stub-name">без имени</span>
-              : nameWithoutPhone(r.client_name)}
+            : clientTitle(r.client_name, r.client_company)
+              ?? <span className="stub-name">без имени</span>}
         </Link>
       </p>
 

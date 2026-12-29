@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { startTransition, useActionState, useState } from 'react';
+import { LeadSourcePick } from '../contacts/ClientAbout';
 import { ObjectPick } from './ObjectPick';
 import { RoomChips, ZoneChips } from './ZoneChips';
 import { isStubName } from '@/lib/call-name';
@@ -192,6 +193,15 @@ export function RequirementForm({
             <label className="key" htmlFor="client_phone">Телефон</label>
             <input id="client_phone" name="client_phone" type="tel"
                    autoComplete="off" placeholder="+996 700 00 00 00" />
+          </div>
+          <div className="field">
+            <label className="key" htmlFor="client_company">Компания</label>
+            <input id="client_company" name="client_company" type="text" maxLength={120}
+                   autoComplete="off" placeholder="Если ищет для фирмы: ОсОО Ромашка" />
+          </div>
+          <div className="field">
+            <label className="key" htmlFor="client_lead_source">Откуда пришёл</label>
+            <LeadSourcePick id="client_lead_source" name="client_lead_source" value="" />
           </div>
           <p className="key" style={{ marginTop: 10 }}>
             Клиент уже есть в базе? Впишите его телефон: форма узнает его и
