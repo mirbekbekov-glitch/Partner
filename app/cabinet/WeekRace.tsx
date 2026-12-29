@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { Check, PhoneIncoming, Siren, Snail, Trophy, Zap } from 'lucide-react';
+import { Check, PhoneIncoming, Siren, Trophy, Zap } from 'lucide-react';
 import type { WeekRace as Data } from '@/lib/db/week-race';
 import {
   bestIn, champions, onFire, PLAN, PLAN_KEYS, planLeft, POINTS, type PlanKey, type Runner,
@@ -32,7 +32,7 @@ export function WeekRace({ r }: { r: Data }) {
   const works = (a: Runner) => a.points > 0 || a.shows > 0;
   const rows = r.now.filter(works);
   const bench = r.now.filter((a) => !works(a));
-  const loser = new Set(r.losers);
+  const failed = new Set(r.failed);
   const top = Math.max(1, ...rows.map((a) => a.points));
   const started = rows.length > 0;
   const burning = onFire(r.now);
@@ -81,7 +81,7 @@ export function WeekRace({ r }: { r: Data }) {
                   <span className="race-name">
                     {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
-                    {loser.has(a.id) ? <Loser /> : null}
+                    {failed.has(a.id) ? <SadPoop /> : null}
                   </span>
                   {nitro ? (
                     <span className="race-nitro" title="Закрыл сделку на этой неделе">
@@ -119,7 +119,7 @@ export function WeekRace({ r }: { r: Data }) {
                   <span>
                     {nameShort(a.name)}{a.id === r.me ? <em> (вы)</em> : null}
                     {champion.has(a.id) ? <Badge /> : null}
-                    {loser.has(a.id) ? <Loser /> : null}
+                    {failed.has(a.id) ? <SadPoop /> : null}
                     <small className="race-idle" data-alarm={r.alarm ?? undefined} title={`До плана: ${lack(a)}`}>
                       {r.alarm ? <Siren size={13} aria-hidden /> : null}
                       план {PLAN_KEYS.length - planLeft(a).length} из {PLAN_KEYS.length}
@@ -143,7 +143,7 @@ export function WeekRace({ r }: { r: Data }) {
           План на неделю каждому: {PLAN.shows} показов, хотя бы {PLAN.deals} сделка, {PLAN.out} исходящих
           звонков. Показ засчитывается, когда он записан в карточке объекта или клиента и отмечен
           сделанным. Звонки — все исходящие, с повторами. С четверга недобор горит. Не выполнил план —
-          со следующей недели «Лузер», пока не выполнишь новый.
+          со следующей недели грустный значок у имени, пока не выполнишь новый.
         </p>
       </details>
     </section>
@@ -178,10 +178,25 @@ function Plan({ a, alarm }: { a: Runner; alarm: Data['alarm'] }) {
   );
 }
 
-function Loser() {
+/**
+ * План прошлой недели не выполнен. Картинкой, а не словом — так просил Мирбек.
+ */
+function SadPoop() {
   return (
-    <span className="race-loser" title="План прошлой недели не выполнен. Надпись снимется, как только будет выполнен план этой.">
-      <Snail size={14} aria-hidden />Лузер
+    <span className="race-poop" title="План прошлой недели не выполнен. Исчезнет, как только будет выполнен план этой.">
+      <svg viewBox="0 0 64 62" width="30" height="29" aria-hidden>
+        <path className="p1" d="M15 35C4 36 1 47 7 53C11 58 20 60 32 60S53 58 57 53C63 47 60 36 49 35Z" />
+        <path className="p2" d="M19 21C10 22 8 32 15 36.5C20 40 44 40 49 36.5C56 32 54 22 45 21Z" />
+        {/* Верхушка свесилась набок: бодрая торчит вверх. */}
+        <path className="p3" d="M22 23C17 17 22 9 30 7C38 5 46 6 49 13C50 16 47 17 45 15.5C44 19 45 22 40 24.5C35 26.5 26 26.5 22 23Z" />
+        <path className="shine" d="M12 45Q12 41 17 40M18 28Q19 25 23 25M26 15Q28 12 32 11.5" />
+        <circle className="eye" cx="23" cy="37" r="7.5" /><circle className="eye" cx="41" cy="37" r="7.5" />
+        <circle className="pupil" cx="24" cy="39.5" r="3.6" /><circle className="pupil" cx="40" cy="39.5" r="3.6" />
+        <path className="line" d="M14.5 30.5Q19 26.5 25.5 25.5M49.5 30.5Q45 26.5 38.5 25.5" />
+        <path className="line" d="M24 53.5Q32 46.5 40 53.5" />
+        <path className="tear" d="M47 43C50 47 51 49 49.5 51C48 52.5 45.5 52 45 50C44.6 48 46 46 47 43Z" />
+      </svg>
+      <span className="sr">план прошлой недели не выполнен</span>
     </span>
   );
 }

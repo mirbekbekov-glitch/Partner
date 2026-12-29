@@ -192,7 +192,7 @@ import { BudgetTooLow, Conflict, Forbidden, Invalid, NotFound } from '@/lib/db/e
 import { sendGroupMessage } from '@/lib/db/notify';
 import { agentMonths } from '@/lib/db/stats';
 import { weekRace } from '@/lib/db/week-race';
-import { champions, isLoser, onFire, PLAN, planAlarm, planLeft, standings } from '@/lib/race';
+import { champions, planFailed, onFire, PLAN, planAlarm, planLeft, standings } from '@/lib/race';
 import houseKgPage from '../fixtures/house-kg-search.html?raw';
 import houseKgRent from '../fixtures/house-kg-rent.html?raw';
 import {
@@ -10472,11 +10472,11 @@ export default {
       check('показ засчитан проведённым и в свою неделю, звонки — все, очки — за разные номера',
         his?.shows === 2 && his.out === 2 && his.made === 1
         && plan.last.find((a) => a.id === rival)?.shows === 1, JSON.stringify(his));
-      check('не выполнил прошлую и эту — лузер; пришедший посреди недели — нет',
-        plan.losers.includes(rival), JSON.stringify(plan.losers));
+      check('не выполнил прошлую и эту — стоит значок',
+        plan.failed.includes(rival), JSON.stringify(plan.failed));
       await db.prepare('update agents set created_at = ? where id = ?')
         .bind('2031-02-26T00:00:00.000Z', rival).run();
-      check('за неполную неделю план не спрашивается', !(await weekRace(wed)).losers.includes(rival));
+      check('за неполную неделю план не спрашивается', !(await weekRace(wed)).failed.includes(rival));
       await db.prepare("delete from activities where body = 'гонка-план'").run();
       check('денег в гонке нет', !/fee|share|minor|price/.test(JSON.stringify(after)));
       await close(null);
@@ -10495,11 +10495,11 @@ export default {
       check('план: показывает недобор, выполненный — пусто',
         planLeft(full).length === 0
         && JSON.stringify(planLeft({ ...full, out: 40 })) === '[{"what":"out","left":60}]');
-      check('надпись снимается сразу, как выполнен новый план, и не задним числом',
-        isLoser({ ...full, deals: 0 }, { ...full, out: 1 }, '2026-12-28')
-        && !isLoser({ ...full, deals: 0 }, full, '2026-12-28')
-        && !isLoser(full, { ...full, out: 1 }, '2026-12-28')
-        && !isLoser({ ...full, deals: 0 }, { ...full, out: 1 }, '2026-12-21'));
+      check('значок снимается сразу, как выполнен новый план, и не задним числом',
+        planFailed({ ...full, deals: 0 }, { ...full, out: 1 }, '2026-12-28')
+        && !planFailed({ ...full, deals: 0 }, full, '2026-12-28')
+        && !planFailed(full, { ...full, out: 1 }, '2026-12-28')
+        && !planFailed({ ...full, deals: 0 }, { ...full, out: 1 }, '2026-12-21'));
       check('горит с четверга по бишкекскому времени, в выходные сильнее',
         ['2026-12-30T23:59', '2026-12-31T00:01', '2027-01-01T12:00', '2027-01-02T00:01', '2027-01-03T23:59', '2027-01-04T00:01']
           .map((t) => planAlarm(new Date(`${t}:00+06:00`))).join() === ',soon,soon,last,last,');

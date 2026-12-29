@@ -105,10 +105,10 @@ export function planAlarm(ref: Date): 'soon' | 'last' | null {
 }
 
 /**
- * «Лузер»: прошлая неделя без плана, и эта его ещё не выполнила.
+ * Грустный значок: прошлая неделя без плана, и эта его ещё не выполнила.
  *
  * Снимается в ту минуту, когда план этой недели закрыт, а не в следующий
  * понедельник: исправился — значит исправился.
  */
-export const isLoser = (last: Done, now: Done, lastFrom: string): boolean =>
+export const planFailed = (last: Done, now: Done, lastFrom: string): boolean =>
   lastFrom >= PLAN_SINCE && planLeft(last).length > 0 && planLeft(now).length > 0;

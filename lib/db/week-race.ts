@@ -2,7 +2,7 @@ import 'server-only';
 import { all } from './sql';
 import { requireAgent } from './session';
 import { periodStart } from './dashboard';
-import { isLoser, planAlarm, standings, type Runner, type Score } from '../race';
+import { planFailed, planAlarm, standings, type Runner, type Score } from '../race';
 
 /**
  * Гонка недели — видна всем агентам, на то она и гонка.
@@ -22,7 +22,7 @@ export type WeekRace = {
   /** Недобор плана пора подсвечивать: с четверга, в выходные — сильнее. */
   alarm: 'soon' | 'last' | null;
   /** Кто не выполнил прошлый план и ещё не выполнил этот. */
-  losers: string[];
+  failed: string[];
 };
 
 const localDay = (d: Date) => new Date(d.getTime() + 6 * 3600_000).toISOString().slice(0, 10);
@@ -122,10 +122,10 @@ export async function weekRace(ref = new Date()): Promise<WeekRace> {
   return {
     me: me.id, from: localDay(start), to: localDay(new Date(end.getTime() - 1)),
     now, last, alarm: planAlarm(ref),
-    losers: people.filter((p) => {
+    failed: people.filter((p) => {
       const a = last.find((x) => x.id === p.id);
       const b = now.find((x) => x.id === p.id);
-      return p.whole === 1 && a && b && isLoser(a, b, lastFrom);
+      return p.whole === 1 && a && b && planFailed(a, b, lastFrom);
     }).map((p) => p.id),
   };
 }
