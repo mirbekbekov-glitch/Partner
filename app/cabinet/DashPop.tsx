@@ -11,10 +11,10 @@ import { ChevronRight, X } from 'lucide-react';
  * главное число, подробности — по щелчку.
  *
  * Диалог родной: Escape, фокус внутри и возврат его на плашку делает
- * браузер. Содержимое рисуется, только пока окно открыто: у гонки
- * бесконечная анимация, и за закрытой дверью ей бежать незачем.
+ * браузер. Содержимое рисуется, только пока окно открыто: графикам за
+ * закрытой дверью считать нечего.
  */
-export function DashPop({ title, note, icon, hue, wide = false, preview, children }: {
+export function DashPop({ title, note, icon, hue, wide = false, row = false, children }: {
   title: string;
   /** Главное одной строкой. */
   note: ReactNode;
@@ -22,8 +22,8 @@ export function DashPop({ title, note, icon, hue, wide = false, preview, childre
   hue: string;
   /** Широкое окно: графики и таблицы. */
   wide?: boolean;
-  /** Чуть больше строки — у гонки видно, кто где. */
-  preview?: ReactNode;
+  /** Строка во всю ширину, название и число рядом. */
+  row?: boolean;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -36,7 +36,7 @@ export function DashPop({ title, note, icon, hue, wide = false, preview, childre
 
   return (
     <>
-      <button type="button" className="pop-tile" data-hue={hue} data-preview={preview ? '' : undefined}
+      <button type="button" className="pop-tile" data-hue={hue} data-row={row ? '' : undefined}
         aria-haspopup="dialog" aria-labelledby={`${id}-t`} aria-describedby={`${id}-n`}
         onClick={() => setOpen(true)}>
         <span className="nav-mark" aria-hidden>{icon}</span>
@@ -44,7 +44,6 @@ export function DashPop({ title, note, icon, hue, wide = false, preview, childre
           <b id={`${id}-t`}>{title}</b>
           <span id={`${id}-n`} className="pop-note">{note}</span>
         </span>
-        {preview}
         <ChevronRight size={18} aria-hidden className="today-go" />
       </button>
       <dialog ref={box} className="pop" data-wide={wide ? '' : undefined} aria-label={title}

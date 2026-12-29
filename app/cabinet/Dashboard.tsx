@@ -2,14 +2,12 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, Building2, CheckCircle2, ChevronRight, Clock,
-  Filter, Globe, Handshake, MailQuestion, PhoneIncoming, Trophy, Users, type LucideIcon,
+  Filter, Globe, Handshake, MailQuestion, PhoneIncoming, Users, type LucideIcon,
 } from 'lucide-react';
 import { DashPop } from './DashPop';
 import { DayDial } from './DayDial';
 import { WeekRace } from './WeekRace';
 import type { WeekRace as WeekRaceData } from '@/lib/db/week-race';
-import { nameShort } from '@/lib/person-name';
-import { percent } from '@/lib/race';
 import type { Dashboard as Data, DashMode, DashPeriod, Kpi } from '@/lib/db/dashboard';
 import { OPEN_STAGE_RU as STAGE_RU } from '@/lib/deal-stages';
 import { plural } from '@/lib/plural';
@@ -109,28 +107,11 @@ function KpiCell({ k, period }: { k: Kpi; period: DashPeriod }) {
   );
 }
 
-/** «1 Эржан 33% · 2 Нурлан 1%» шкалами: видно, кто где, не открывая гонку. */
-function RacePeek({ r }: { r: WeekRaceData }) {
-  const rows = r.now.filter((a) => a.points > 0 || a.shows > 0).slice(0, 3);
-  if (!rows.length) return null;
-  return (
-    <span className="race-peek">
-      {rows.map((a) => (
-        <span key={a.id} data-first={a.place === 1 ? '' : undefined}>
-          <span>{a.place}. {nameShort(a.name)}{a.id === r.me ? ' (вы)' : ''}</span>
-          <i><i style={{ width: `${Math.max(2, percent(a.progress))}%` }} /></i>
-          <b>{percent(a.progress)}%</b>
-        </span>
-      ))}
-    </span>
-  );
-}
-
 /**
  * Дашборд: на виду — за что браться, остальное плашками.
  *
- * Сверху числа одной строкой, под ними «Требует внимания» и задачи рядом.
- * Справки — воронка, каналы, звонки по часам, лента, гонка, сделки,
+ * Сверху числа одной строкой, под ними строка «Требует внимания», дальше
+ * гонка и задачи рядом. Справки — воронка, каналы, звонки по часам, лента, сделки,
  * итоги команды — открываются окном по щелчку: каждая нужна, но не каждый
  * раз, а стоя на экране все вместе, они прятали первое.
  */
@@ -154,6 +135,7 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
     ...d.attention.filter((a) => a.tone !== 'bad')];
   const top = Math.max(1, ...d.months.map((m) => Math.max(m.fact + m.forecast, m.plan ?? 0)));
   const anyMonths = d.months.some((m) => m.fact || m.forecast || m.plan);
+  const urgent = attention.filter((a) => a.tone === 'bad').length;
   const first = d.funnel[0]?.n ?? 0;
   const calls = d.dial.totalIn + d.dial.totalOut;
   const came = d.sources.reduce((n, x) => n + x.n, 0);
@@ -190,19 +172,13 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
         {d.kpis.map((k) => <KpiCell key={k.id} k={k} period={d.period} />)}
       </div>
 
-      {/* Гонка — под числами, сводка команды — первой из плашек: так просил
-          Мирбек. Здесь одна строка, вся гонка — в окне. */}
-      {race ? (
-        <DashPop title="Гонка недели" hue="amber" icon={<Trophy size={20} />}
-          note={race.alarm ? 'план недели горит' : 'кто впереди по плану'}
-          preview={<RacePeek r={race} />}>
-          <WeekRace r={race} />
-        </DashPop>
-      ) : null}
-
-      {/* Рабочее: что горит и что я должен. Порядок в разметке — он же
-          порядок на телефоне. */}
-      <div className="dash-now">
+      {/* Одна строка с числом срочного, список — в окне: так просил Мирбек.
+          Пусто — строка остаётся и говорит, что всё под контролем. */}
+      <DashPop title="Требует внимания" row hue={urgent ? 'rose' : attention.length ? 'amber' : 'green'}
+        icon={attention.length ? <AlertTriangle size={20} /> : <CheckCircle2 size={20} />}
+        note={attention.length === 0 ? 'всё под контролем'
+          : [urgent ? `${urgent} срочно` : '', attention.length > urgent ? `${attention.length - urgent} проверить` : '']
+            .filter(Boolean).join(', ')}>
           <section className="card today">
           <div className="head">
             <h2>Требует внимания</h2>
@@ -227,6 +203,11 @@ export function Dashboard({ d, extra, newCalls, tasks, leads, race, team, more =
             </ul>
           )}
           </section>
+      </DashPop>
+
+      {/* Гонка — целиком и всегда на виду: ради неё сюда и смотрят. */}
+      <div className="dash-now" data-solo={race ? undefined : ''}>
+        {race ? <div className="dash-stack"><WeekRace r={race} /></div> : null}
         <div className="dash-stack">
           {tasks}
           {leads}
