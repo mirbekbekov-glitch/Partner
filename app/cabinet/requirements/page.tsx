@@ -1,5 +1,4 @@
 import { whenDate } from '@/lib/when';
-import { isStubName } from '@/lib/call-name';
 import Link from 'next/link';
 import { usdRate } from '@/lib/db/fx';
 import { RowLink } from '../RowLink';
@@ -15,7 +14,8 @@ import {
 } from '@/lib/request-labels';
 import { requirementQuery } from '@/lib/requirement-query';
 import { phoneText, telHref } from '@/lib/contact-links';
-import { clientWish, missingLine, nameWithoutPhone } from '@/lib/requirement-title';
+import { clientWish, missingLine } from '@/lib/requirement-title';
+import { clientTitle } from '@/lib/client-title';
 
 export const metadata = { title: 'Потребности' };
 
@@ -336,9 +336,8 @@ export default async function RequirementsList({
                   <td data-l="Клиент">
                     {r.client_name === null
                       ? <span className="hidden-contact">скрыт</span>
-                      : isStubName(r.client_name)
-                        ? <span className="stub-name">без имени</span>
-                        : nameWithoutPhone(r.client_name)}
+                      : clientTitle(r.client_name, r.client_company)
+                        ?? <span className="stub-name">без имени</span>}
                     {r.client_phone ? (
                       <>
                         <br />

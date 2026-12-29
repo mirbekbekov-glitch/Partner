@@ -66,6 +66,8 @@ export async function createRequirement(formData: FormData): Promise<FormResult>
       contact_id: str(formData.get('contact_id')),
       client_name: str(formData.get('client_name')),
       client_phone: str(formData.get('client_phone')),
+      client_company: str(formData.get('client_company')),
+      client_lead_source: str(formData.get('client_lead_source')),
       budget_min_minor: money(formData.get('budget_min')),
       budget_max_minor: money(formData.get('budget_max')),
       budget_currency: str(formData.get('budget_currency')),

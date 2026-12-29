@@ -578,8 +578,8 @@ export async function convertRequest(requestId: string): Promise<string> {
       // кириллицу. Так же в objects.ts и requirements.ts — три пути
       // создания контакта мимо contacts.ts, и все три её забывали.
       `insert into contacts (id, kind, name, owner_agent_id, roles, source,
-                             search_text, created_at, updated_at)
-       values (?, 'person', ?, ?, ?, 'из заявки с сайта', ?, ?, ?)`,
+                             lead_source, search_text, created_at, updated_at)
+       values (?, 'person', ?, ?, ?, 'из заявки с сайта', 'site', ?, ?, ?)`,
       contactId, name, row.agent_id ?? agent.id,
       JSON.stringify(row.deal === 'rent' ? ['tenant'] : ['buyer']),
       searchText(name), at, at,

@@ -10519,6 +10519,54 @@ export default {
           .map((a) => a.id).join() === 'принимал');
     }
 
+    // --- Компания клиента и откуда он пришёл -------------------------------
+    {
+      const hers = await seedAgent(db, 'Фирмина');
+      const stranger = await seedAgent(db, 'Чужанин');
+      await loginAs(db, hers);
+      const c = await createContact({ name: 'Аймира Фирменная', phone: '+996 555 71 71 71' });
+      await updateContact(c.id, { company: '  ОсОО «Ромашка» ', lead_source: 'LALAFO' });
+      const row = async () => (await contactCard(c.id));
+      check('компания и источник записаны, «LALAFO» стал кодом',
+        (await row())?.company === 'ОсОО «Ромашка»' && (await row())?.lead_source === 'lalafo', JSON.stringify(await row()));
+      const found = async (q: string, only = {}) =>
+        (await contactList(q, null, 'desc', 1, null, 200, only)).rows.map((x) => x.id);
+      check('клиент находится по компании, без учёта регистра', (await found('ромашка')).join() === c.id);
+      await updateContact(c.id, { name: 'Аймира Новая' });
+      check('сменили имя — по компании находится всё равно',
+        (await found('ромашка')).includes(c.id) && (await found('аймира новая')).includes(c.id));
+      check('отбор по источнику и «не указано»',
+        (await found('', { lead: 'lalafo' })).join() === c.id
+        && !(await found('', { lead: 'none' })).includes(c.id) && (await found('', { lead: 'house' })).length === 0);
+      await updateContact(c.id, { lead_source: 'сосед  по офису' });
+      check('своё слово остаётся словом', (await row())?.lead_source === 'сосед по офису');
+
+      const need = await createRequirement({
+        client_name: 'Директор', deal_type: 'rent', client_company: 'Василёк', client_lead_source: 'ololo' });
+      const card = await requirementCard(need.id);
+      check('вместе с заявкой — тоже, и править может тот, чей клиент',
+        card?.client_company === 'Василёк' && card.client_lead_source === 'ololo' && card.client_mine === true);
+      check('клиент заявки находится по компании', (await found('василёк')).length === 1);
+
+      await loginAs(db, stranger);
+      const seen = await requirementCard(need.id);
+      const inList = (await requirementList({ perPage: 500 })).rows.find((r) => r.id === need.id);
+      check('чужому агенту компания закрыта, как и имя',
+        seen?.client_name === null && seen.client_company === null && seen.client_lead_source === null
+        && inList?.client_company === null, JSON.stringify([seen?.client_company, inList?.client_company]));
+      await throws('и записать её чужому клиенту нельзя', () => updateContact(c.id, { company: 'Моя' }), Forbidden);
+
+      await loginAs(db, hers);
+      const twin = await createContact({ name: 'Аймира Двойник', company: 'Лишняя', lead_source: 'house' });
+      await updateContact(c.id, { company: '' });
+      await mergeContacts(c.id, twin.id);
+      check('при объединении пустая компания берётся у второй записи, записанный источник — нет',
+        (await row())?.company === 'Лишняя' && (await row())?.lead_source === 'сосед по офису'
+        && (await found('лишняя')).includes(c.id));
+      await db.prepare('delete from requirements where id = ?').bind(need.id).run();
+      await db.prepare('delete from contacts where owner_agent_id = ?').bind(hers).run();
+    }
+
     // --- Валюта новой потребности -----------------------------------------
     {
       await loginAs(db, await seedAgent(db, 'Валютная'));

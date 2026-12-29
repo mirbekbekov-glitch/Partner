@@ -13,6 +13,7 @@ import { FeeForm } from './FeeForm';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
 import { isStubName } from '@/lib/call-name';
+import { ClientAbout } from '../../contacts/ClientAbout';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
 import { TransferForm, type Colleague } from '../../TransferForm';
@@ -308,7 +309,9 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             <p className="req-client-name">
               {clientName ? (
                 <Link className="people-name" href={`/cabinet/contacts/${requirement.contact_id}`}>
-                  <ContactCell name={isStubName(clientName) ? clientName : nameWithoutPhone(clientName)} />
+                  {/* Компания рядом с именем не нужна: она полем ниже. */}
+                  <ContactCell name={isStubName(clientName)
+                    ? requirement.client_company ?? clientName : nameWithoutPhone(clientName)} />
                 </Link>
               ) : <ContactCell name={null} />}
             </p>
@@ -317,6 +320,11 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
                           telegram={requirement.client_telegram} />
             ) : clientName ? (
               <p className="tbl-note">телефон не записан</p>
+            ) : null}
+            {clientName ? (
+              <ClientAbout id={requirement.contact_id} company={requirement.client_company}
+                lead={requirement.client_lead_source} isCompany={requirement.client_kind === 'company'}
+                canEdit={requirement.client_mine || me?.role === 'admin'} />
             ) : null}
             <p className="key" style={{ marginTop: 12 }}>
               Ведёт {requirement.agent_name ?? '—'}

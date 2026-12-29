@@ -4817,3 +4817,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .crm-shell.crm-shell .pop .dash-stack > :first-child :is(.head, .ag-head) { padding-right: 44px; }
 .pop .tiles { margin: 0; }
 @media (max-width: 520px) { .crm-shell.crm-shell .crm-content .pop .dash-stack > .card { padding: 16px; } }
+/* Компания клиента и источник: два поля в карточке, сохраняются сами. */
+.client-about { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; margin: 12px 0; }
+.client-about > div { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.crm-shell .client-about :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.crm-shell .client-about .error { grid-column: 1 / -1; margin: 0; }
+.client-facts { margin: 12px 0; }

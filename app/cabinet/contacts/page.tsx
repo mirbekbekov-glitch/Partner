@@ -3,6 +3,7 @@ import { isStubName } from '@/lib/call-name';
 import { RowLink } from '../RowLink';
 import { contactDuplicates, contactList, type ContactListItem } from '@/lib/db/cabinet';
 import { ROLE_RU } from '@/lib/contact-roles';
+import { isLeadCode, LEAD_SOURCES, leadSourceTitle } from '@/lib/lead-source';
 import { exportHref, pageHref, parseFilters } from '@/lib/list-params';
 import { phoneText, telHref, waHref } from '@/lib/contact-links';
 import { Pager } from '../Pager';
@@ -31,8 +32,9 @@ export default async function ContactsList({
   // Разбор фильтров — общий: порядок колонок и постраничные ссылки живут
   // там же, где у остальных списков.
   const f = parseFilters(sp);
-  const only = { mine: f.src === 'me', open: f.open };
-  const picked = Boolean(q || role || only.mine || only.open);
+  const lead = f.lead === 'none' || isLeadCode(f.lead) ? f.lead : null;
+  const only = { mine: f.src === 'me', open: f.open, lead };
+  const picked = Boolean(q || role || only.mine || only.open || lead);
 
   // Видимость стоит в самом запросе: чужие контакты закрыты инвариантом 4.
   // Раньше их отсекала политика базы, и условия здесь не было.
@@ -83,8 +85,8 @@ export default async function ContactsList({
           применял старые условия. */}
       <form key={pageHref('', f, 1)} className="filters need-filters" method="get">
         <label className="fld">
-          <span>Имя или телефон</span>
-          <input name="q" type="search" placeholder="Айгуль, 0555…" defaultValue={q ?? ''} />
+          <span>Поиск</span>
+          <input name="q" type="search" placeholder="Имя, компания, 0555…" defaultValue={q ?? ''} />
         </label>
         <label className="fld">
           <span>Чьи</span>
@@ -108,6 +110,14 @@ export default async function ContactsList({
             {Object.entries(ROLE_RU).map(([v, t]) => (
               <option key={v} value={v}>{t}</option>
             ))}
+          </select>
+        </label>
+        <label className="fld">
+          <span>Откуда пришёл</span>
+          <select name="lead" defaultValue={lead ?? ''}>
+            <option value="">неважно</option>
+            {LEAD_SOURCES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            <option value="none">не указано</option>
           </select>
         </label>
         {/* Сортировка переживает фильтрацию: форма отправляется методом
@@ -154,9 +164,12 @@ export default async function ContactsList({
                         колонке, по нему запись и узнают. */}
                     <Link className="tbl-main" href={`/cabinet/contacts/${c.id}`}>
                       {isStubName(c.name)
-                        ? <span className="stub-name">без имени</span>
+                        ? c.company ?? <span className="stub-name">без имени</span>
                         : c.name}
                     </Link>
+                    {c.company && !isStubName(c.name) ? (
+                      <span className="tbl-sub">{c.company}</span>
+                    ) : null}
                     {c.kind === 'company' ? (
                       <span className="tbl-sub">компания</span>
                     ) : null}
@@ -212,7 +225,9 @@ export default async function ContactsList({
                       <span className="tbl-sub">в работе: {c.open_requirements}</span>
                     ) : null}
                   </td>
-                  <td data-l="Источник">{c.source ?? '—'}</td>
+                  <td data-l="Источник">
+                    {leadSourceTitle(c.lead_source) || <span className="key">{c.source ?? '—'}</span>}
+                  </td>
                 </RowLink>
               ))}
             </tbody>
