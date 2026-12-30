@@ -360,7 +360,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             </p>
             {others.length > 0 ? (
               <p className="warn">
-                Звонил и другим агентам: {others.map((o) => `${o.name}, ${when(o.called_at)}`).join('; ')}
+                Звонки с другими агентами: {others.map((o) => `${o.name}, ${when(o.called_at)}`).join('; ')}
               </p>
             ) : null}
             {/* Передаётся КЛИЕНТ целиком, а не одна потребность: иначе контакт

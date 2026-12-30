@@ -11018,11 +11018,10 @@ export default {
       await db.prepare("update requirements set status = 'qualified', stage = 'kp_sent' where id = ?").bind(need.id).run();
       await ring(lead, '778000001', '2034-03-02T09:00:00');
       check('клиент звонит своему агенту — сообщать не о чем', (await findClashes(at)) === 0);
-      await ring(second, '778000001', '2034-03-02T09:30:00', 'out');
-      check('агент позвонил сам — это не звонок клиента', (await findClashes(at)) === 0);
-
       await ring(second, '778000001', '2034-03-02T10:00:00', 'in', 0);
-      check('клиент позвонил другому — уведомления обоим', (await findClashes(at)) === 2);
+      await ring(second, '778000001', '2034-03-02T10:05:00', 'out');
+      check('клиент позвонил другому, и тот перезвонил — одно уведомление каждому, со звонка клиента',
+        (await findClashes(at)) === 2 && (await rowsOf(second))[0].body.includes('Он звонил вам: 02.03 в 10:00'));
       const [toSecond] = await rowsOf(second);
       const [toLead] = await rowsOf(lead);
       check('второму: кто ведёт, воронка, этап, карточка — но не имя клиента',
@@ -11057,6 +11056,19 @@ export default {
       check('своё — снимает', (await myClashes()).length === 0);
       const seen = await clashesOf(need.contact_id);
       check('в карточке видно, кому ещё он звонил', seen.length === 1 && seen[0].name === 'Второй Тимур');
+
+      // Агент сам набрал чужого клиента.
+      await ring(third, '778000001', '2034-03-02T13:00:00', 'out');
+      check('агент сам позвонил чужому клиенту — тоже узнают оба', (await findClashes(at)) === 2);
+      const [dialled] = await rowsOf(third);
+      const told = (await rowsOf(lead)).find((x) => x.body.includes('Третья Нургуль'));
+      check('каждому сказано, кто кому звонил',
+        dialled.body.includes('Вы звонили ему: 02.03 в 13:00, поговорили') && dialled.body.includes('Ведёт: Ведущая Асель')
+        && !dialled.body.includes('Бермет')
+        && Boolean(told?.body.includes('Общая Бермет') && told.body.includes('ему звонил другой агент')
+          && told.body.includes('Кто: Третья Нургуль')), `${dialled.body}\n${told?.body}`);
+      await db.prepare('delete from client_clashes where caller_id = ?').bind(third).run();
+      await db.prepare("delete from calls where agent_id = ? and direction = 'out'").bind(third).run();
 
       // Звонил двоим, а карточки ещё не было: её завёл второй, и позже.
       await ring(lead, '778000002', '2034-03-01T10:00:00');
