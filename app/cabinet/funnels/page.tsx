@@ -6,6 +6,8 @@ import {
 import { Board } from './Board';
 import { NewCalls } from './NewCalls';
 import { AsideCalls } from './AsideCalls';
+import { Clashes } from '../Clashes';
+import { myClashes, type ClashNotice } from '@/lib/db/clashes';
 import {
   asideCalls, asideCallsCount, newCallAgents, newCalls, newCallsCount,
   type AsideCallRow, type NewCallRow,
@@ -131,6 +133,7 @@ export default async function Funnels({
   let aside: AsideCallRow[] = [];
   let asideTotal = 0;
   let callAgents: { id: string; name: string; n: number }[] = [];
+  let clashes: ClashNotice[] = [];
 
   // Счётчик новых звонков считается всегда, как и подписи воронок:
   // вкладка, в которую не заходили, обязана сказать, сколько в ней
@@ -138,13 +141,14 @@ export default async function Funnels({
   try {
     callsWaiting = await newCallsCount();
     if (onCalls) {
-      [calls, callAgents, aside, asideTotal] = await Promise.all([
+      [calls, callAgents, aside, asideTotal, clashes] = await Promise.all([
         onAside ? [] : newCalls(100, { agentId: callAgent, direction: callDir }),
         // Список агентов — БЕЗ учёта выбранного агента, иначе выбранный
         // остался бы в фильтре один и переключиться было бы некуда.
         newCallAgents(),
         onAside ? asideCalls() : [],
         asideCallsCount(),
+        myClashes().catch(() => []),
       ]);
     }
   } catch {
@@ -374,6 +378,7 @@ export default async function Funnels({
 
       {onCalls ? (
         <>
+          <Clashes rows={clashes} />
           {onAside ? (
             <p className="sub">
               Номера, которые отметили «не по делу». Послушайте запись: если это

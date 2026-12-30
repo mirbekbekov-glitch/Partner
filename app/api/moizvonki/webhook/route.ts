@@ -1,5 +1,6 @@
 import { saveCalls } from '@/lib/db/calls';
 import { toCall } from '@/lib/moizvonki';
+import { tellClashes } from '@/lib/tell-clashes';
 
 /**
  * Обработчик МоиЗвонки: сюда сервис шлёт событие call.finish.
@@ -111,6 +112,8 @@ export async function POST(request: Request) {
 
   try {
     const { received, created } = await saveCalls(calls);
+    // Клиент коллеги позвонил сюда — обоим скажем сразу, пока звонок свежий.
+    await tellClashes();
     return Response.json({ saved: received, created });
   } catch (e) {
     // Запись не удалась — здесь повтор как раз УМЕСТЕН: событие не

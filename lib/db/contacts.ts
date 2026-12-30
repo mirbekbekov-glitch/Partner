@@ -612,6 +612,8 @@ export async function mergeContacts(
       keepId, mergeId,
     ),
     stmt('delete from requirement_contacts where contact_id = ?', mergeId),
+    // Уведомления об общем клиенте уехали бы каскадом и пришли бы заново.
+    stmt('update client_clashes set contact_id = ? where contact_id = ?', keepId, mergeId),
     stmt(
       `delete from requirement_contacts where contact_id = ?1
           and exists (select 1 from requirements r

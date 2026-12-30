@@ -74,7 +74,7 @@ function Tile({ label, n, note, hue, href: to }: {
  * воронка: по ней видно и сколько клиентов на каждом этапе, и сколько из
  * них забыто. Справки, которые смотрят раз в неделю, — плашками внизу.
  */
-export function Dashboard({ d, today, extra, newCalls, tasks, leads, race, team, more = [] }: {
+export function Dashboard({ d, today, extra, newCalls, clashes, tasks, leads, race, team, more = [] }: {
   d: Data;
   /** «Вторник, 29 декабря». */
   today: string;
@@ -82,6 +82,8 @@ export function Dashboard({ d, today, extra, newCalls, tasks, leads, race, team,
   extra: Data['attention'];
   /** Сколько номеров ждут разбора; null — посчитать не удалось, числа нет. */
   newCalls: number | null;
+  /** «Один клиент у двух агентов». Пусто — карточки нет. */
+  clashes?: ReactNode;
   /** Карточка задач. Её собирает главная. */
   tasks: ReactNode;
   /** Новые заявки по объектам: это работа, поэтому на виду. */
@@ -150,6 +152,7 @@ export function Dashboard({ d, today, extra, newCalls, tasks, leads, race, team,
       <div className="dash-now" data-solo={race ? undefined : ''}>
         {race ? <div className="dash-stack"><WeekRace r={race} /></div> : null}
         <div className="dash-stack">
+          {clashes}
           <section className="card dash-att">
             <div className="head"><h2>Требует внимания</h2></div>
             {shown.length === 0 ? (
