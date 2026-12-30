@@ -39,6 +39,7 @@ import {
 import { askedDay, askTime, digestAction, laterButtons, parseTime, timeProblem } from '@/lib/digest-buttons';
 import { keepTeamDigest, teamDay, teamDigest, teamDigestMessages, teamToday } from '@/lib/db/team-digest';
 import { dashboard, type DashPeriod } from '@/lib/db/dashboard';
+import { claimClashes, clashesOf, findClashes, markClash, myClashes, seeClash } from '@/lib/db/clashes';
 import { lostConnection } from '@/lib/db/errors';
 import { explain } from '@/lib/db/report';
 import { buildFile } from '@/lib/db/static-files';
@@ -10986,6 +10987,112 @@ export default {
       await db.prepare("delete from calls where id = 'keep-c'").run();
       for (const id of needs) await db.prepare('delete from requirements where id = ?').bind(id).run();
       await db.prepare('update agents set telegram_id = null where id = ?').bind(keeper).run();
+    }
+
+    // --- Один клиент у двух агентов ---------------------------------------
+    {
+      const lead = await seedAgent(db, 'Ведущая Асель');
+      const second = await seedAgent(db, 'Второй Тимур');
+      const third = await seedAgent(db, 'Третья Нургуль');
+      await db.prepare('update agents set telegram_id = 555000781, phone = ? where id = ?').bind('+996555000781', lead).run();
+      await db.prepare('update agents set telegram_id = 555000782, phone = ? where id = ?').bind('+996555000782', second).run();
+      const at = new Date('2034-03-02T14:00:00+06:00');
+      let n = 0;
+      const ring = (agent: string, phone: string, when: string, dir = 'in', answered = 1) => {
+        n += 1;
+        const t = new Date(`${when}+06:00`).toISOString();
+        return db.prepare(
+          `insert into calls (id, external_id, direction, client_phone, client_phone_normalized, agent_id,
+                              answered, started_at, created_at, updated_at)
+           values (?1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?7)`,
+        ).bind(`clash-${n}`, dir, `+996${phone}`, phone, agent, answered, t).run();
+      };
+      const rowsOf = async (who: string) => (await db.prepare(
+        'select body, path, status from client_clashes where agent_id = ? order by called_at',
+      ).bind(who).all<{ body: string; path: string | null; status: string }>()).results;
+
+      await loginAs(db, lead);
+      const need = await createRequirement({
+        client_name: 'Общая Бермет', client_phone: '+996778000001', deal_type: 'rent',
+      });
+      await db.prepare("update requirements set status = 'qualified', stage = 'kp_sent' where id = ?").bind(need.id).run();
+      await ring(lead, '778000001', '2034-03-02T09:00:00');
+      check('клиент звонит своему агенту — сообщать не о чем', (await findClashes(at)) === 0);
+      await ring(second, '778000001', '2034-03-02T09:30:00', 'out');
+      check('агент позвонил сам — это не звонок клиента', (await findClashes(at)) === 0);
+
+      await ring(second, '778000001', '2034-03-02T10:00:00', 'in', 0);
+      check('клиент позвонил другому — уведомления обоим', (await findClashes(at)) === 2);
+      const [toSecond] = await rowsOf(second);
+      const [toLead] = await rowsOf(lead);
+      check('второму: кто ведёт, воронка, этап, карточка — но не имя клиента',
+        /Ведущая Асель, \+996 555 00 07 81/.test(toSecond.body) && toSecond.body.includes('«Снять в аренду»')
+        && toSecond.body.includes('«КП отправлено»') && toSecond.body.includes('не дозвонился')
+        && toSecond.path === `/cabinet/requirements/${need.id}` && !toSecond.body.includes('Бермет'), toSecond.body);
+      check('ведущему: какой клиент и кому звонил',
+        toLead.body.includes('Общая Бермет') && toLead.body.includes('Второй Тимур, +996 555 00 07 82')
+        && toLead.body.includes('02.03 в 10:00'), toLead.body);
+
+      await ring(second, '778000001', '2034-03-02T11:00:00');
+      check('позвонил ещё раз в ту же неделю — второй раз не пишем', (await findClashes(at)) === 0);
+
+      const batch1 = await claimClashes(at);
+      check('в Telegram уходит обоим, со ссылкой на карточку',
+        batch1.length === 2 && batch1.every((x) => x.text.includes(`/cabinet/requirements/${need.id}`)), JSON.stringify(batch1));
+      check('пока отправляется, второй прогон то же самое не берёт', (await claimClashes(at)).length === 0);
+      await markClash(batch1[0].id, null);
+      await markClash(batch1[1].id, 'Telegram ответил 500');
+      const again = await claimClashes(new Date(at.getTime() + 11 * 60_000));
+      check('недоставленное берут снова, доставленное — нет',
+        again.length === 1 && again[0].id === batch1[1].id);
+
+      await loginAs(db, second);
+      const [mine] = await myClashes();
+      check('в кабинете висит, пока не нажали «Понятно»', mine?.body === toSecond.body);
+      await loginAs(db, third);
+      await seeClash(mine.id);
+      await loginAs(db, second);
+      check('чужое «Понятно» моё не снимает', (await myClashes()).length === 1);
+      await seeClash(mine.id);
+      check('своё — снимает', (await myClashes()).length === 0);
+      const seen = await clashesOf(need.contact_id);
+      check('в карточке видно, кому ещё он звонил', seen.length === 1 && seen[0].name === 'Второй Тимур');
+
+      // Звонил двоим, а карточки ещё не было: её завёл второй, и позже.
+      await ring(lead, '778000002', '2034-03-01T10:00:00');
+      await ring(second, '778000002', '2034-03-01T11:00:00');
+      check('карточки нет ни у кого — и сказать нечего', (await findClashes(at)) === 0);
+      await createRequirement({ client_name: 'Поздний', client_phone: '+996778000002', deal_type: 'sale' });
+      check('карточку завели после звонков — узнают оба', (await findClashes(at)) === 2);
+      const late = (await rowsOf(lead)).find((x) => x.body.includes('778 00 00 02'));
+      check('ведёт тот, кто завёл карточку',
+        Boolean(late?.body.includes('Ведёт: Второй Тимур') && late.body.includes('«Покупка»')), late?.body);
+
+      // Собственник объекта и контакт без заявок.
+      await loginAs(db, lead);
+      const owner = await createContact({ name: 'Хозяин', phone: '+996778000003', roles: ['owner'] });
+      await ring(third, '778000003', '2034-03-02T12:00:00');
+      check('есть только карточка — тоже говорим', (await findClashes(at)) === 2);
+      const [bare] = await rowsOf(third);
+      check('ссылки на закрытую карточку второму не даём; без Telegram — только в кабинете',
+        bare.path === null && bare.status === 'no_channel' && bare.body.includes('заявки пока нет'), JSON.stringify(bare));
+
+      // Коллега, записанный контактом, клиентом не считается.
+      await createContact({ name: 'Тимур', phone: '+996555000782', roles: [] });
+      await ring(third, '555000782', '2034-03-02T12:30:00');
+      check('звонок коллеги — не общий клиент', (await findClashes(at)) === 0);
+      await ring(second, '778000003', '2034-02-20T12:30:00');
+      check('старый звонок не поднимаем', (await findClashes(at)) === 0);
+
+      const hook = await db.prepare("select sum(attempts) as n from client_clashes where status = 'no_channel'").first<{ n: number }>();
+      check('кому слать некуда — в очередь не попадает', hook?.n === 0);
+      await db.prepare("delete from calls where id like 'clash-%'").run();
+      await db.prepare("delete from requirements where contact_id in (select contact_id from contact_phones where phone_normalized like '77800000%')").run();
+      await db.prepare("delete from contacts where id in (select contact_id from contact_phones where phone_normalized like '77800000%' or phone_normalized = '555000782')").run();
+      check('вместе со звонком уходит и уведомление',
+        (await db.prepare('select count(*) as n from client_clashes').first<{ n: number }>())?.n === 0 && Boolean(owner));
+      await db.prepare('update agents set telegram_id = null where id in (?, ?)').bind(lead, second).run();
+      await loginAs(db, anna);
     }
 
     // --- Показ одной кнопкой ---------------------------------------------

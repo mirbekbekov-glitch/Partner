@@ -1,5 +1,6 @@
 import { denyCron } from '@/lib/cron-auth';
 import { firstCallAt, lastCallAt, oldestWithoutRaw, saveCalls } from '@/lib/db/calls';
+import { tellClashes } from '@/lib/tell-clashes';
 import { configShape, fetchCalls, moizvonkiConfig, type MoizvonkiConfig } from '@/lib/moizvonki';
 
 export const dynamic = 'force-dynamic';
@@ -146,6 +147,9 @@ export async function GET(request: Request) {
     );
 
     const { received, created } = await saveCalls(calls);
+    // Карточку могли завести уже после звонков — тогда общий клиент находится
+    // здесь, а не при приёме звонка.
+    await tellClashes();
     const history = days ? null : await backfill(settings.config);
 
     return Response.json({

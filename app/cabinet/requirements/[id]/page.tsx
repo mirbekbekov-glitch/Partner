@@ -1,4 +1,4 @@
-import { whenDate, whenOrDash } from '@/lib/when';
+import { when, whenDate, whenOrDash } from '@/lib/when';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -14,6 +14,7 @@ import { FeeForm } from './FeeForm';
 import { PickList, type PickCard } from '../PickList';
 import { ContactCell } from '../../HiddenContact';
 import { isStubName } from '@/lib/call-name';
+import { clashesOf } from '@/lib/db/clashes';
 import { ClientAbout } from '../../contacts/ClientAbout';
 import { StartDealButton } from '../../deals/StartDealButton';
 import { MatchStatus } from '../../MatchStatus';
@@ -73,7 +74,7 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
 
   const peopleSoon = requirementPeople(id);
 
-  const [matches, objects, colleagues, activities, pick, offers, people, calls] = await Promise.all([
+  const [matches, objects, colleagues, activities, pick, offers, people, calls, others] = await Promise.all([
     requirementMatches(id),
     // Объекты того же направления: подбор аренды к покупке бессмыслен, и
     // слой доступа такой подбор всё равно отклонит.
@@ -97,6 +98,8 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
       ...(requirement.client_name ? [requirement.contact_id] : []),
       ...list.flatMap((p) => p.contact_id ?? []),
     ], CALLS_SHOWN + 1)).catch(() => []),
+    // Только имена коллег и время: номера и имени клиента здесь нет.
+    clashesOf(requirement.contact_id).catch(() => []),
   ]);
 
 
@@ -355,6 +358,11 @@ export default async function RequirementCard({ params }: { params: Promise<{ id
             <p className="key" style={{ marginTop: 12 }}>
               Ведёт {requirement.agent_name ?? '—'}
             </p>
+            {others.length > 0 ? (
+              <p className="warn">
+                Звонил и другим агентам: {others.map((o) => `${o.name}, ${when(o.called_at)}`).join('; ')}
+              </p>
+            ) : null}
             {/* Передаётся КЛИЕНТ целиком, а не одна потребность: иначе контакт
                 остался бы у одного агента, а работа с ним — у другого. */}
             {clientName ? (

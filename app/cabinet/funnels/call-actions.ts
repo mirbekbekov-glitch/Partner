@@ -6,6 +6,7 @@ import { createContact } from '@/lib/db/contacts';
 import { createRequirement } from '@/lib/db/requirements';
 import { canonicalPhone } from '@/lib/db/normalize';
 import { callStubName } from '@/lib/call-name';
+import { tellClashes } from '@/lib/tell-clashes';
 
 /**
  * Разбор нового звонка.
@@ -78,6 +79,8 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
         requirements_text: `Пришёл звонком. Что нужно — уточнить.`,
       });
       await markCallsHandled(phone, `спрос: ${funnel.label}`);
+      // Этот же человек мог звонить и коллеге: теперь известно, кто ведёт.
+      await tellClashes();
       revalidatePath('/cabinet/funnels');
       return { ok: true, text: 'Завели заявку.', go: `/cabinet/requirements/${made.id}` };
     }
@@ -91,6 +94,7 @@ export async function sortCall(_prev: Sorted | null, form: FormData): Promise<So
       note: `Позвонил сам. Хочет ${funnel.label}.`,
     });
     await markCallsHandled(phone, `объект: ${funnel.label}`);
+    await tellClashes();
     revalidatePath('/cabinet/funnels');
 
     // Дальше — форма объекта с подставленным собственником: данные
