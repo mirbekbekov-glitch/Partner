@@ -24,7 +24,11 @@ import { siteUrl } from '@/lib/site';
  * ИМЯ КЛИЕНТА второму агенту не называем: инвариант 4 держит чужих клиентов
  * закрытыми. Номер у него есть и так, из его же звонка.
  *
- * РАЗ В НЕДЕЛЮ НА ПАРУ. Клиент, набравший трижды, — один повод поговорить.
+ * ОБЕ СТОРОНЫ. Агент, который сам набрал чужого клиента, — тот же случай:
+ * двое работают с одним человеком (попросил Мирбек 30.12.2026).
+ *
+ * РАЗ В НЕДЕЛЮ НА ПАРУ. Клиент набрал трижды или ему перезвонили — один
+ * повод поговорить.
  */
 
 /** Звонки до запуска не поднимаем: о них договорились или забыли. */
@@ -109,16 +113,17 @@ export async function findClashes(at = new Date()): Promise<number> {
   const from = [SINCE, ago(at, FRESH_MS)].sort()[1];
   const calls = await all<{
     call_id: string; caller_id: string; started_at: string; answered: number;
+    direction: 'in' | 'out';
     phone: string; key: string; contact_id: string; name: string; owner_id: string;
   }>(
-    `select c.id as call_id, c.agent_id as caller_id, c.started_at, c.answered,
+    `select c.id as call_id, c.agent_id as caller_id, c.started_at, c.answered, c.direction,
             c.client_phone as phone, c.client_phone_normalized as key,
             ct.id as contact_id, ct.name, ct.owner_agent_id as owner_id
        from calls c
        join contact_phones p on p.phone_normalized = c.client_phone_normalized
        join contacts ct on ct.id = p.contact_id
        join agents ca on ca.id = c.agent_id and ca.status = 'approved'
-      where c.started_at >= ?1 and c.direction = 'in' and c.client_phone_normalized <> ''
+      where c.started_at >= ?1 and c.client_phone_normalized <> ''
         and not exists (
               select 1 from client_clashes x
                where x.contact_id = ct.id and x.caller_id = c.agent_id
@@ -136,7 +141,8 @@ export async function findClashes(at = new Date()): Promise<number> {
                 left join mandates m on m.object_id = o.id and m.status = 'active'
                where oo.contact_id = ct.id and o.publication_state <> 'withdrawn'
                  and coalesce(m.listing_agent_id, o.created_by_agent_id) = c.agent_id)
-      order by c.started_at desc`,
+      -- Клиент звонил и ему перезвонили: рассказываем с его звонка.
+      order by c.direction = 'in' desc, c.started_at desc`,
     from,
   );
   if (calls.length === 0) return 0;
@@ -163,19 +169,21 @@ export async function findClashes(at = new Date()): Promise<number> {
     const number = phoneText(c.phone) ?? c.phone;
     const reach = (a: { full_name: string; phone: string | null }) =>
       `${a.full_name}${a.phone ? `, ${phoneText(a.phone) ?? a.phone}` : ''}`;
-    const spoke = c.answered ? 'поговорили' : 'не дозвонился';
+    const when = `${callTime(c.started_at)}, ${c.answered ? 'поговорили' : 'не дозвонился'}`;
+    const client = isStubName(c.name) ? number : `${c.name} (${number})`;
+    const byClient = c.direction === 'in';
     const works = boss.status === 'approved';
 
     const rows = [{
       to: caller, path: lead.path,
-      body: `Клиент ${number} уже есть в базе. Он звонил вам: ${callTime(c.started_at)}, ${spoke}.\n`
+      body: `Клиент ${number} уже есть в базе. ${byClient ? 'Он звонил вам' : 'Вы звонили ему'}: ${when}.\n`
         + `${works ? 'Ведёт' : 'Раньше вёл'}: ${works ? reach(boss) : boss.full_name}\n`
         + `Где: ${lead.where}`,
     }, ...(works ? [{
       to: boss, path: lead.path ?? `/cabinet/contacts/${c.contact_id}`,
-      body: `Ваш клиент ${isStubName(c.name) ? number : `${c.name} (${number})`} звонил другому агенту: `
-        + `${callTime(c.started_at)}, ${spoke}.\n`
-        + `Кому: ${reach(caller)}\n`
+      body: `${byClient ? `Ваш клиент ${client} звонил другому агенту`
+        : `Ваш клиент ${client}: ему звонил другой агент`}, ${when}.\n`
+        + `${byClient ? 'Кому' : 'Кто'}: ${reach(caller)}\n`
         + `У вас: ${lead.where}`,
     }] : [])];
 
