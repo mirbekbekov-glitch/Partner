@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { whenShort } = await import(join(root, 'lib/when.ts'));
+const { whenShort, fromInput, toInput } = await import(join(root, 'lib/when.ts'));
 
 let bad = 0;
 const ok = (name, got, want) => {
@@ -48,6 +48,13 @@ ok('ночь по Бишкеку — уже завтра, хотя по Грин
 
 ok('пустого срока нет', whenShort(null, now), '');
 ok('мусор вместо срока не ломает полосу', whenShort('не дата', now), '');
+
+// Поле datetime-local: пояса в нём нет, а человек набирает бишкекское время.
+ok('из поля — в UTC', fromInput('2027-02-01T15:00'), '2027-02-01T09:00:00.000Z');
+ok('обратно в поле — тот же час', toInput('2027-02-01T09:00:00.000Z'), '2027-02-01T15:00');
+ok('ночь не теряет сутки', toInput(fromInput('2027-02-01T02:30')), '2027-02-01T02:30');
+ok('готовое время не сдвигается второй раз', fromInput('2027-02-01T09:00:00.000Z'), '2027-02-01T09:00:00.000Z');
+ok('пустое поле остаётся пустым', toInput(null), '');
 
 console.log(bad ? `\n  неверных правил срока: ${bad}` : '\n  короткий срок считается по Бишкеку');
 process.exit(bad ? 1 : 0);
