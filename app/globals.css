@@ -2633,7 +2633,9 @@ a.agent-row:hover { background: var(--sunk); }
 .hero-thumbs button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; opacity: 1; }
 .hero-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* Снимок ниже на высоту миниатюр: поиск под первым экраном не съезжает. */
-@media (min-width: 901px) { .look .hero-show:has(.hero-thumbs) > .hero-pic { min-height: 430px; } }
+@media (min-width: 901px) { .look .hero-show:has(.hero-thumbs) > .hero-pic { min-height: 430px; }
+  /* Рамка почти квадратная: у края 80% от знака оставалось «Liber». */
+  .look .hero-pic > img.ph { object-position: 100% 50%; } }
 @media (max-width: 900px) { .look .hero-show { display: contents; } .hero-thumbs { display: none; } }
 /* Рисунок лестницы в своей рамке: держать полосу страницы ему больше не
    нужно, и прятаться под пульт — тоже. */
