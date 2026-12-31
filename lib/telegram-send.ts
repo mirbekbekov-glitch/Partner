@@ -34,6 +34,17 @@ export function leadsChat(): string {
   return process.env.TELEGRAM_LEADS_CHAT ?? TELEGRAM_GROUP.handle;
 }
 
+/**
+ * Закрытая группа команды: то, чего клиентам видеть нельзя.
+ *
+ * Запасного адреса нет намеренно. leadsChat() по умолчанию ведёт в
+ * публичную группу, и рабочая карточка с чужими агентствами ушла бы её
+ * подписчикам.
+ */
+export function teamChat(): string | null {
+  return process.env.TELEGRAM_TEAM_CHAT?.trim() || null;
+}
+
 export async function sendTelegram(chatId: number | string, text: string): Promise<string | null> {
   return call('sendMessage', { chat_id: chatId, text, disable_notification: false });
 }

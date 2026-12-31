@@ -63,7 +63,7 @@ export default defineConfig({
       triggers.scheduled({ schedule: '*/5 * * * *' }),
       // Четвёртое — утренняя сводка задач, 09:04 по Бишкеку. Отдельно
       // от суточного прогона: тот ходит в три часа дня, а сводку читают
-      // до работы.
+      // до работы. Следом идут ценовые аномалии рынка.
       triggers.scheduled({ schedule: '4 3 * * *' }),
     ],
 
@@ -171,6 +171,12 @@ export default defineConfig({
       // обязаны. Меняя бота, меняйте ОБА: и это имя, и секрет
       // TELEGRAM_BOT_TOKEN.
       TELEGRAM_BOT_USERNAME: bindings.text('Liberterra_kg_bot'),
+
+      // Ценовые аномалии: '1' — пробный режим, карточка только в журнале
+      // Worker, '0' — уходит в закрытую группу команды. Группу задаёт
+      // секрет TELEGRAM_TEAM_CHAT (npx cf secret put TELEGRAM_TEAM_CHAT);
+      // не объявлен здесь по той же причине, что и секреты ниже.
+      ANOMALIES_DRY_RUN: bindings.text('1'),
 
       // Собственный адрес сайта: нужен карте сайта и превью при пересылке.
       NEXT_PUBLIC_SITE_URL: bindings.secret(),

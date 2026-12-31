@@ -168,6 +168,9 @@ export default {
     // как это делала расшифровка до того, как её отсюда убрали.
     if (controller.cron === MORNING) {
       await run('/api/cron/digest', 'утренняя сводка', secret, env, ctx);
+      // После сводки: проверка страниц house.kg идёт минуты, а сводку
+      // ждут к началу дня.
+      await run('/api/cron/anomalies', 'ценовые аномалии', secret, env, ctx);
       return;
     }
 
