@@ -3,7 +3,9 @@ import {
   PAGE_SIZE, SECTIONS, TOWNS, bumpedAt, fetchSearchPage, foundCount,
   parseSearchPage, searchUrl, type DealType, type Kind, type MarketCard,
 } from './house-kg';
-import { cursors, saveCards, saveCursor, type Cursor } from '@/lib/db/market';
+import {
+  OTHER_DEAL_REASON, cursors, saveCards, saveCursor, type Cursor,
+} from '@/lib/db/market';
 
 /**
  * Глубокое чтение разделов house.kg: порциями, разделы по очереди.
@@ -287,6 +289,10 @@ export async function crawlDeep(limitPages: number): Promise<DeepReport> {
     report.added += saved.added;
     report.updated += saved.updated;
     report.priceChanged += saved.priceChanged;
+    if (saved.otherDeal > 0) {
+      report.skipped[OTHER_DEAL_REASON] =
+        (report.skipped[OTHER_DEAL_REASON] ?? 0) + saved.otherDeal;
+    }
 
     page++;
     if (page > PAGE_LIMIT) {

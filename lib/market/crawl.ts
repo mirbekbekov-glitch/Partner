@@ -5,7 +5,7 @@ import {
 } from './house-kg';
 import { AGENCY_HOUSE_KG_DEALER } from '@/lib/agency';
 import {
-  markGone, marketSize, ownersWithoutDate, saveCards, saveFound,
+  OTHER_DEAL_REASON, markGone, marketSize, ownersWithoutDate, saveCards, saveFound,
   setListingPage, type SectionReport,
 } from '@/lib/db/market';
 import { now } from '@/lib/db/sql';
@@ -184,6 +184,10 @@ async function crawlDealer(): Promise<DealerReport> {
       report.updated += saved.updated;
       report.priceChanged += saved.priceChanged;
       report.unknownKind += saved.unknownKind;
+      if (saved.otherDeal > 0) {
+        report.skipped[OTHER_DEAL_REASON] =
+          (report.skipped[OTHER_DEAL_REASON] ?? 0) + saved.otherDeal;
+      }
     }
   }
 
@@ -283,6 +287,10 @@ export async function crawlSection(
     report.added += saved.added;
     report.updated += saved.updated;
     report.priceChanged += saved.priceChanged;
+    if (saved.otherDeal > 0) {
+      report.skipped[OTHER_DEAL_REASON] =
+        (report.skipped[OTHER_DEAL_REASON] ?? 0) + saved.otherDeal;
+    }
   }
 
   // Исчезнувшие помечаются ТОЛЬКО по прочитанному до конца разделу. Было
