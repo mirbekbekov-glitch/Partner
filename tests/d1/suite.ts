@@ -16,6 +16,8 @@ import { PER_HOUR, estimateHome, estimateNote, homeSpec, rounded } from '@/lib/d
 import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
 import { withSecurity } from '@/lib/security-headers';
 import { offerOf, watchHouse } from '@/lib/market/house-watch';
+import { findAnomalies, withoutDoubles, type AnomalyRow } from '@/lib/market/anomalies';
+import { watchAnomalies } from '@/lib/market/anomaly-watch';
 import { HOUSE_GAP } from '@/lib/house-gap';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
 import { sameFloor } from '@/lib/market/valuation';
@@ -13416,6 +13418,168 @@ export default {
       check('номер сделки остался прежним',
         (await linkedDeals()).get('bx-2') === moved,
         JSON.stringify([...(await linkedDeals()).keys()].filter((k) => k.startsWith('bx-'))));
+    }
+
+    /* ──────────── Ценовые аномалии рынка ──────────── */
+    {
+      let n = 0;
+      const flat = (usd: number, over: Partial<AnomalyRow> = {}): AnomalyRow => {
+        n++;
+        return {
+          source: 'house.kg', id: `an-${n}`, url: `https://www.house.kg/details/an-${n}`,
+          deal_type: 'rent', address: `Аномальная ${n}`, rooms: 2, area: 60, floor: 3,
+          floors_total: 9, place_code: 177, condition_code: 3,
+          price_usd_minor: usd * 100, price_kgs_minor: null,
+          seller_kind: 'agency', seller_name: 'Чужое агентство',
+          first_seen_at: '2026-12-01T00:00:00.000Z', ...over,
+        };
+      };
+      // Медиана 600, медианное отклонение 20, сигма 29,652.
+      const usual = [560, 580, 580, 600, 600, 600, 620, 620, 640];
+      const labels = (rows: AnomalyRow[], rate = 87.45) =>
+        new Map(findAnomalies(rows, rate).anomalies.map((a) => [a.row.id, a]));
+
+      const cheap = flat(450);
+      const bait = flat(300);
+      const found = labels([...usual.map((u) => flat(u)), cheap, bait]);
+      check('медиана сегмента и отклонение посчитаны',
+        found.get(cheap.id)?.medianUsd === 600 && found.get(cheap.id)?.segmentN === 11
+        && found.get(cheap.id)?.dev === -0.25, JSON.stringify(found.get(cheap.id)));
+      check('−25% — ниже рынка, −50% — подозрительно, обычные без метки',
+        found.get(cheap.id)?.label === 'below_market'
+        && found.get(bait.id)?.label === 'suspicious' && found.size === 2,
+        JSON.stringify([...found.values()].map((a) => [a.row.id, a.label])));
+
+      const edge = flat(360);
+      check('ровно −40% — уже подозрительно',
+        labels([...usual.map((u) => flat(u)), edge]).get(edge.id)?.label === 'suspicious');
+
+      const wide = [300, 400, 500, 600, 600, 700, 800, 900];
+      const common = flat(480);
+      check('−20% при широком разбросе — обычная цена (z)',
+        !labels([...wide.map((u) => flat(u)), flat(600), common]).has(common.id));
+
+      const seven = [600, 600, 600, 600, 600, 600].map((u) => flat(u));
+      check('в сегменте семь объявлений — меток нет',
+        labels([...seven, flat(300)]).size === 0);
+      const mixed = flat(300, { condition_code: 9 });
+      const fallback = labels([...seven, flat(600), mixed]).get(mixed.id);
+      check('мало с тем же ремонтом — сравниваем без него',
+        fallback?.conditionIgnored === true && fallback.segmentKey === 'rent|2|177|*',
+        JSON.stringify(fallback));
+
+      const som = flat(1, { price_usd_minor: null, price_kgs_minor: 450 * 87.45 * 100 });
+      check('сомовая цена приведена по курсу',
+        Math.round(labels([...usual.map((u) => flat(u)), som]).get(som.id)?.priceUsd ?? 0) === 450);
+
+      const same = { address: 'Чүй  120', area: 60, floor: 5 };
+      const agencyCopy = flat(600, same);
+      const ownerCopy = flat(610, {
+        ...same, address: 'чуй 120', seller_kind: 'owner', seller_name: null,
+        first_seen_at: '2026-12-20T00:00:00.000Z',
+      });
+      const kept = withoutDoubles([
+        agencyCopy, ownerCopy, flat(600, same), flat(90000, { ...same, deal_type: 'sale' }),
+        flat(600, { ...same, floor: null }), flat(600, { ...same, floor: null }),
+      ]);
+      check('дубли склеены, остался собственник; продажа и строки без этажа целы',
+        kept.length === 4 && kept[0].id === ownerCopy.id && !kept.includes(agencyCopy),
+        JSON.stringify(kept.map((r) => r.id)));
+      check('«Бишкек» вместо адреса дублем не считается',
+        withoutDoubles([1, 2].map(() => flat(600, { ...same, address: 'Бишкек' }))).length === 2);
+      check('дубли не добирают сегмент до восьми',
+        labels([...seven, flat(600, same), flat(600, same), flat(600, { ...same, area: 61 })]
+          .slice(1)).size === 0
+        && findAnomalies([...seven.slice(0, 5), ...[1, 2, 3, 4].map(() => flat(600, same))],
+          87.45).covered === 0);
+
+      // Прогон целиком: база настоящая, площадка и Telegram подставлены.
+      const put = async (r: AnomalyRow, seen = iso()) => {
+        await db.prepare(
+          `insert into market_listings
+             (id, source, source_id, url, deal_type, kind, city, address, rooms, area, floor,
+              place_code, condition_code, price_usd_minor, rent_period, seller_kind,
+              seller_name, first_seen_at, last_seen_at)
+           values (?, 'house.kg', ?, ?, 'rent', 'flat', 'Бишкек', ?, ?, ?, ?, ?, ?, ?,
+                   'month', ?, ?, ?, ?)`,
+        ).bind(r.id, r.id, r.url, r.address, r.rooms, r.area, r.floor, r.place_code,
+          r.condition_code, r.price_usd_minor, r.seller_kind, r.seller_name,
+          r.first_seen_at, seen).run();
+        return r;
+      };
+      const owner = { seller_kind: 'owner' as const, seller_name: null };
+      for (const u of [...usual, ...usual]) await put(flat(u));
+      const lead = await put(flat(450, owner));
+      const sold = await put(flat(440, owner));
+      const silent = await put(flat(445, owner));
+      const lure = await put(flat(290));
+      const ours = await put(flat(280, { seller_name: 'Liberterra' }));
+      const old = await put(flat(455, owner), new Date(Date.now() - 8 * 86_400_000).toISOString());
+
+      const sent: Array<[string, string]> = [];
+      let refuse: string | null = null;
+      const deps = {
+        pauseMs: 0,
+        status: async (url: string) =>
+          url === sold.url ? 'gone' as const : url === silent.url ? 'unknown' as const : 'live' as const,
+        send: async (chat: string, text: string) => {
+          if (!refuse) sent.push([chat, text]);
+          return refuse;
+        },
+      };
+      const notified = async (id: string) => (await db.prepare(
+        'select notified_at from market_anomalies where listing_id = ?',
+      ).bind(id).first<{ notified_at: string | null }>())?.notified_at;
+      const has = (text: string, r: AnomalyRow) => text.includes(`${r.url}\n`)
+        || text.endsWith(r.url);
+
+      const dryWas = process.env.ANOMALIES_DRY_RUN;
+      const chatWas = process.env.TELEGRAM_TEAM_CHAT;
+      delete process.env.ANOMALIES_DRY_RUN;
+      process.env.TELEGRAM_TEAM_CHAT = '-100777';
+
+      const dry = await watchAnomalies(deps);
+      const text = dry.card.join('\n');
+      check('без настройки режим пробный: карточка есть, отправки нет',
+        dry.dryRun && dry.card.length > 0 && sent.length === 0
+        && (await notified(lead.id)) === null, JSON.stringify(dry));
+      check('в карточке живой собственник и приманка, в таком порядке',
+        has(text, lead) && has(text, lure) && text.indexOf(lead.url) < text.indexOf(lure.url), text);
+      check('снятого, молчащего, своего и давно не виденного в карточке нет',
+        ![sold, silent, ours, old].some((r) => has(text, r)), text);
+      const gone = await db.prepare('select id from market_listings where id in (?, ?) and gone_at is not null')
+        .bind(sold.id, silent.id).all<{ id: string }>();
+      check('снятое помечено исчезнувшим, молчание — нет',
+        gone.results.length === 1 && gone.results[0].id === sold.id, JSON.stringify(gone.results));
+
+      process.env.ANOMALIES_DRY_RUN = '0';
+      delete process.env.TELEGRAM_TEAM_CHAT;
+      const homeless = await watchAnomalies(deps);
+      check('без закрытой группы карточка никуда не уходит',
+        sent.length === 0 && homeless.error !== null && (await notified(lead.id)) === null);
+
+      process.env.TELEGRAM_TEAM_CHAT = '-100777';
+      refuse = 'Telegram ответил 400';
+      const failed = await watchAnomalies(deps);
+      check('недоставленное не считается отправленным',
+        failed.error === refuse && failed.sent === 0 && (await notified(lead.id)) === null);
+
+      refuse = null;
+      await watchAnomalies(deps);
+      check('карточка ушла в группу команды и отмечена',
+        sent.length === 1 && sent[0][0] === '-100777' && has(sent[0][1], lead)
+        && !!(await notified(lead.id)) && !!(await notified(lure.id))
+        && (await notified(silent.id)) === null);
+      await watchAnomalies(deps);
+      check('отправленное второй раз не приходит',
+        !sent.slice(1).some(([, t]) => has(t, lead) || has(t, lure)), String(sent.length));
+
+      if (dryWas === undefined) delete process.env.ANOMALIES_DRY_RUN;
+      else process.env.ANOMALIES_DRY_RUN = dryWas;
+      if (chatWas === undefined) delete process.env.TELEGRAM_TEAM_CHAT;
+      else process.env.TELEGRAM_TEAM_CHAT = chatWas;
+      await db.prepare("delete from market_listings where id like 'an-%'").run();
+      await db.prepare('delete from market_anomalies').run();
     }
 
     /* ──────────── Предложения собственников ────────────
