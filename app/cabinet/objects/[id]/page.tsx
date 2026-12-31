@@ -588,7 +588,11 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             entityId={object.id}
             rows={(activities ?? []) as ActivityRow[]}
             colleagues={(colleagues ?? []) as Colleague[]}
-            calls={people.some((m) => m.contact_id) ? (calls ?? []) : undefined}
+            calls={calls ?? []}
+            callsNote={people.some((m) => m.contact_id) ? undefined
+              : people.length === 0
+                ? 'Звонки появятся здесь сами, когда к объекту добавят собственника.'
+                : 'Звонки видит тот, кто ведёт собственника этого объекта.'}
             moreCalls={moreCalls}
           />
         </div>

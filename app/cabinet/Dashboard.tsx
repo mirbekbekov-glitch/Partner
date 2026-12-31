@@ -5,6 +5,7 @@ import {
   Filter, Globe, Handshake, MailQuestion, PhoneIncoming, Users, type LucideIcon,
 } from 'lucide-react';
 import { DashPop } from './DashPop';
+import { Roll } from './Roll';
 import { DayDial } from './DayDial';
 import { WeekRace } from './WeekRace';
 import type { WeekRace as WeekRaceData } from '@/lib/db/week-race';
@@ -61,7 +62,7 @@ function Tile({ label, n, note, hue, href: to }: {
   return (
     <Link className="card dash-tile" href={to} data-hue={hue}>
       <span>{label}</span>
-      <b>{n}</b>
+      <b><Roll n={n} /></b>
       <small>{note}</small>
     </Link>
   );

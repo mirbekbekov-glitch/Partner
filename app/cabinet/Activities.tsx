@@ -53,6 +53,7 @@ export type ActivityRow = {
 import { activityWhen as when } from '@/lib/activity-format';
 import { CallItem } from './CallItem';
 import type { CallRow } from '@/lib/db/calls';
+import { useGlide } from './glide';
 
 /**
  * Кнопки «выполнено» и «удалить».
@@ -93,7 +94,7 @@ export function ActivityActions(
   return (
     <div className="actions">
       {isTask(a.kind) ? (
-        <form action={toggle} style={{ display: 'inline' }}>
+        <form action={toggle} style={{ display: 'inline' }} data-going={toggling || undefined}>
           <input type="hidden" name="id" value={a.id} />
           <input type="hidden" name="done" value={a.done ? 'false' : 'true'} />
           <button type="submit" disabled={toggling} className="ghost">
@@ -209,7 +210,7 @@ function Row({ a, colleagues, onNote }: {
   });
 
   return (
-    <div className="act" data-kind={a.kind} data-pinned={a.pinned_at ? true : undefined}>
+    <div className="act" data-kind={a.kind} data-glide={a.id} data-pinned={a.pinned_at ? true : undefined}>
       {/* КОГДА И КТО — у каждой записи, и у своей тоже.
           Подпись стояла только под чужими: своя запись висела без даты
           и без имени, и через неделю нельзя было сказать, когда её
@@ -373,6 +374,7 @@ export function Activities({
   colleagues = [],
   calls,
   moreCalls = false,
+  callsNote,
 }: {
   entityType: string;
   entityId: string;
@@ -380,6 +382,8 @@ export function Activities({
   colleagues?: Colleague[];
   /** Звонки по номерам этой сущности. Переданы — лента становится общей. */
   calls?: CallRow[];
+  /** Почему звонков не видно. Без этой строки пустота читалась бы как «их не было». */
+  callsNote?: string;
   /** Разговоров больше, чем прислано: счётчик — не полное их число. */
   moreCalls?: boolean;
 }) {
@@ -469,6 +473,7 @@ export function Activities({
   const ahead = calls ? everything.filter((r) => isTask(r.kind) && !r.done && !r.pinned_at)
     .sort((x, y) => ((x.due_at ?? '') < (y.due_at ?? '') ? -1 : 1)) : [];
   const mine = everything.filter((r) => !r.pinned_at && !ahead.includes(r));
+  const snap = useGlide('.ahead', ahead.map((r) => r.id).join());
 
   // Лента одна на карточку объекта и заявки, а номера в них разных людей.
   const whose = entityType === 'object' ? 'этого объекта' : 'этого клиента';
@@ -503,7 +508,7 @@ export function Activities({
       ) : null}
 
       {calls ? (
-        <section className="ahead" aria-label="Что нужно сделать">
+        <section className="ahead" aria-label="Что нужно сделать" onSubmit={snap}>
           <h3>Что нужно сделать</h3>
           {ahead.map((a) => <Row key={a.id} a={a} colleagues={colleagues} />)}
           <div className="ahead-steps">
@@ -523,7 +528,7 @@ export function Activities({
       ) : null}
 
       <form ref={formRef} action={formAction} className="stack card act-form"
-            data-wide={wide || undefined} onFocus={() => setWide(true)}>
+            data-wide={wide || undefined} onFocus={() => setWide(true)} onSubmit={snap}>
         <input type="hidden" name="entity_type" value={entityType} />
         <input type="hidden" name="entity_id" value={entityId} />
 
@@ -663,7 +668,9 @@ export function Activities({
         {state.error ? <p className="error">{state.error}</p> : null}
       </form>
 
-      {calls ? (
+      {callsNote ? <p className="key">{callsNote}</p> : null}
+
+      {calls && !callsNote ? (
         <div className="feed-pick" role="group" aria-label="Что показывать">
           {([
             ['all', `всё (${mine.length + calls.length})`],
@@ -691,7 +698,7 @@ export function Activities({
       {merged ? (
         merged.length === 0 ? (pinned.length > 0 && show !== 'calls' ? null :
           <p className="empty">
-            {show === 'acts' ? 'Записей пока нет — их заводят здесь, формой выше.'
+            {show === 'acts' || callsNote ? 'Записей пока нет — их заводят здесь, формой выше.'
               : show === 'calls' ? `Звонков по номерам ${whose} нет.`
                 : `Пока ничего не происходило: ни записей, ни звонков по номерам ${whose}. `
                   + 'Запись заводят здесь, звонки появляются сами.'}

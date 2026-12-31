@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
+import { useOptimistic, useRef, useState, useTransition } from 'react';
+import { useGlide } from '../glide';
 import Link from 'next/link';
 import { advanceDeal } from './actions';
 import type { DealListItem } from '@/lib/db/cabinet';
@@ -82,6 +83,12 @@ type Drag = {
 export function Board({ rows }: { rows: DealListItem[] }) {
   const [pending, startTransition] = useTransition();
   const [dragging, setDragging] = useState<string | null>(null);
+  /* Карточка встаёт на новый этап сразу, не дожидаясь ответа: раньше она
+     прыгала назад и секунду спустя оказывалась в новой колонке. Отказал
+     сервер — React сам возвращает её на прежнее место, рядом причина. */
+  const [shown, place] = useOptimistic(rows, (list, to: { id: string; status: string }) =>
+    list.map((x) => (x.id === to.id ? { ...x, status: to.status } as typeof x : x)));
+  const snap = useGlide('.board', `${dragging} ${shown.map((x) => x.id + x.status).join()}`);
   const [over, setOver] = useState<Stage | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +96,7 @@ export function Board({ rows }: { rows: DealListItem[] }) {
   // Перетаскивание кончается кликом по той же точке. Без этого отпускание
   // карточки над ссылкой уводило бы на страницу сделки.
   const justDragged = useRef(false);
+  const dropped = useRef(false);
 
   const move = (id: string, status: Stage) => {
     setError(null);
@@ -96,7 +104,11 @@ export function Board({ rows }: { rows: DealListItem[] }) {
     const fd = new FormData();
     fd.set('id', id);
     fd.set('status', status);
+    // После броска снимок уже снят — вместе с местом под курсором.
+    if (!dropped.current) snap();
+    dropped.current = false;
     startTransition(async () => {
+      place({ id, status });
       const result = await advanceDeal(fd);
       setMoving(null);
       if (result.error) setError(result.error);
@@ -153,6 +165,7 @@ export function Board({ rows }: { rows: DealListItem[] }) {
     drag.current = null;
     if (!g.started) { setDragging(null); setOver(null); return; }
 
+    snap();
     g.el.style.width = '';
     g.el.style.left = '';
     g.el.style.top = '';
@@ -162,7 +175,7 @@ export function Board({ rows }: { rows: DealListItem[] }) {
 
     // Отпустили мимо колонки — карточка возвращается на место, а не теряется.
     const to = stageUnder(e.clientX, e.clientY);
-    if (to && to !== g.from) move(g.id, to);
+    if (to && to !== g.from) { dropped.current = true; move(g.id, to); }
   };
 
   return (
@@ -171,7 +184,7 @@ export function Board({ rows }: { rows: DealListItem[] }) {
 
       <div className="board">
         {STAGES.map((stage) => {
-          const cards = rows.filter((d) => d.status === stage.key);
+          const cards = shown.filter((d) => d.status === stage.key);
 
           return (
             <section
@@ -205,6 +218,7 @@ export function Board({ rows }: { rows: DealListItem[] }) {
                   <article
                     key={d.id}
                     className="board-card"
+      data-glide={d.id}
                     data-grab={d.can_act && !pending ? 'true' : undefined}
                     data-dragging={dragging === d.id ? 'true' : undefined}
                     data-busy={moving === d.id ? 'true' : undefined}

@@ -1285,6 +1285,9 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
 .people { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
 .people li { display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+/* Кнопки связи шире телефона: пусть встают под именем, а не за край. */
+.people li:has(> .writelinks) { flex-wrap: wrap; }
+.people li > .writelinks { min-width: 0; }
 .people li:last-child { border-bottom: 0; padding-bottom: 0; }
 .people-role { display: block; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .people-name { font-size: 1.15rem; font-weight: 600; }
@@ -4956,3 +4959,25 @@ a:hover > .stub-name, a:focus-visible > .stub-name { color: inherit; }
   .dash-tile b { font-size: 2.25rem; }
   .dash-tile small { font-size: 0.8125rem; }
 }
+
+/* ── ЭТАПЫ В ОДНУ СТРОКУ ─────────────────────────────────
+   На среднем окне последний этап падал вторым рядом во всю ширину и
+   выглядел главным. Подписи мельче и теснее, а не вторая строка. */
+@media (min-width: 761px) and (max-width: 1400px) {
+  .crm-shell.crm-shell .crm-content .stage-bar { flex-wrap: nowrap; gap: 5px; }
+  .crm-shell.crm-shell .crm-content .stage-bar li { flex: 1 1 auto; min-width: 0; }
+  .crm-shell.crm-shell .crm-content .stage-bar li > * { padding-inline: 3px; font-size: clamp(.7rem, 1.05vw, .85rem); line-height: 1.25; }
+}
+/* Планшет: мельче уже не прочесть, поэтому строка прокручивается. */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .crm-shell.crm-shell .crm-content .stage-bar { overflow-x: auto; scrollbar-width: thin; padding: 2px 2px 12px; }
+  .crm-shell.crm-shell .crm-content .stage-bar li { min-width: min-content; }
+}
+
+/* ── МЯГКОЕ ДВИЖЕНИЕ ────────────────────────────────────── */
+.roll { font-variant-numeric: tabular-nums; }
+.crm-content .card-rail button[data-copied] { border-color: var(--c-green); background: var(--c-green-bg); color: var(--c-green); }
+/* Отмеченное дело гаснет сразу, пока сервер записывает. */
+.ahead .act { transition: opacity .2s ease-out; }
+.ahead .act:has(form[data-going]) { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .ahead .act { transition: none; } }

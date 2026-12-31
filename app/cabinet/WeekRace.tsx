@@ -1,3 +1,4 @@
+import { Roll } from './Roll';
 import type { CSSProperties } from 'react';
 import { Check, PhoneIncoming, Siren, Trophy, Zap } from 'lucide-react';
 import type { WeekRace as Data } from '@/lib/db/week-race';
@@ -93,7 +94,7 @@ export function WeekRace({ r }: { r: Data }) {
                       <Zap size={13} aria-hidden />Азот ×2
                     </span>
                   ) : null}
-                  <b title="Сколько плана недели сделано">{percent(a.progress)}%</b>
+                  <b title="Сколько плана недели сделано"><Roll n={percent(a.progress)} suffix="%" /></b>
                 </div>
                 <div className="race-lane" aria-hidden>
                   <Finish />

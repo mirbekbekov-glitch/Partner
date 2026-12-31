@@ -64,7 +64,7 @@ export function Offers({
                             setCopied(o.id);
                           } catch { /* буфер недоступен — ссылка видна целиком */ }
                         }}>
-                  {copied === o.id ? 'скопировано' : 'скопировать'}
+                  {copied === o.id ? '✓ скопировано' : 'скопировать'}
                 </button>
               </div>
               <p className="key">
