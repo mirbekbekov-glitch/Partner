@@ -2572,7 +2572,7 @@ export default {
       }
       const long = await digestOf(kl);
       check('длинная сводка помещается в сообщение Telegram',
-        long.length > 0 && long.length <= DIGEST_MAX + 100, String(long.length));
+        long.length > DIGEST_MAX - 1000 && long.length <= 4096, String(long.length));
       check('и честно называет полные числа',
         long.includes('Неразобранные звонки (62)') && long.includes('…и ещё 57')
         && long.includes('Сегодня (20)'), long);
