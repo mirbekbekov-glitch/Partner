@@ -5,6 +5,11 @@ import { median } from './valuation';
 /**
  * Ценовые аномалии: какие квартиры стоят заметно дешевле своего сегмента.
  *
+ * Аренда сравнивается по цене квартиры, продажа — по цене метра (решение
+ * владельца, 31.12.2026). По цене целиком находкой в продаже выглядела
+ * маленькая квартира: из 44 собственников «ниже рынка» 16 по метру
+ * дешевле не были.
+ *
  * Чистый счёт, без базы и сети: чтение и запись — lib/db/anomalies.ts,
  * суточный прогон — lib/market/anomaly-watch.ts.
  */
@@ -50,12 +55,11 @@ export type Anomaly = {
   label: Label;
   /** Доля: −0.25 — на четверть дешевле медианы. */
   dev: number;
-  /**
-   * То же отклонение, но по цене метра. На метку не влияет: показывает,
-   * дёшева квартира или просто мала. Пусто — площадь не названа.
-   */
-  devPerMetre: number | null;
+  /** Цена квартиры целиком. */
   priceUsd: number;
+  /** То, что сравнивали: у аренды цена квартиры, у продажи — метра. */
+  valueUsd: number;
+  /** Медиана сегмента в той же мере. */
   medianUsd: number;
   segmentN: number;
   segmentKey: string;
@@ -117,18 +121,16 @@ export function labelOf(dev: number, z: number): Label | null {
   return null;
 }
 
-type Priced = { row: AnomalyRow; price: number; perMetre: number | null };
-type Segment = { n: number; mid: number; sigma: number; perMetre: number | null };
+type Priced = { row: AnomalyRow; price: number; value: number };
+type Segment = { n: number; mid: number; sigma: number };
 
 function segmentOf(items: Priced[]): Segment {
-  const prices = items.map((i) => i.price);
-  const mid = median(prices);
-  const metres = items.flatMap((i) => (i.perMetre === null ? [] : [i.perMetre]));
+  const values = items.map((i) => i.value);
+  const mid = median(values);
   return {
     n: items.length,
     mid,
-    sigma: median(prices.map((p) => Math.abs(p - mid))) * MAD_SCALE,
-    perMetre: metres.length >= MIN_SEGMENT ? median(metres) : null,
+    sigma: median(values.map((v) => Math.abs(v - mid))) * MAD_SCALE,
   };
 }
 
@@ -144,7 +146,9 @@ export function findAnomalies(rows: AnomalyRow[], somPerUsd: number): AnomalyRep
   ).flatMap((row) => {
     const price = usdOf(row, somPerUsd);
     if (!price) return [];
-    return [{ row, price, perMetre: row.area ? price / row.area : null }];
+    if (row.deal_type === 'rent') return [{ row, price, value: price }];
+    // Продажа без площади: цены метра нет, сравнивать нечего.
+    return row.area ? [{ row, price, value: price / row.area }] : [];
   });
 
   const wideKey = ({ row }: Priced) =>
@@ -173,17 +177,16 @@ export function findAnomalies(rows: AnomalyRow[], somPerUsd: number): AnomalyRep
     if (!s) continue;
     covered++;
 
-    const dev = item.price / s.mid - 1;
+    const dev = item.value / s.mid - 1;
     // Разброса нет, когда больше половины цен одинаковы. Любая другая цена
     // в таком сегменте — редкость.
-    const z = s.sigma > 0 ? (item.price - s.mid) / s.sigma : Math.sign(dev) * Infinity;
+    const z = s.sigma > 0 ? (item.value - s.mid) / s.sigma : Math.sign(dev) * Infinity;
     const label = labelOf(dev, z);
     if (!label) continue;
 
     anomalies.push({
       row: item.row, label, dev,
-      devPerMetre: item.perMetre && s.perMetre ? item.perMetre / s.perMetre - 1 : null,
-      priceUsd: item.price, medianUsd: s.mid, segmentN: s.n,
+      priceUsd: item.price, valueUsd: item.value, medianUsd: s.mid, segmentN: s.n,
       segmentKey: key, conditionIgnored: key !== exact,
     });
   }

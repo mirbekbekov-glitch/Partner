@@ -13472,6 +13472,19 @@ export default {
       check('сомовая цена приведена по курсу',
         Math.round(labels([...usual.map((u) => flat(u)), som]).get(som.id)?.priceUsd ?? 0) === 450);
 
+      const sale = (usd: number, area: number | null) => flat(usd, { deal_type: 'sale', area });
+      const homes = usual.map((u) => sale(u * 100, 60));
+      const small = sale(30_000, 30);
+      const bargain = sale(90_000, 120);
+      const sales = labels([...homes, small, bargain, sale(10_000, null)]);
+      check('продажа сравнивается по цене метра: маленькая квартира не находка',
+        !sales.has(small.id) && sales.size === 1
+        && sales.get(bargain.id)?.dev === -0.25 && sales.get(bargain.id)?.medianUsd === 1000,
+        JSON.stringify([...sales.values()]));
+      const tiny = flat(450, { area: 20 });
+      check('аренда — по цене квартиры, площадь не спасает',
+        labels([...usual.map((u) => flat(u)), tiny]).get(tiny.id)?.label === 'below_market');
+
       const same = { address: 'Чүй  120', area: 60, floor: 5 };
       const agencyCopy = flat(600, same);
       const ownerCopy = flat(610, {

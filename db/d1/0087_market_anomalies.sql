@@ -14,6 +14,7 @@ create table if not exists market_anomalies (
   label       text not null check (label in ('below_market', 'suspicious')),
   -- Отклонение от медианы долей: -0.25 — на четверть дешевле.
   dev         real not null,
+  -- У аренды медиана цены квартиры в месяц, у продажи — цены метра.
   -- Целые доллары, а не центы: это медиана чужих цен, точнее она не бывает.
   median_usd  integer not null,
   segment_n   integer not null,

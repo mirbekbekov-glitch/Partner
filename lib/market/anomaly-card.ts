@@ -19,14 +19,13 @@ function ownerBlock(a: Anomaly): string {
     row.area ? `${row.area} м²` : null,
     row.floor ? `${row.floor}${row.floors_total ? `/${row.floors_total}` : ''} этаж` : null,
   ].filter(Boolean).join(', ');
-  const basis = `медиана ${money(a.medianUsd)} по ${a.segmentN}`
+  const sale = row.deal_type === 'sale';
+  const basis = `${sale ? `${money(a.valueUsd)} за м², ` : ''}медиана ${money(a.medianUsd)} по ${a.segmentN}`
     + (a.conditionIgnored ? ', ремонт не учтён' : '');
 
   return [
     `${percent(a.dev)} · ${money(a.priceUsd)} · ${what}`,
-    // У продажи дешёвой часто выглядит просто маленькая квартира.
-    row.deal_type === 'sale' && a.devPerMetre !== null
-      ? `${basis}; за м² ${percent(a.devPerMetre)}` : basis,
+    basis,
     [zoneOfPlace(row.place_code), row.address].filter(Boolean).join(', '),
     row.url,
   ].join('\n');
