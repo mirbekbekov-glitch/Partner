@@ -1,4 +1,5 @@
 import 'server-only';
+import { fromInput } from '../when';
 import { batch, newId, now, one, stmt } from './sql';
 import { auditStmt } from './audit';
 import { isAdmin, requireAgent } from './session';
@@ -130,7 +131,7 @@ export async function setMatchStatus(
     throw new Invalid('Укажите причину отказа');
   }
 
-  const showing = options.showing_at ?? before.showing_at;
+  const showing = fromInput(options.showing_at ?? null) ?? before.showing_at;
   // Назначенный показ без даты — не назначенный показ.
   if (status === 'showing_scheduled' && !showing) {
     throw new Invalid('Укажите дату и время показа');

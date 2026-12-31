@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
+import { useOptimistic, useRef, useState, useTransition } from 'react';
+import { useGlide } from '../glide';
 import Link from 'next/link';
 import { BoardScroller } from './BoardScroller';
 import { KIND_LABEL } from '@/lib/request-labels';
@@ -69,11 +70,18 @@ export function SupplyBoard(
 ) {
   const [pending, startTransition] = useTransition();
   const [dragging, setDragging] = useState<string | null>(null);
+  /* Карточка встаёт на новый этап сразу, не дожидаясь ответа: раньше она
+     прыгала назад и секунду спустя оказывалась в новой колонке. Отказал
+     сервер — React сам возвращает её на прежнее место, рядом причина. */
+  const [shown, place] = useOptimistic(rows, (list, to: { id: string; stage: string }) =>
+    list.map((x) => (x.id === to.id ? { ...x, stage: to.stage } as typeof x : x)));
+  const snap = useGlide('.board', `${dragging} ${shown.map((x) => x.id + x.stage).join()}`);
   const [over, setOver] = useState<MovableIntake | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const justDragged = useRef(false);
+  const dropped = useRef(false);
 
   // 'verbal' — не этап, а заключение устного договора: доска шлёт его тем
   // же путём, что и перенос, потому что для агента это один щелчок по
@@ -84,7 +92,11 @@ export function SupplyBoard(
     const fd = new FormData();
     fd.set('id', id);
     fd.set('stage', stage);
+    // После броска снимок уже снят — вместе с местом под курсором.
+    if (!dropped.current) snap();
+    dropped.current = false;
     startTransition(async () => {
+      if (stage !== 'verbal') place({ id, stage });
       const result = await moveObjectStage(fd);
       setMoving(null);
       if (result.error) setError(result.error);
@@ -143,6 +155,7 @@ export function SupplyBoard(
     drag.current = null;
     if (!g.started) { setDragging(null); setOver(null); return; }
 
+    snap();
     g.el.style.width = '';
     g.el.style.left = '';
     g.el.style.top = '';
@@ -151,13 +164,14 @@ export function SupplyBoard(
     setOver(null);
 
     const to = stageUnder(e.clientX, e.clientY);
-    if (to && to !== g.from) move(g.id, to);
+    if (to && to !== g.from) { dropped.current = true; move(g.id, to); }
   };
 
   const card = (o: SupplyListItem, movable: boolean) => (
     <article
       key={o.id}
       className="board-card"
+      data-glide={o.id}
       data-grab={movable && canMove(o) && !pending ? 'true' : undefined}
       data-dragging={dragging === o.id ? 'true' : undefined}
       data-busy={moving === o.id ? 'true' : undefined}
@@ -287,9 +301,9 @@ export function SupplyBoard(
 
       <BoardScroller>
         {STAGES.map((s) =>
-          column(s.key, s.title, rows.filter((o) => o.stage === s.key), true))}
+          column(s.key, s.title, shown.filter((o) => o.stage === s.key), true))}
         {LOCKED.map((s) =>
-          column(s.key, s.title, rows.filter((o) => o.stage === s.key), false, s.note))}
+          column(s.key, s.title, shown.filter((o) => o.stage === s.key), false, s.note))}
       </BoardScroller>
     </>
   );

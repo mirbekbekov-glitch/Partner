@@ -1,7 +1,8 @@
 'use client';
 
 import { whenDate } from '@/lib/when';
-import { useRef, useState, useTransition } from 'react';
+import { useOptimistic, useRef, useState, useTransition } from 'react';
+import { useGlide } from '../glide';
 import Link from 'next/link';
 import { BoardScroller } from './BoardScroller';
 import { moveRequirement, type MovableStage } from './actions';
@@ -192,6 +193,12 @@ export function Board(
   const mayMove = (r: RequirementListItem) => r.mine || isAdmin;
   const [pending, startTransition] = useTransition();
   const [dragging, setDragging] = useState<string | null>(null);
+  /* Карточка встаёт на новый этап сразу, не дожидаясь ответа: раньше она
+     прыгала назад и секунду спустя оказывалась в новой колонке. Отказал
+     сервер — React сам возвращает её на прежнее место, рядом причина. */
+  const [shown, place] = useOptimistic(rows, (list, to: { id: string; stage: string }) =>
+    list.map((x) => (x.id === to.id ? { ...x, stage: to.stage } as typeof x : x)));
+  const snap = useGlide('.board', `${dragging} ${shown.map((x) => x.id + x.stage).join()}`);
   const [over, setOver] = useState<MovableStage | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,6 +206,7 @@ export function Board(
   // Перетаскивание кончается кликом по той же точке: без этого отпускание
   // карточки над ссылкой уводило бы на страницу потребности.
   const justDragged = useRef(false);
+  const dropped = useRef(false);
 
   const move = (id: string, status: MovableStage) => {
     setError(null);
@@ -206,7 +214,11 @@ export function Board(
     const fd = new FormData();
     fd.set('id', id);
     fd.set('stage', status);
+    // После броска снимок уже снят — вместе с местом под курсором.
+    if (!dropped.current) snap();
+    dropped.current = false;
     startTransition(async () => {
+      place({ id, stage: status });
       const result = await moveRequirement(fd);
       setMoving(null);
       if (result.error) setError(result.error);
@@ -263,6 +275,7 @@ export function Board(
     drag.current = null;
     if (!g.started) { setDragging(null); setOver(null); return; }
 
+    snap();
     g.el.style.width = '';
     g.el.style.left = '';
     g.el.style.top = '';
@@ -272,13 +285,14 @@ export function Board(
 
     // Отпустили мимо колонки — карточка возвращается, а не теряется.
     const to = stageUnder(e.clientX, e.clientY);
-    if (to && to !== g.from) move(g.id, to);
+    if (to && to !== g.from) { dropped.current = true; move(g.id, to); }
   };
 
   const card = (r: RequirementListItem, movable: boolean) => (
     <article
       key={r.id}
       className="board-card"
+      data-glide={r.id}
       data-grab={movable && mayMove(r) && !pending ? 'true' : undefined}
       data-dragging={dragging === r.id ? 'true' : undefined}
       data-busy={moving === r.id ? 'true' : undefined}
@@ -460,7 +474,7 @@ export function Board(
   // Заявки в сделке: по статусу, а не по этапу. Этап у них сведён в
   // «in_deal» выражением доски, но статус — первоисточник, и спрашивать
   // надо его.
-  const inDeal = rows.filter((r) => r.status === 'in_deal');
+  const inDeal = shown.filter((r) => r.status === 'in_deal');
 
   return (
     <>
@@ -468,9 +482,9 @@ export function Board(
 
       <BoardScroller>
         {STAGES.map((s) =>
-          column(s.key, s.title, rows.filter((r) => r.stage === s.key), true))}
+          column(s.key, s.title, shown.filter((r) => r.stage === s.key), true))}
         {OUTCOMES.map((o) => column(o.key, o.title,
-          rows.filter((r) => o.stages.includes(r.stage)), false))}
+          shown.filter((r) => o.stages.includes(r.stage)), false))}
       </BoardScroller>
 
       {/* ЗАЯВКИ В СДЕЛКЕ — строкой, а не колонкой.

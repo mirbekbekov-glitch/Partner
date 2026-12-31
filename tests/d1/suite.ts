@@ -2570,7 +2570,10 @@ export default {
       }
       const long = await digestOf(kl);
       check('длинная сводка помещается в сообщение Telegram',
-        long.length > 0 && long.length <= DIGEST_MAX + 100, String(long.length));
+        // Сверяем с настоящим пределом Telegram: к урезанному тексту ещё
+        // приписываются ссылка и просьба отметиться, и запас в сто знаков
+        // то сходился, то нет — смотря по дате.
+        long.length > DIGEST_MAX / 2 && long.length <= 4096, String(long.length));
       check('и честно называет полные числа',
         long.includes('Неразобранные звонки (62)') && long.includes('…и ещё 57')
         && long.includes('Сегодня (20)'), long);

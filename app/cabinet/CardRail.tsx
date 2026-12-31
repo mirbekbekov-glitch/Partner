@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, Link2, Printer, X } from 'lucide-react';
+import { Check, ExternalLink, Link2, Printer, X } from 'lucide-react';
 import { comeBack, lastBoard } from './funnels/board-place';
 import { useToast } from './Toaster';
 
@@ -20,11 +20,18 @@ export function CardRail({ back, path, board = true }: {
 }) {
   const [href, setHref] = useState(back);
   const { showToast } = useToast();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(t);
+  }, [copied]);
   useEffect(() => { setHref((board && lastBoard()) || back); }, [back, board]);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(window.location.origin + path);
+      setCopied(true);
       showToast('Ссылка на карточку скопирована.', 'success');
     } catch {
       showToast('Браузер не дал скопировать. Возьмите ссылку из адресной строки.', 'error');
@@ -38,9 +45,9 @@ export function CardRail({ back, path, board = true }: {
               aria-label="Закрыть карточку" title="Закрыть карточку">
           <X size={24} aria-hidden />
         </Link>
-        <button type="button" onClick={copy}
+        <button type="button" onClick={copy} data-copied={copied || undefined}
                 aria-label="Скопировать ссылку" title="Скопировать ссылку">
-          <Link2 size={20} aria-hidden />
+          {copied ? <Check size={22} aria-hidden /> : <Link2 size={20} aria-hidden />}
         </button>
         <a href={path} target="_blank" rel="noopener" className="card-rail-go"
            aria-label="Открыть в новой вкладке" title="Открыть в новой вкладке">

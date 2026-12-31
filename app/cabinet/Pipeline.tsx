@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { PipeStage } from '@/lib/db/dashboard';
 import { plural } from '@/lib/plural';
+import { Roll } from './Roll';
 
 /** Главный блок дашборда: где сейчас все клиенты и о ком забыли. */
 export function Pipeline({ stages, mine }: { stages: PipeStage[]; mine: boolean }) {
@@ -29,7 +30,7 @@ export function Pipeline({ stages, mine }: { stages: PipeStage[]; mine: boolean 
               <li key={s.key}>
                 <Link className="pipe-stage" href={`/cabinet/requirements?stage=${s.key}${whose}`}>
                   <span>{s.label}</span>
-                  <b>{s.n}</b>
+                  <b><Roll n={s.n} /></b>
                   {/* Вся полоска — заявки этапа, закрашенное — забытые. Числа
                       рядом те же, поэтому для чтения вслух она скрыта. */}
                   <i className="pipe-bar" aria-hidden>

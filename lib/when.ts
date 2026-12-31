@@ -95,3 +95,9 @@ export const fromInput = (v: string | null): string | null => {
   const d = new Date(`${v}+06:00`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
+
+/** Обратно: сохранённый миг — в поле datetime-local, по Бишкеку. */
+export const toInput = (v: string | null | undefined): string => {
+  const at = Date.parse(fromInput(v ?? null) ?? '');
+  return Number.isNaN(at) ? '' : new Date(at + 6 * 3600_000).toISOString().slice(0, 16);
+};

@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState } from 'react';
+import { toInput } from '@/lib/when';
 import { setMatchStatus, type MatchResult } from './match-actions';
 
 export const MATCH_STATUS_RU: Record<string, string> = {
@@ -99,7 +100,7 @@ export function MatchStatus({
             name="showing_at"
             type="datetime-local"
             required={picked === 'showing_scheduled' && !dateAlready}
-            defaultValue={showingAt ? showingAt.slice(0, 16) : ''}
+            defaultValue={toInput(showingAt)}
           />
         ) : null}
 
