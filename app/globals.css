@@ -2622,6 +2622,21 @@ a.agent-row:hover { background: var(--sunk); }
    слева: у снимков с телефона там бывает чёрная полоса. */
 .look .hero-pic > img.ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
   object-position: 80% 50%; transform: scale(1.05); transform-origin: 100% 100%; }
+/* Миниатюры под снимком, а не поверх: в углу снимка наш знак. */
+.look .hero-show { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.look .hero-show > .hero-pic { flex: 1; }
+.hero-thumbs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.hero-thumbs button { min-height: 0; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--sunk);
+  box-shadow: none; cursor: pointer; aspect-ratio: 3 / 2; opacity: .72; transition: opacity .15s ease-out; }
+.hero-thumbs button:hover { opacity: 1; }
+.hero-thumbs button[aria-pressed='true'] { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
+.hero-thumbs button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; opacity: 1; }
+.hero-thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Снимок ниже на высоту миниатюр: поиск под первым экраном не съезжает. */
+@media (min-width: 901px) { .look .hero-show:has(.hero-thumbs) > .hero-pic { min-height: 430px; }
+  /* Рамка почти квадратная: у края 80% от знака оставалось «Liber». */
+  .look .hero-pic > img.ph { object-position: 100% 50%; } }
+@media (max-width: 900px) { .look .hero-show { display: contents; } .hero-thumbs { display: none; } }
 /* Рисунок лестницы в своей рамке: держать полосу страницы ему больше не
    нужно, и прятаться под пульт — тоже. */
 .look .hero-art { max-width: none; padding: 0; }

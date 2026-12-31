@@ -72,6 +72,8 @@ export type ObjectRow = {
   // Набор значений держит lib/object-state.ts, а не CHECK в базе.
   withdrawn_reason: string | null;
   withdrawn_at: string | null;
+  /** Когда отметили для первого экрана сайта. Пусто — не стоит. */
+  home_at: string | null;
   created_by_agent_id: string;
   created_at: string;
   updated_at: string;
@@ -824,6 +826,24 @@ export async function confirmActual(id: string): Promise<string> {
   ]);
 
   return at;
+}
+
+/** Поставить снимок объекта на первый экран сайта или убрать оттуда. */
+export async function setOnHome(id: string, on: boolean): Promise<void> {
+  const agent = await requireAdmin();
+  const before = await one<ObjectRow>('select * from objects where id = ?', id);
+  if (!before) throw new NotFound('Объект не найден');
+  if (on && before.publication_state !== 'published') {
+    throw new Conflict('На главную ставят только опубликованный объект');
+  }
+  if (on && jsonArray<string>(before.photos).length === 0) {
+    throw new Conflict('У объекта нет фотографий: на главной показывать нечего');
+  }
+  const at = on ? now() : null;
+  await batch([
+    stmt('update objects set home_at = ? where id = ?', at, id),
+    auditStmt('objects', id, 'update', agent.id, { home_at: { from: before.home_at, to: at } }),
+  ]);
 }
 
 export type ObjectTransferReport = {

@@ -615,6 +615,12 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
           <span className="key">Актуально на</span>
           <span>{whenOrDash(object.actual_at)}</span>
         </div>
+        {object.home_at ? (
+          <div className="factrow">
+            <span className="key">Главная</span>
+            <span>стоит на первом экране сайта с {whenDate(object.home_at)}</span>
+          </div>
+        ) : null}
         {/* Просмотры считаются с 9 декабря и задним числом не
             добираются: у давних объявлений здесь ноль, и это не
             поломка. */}
@@ -738,6 +744,7 @@ export default async function ObjectCard({ params }: { params: Promise<{ id: str
             canEdit={canEdit === true}
             holders={holders}
             feedGaps={feedGaps}
+            onHome={isAdmin ? Boolean(object.home_at) : null}
           />
         ) : null}
         </section>
