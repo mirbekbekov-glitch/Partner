@@ -1089,8 +1089,9 @@ export const objectCard = cache(async (id: string) => {
     /** Откуда карточка. По нему строка «Выгрузка» знает про дубль. */
     source: string | null;
     house_gap: HouseGap | null; house_price: number | null; house_checked_at: string | null;
+    home_at: string | null;
   }>(
-    `select o.id, o.kind, o.subkind, o.term_days_min, o.term_days_max,
+    `select o.id, o.home_at, o.kind, o.subkind, o.term_days_min, o.term_days_max,
             o.deal_type, ${addressColumn('o', exact)} as address, o.city, o.zone,
             case when ${exact.sql} then o.private_note end as private_note,
             (${exact.sql}) as address_exact,

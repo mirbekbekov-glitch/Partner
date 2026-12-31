@@ -504,6 +504,21 @@ export async function catalogPage(query: CatalogQuery = {}): Promise<CatalogPage
   return { items: rows.map(view), total: counted?.n ?? 0 };
 }
 
+/** Сколько снимков на первом экране: больше пяти миниатюр не помещается. */
+const HOME_SHOWN = 5;
+
+/** Объекты первого экрана — отмеченные админом и опубликованные сейчас. */
+export async function homeObjects(): Promise<CatalogItem[]> {
+  const rows = await all<CatalogRow>(
+    `select ${SELECT} from objects o
+      where o.publication_state = 'published' and o.home_at is not null
+        and json_array_length(o.photos) > 0
+      order by o.home_at desc, o.id limit ?`,
+    HOME_SHOWN,
+  );
+  return rows.map(view);
+}
+
 /**
  * Точка на карте: ровно то, что нужно булавке, и ничего больше.
  *

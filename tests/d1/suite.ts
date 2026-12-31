@@ -263,7 +263,7 @@ import {
 import { speechLike } from '@/lib/ai/transcribe';
 import { objectViews, recordView, viewDay, viewsTotal } from '@/lib/db/views';
 import { priceAdvice } from '@/lib/price-advice';
-import { catalogKindCounts, catalogTrust, trustWorthShowing } from '@/lib/db/catalog';
+import { catalogKindCounts, catalogTrust, homeObjects, trustWorthShowing } from '@/lib/db/catalog';
 import { viewHref } from '@/lib/catalog-params';
 import { statusParts } from '@/lib/object-status';
 import { partnerLabel, partnerWords } from '@/lib/partner-label';
@@ -10234,6 +10234,26 @@ export default {
       check('полоса говорит, когда база живая',
         trustWorthShowing({ total: 40, confirmed: 28 }));
       check('без чисел полосы нет', !trustWorthShowing(null));
+
+      // Первый экран: только отмеченное, опубликованное и с фотографией.
+      {
+        const was = await db.prepare("select id, publication_state, photos, home_at from objects limit 2")
+          .all<{ id: string; publication_state: string; photos: string; home_at: string | null }>();
+        const [a, b] = was.results;
+        const set = (id: string, st: string, ph: string, at: string | null) => db.prepare(
+          'update objects set publication_state = ?, photos = ?, home_at = ? where id = ?').bind(st, ph, at, id).run();
+        await set(a!.id, 'published', '["/photos/objects/x/1.webp"]', '2026-12-01T00:00:00.000Z');
+        await set(b!.id, 'published', '["/photos/objects/x/2.webp"]', '2026-12-02T00:00:00.000Z');
+        const both = await homeObjects();
+        check('на главной — отмеченные, последние первыми',
+          both.map((o) => o.id).join() === [b!.id, a!.id].join(), both.map((o) => o.id).join());
+        await set(b!.id, 'withdrawn', '["/photos/objects/x/2.webp"]', '2026-12-02T00:00:00.000Z');
+        check('снятый объект с главной уходит сам',
+          (await homeObjects()).map((o) => o.id).join() === a!.id);
+        await set(a!.id, 'published', '[]', '2026-12-01T00:00:00.000Z');
+        check('без фотографии на главной не стоит', (await homeObjects()).length === 0);
+        for (const o of was.results) await set(o.id, o.publication_state, o.photos, o.home_at);
+      }
 
       const tr = await catalogTrust();
       check('числа доверия не больше опубликованного',

@@ -6,7 +6,9 @@ import { waitUntil } from 'cloudflare:workers';
 import {
   confirmActual, createObject as addObject, deleteObject, getObject, publishObject,
   restoreObject, updateObject as editObject, withdrawObject,
+  setOnHome,
 } from '@/lib/db/objects';
+import { LANGS } from '@/lib/i18n';
 import { announceListing } from '@/lib/listing-announce';
 import { canEditObject } from '@/lib/db/access';
 import { Conflict, Forbidden, NotFound } from '@/lib/db/errors';
@@ -423,6 +425,9 @@ export async function objectAction(formData: FormData): Promise<FormResult> {
     error = await attempt(() => restoreObject(id));
   } else if (what === 'confirm_actual') {
     error = await attempt(() => confirmActual(id));
+  } else if (what === 'home_on' || what === 'home_off') {
+    error = await attempt(() => setOnHome(id, what === 'home_on'));
+    if (!error) for (const l of LANGS) revalidatePath(`/${l}`);
   } else if (what === 'create_mandate') {
     // Комиссия задаётся здесь же, а не отдельным шагом после: её называют
     // в том же разговоре с собственником, что и вид договора.

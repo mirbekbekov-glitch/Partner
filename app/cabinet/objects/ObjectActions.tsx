@@ -15,6 +15,8 @@ type Props = {
   holders: string[];
   /** Чего не хватает площадкам. Спрашиваем об этом перед публикацией. */
   feedGaps: string[];
+  /** Стоит ли на первом экране сайта. null — решать не этому человеку. */
+  onHome?: boolean | null;
 };
 
 function Act({
@@ -119,7 +121,7 @@ function FinishObject({ objectId, dealType }: {
 }
 
 export function ObjectActions({
-  part, objectId, dealType, publicationState, activeMandateId, canEdit, holders, feedGaps,
+  part, objectId, dealType, publicationState, activeMandateId, canEdit, holders, feedGaps, onHome = null,
 }: Props) {
   if (!canEdit) {
     /* СНАЧАЛА — К КОМУ ИДТИ, потом правило. Стояло одно правило: «может
@@ -249,6 +251,13 @@ export function ObjectActions({
           label="Выложить в группу"
           confirmText="Выложить объявление в Telegram-группу? Запись появится там сразу, и убрать её можно будет только вручную в самой группе."
         />
+      ) : null}
+
+      {/* Первый экран сайта. Хорош ли кадр, решает глаз, поэтому только
+          админ и только руками: планировку от фотографии код не отличит. */}
+      {onHome !== null && (onHome || publicationState === 'published') ? (
+        <Act objectId={objectId} what={onHome ? 'home_off' : 'home_on'}
+             label={onHome ? 'Убрать с главной' : 'Показать на главной'} />
       ) : null}
 
       {/* Завершение объекта — с исходом сделки. Доступно на всём, что ещё

@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import {
+import { homeObjects,
   catalogCities, catalogCount, catalogCurrencies, catalogKindCounts, catalogPage,
   catalogRate, catalogTrust, catalogZoneCounts, trustWorthShowing, type CatalogDeal,
 } from '@/lib/db/catalog';
@@ -11,7 +11,7 @@ import {
   firstPhoto, daysSince, moneySign, priceView,
   SORTS, publicMoney, type CatalogFilters,
 } from '@/lib/catalog-params';
-import { cardOf, isOwnPhoto } from '@/lib/photo-url';
+import { cardOf, isOwnPhoto, thumbOf } from '@/lib/photo-url';
 import { partnerOffers } from '@/lib/db/cobroke';
 import { partnerLabel } from '@/lib/partner-label';
 import type { Money } from '@/lib/fx';
@@ -19,6 +19,7 @@ import { t, spaceName, freshWordIn, LANGS, isLang, type Lang, placeName } from '
 import { CatalogHeader } from '../CatalogHeader';
 import { CatalogCapture } from '../CatalogCapture';
 import { HeroArt } from '../HeroArt';
+import { HeroShow, type HeroShot } from '../HeroShow';
 import { FindButton } from '../FindButton';
 import { SearchConsole } from './SearchConsole';
 import { consoleData } from './console-data';
@@ -52,6 +53,7 @@ export async function generateMetadata(
 
 type Row = {
   id: string;
+  term_days_min: number | null;
   /** Адрес страницы: слаг, если выдан. Пусто — ссылка по идентификатору. */
   slug: string | null;
   kind: string;
@@ -234,14 +236,25 @@ async function CatalogBody({
     fresh: d.sortFresh, cheap: d.sortCheap, big: d.sortBig,
   };
 
-  // Снимок первого экрана — настоящий объект из этой же выдачи, а не
-  // картинка для настроения: рядом с ним стоят его цена и дата проверки, и
-  // нажатие открывает его. Сначала ищем снимок из своего хранилища: он
-  // полного размера и не пропадёт вместе с чужим сайтом. Снимка нет ни у
-  // кого — на его месте остаётся рисунок лестницы.
+  // СНИМОК ПЕРВОГО ЭКРАНА — настоящий объект, а не картинка для настроения:
+  // рядом стоят его цена и дата проверки, и нажатие открывает его. Кадры
+  // отмечает админ в карточке объекта. Прежде брался первый объект выдачи,
+  // а у новостроек первым снимком стоит планировка. Не отмечено ничего —
+  // работает прежнее правило, но участки пропускаем: у них там схема.
+  const picks = await homeObjects().catch(() => []);
   const withPhoto = rows.filter((o) => firstPhoto(o.photos));
-  const shown = withPhoto.find((o) => isOwnPhoto(firstPhoto(o.photos)!)) ?? withPhoto[0] ?? null;
-  const shownFresh = shown ? freshWordIn(lang, daysSince(shown.actual_at)) : '';
+  const one = withPhoto.find((o) => o.kind !== 'land' && isOwnPhoto(firstPhoto(o.photos)!))
+    ?? withPhoto[0] ?? null;
+  const shots: HeroShot[] = (picks.length > 0 ? picks : one ? [one] : []).map((o) => ({
+    id: o.id,
+    href: `/${lang}/objects/${o.slug ?? o.id}`,
+    src: firstPhoto(o.photos)!,
+    thumb: thumbOf(firstPhoto(o.photos)!),
+    price: priceView(lang, o.price, o.currency, money, rate).main,
+    per: o.deal_type === 'rent' ? (o.term_days_min && o.term_days_min < 30 ? d.perDay : d.perMonth) : null,
+    place: `${o.address}${o.area ? `, ${o.area} ${d.sqm}` : ''}`,
+    ok: `${d.confirmedBy} ${freshWordIn(lang, daysSince(o.actual_at))}`,
+  }));
 
   return (
     <div className="look">
@@ -309,25 +322,7 @@ async function CatalogBody({
             <p className="hero-note">{d.heroNote}</p>
           </div>
         </div>
-        <div className="hero-pic">
-          {shown ? (
-            <>
-              <Photo src={firstPhoto(shown.photos)!} fallback={<HeroArt />} eager />
-              <Link className="hero-obj" href={`/${lang}/objects/${shown.slug ?? shown.id}`}>
-                <b className="num">
-                  {priceView(lang, shown.price, shown.currency, money, rate).main}
-                  {shown.deal_type === 'rent' ? (
-                    <small>{deal === 'daily' ? d.perDay : d.perMonth}</small>
-                  ) : null}
-                </b>
-                <span>
-                  {shown.address}{shown.area ? `, ${shown.area} ${d.sqm}` : ''}
-                </span>
-                <span className="hero-ok"><Check />{d.confirmedBy} {shownFresh}</span>
-              </Link>
-            </>
-          ) : <HeroArt />}
-        </div>
+        <HeroShow shots={shots} fallback={<HeroArt />} />
       </section>
       </div>
 
