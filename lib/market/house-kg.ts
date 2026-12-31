@@ -600,6 +600,23 @@ export function parseSearchPage(html: string, deal: DealType): ParseResult {
 }
 
 /**
+ * Сколько ждать ответа площадки на один запрос.
+ *
+ * Без предела запрос ждал столько, сколько площадка держит соединение.
+ * 22 декабря 2026 house.kg с утра отвечал по двадцать–пятьдесят секунд на
+ * запрос, а часть запросов не кончалась вовсе, и частое расписание
+ * упиралось в свои пятнадцать минут двадцать пять раз за день: дела,
+ * стоящие после проверки исчезнувших, не успевали, а глубокое чтение
+ * теряло порцию целиком, потому что закладка пишется в конце.
+ *
+ * Двадцать секунд — с большим запасом: в обычный день страница приходит
+ * за одну-две. Не дождались — это «площадка молчит»: выдача вернёт null,
+ * страница объявления — неизвестность, и обе ветки уже умеют это
+ * переживать.
+ */
+export const HOUSE_KG_TIMEOUT_MS = 20_000;
+
+/**
  * Загрузка одной страницы поиска.
  *
  * Отдельной функцией, чтобы разбор оставался проверяемым без сети. Ошибка
@@ -618,6 +635,8 @@ export async function fetchSearchPage(url: string): Promise<string | null> {
           + '(KHTML, like Gecko) Chrome/140.0 Safari/537.36',
         'accept-language': 'ru,ru-RU;q=0.9',
       },
+      // Предел покрывает и чтение тела: оборвётся и медленная отдача.
+      signal: AbortSignal.timeout(HOUSE_KG_TIMEOUT_MS),
     });
     if (!response.ok) return null;
     return await response.text();
@@ -749,7 +768,9 @@ export async function fetchListing(
         'accept-language': 'ru,ru-RU;q=0.9',
       },
       redirect: 'follow',
-      signal,
+      // Свой предел у вызывающего (сверка объектов ставит его сама), иначе
+      // общий: медленный house.kg не должен держать расписание без конца.
+      signal: signal ?? AbortSignal.timeout(HOUSE_KG_TIMEOUT_MS),
     });
     return { status: response.status, html: response.ok ? await response.text() : '' };
   } catch {

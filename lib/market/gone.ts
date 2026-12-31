@@ -44,6 +44,17 @@ export const GONE_CHECKS_PER_RUN = 12;
  */
 export const STALE_DAYS = 3;
 
+/**
+ * Сколько времени проверка может занять в частом прогоне.
+ *
+ * Двенадцать проверок в обычный день — полминуты. Но когда площадка
+ * тормозит, те же двенадцать растягиваются до четверти часа и съедают
+ * весь прогон вместе с глубоким чтением, которое стоит следом (так было
+ * 22 декабря 2026). Три минуты — с запасом на обычный день; после них
+ * новая проверка не начинается, и непроверенное ждёт следующего прогона.
+ */
+export const GONE_BUDGET_MS = 3 * 60_000;
+
 /** Итог поимённой проверки. */
 export type GoneCheck = {
   /** Сколько страниц объявлений переспросили. */
@@ -68,13 +79,21 @@ export type GoneCheck = {
  * этого одни и те же двенадцать строк стояли бы в начале очереди всегда,
  * а остальной индекс не проверялся бы никогда.
  */
-export async function verifyGone(limit: number): Promise<GoneCheck> {
+export async function verifyGone(
+  limit: number,
+  budgetMs: number = GONE_BUDGET_MS,
+): Promise<GoneCheck> {
   const check: GoneCheck = { asked: 0, gone: 0, live: 0, unknown: 0 };
+  const deadline = Date.now() + budgetMs;
 
   const before = new Date(Date.now() - STALE_DAYS * 86_400_000).toISOString();
   const queue = await staleListings(limit, before);
 
   for (const item of queue) {
+    // Время вышло — остальное в следующий прогон. Строки не тронуты, так
+    // что очередь вернёт их первыми.
+    if (Date.now() >= deadline) break;
+
     // Пауза перед запросом, а не после: чужой сайт не обязан терпеть
     // двенадцать обращений в одну секунду.
     await new Promise((resolve) => setTimeout(resolve, 1000));
