@@ -49,6 +49,11 @@ function baitBlocks(baits: Anomaly[]): CardPart[] {
     });
 }
 
+/** Заголовок едет с первым пунктом: отдельно он оставался в конце сообщения. */
+function titled(title: string, [first, ...rest]: CardPart[]): CardPart[] {
+  return first ? [{ text: `${title}\n\n${first.text}`, ids: first.ids }, ...rest] : [];
+}
+
 /**
  * Карточка для команды: сперва собственники ниже рынка, потом приманки.
  *
@@ -60,18 +65,14 @@ export function anomalyCard(
 ): CardPart[] {
   const ownersOf = (deal: 'rent' | 'sale', title: string): CardPart[] => {
     const list = owners.filter((a) => a.row.deal_type === deal);
-    return list.length === 0 ? [] : [
-      { text: title, ids: [] },
-      ...list.map((a) => ({ text: ownerBlock(a), ids: [a.row.id] })),
-    ];
+    return titled(title, list.map((a) => ({ text: ownerBlock(a), ids: [a.row.id] })));
   };
   const pieces: CardPart[] = [
     ...ownersOf('rent', '🔑 Собственники ниже рынка: аренда'),
     ...ownersOf('sale', '🏠 Собственники ниже рынка: продажа'),
-    ...(baits.length === 0 ? [] : [
-      { text: '⚠️ Похоже на приманки агентств (дешевле медианы на 40% и больше)', ids: [] },
-      ...baitBlocks(baits),
-    ]),
+    ...titled(
+      '⚠️ Похоже на приманки агентств (дешевле медианы на 40% и больше)', baitBlocks(baits),
+    ),
   ];
   if (pieces.length === 0) return [];
 

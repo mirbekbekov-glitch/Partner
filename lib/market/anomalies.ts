@@ -121,6 +121,15 @@ export function labelOf(dev: number, z: number): Label | null {
   return null;
 }
 
+/**
+ * Продажа без ремонта: 9 — под самоотделку, 8 — не достроено.
+ *
+ * Рядом с готовой такая квартира всегда «дешёвая»: в первом боевом прогоне
+ * их было 29 из 73 находок у собственников.
+ */
+const unfinished = (row: AnomalyRow) =>
+  row.deal_type === 'sale' && (row.condition_code === 8 || row.condition_code === 9);
+
 type Priced = { row: AnomalyRow; price: number; value: number };
 type Segment = { n: number; mid: number; sigma: number };
 
@@ -138,7 +147,8 @@ function segmentOf(items: Priced[]): Segment {
  * Находки по готовой выборке живых квартир.
  *
  * Сегмент — сделка, комнаты (4 и больше вместе), место и ремонт. Похожих
- * меньше восьми — ремонт не учитываем; мало и так — молчим.
+ * меньше восьми — ремонт не учитываем; мало и так — молчим. Квартиры в
+ * продаже без ремонта в общий сегмент не входят: только со своими.
  */
 export function findAnomalies(rows: AnomalyRow[], somPerUsd: number): AnomalyReport {
   const usable: Priced[] = withoutDoubles(
@@ -151,14 +161,14 @@ export function findAnomalies(rows: AnomalyRow[], somPerUsd: number): AnomalyRep
     return row.area ? [{ row, price, value: price / row.area }] : [];
   });
 
-  const wideKey = ({ row }: Priced) =>
-    `${row.deal_type}|${Math.min(row.rooms!, 4)}|${row.place_code}|*`;
-  const exactKey = (i: Priced) =>
-    wideKey(i).replace(/\*$/, String(i.row.condition_code ?? '-'));
+  const keyOf = ({ row }: Priced, condition: string) =>
+    `${row.deal_type}|${Math.min(row.rooms!, 4)}|${row.place_code}|${condition}`;
+  const exactKey = (i: Priced) => keyOf(i, String(i.row.condition_code ?? '-'));
+  const wideKey = (i: Priced) => (unfinished(i.row) ? exactKey(i) : keyOf(i, '*'));
 
   const groups = new Map<string, Priced[]>();
   for (const item of usable) {
-    for (const key of [wideKey(item), exactKey(item)]) {
+    for (const key of new Set([wideKey(item), exactKey(item)])) {
       const group = groups.get(key);
       if (group) group.push(item);
       else groups.set(key, [item]);

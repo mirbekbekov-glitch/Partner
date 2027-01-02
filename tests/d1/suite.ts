@@ -17,6 +17,7 @@ import { placePick, zoneOfPlace } from '@/lib/market/bishkek-places';
 import { withSecurity } from '@/lib/security-headers';
 import { offerOf, watchHouse } from '@/lib/market/house-watch';
 import { findAnomalies, withoutDoubles, type AnomalyRow } from '@/lib/market/anomalies';
+import { anomalyCard } from '@/lib/market/anomaly-card';
 import { watchAnomalies } from '@/lib/market/anomaly-watch';
 import { HOUSE_GAP } from '@/lib/house-gap';
 import { attrsOf, conditionOf, noveltyOf } from '@/lib/market/house-attrs';
@@ -13484,6 +13485,34 @@ export default {
         !sales.has(small.id) && sales.size === 1
         && sales.get(bargain.id)?.dev === -0.25 && sales.get(bargain.id)?.medianUsd === 1000,
         JSON.stringify([...sales.values()]));
+      const raw = (usd: number, code = 9) =>
+        flat(usd, { deal_type: 'sale', condition_code: code });
+      const bare = [raw(40_000), raw(40_000, 8)];
+      const mixedSale = findAnomalies([...homes, ...bare], 87.45);
+      check('продажа без ремонта с готовыми не сравнивается',
+        mixedSale.covered === homes.length && mixedSale.anomalies.length === 0,
+        JSON.stringify(mixedSale));
+      const bareCheap = raw(28_000);
+      const bareOnly = labels([...Array.from({ length: 8 }, () => raw(40_000)), bareCheap]);
+      check('а между собой — сравнивается',
+        bareOnly.get(bareCheap.id)?.label === 'below_market'
+        && bareOnly.get(bareCheap.id)?.segmentKey === 'sale|2|177|9');
+      // Готовых семь: пара без ремонта не должна добрать сегмент до восьми.
+      check('без ремонта не добирают чужой сегмент',
+        findAnomalies([...homes.slice(0, 7), ...bare], 87.45).covered === 0);
+
+      const one = findAnomalies([...usual.map((u) => flat(u)), flat(450), flat(300)], 87.45);
+      const ownerOne = one.anomalies.find((a) => a.label === 'below_market')!;
+      const baitOne = one.anomalies.find((a) => a.label === 'suspicious')!;
+      // Длина растёт мелким шагом: граница сообщения проходит и по заголовку.
+      const cuts = Array.from({ length: 120 }, (_, i) => anomalyCard(
+        Array.from({ length: 20 }, (_, n) => (n ? ownerOne
+          : { ...ownerOne, row: { ...ownerOne.row, address: 'а'.repeat(i * 20) } })),
+        [baitOne], { som: 87.45, asOf: '2026-12-31' }));
+      check('заголовок не отрывается от списка, сообщения помещаются',
+        cuts.some((c) => c.length > 1) && cuts.every((c) => c.every((p) =>
+          p.text.length <= 4096 && !/больше\)$/.test(p.text))));
+
       const tiny = flat(450, { area: 20 });
       check('аренда — по цене квартиры, площадь не спасает',
         labels([...usual.map((u) => flat(u)), tiny]).get(tiny.id)?.label === 'below_market');
